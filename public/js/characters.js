@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('mouseup',()=>drag=null);document.addEventListener('touchend',()=>drag=null);
 });
 
-initSidebar({tabs:[{label:'Characters',on:true,onclick:'newCard()'}],sections:[{title:'Characters',id:'list'}],buttons:[{label:'+ New character',onclick:'newCard()'}]});
+initSidebar({tabs:[{label:'Characters',on:true,onclick:'openWizard()'}],sections:[{title:'Characters',id:'list'}],buttons:[{label:'+ New character',onclick:'openWizard()'}]});
 let me='',allCards=[];
 async function load(){
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
@@ -52,13 +52,66 @@ async function loadRefs(id){
     sec('Lorebook entries',r.entries.length?r.entries.map(e=>`<div class="ref"><div class="comment">${esc(e.comment||'(untitled)')}</div><div class="keys">${e.constant?'<span class="mtag">constant</span> ':''}${e.keys.map(esc).join(', ')||'<span class="hint">no keys</span>'}</div><div class="meta">${esc(e.book)} · ${esc((e.content||'').slice(0,140))}${e.content&&e.content.length>140?'…':''}</div></div>`).join(''):null,'none')+
     sec('Story threads',r.arcs.length?r.arcs.map(a=>`<div class="ref"><div class="comment">${esc(a.title)}</div><div class="meta">${esc(a.status)} · ${esc(a.room)}</div></div>`).join(''):null,'none');
 }
+// Guided-mode state for the Personality and Example dialogue sections.
+// The raw textareas stay the single source of truth — switching modes
+// compiles/parses between the form and the text, and save always reads
+// the textareas (after a final compile when a guided view is showing).
+let edGP=null,edGM=null,edPMode='guided',edMMode='rows',edRO=false;
+// Re-apply read-only to freshly built guided controls — a rebuilt view
+// makes new enabled nodes that the one-time disable pass never saw.
+const roApply=()=>{if(edRO)document.querySelectorAll('#g_personality input,#g_personality textarea,#g_personality button,#g_mesex input,#g_mesex textarea,#g_mesex button').forEach(el=>el.disabled=true)};
+function setPMode(mode,init){
+  if(!init&&mode===edPMode)return;
+  if(mode==='guided'){
+    if(!init)edGP=gpParse($('ed_personality').value);
+    buildPersonalityUI($('g_personality'),edGP);
+    $('g_personality').style.display='';$('ed_personality').style.display='none';
+  }else{
+    if(!init)$('ed_personality').value=gpCompile(edGP);
+    $('g_personality').style.display='none';$('ed_personality').style.display='';
+  }
+  edPMode=mode;
+  $('p_guided').className=mode==='guided'?'act':'sec';
+  $('p_raw').className=mode==='raw'?'act':'sec';
+  roApply();
+}
+function setMMode(mode,init){
+  if(!init&&mode===edMMode)return;
+  if(mode==='rows'){
+    if(!init)edGM=gmParse($('ed_mesex').value);
+    buildRowsUI($('g_mesex'),edGM,$('ed_name').value.trim()||'{{char}}');
+    $('g_mesex').style.display='';$('ed_mesex').style.display='none';
+  }else{
+    if(!init)$('ed_mesex').value=gmCompile(edGM);
+    $('g_mesex').style.display='none';$('ed_mesex').style.display='';
+  }
+  edMMode=mode;
+  $('m_rows').className=mode==='rows'?'act':'sec';
+  $('m_raw').className=mode==='raw'?'act':'sec';
+  roApply();
+}
+// (Re)build both guided views from the textareas — called after any
+// code writes field values (edit, clear, advanced-handoff from wizard).
+function initGuided(){
+  edGP=gpParse($('ed_personality').value);
+  edGM=gmParse($('ed_mesex').value);
+  setPMode(gpStructured($('ed_personality').value)?'guided':'raw',true);
+  setMMode(gmStructured($('ed_mesex').value)?'rows':'raw',true);
+}
 function edit(c){
   loadRefs(c.id);
   const mine=c.owner===me;
-  document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
+  edRO=!mine;
+  $('wizard').style.display='none';
   $('edtitle').textContent=(mine?'Edit ':'')+c.name+(mine?'':` (${c.owner})`);
   $('ed_av').src=c.avatar?'/api/avatar?id='+c.id+'&t='+Date.now():'';
-  if(!mine){$('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_tags').value=JSON.parse(c.tags||'[]').join(', ');mpOpenEditor('inline');return;}$('edtitle').textContent='Edit '+c.name;$('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_tags').value=JSON.parse(c.tags||'[]').join(', ');$('ed_creator').value=c.creator||'';$('ed_profile').value=c.api_profiles_id_fk||'';mpOpenEditor('inline')}
+  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_tags').value=JSON.parse(c.tags||'[]').join(', ');
+  if(mine){$('ed_creator').value=c.creator||'';$('ed_profile').value=c.api_profiles_id_fk||'';}
+  initGuided();
+  document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
+  // Mode toggles stay live on read-only views — switching views is safe.
+  if(!mine)['p_guided','p_raw','m_rows','m_raw'].forEach(i=>$(i).disabled=false);
+  mpOpenEditor('inline')}
 let cropImg=null,cropX=0,cropY=0,cropSize=0,cropScale=1;
 function pickAvatar(inp){
   const f=inp.files[0];inp.value='';if(!f)return;
@@ -81,26 +134,33 @@ function cropResize(pct){
   cropY=Math.max(0,Math.min($('cropimg').height-cropSize,cropY));
   const box=$('cropbox');box.style.width=box.style.height=cropSize+'px';box.style.left=cropX+'px';box.style.top=cropY+'px';
 }
+let avTarget='ed'; // which picker instance the crop result lands on
+function wzPickAv(){avTarget='wz';$('avpick').click()}
 function cropConfirm(){
   const sx=cropX/cropScale,sy=cropY/cropScale,ss=cropSize/cropScale;
   const cv=document.createElement('canvas');cv.width=cv.height=512;
   cv.getContext('2d').drawImage(cropImg,sx,sy,ss,ss,0,0,512,512);
   const url=cv.toDataURL('image/png'),b64=url.split(',')[1],id=$('ed_id').value;
   $('cropmodal').style.display='none';
+  if(avTarget==='wz'){wz.pendingAv=b64;$('wz_av').src=url;$('wz_av').style.visibility='visible';avTarget='ed';return}
   if(id)api('cards/avatar',{id:Number(id),png_b64:b64}).then(r=>{
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_tags','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending=''}
+function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_tags','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
-function newCard(){clearEd();document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
+function newCard(){edRO=false;clearEd();$('wizard').style.display='none';document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
 
 async function saveCard(){
   const id=$('ed_id').value;
+  if(edPMode==='guided')$('ed_personality').value=gpCompile(edGP);
+  if(edMMode==='rows')$('ed_mesex').value=gmCompile(edGM);
   const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,tags:$('ed_tags').value,creator:me,profileId:Number($('ed_profile').value)||null};
   if(!b.name)return alert('needs a name');
-  if(id)await api('cards/update',{id:Number(id),...b});
-  else await api('cards',b);
+  const r=id?await api('cards/update',{id:Number(id),...b}):await api('cards',b);
+  // A cropped-but-never-saved card keeps its avatar as pending b64 —
+  // upload it once the create returns an id.
+  if(!id&&r.id&&$('ed_av').dataset.pending)await api('cards/avatar',{id:r.id,png_b64:$('ed_av').dataset.pending});
   if(!id)clearEd();
   mpFlashSaved();load();
 }
@@ -119,6 +179,97 @@ async function importCard(input){
   if(r.error)return alert(r.error);
   alert('imported '+r.name);load();
 }
+/* Creation wizard — a guided step-through for new cards. "New character"
+   opens this; the editor (with its raw/advanced toggle) stays the editing
+   path and the escape hatch via wzAdvanced(). */
+const WZ_STEPS=['Basics','Character','Personality','Voice','Review'];
+let wz=null;
+function openWizard(){
+  clearEd();
+  wz={step:0,name:'',tags:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
+  $('editor').style.display='none';$('refs').style.display='none';
+  $('wizard').style.display='block';
+  wzRender();mpScrollTo($('wizard'));
+}
+function wzCancel(){$('wizard').style.display='none';wz=null;avTarget='ed'}
+function wzStep(d){
+  if(d>0&&wz.step===0&&!wz.name.trim())return alert('needs a name');
+  if(d>0&&wz.step===WZ_STEPS.length-1)return wzFinish();
+  wz.step+=d;wzRender();
+}
+function wzRender(){
+  $('wzsteps').innerHTML=WZ_STEPS.map((t,i)=>`<span class="${i===wz.step?'on':i<wz.step?'done':''}">${i+1} ${t}</span>`).join('');
+  $('wzback').style.visibility=wz.step?'visible':'hidden';
+  $('wznextbtn').textContent=wz.step===WZ_STEPS.length-1?'Create character':'Next';
+  const b=$('wzbody');
+  if(wz.step===0){
+    b.innerHTML=`
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+        <img id="wz_av" src="" style="width:120px;height:120px;object-fit:cover;border-radius:10px;background:var(--surface2);visibility:hidden">
+        <div><div class="cap" style="margin-top:0">Picture <small>— optional</small></div>
+        <button onclick="wzPickAv()" style="padding:6px 12px">Choose image</button></div>
+      </div>
+      <label class="cap">Name</label><input id="wz_name" value="${esc(wz.name)}">
+      <label class="cap">Tags <small>— comma separated</small></label><input id="wz_tags" value="${esc(wz.tags)}">
+      <label class="cap">API profile <small>— uses default unless changed</small></label>
+      <select id="wz_profile" style="width:100%;padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px">${$('ed_profile').innerHTML}</select>
+      <div class="hint" style="margin-top:10px">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
+    if(wz.pendingAv){$('wz_av').src='data:image/png;base64,'+wz.pendingAv;$('wz_av').style.visibility='visible';}
+    $('wz_profile').value=wz.profileId;
+    $('wz_name').oninput=e=>wz.name=e.target.value;
+    $('wz_tags').oninput=e=>wz.tags=e.target.value;
+    $('wz_profile').onchange=e=>wz.profileId=e.target.value;
+    $('wz_name').focus();
+  }else if(wz.step===1){
+    b.innerHTML=`
+      <label class="cap">Description — who they are, how they look, their place in the world</label>
+      <textarea id="wz_desc">${esc(wz.desc)}</textarea>
+      <label class="cap">Scenario <small>— optional; the situation the chat starts in</small></label>
+      <textarea id="wz_scen">${esc(wz.scenario)}</textarea>`;
+    $('wz_desc').oninput=e=>wz.desc=e.target.value;
+    $('wz_scen').oninput=e=>wz.scenario=e.target.value;
+  }else if(wz.step===2){
+    b.innerHTML='<div id="wz_gp"></div>';
+    buildPersonalityUI($('wz_gp'),wz.gp);
+  }else if(wz.step===3){
+    b.innerHTML=`
+      <label class="cap">First message — what they say when the chat opens</label>
+      <textarea id="wz_first">${esc(wz.first)}</textarea>
+      <label class="cap" style="margin-top:10px;display:block">Example dialogue — short exchanges that show their voice</label>
+      <div id="wz_gm"></div>
+      <div class="hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>`;
+    $('wz_first').oninput=e=>wz.first=e.target.value;
+    buildRowsUI($('wz_gm'),wz.gm,wz.name.trim()||'{{char}}');
+  }else{
+    const pers=gpCompile(wz.gp),mes=gmCompile(wz.gm);
+    b.innerHTML=`
+      <h4 style="margin-top:0">${esc(wz.name.trim()||'(unnamed)')}</h4>
+      <div class="hint">${wz.desc.trim()?esc(wz.desc.trim().slice(0,160))+(wz.desc.trim().length>160?'…':''):'no description'}</div>
+      <label class="cap">Personality — compiled from the sliders and boxes</label>
+      <pre class="wzprev">${esc(pers)||'— empty —'}</pre>
+      <label class="cap">Example dialogue</label>
+      <pre class="wzprev">${esc(mes)||'— empty —'}</pre>`;
+  }
+}
+// Escape hatch — carry everything entered so far into the raw editor.
+function wzAdvanced(){
+  const w=wz;wzCancel();
+  newCard();
+  $('ed_name').value=w.name;$('ed_tags').value=w.tags;$('ed_profile').value=w.profileId;
+  $('ed_desc').value=w.desc;$('ed_scenario').value=w.scenario;$('ed_first').value=w.first;
+  $('ed_personality').value=gpCompile(w.gp);$('ed_mesex').value=gmCompile(w.gm);
+  if(w.pendingAv){$('ed_av').src='data:image/png;base64,'+w.pendingAv;$('ed_av').dataset.pending=w.pendingAv;$('ed_av').style.visibility='visible';}
+  initGuided();
+}
+async function wzFinish(){
+  const b={name:wz.name.trim(),description:wz.desc,personality:gpCompile(wz.gp),scenario:wz.scenario,first_message:wz.first,mes_example:gmCompile(wz.gm),tags:wz.tags,creator:me,profileId:Number(wz.profileId)||null};
+  if(!b.name)return alert('needs a name');
+  const r=await api('cards',b);
+  if(r.error)return alert(r.error);
+  if(wz.pendingAv)await api('cards/avatar',{id:r.id,png_b64:wz.pendingAv});
+  $('wizard').style.display='none';wz=null;
+  mpFlashSaved('Character created');load();
+}
 setupAcc(document.getElementById('editor'), 'mp_card_acc', ['Basics', 'Description']);
-Promise.all([load(),loadProfs()]).then(newCard);
+Promise.all([load(),loadProfs()]).then(openWizard);
 

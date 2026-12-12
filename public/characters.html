@@ -23,6 +23,31 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 #ed_scenario{min-height:70px}
 #ed_first,#ed_mesex{min-height:120px}
 #ed_sysp,#ed_phi{min-height:60px}
+/* guided mode — sliders, question inputs, dialogue rows */
+.gmode{display:flex;gap:6px;margin:0 0 10px}
+.gmode button{margin:0}
+.gslider{margin:2px 0 10px}
+.gshead{display:flex;justify-content:space-between;font-size:.82em;color:var(--dim)}
+.gshead .gdesc{color:var(--text);font-style:italic}
+.grow-line{display:flex;gap:6px;align-items:center;margin:4px 0}
+.grow-line .sp{width:120px;flex:none}
+.grow-line .tx{flex:1}
+.grow-line button,.grow-bar button,.gbreak button{flex:none;margin:0}
+.grow-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.gbreak{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:.85em;margin:6px 0}
+/* wizard */
+#wizard{display:none;border:1px solid var(--edge);border-radius:6px;padding:14px;background:var(--panel);margin-bottom:14px}
+.wizsteps{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px;font-size:.85em;color:var(--faint)}
+.wizsteps .on{color:var(--text);font-weight:700}
+.wizsteps .done{color:var(--dim)}
+#wizard input{width:100%}
+#wizard textarea{width:100%;min-height:90px;font-family:inherit}
+#wz_desc{min-height:120px}
+#wz_first{min-height:100px}
+.wzprev{white-space:pre-wrap;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.85em;max-height:240px;overflow:auto;margin:0}
+.wiznav{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.wiznav>span{display:flex;gap:8px}
+.wiznav button{margin:0}
 #refs h4{margin:14px 0 4px}
 .ref{padding:8px 0;border-top:1px solid var(--line)}
 @media (max-width:700px){ /* --mob */
@@ -78,18 +103,41 @@ textarea{min-height:90px;font-family:inherit;width:100%}
     <h4>Description</h4>
     <textarea id="ed_desc"></textarea>
     <h4>Personality</h4>
-    <textarea id="ed_personality"></textarea>
+    <div class="gmode">
+      <button type="button" id="p_guided" class="act" onclick="setPMode('guided')">Guided</button>
+      <button type="button" id="p_raw" class="sec" onclick="setPMode('raw')">Raw text</button>
+    </div>
+    <div id="g_personality"></div>
+    <textarea id="ed_personality" style="display:none"></textarea>
     <h4>Scenario</h4>
     <textarea id="ed_scenario"></textarea>
     <h4>First message (greeting)</h4>
     <textarea id="ed_first"></textarea>
     <h4>Example dialogue</h4>
-    <textarea id="ed_mesex"></textarea>
+    <div class="gmode">
+      <button type="button" id="m_rows" class="act" onclick="setMMode('rows')">Rows</button>
+      <button type="button" id="m_raw" class="sec" onclick="setMMode('raw')">Raw text</button>
+    </div>
+    <div id="g_mesex"></div>
+    <div class="hint" id="mesex_hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>
+    <textarea id="ed_mesex" style="display:none"></textarea>
     <h4>Overrides <small>— optional</small></h4>
     <label class="cap">System prompt</label>
     <textarea id="ed_sysp"></textarea>
     <label class="cap">Post-history instructions</label>
     <textarea id="ed_phi"></textarea>
+  </div>
+  <div id="wizard">
+    <div class="edhead"><h3 id="wztitle">New character</h3><span class="edbtns"><button class="sec" onclick="wzCancel()">Cancel</button></span></div>
+    <div class="wizsteps" id="wzsteps"></div>
+    <div id="wzbody"></div>
+    <div class="wiznav">
+      <button class="sec" id="wzback" onclick="wzStep(-1)">Back</button>
+      <span>
+        <button class="sec" onclick="wzAdvanced()">Advanced editor</button>
+        <button class="act" id="wznextbtn" onclick="wzStep(1)">Next</button>
+      </span>
+    </div>
   </div>
   <div id="refs" class="panel" style="display:none">
     <h3>References <span class="hint" style="display:inline">— read-only, everywhere this character is mentioned</span></h3>
@@ -98,6 +146,7 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 </main>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/cardguided.js"></script>
 <script src="js/characters.js"></script>
 </body>
 </html>
