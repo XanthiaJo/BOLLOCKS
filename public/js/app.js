@@ -53,6 +53,8 @@ function addMsg(m, stick) {
     li.dataset.txt = m.text;
     li.className = 'mes' + (m.kind === 'ai' ? ' ai' : m.kind === 'sys' ? ' sys' : '');
     li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="mav" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+        (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
         (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '');
     li.querySelector('.n').textContent = m.name;
@@ -66,10 +68,68 @@ function addMsg(m, stick) {
         w.title = d.toLocaleString();
         li.querySelector('.who').append(w);
     }
-    li.querySelector('.t').innerHTML = md(m.text);
+    fillMsg(li, m);
     el.append(li);
     if (stick || (stick === undefined && nearBottom)) el.scrollTop = 1e9;
     else bumpNew();
+}
+// Fill an existing <li> from a message row — shared by addMsg and the
+// 'update' SSE event (edits + swipes re-render in place). Also closes an
+// open inline editor and refreshes the swipe counter/arrows.
+function fillMsg(li, m) {
+    li.dataset.raw = m.text;
+    li.dataset.txt = m.text; // TTS reads this
+    const t = li.querySelector('.t');
+    t.innerHTML = md(m.text);
+    t.style.display = '';
+    li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
+    const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
+    const idx = Math.min(m.swipe_idx || 0, n - 1);
+    const swi = li.querySelector('.swi');
+    if (swi) swi.textContent = `${idx + 1}/${n}`;
+    const btns = li.querySelectorAll('.sw button');
+    if (btns.length) { btns[0].disabled = idx === 0; btns[1].disabled = false; }
+}
+function updMsg(m) {
+    const li = document.querySelector(`li[data-mid="${m.id}"]`);
+    if (li) fillMsg(li, m);
+}
+function editMsg(id) {
+    const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
+    const t = li.querySelector('.t'); if (!t || li.querySelector('.edta')) return;
+    const ta = document.createElement('textarea');
+    ta.className = 'edta';
+    ta.value = li.dataset.raw || '';
+    ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
+    const bar = document.createElement('div');
+    bar.className = 'edbar';
+    bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
+    t.style.display = 'none';
+    t.after(ta, bar);
+    ta.focus();
+}
+function cancelEdit(id) {
+    const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
+    li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
+    li.querySelector('.t').style.display = '';
+}
+async function saveMsg(id) {
+    const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
+    const r = await api('messages/update', { id, text: ta.value });
+    if (r.error) return alert(r.error);
+    updMsg(r); // SSE 'update' refreshes the other clients
+}
+async function swipeMsg(id, dir) {
+    const li = document.querySelector(`li[data-mid="${id}"]`);
+    const btns = li?.querySelectorAll('.sw button');
+    btns?.forEach(b => b.disabled = true);
+    try {
+        const r = await api('messages/swipe', { id, dir });
+        if (r.error) { alert(r.error); btns?.forEach(b => b.disabled = false); return; }
+        updMsg(r); // regenerations also show "<name> is typing…" via SSE
+    } catch {
+        btns?.forEach(b => b.disabled = false);
+    }
 }
 
 async function loadRoom() {
@@ -120,6 +180,7 @@ async function loadRoom() {
             renderToks();
         }
         if (d.type === 'typing') noteTyping(d);
+        if (d.type === 'update' && d.message.rooms_id_fk === room) updMsg(d.message);
         if (d.type === 'delete') document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');

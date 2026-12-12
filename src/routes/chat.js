@@ -140,6 +140,62 @@ export default {
         push(m.rooms_id_fk, { type: 'delete', id });
         send(res, 200, { ok: true });
     },
+    'POST /api/messages/update': async (req, res, u) => {
+        const b = await readBody(req);
+        const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
+        if (!m) return send(res, 404, { error: 'no message' });
+        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        if (!m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
+        const text = String(b.text ?? '').trim();
+        if (!text) return send(res, 400, { error: 'empty message' });
+        // Keep the active swipe's stored text in sync — editing must not fork it.
+        const swipes = m.swipes ? JSON.parse(m.swipes) : null;
+        if (swipes?.length) swipes[Math.min(m.swipe_idx || 0, swipes.length - 1)] = text;
+        db.prepare('UPDATE messages SET text=?, swipes=? WHERE messages_id_pk=?')
+            .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
+        const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
+        push(m.rooms_id_fk, { type: 'update', message: msg });
+        send(res, 200, msg);
+    },
+    // ST-style swipes: flip between alternative replies on an AI message.
+    // Stepping past the end generates a fresh variant against history as it
+    // stood just before this message — the reply being replaced (and
+    // everything after it) stays out of the prompt.
+    'POST /api/messages/swipe': async (req, res, u) => {
+        const b = await readBody(req);
+        const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
+        if (!m) return send(res, 404, { error: 'no message' });
+        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
+            JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
+            WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(m.rooms_id_fk, m.cards_id_fk);
+        if (!card) return send(res, 400, { error: 'only AI member messages can be swiped' });
+        const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
+        const ni = Math.min(m.swipe_idx || 0, swipes.length - 1) + (Number(b.dir) < 0 ? -1 : 1);
+        if (ni < 0) return send(res, 400, { error: 'already at the first swipe' });
+        const apply = text => {
+            if (text !== undefined) swipes.push(text);
+            db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
+                .run(JSON.stringify(swipes), ni, swipes[ni], m.messages_id_pk);
+            const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
+            push(m.rooms_id_fk, { type: 'update', message: msg });
+            send(res, 200, msg);
+        };
+        if (ni < swipes.length) return apply();
+        if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
+        genBusy.add(m.rooms_id_fk);
+        push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+        try {
+            const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk);
+            if (!text?.trim()) return send(res, 502, { error: 'empty AI response' });
+            apply(text);
+        } catch (err) {
+            send(res, 500, { error: String(err?.message || err) });
+        } finally {
+            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1 });
+            genBusy.delete(m.rooms_id_fk);
+        }
+    },
     'POST /api/generate': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;

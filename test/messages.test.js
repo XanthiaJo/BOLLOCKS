@@ -2,7 +2,7 @@
 // live fan-out that keeps every client in sync.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, tmp, pub, asUser } from './helpers.js';
+import { boot, tmp, pub, asUser, mockLLM } from './helpers.js';
 
 let s;
 before(async () => { s = await boot(tmp('data')); await s.login('admin'); });
@@ -73,5 +73,78 @@ describe('messages and SSE', () => {
             assert.equal((await s.post('say', { room, text: '/ruling it was unlocked' })).status, 403);
         });
         await s.post('rooms/delete', { id: room });
+    });
+});
+
+describe('message edit and swipes', () => {
+    let room, card, llm, variant = 0;
+    before(async () => {
+        llm = await mockLLM(() => `Variant ${++variant}`);
+        await s.post('profiles', { name: 'Mock', apiUrl: `${llm.url}/v1`, model: 'mock-7b' });
+        room = (await s.post('rooms', { name: 'Swipe Room' })).json.id;
+        card = (await s.post('cards', { name: 'Kira', description: 'Kira.' })).json.id;
+        await s.post('members', { room, cardId: card });
+    });
+    after(async () => {
+        await s.post('rooms/delete', { id: room });
+        await s.post('cards/delete', { id: card });
+        await llm.close();
+    });
+
+    test('update rewrites a message; sys lines and non-members are refused', async () => {
+        const msg = await s.post('say', { room, text: 'before edit' });
+        const r = await s.post('messages/update', { id: msg.json.id, text: 'after edit' });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'after edit');
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        assert.equal(msgs.find(m => m.id === msg.json.id).text, 'after edit');
+        assert.equal((await s.post('messages/update', { id: msg.json.id, text: ' ' })).status, 400);
+        const sys = await s.post('say', { room, text: '/roll 1d6' });
+        assert.equal((await s.post('messages/update', { id: sys.json.id, text: 'rigged' })).status, 400);
+        await asUser(s, 'alice')(async () => {
+            assert.equal((await s.post('messages/update', { id: msg.json.id, text: 'hax' })).status, 403);
+        });
+    });
+
+    test('swipe regenerates an AI reply and flips between stored variants', async () => {
+        await s.post('say', { room, text: 'hi Kira' });
+        const gen = await s.post('generate', { room, card });
+        const mid = gen.json.id;
+        assert.equal(gen.json.kind, 'ai');
+        const original = gen.json.text;
+
+        // Only AI member messages can be swiped.
+        const mine = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'say');
+        assert.equal((await s.post('messages/swipe', { id: mine.id, dir: 1 })).status, 400);
+
+        // Past the end → a fresh generation whose prompt excludes the
+        // message being replaced (and anything after it).
+        llm.requests.length = 0;
+        const s2 = await s.post('messages/swipe', { id: mid, dir: 1 });
+        assert.equal(s2.status, 200);
+        assert.equal(s2.json.swipe_idx, 1);
+        assert.equal(JSON.parse(s2.json.swipes).length, 2);
+        assert.notEqual(s2.json.text, original);
+        const req = llm.requests.at(-1);
+        assert.ok(!req.body.includes(original));
+        assert.equal(JSON.parse(req.body).messages.at(-1).content, 'Kira:');
+
+        // Back to the first variant — a lookup, not a generation.
+        llm.requests.length = 0;
+        const back = await s.post('messages/swipe', { id: mid, dir: -1 });
+        assert.equal(back.json.swipe_idx, 0);
+        assert.equal(back.json.text, original);
+        assert.equal(llm.requests.length, 0);
+        assert.equal((await s.post('messages/swipe', { id: mid, dir: -1 })).status, 400);
+    });
+
+    test('editing a swiped message updates the active variant', async () => {
+        const gen = await s.post('generate', { room, card });
+        await s.post('messages/swipe', { id: gen.json.id, dir: 1 });
+        const r = await s.post('messages/update', { id: gen.json.id, text: 'hand-tuned reply' });
+        assert.equal(r.json.swipe_idx, 1);
+        assert.equal(JSON.parse(r.json.swipes)[1], 'hand-tuned reply');
+        const stored = (await s.get(`room?id=${room}`)).json.messages.find(m => m.id === gen.json.id);
+        assert.equal(stored.text, 'hand-tuned reply');
     });
 });

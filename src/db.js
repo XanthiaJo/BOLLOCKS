@@ -59,7 +59,9 @@ CREATE TABLE IF NOT EXISTS messages (
     cards_id_fk INTEGER REFERENCES cards(cards_id_pk),
     text TEXT NOT NULL,
     send_date TEXT DEFAULT (datetime('now')),
-    supersedes_messages_id_fk INTEGER
+    supersedes_messages_id_fk INTEGER,
+    swipes TEXT,
+    swipe_idx INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -269,6 +271,12 @@ export function migrateSchema() {
         db.exec('ALTER TABLE mem_profiles ADD COLUMN mem_sweep_every INTEGER DEFAULT 5');
     if (!colsOf('mem_profiles').includes('sweep_api_profiles_id_fk'))
         db.exec('ALTER TABLE mem_profiles ADD COLUMN sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+    // ST-style swipes: alternative texts for a message (JSON array; `text`
+    // is always the active one) plus the index the user is viewing.
+    if (!colsOf('messages').includes('swipes'))
+        db.exec('ALTER TABLE messages ADD COLUMN swipes TEXT');
+    if (!colsOf('messages').includes('swipe_idx'))
+        db.exec('ALTER TABLE messages ADD COLUMN swipe_idx INTEGER DEFAULT 0');
     if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
         db.exec('PRAGMA user_version=8');
 }
