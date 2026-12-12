@@ -150,3 +150,7 @@ UPGRADE_FROM=origin/beta npm test     # pin upgrade sources
 server + session-keeping client), `mockLLM()`, `pngCardBuffer()`, `rawPath()`
 (unnormalized paths for traversal tests), `until()` (poll for async fan-out),
 `pub(s)` (unauthenticated client), `asUser(s, handle)` (run as another user).
+It also sets a throwaway `BOLLOCKS_DATA` for the test parent process itself —
+suites that import `src/` modules directly (e.g. `update.test.js`) would
+otherwise open and migrate the repo's real `data/app.db` at import time.
+An explicit `BOLLOCKS_DATA` in the environment still wins.

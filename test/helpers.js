@@ -16,6 +16,14 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const tmp = name => fs.mkdtempSync(path.join(os.tmpdir(), `bollocks-${name}-`));
 
+// Some suites transitively import src/db.js in the test process itself
+// (update.test.js → routes/update.js → lib/util.js). Without this, that
+// import opens and migrates the repo's real data/app.db — a write against
+// the dev DB, and a locking failure on network mounts. Point the parent
+// process at a throwaway dir; spawned servers always get their own
+// BOLLOCKS_DATA via boot()'s env, and an explicit override still wins.
+process.env.BOLLOCKS_DATA ??= tmp('lib-import');
+
 const freePort = () => new Promise((resolve, reject) => {
     const srv = net.createServer().listen(0, '127.0.0.1', () => {
         const { port } = srv.address();
