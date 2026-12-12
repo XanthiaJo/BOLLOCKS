@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS cards (
     first_message TEXT DEFAULT '',
     personality TEXT DEFAULT '', scenario TEXT DEFAULT '', mes_example TEXT DEFAULT '',
     system_prompt TEXT DEFAULT '', post_history_instructions TEXT DEFAULT '',
-    alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', creator TEXT DEFAULT '',
+    alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
     api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
@@ -283,6 +283,8 @@ export function migrateSchema() {
         db.exec('ALTER TABLE prompt_logs ADD COLUMN warn TEXT');
     if (!colsOf('api_profiles').includes('extra_body'))
         db.exec("ALTER TABLE api_profiles ADD COLUMN extra_body TEXT DEFAULT ''");
+    if (!colsOf('cards').includes('nicknames'))
+        db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
     if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
         db.exec('PRAGMA user_version=8');
 }

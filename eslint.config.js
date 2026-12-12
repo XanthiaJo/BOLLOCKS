@@ -46,6 +46,7 @@ export default [
         draftFields: "readonly",
         fillFields: "readonly",
         trigList: "readonly",
+        clearDirty: "readonly",
         renderMprofPicker: "readonly",
         // Defined in tts.js.
         ttsAuto: "readonly",
@@ -54,6 +55,8 @@ export default [
         gpParse: "readonly",
         gpCompile: "readonly",
         gpStructured: "readonly",
+        TRAIT_AXES: "readonly",
+        traitDesc: "readonly",
         buildPersonalityUI: "readonly",
         gmParse: "readonly",
         gmCompile: "readonly",

@@ -39,7 +39,7 @@ function arcForm(a){
   return `<div class="card editing">
     <div class="edhead" data-save="saveArc" data-cancel="cancelArc"><h3>Edit thread #${a.id}</h3></div>
     <input id="ea_title_${a.id}" value="${esc(a.title)}" placeholder="Thread title" style="width:100%">
-    <textarea id="ea_summary_${a.id}" placeholder="Current beat" style="min-height:50px;width:100%;margin-top:4px">${esc(a.summary||'')}</textarea>
+    <textarea id="ea_summary_${a.id}" placeholder="Current beat" style="min-height:80px;width:100%;margin-top:4px">${esc(a.summary||'')}</textarea>
   </div>`;
 }
 function arcToggle(id){extId=extId===id?0:id;renderList()}
