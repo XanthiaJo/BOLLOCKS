@@ -42,7 +42,7 @@
         <div class="row"><span class="lbl" title="Max tokens for the summarizer response." title="Max tokens for the summarizer response.">Response length (tokens)</span><span class="hint">Fallback reply length — only used when the generation budget above is unset. Usually safe to leave alone. Default: 2000.</span><input type="number" id="set_resplen" min="256" max="8192" style="width:80px;display:inline-block"></div>
       </div>
 
-      <h4>Active Threads</h4>
+      <h4>Active threads</h4>
       <span class="hint">Story arcs tracked per chat — managed on the Stories page, or opened/closed automatically by extraction. 0 = extraction ignores threads.</span>
       <div>
         <div class="row"><span class="lbl" title="How many open story threads are tracked at once. Oldest-touched threads drop first." title="How many open story threads are tracked at once. Oldest-touched threads drop first.">Max tracked arcs</span><input type="number" id="set_max_arcs" min="0" max="100" value="10" style="width:80px"></div>
@@ -122,7 +122,7 @@
       <div class="pgt">To be implemented</div>
       <span class="hint">Planned features — these controls are placeholders and don't save yet.</span>
 
-      <h4>Session Memory</h4>
+      <h4>Session memory</h4>
       <div class="ph">
         <div class="row"><span class="lbl" title="How many AI replies pass before a memory extraction runs." title="How many AI replies pass before a memory extraction runs.">Extract after every N AI messages</span><input value="10" disabled style="width:80px"></div>
         <div class="row"><span class="lbl" title="Cap on session-scoped (temporary) memories; oldest drop off." title="Cap on session-scoped (temporary) memories; oldest drop off.">Max session memories</span><input value="30" disabled style="width:80px"></div>

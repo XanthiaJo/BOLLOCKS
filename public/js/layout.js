@@ -35,7 +35,7 @@
         '<span class="usermenu">' +
         '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
         '<div class="userdrop" id="mpuserdrop">' +
-        '<a href="/profile.html">Profile Settings</a><hr>' +
+        '<a href="/profile.html">Profile settings</a><hr>' +
         `<a href="/api/logout" onclick="localStorage.removeItem('mp_token')">Logout</a>` +
         '</div></span>';
 

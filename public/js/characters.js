@@ -25,7 +25,7 @@ async function load(){
   $('list').innerHTML=allCards.map((c,i)=>rprofRow({
       img:`<img src="/api/avatar?id=${c.id}" onerror="this.style.visibility='hidden'">`,
       name:esc(c.name),meta:`#${c.id} · ${esc(c.owner||'?')}${profName(c)}`,onclick:`editIdx(${i})`,
-      btns:`${c.owner===me?`<button class="${c.is_persona?'act':'sec'}" onclick="api('persona',{cardId:${c.is_persona?'null':c.id}}).then(load)">★${c.is_persona?' persona':''}</button>`:''}` +
+      btns:`${c.owner===me?`<button class="${c.is_persona?'act':'sec'}" onclick="api('persona',{cardId:${c.is_persona?'null':c.id}}).then(load)">★${c.is_persona?' Persona':''}</button>`:''}` +
         `${c.owner===me?`<button class="del" onclick="del(${c.id})">Delete</button>`:''}`,
     })).join('');
 }

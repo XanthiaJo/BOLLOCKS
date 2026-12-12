@@ -31,7 +31,7 @@ function renderList(){
     `<span class="hint" style="display:block;margin-bottom:8px">${curTab==='smart'
       ?'Threads the memory-writer opened on its own — it keeps them in the prompt and closes them when the storyline resolves.'
       :'Open storylines the AI keeps in the prompt until resolved — open them here, or let extraction track them on the Smart tab.'}</span>`+
-    (arcs.length?open.map(card).join('')+(closed.length?`<h4 style="margin:12px 0 4px;color:var(--dim);font-size:.85em;text-transform:uppercase;letter-spacing:.04em">closed (${closed.length})</h4>`+closed.map(card).join(''):'')
+    (arcs.length?open.map(card).join('')+(closed.length?`<h4 style="margin:12px 0 4px;color:var(--dim);font-size:.85em">Closed (${closed.length})</h4>`+closed.map(card).join(''):'')
       :`<small>No ${curTab==='smart'?'smart':'manual'} threads yet${curTab==='smart'?' — extraction opens them as storylines emerge':' — open one to track an unfolding storyline'}.</small>`);
   initEdHeads($('list'));if(draft&&editId)fillFields(draft);
 }
