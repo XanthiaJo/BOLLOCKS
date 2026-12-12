@@ -52,10 +52,10 @@ export async function generateReply(roomId, card, beforeId) {
         new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
     // Keyword-triggered world entries: constant entries always in; keyed
     // entries fire when a key appears in recent chat or the card's fields.
-    let cardTags = [];
-    try { cardTags = JSON.parse(card.tags || '[]'); } catch { /* malformed tag list */ }
+    let cardNicks = [];
+    try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
-        + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardTags.join(' ')).toLowerCase();
+        + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -334,7 +334,7 @@ export async function generateReply(roomId, card, beforeId) {
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.
     {
-        const own = [card.name, ...cardTags].filter(Boolean)
+        const own = [card.name, ...cardNicks].filter(Boolean)
             .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
         text = text.replace(new RegExp(`^\\**\\[?(?:${own})\\]?\\**\\s*:\\s*`, 'i'), '').trimStart();
     }
@@ -343,11 +343,11 @@ export async function generateReply(roomId, card, beforeId) {
     // teach the habit), and a retagged line lands in the transcript under
     // the wrong speaker. Only a line-opening "Name:" counts; mid-line
     // mentions ("as Buddy says…") stay.
-    const memberNames = db.prepare(`SELECT c.name, c.tags FROM room_members rm
+    const memberNames = db.prepare(`SELECT c.name, c.nicknames FROM room_members rm
         JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=? AND c.cards_id_pk!=?`)
         .all(roomId, card.id).flatMap(r => {
             let nicks = [];
-            try { nicks = JSON.parse(r.tags || '[]'); } catch { /* malformed tag list */ }
+            try { nicks = JSON.parse(r.nicknames || '[]'); } catch { /* malformed nickname list */ }
             return [r.name, ...nicks];
         }).filter(Boolean);
     if (memberNames.length) {

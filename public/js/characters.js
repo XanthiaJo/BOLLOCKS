@@ -105,7 +105,7 @@ function edit(c){
   $('wizard').style.display='none';
   $('edtitle').textContent=(mine?'Edit ':'')+c.name+(mine?'':` (${c.owner})`);
   $('ed_av').src=c.avatar?'/api/avatar?id='+c.id+'&t='+Date.now():'';
-  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_tags').value=JSON.parse(c.tags||'[]').join(', ');
+  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_nicks').value=JSON.parse(c.nicknames||'[]').join(', ');
   if(mine){$('ed_creator').value=c.creator||'';$('ed_profile').value=c.api_profiles_id_fk||'';}
   initGuided();
   document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
@@ -147,7 +147,7 @@ function cropConfirm(){
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_tags','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';initGuided()}
+function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
 function newCard(){edRO=false;clearEd();$('wizard').style.display='none';document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
 
@@ -155,7 +155,7 @@ async function saveCard(){
   const id=$('ed_id').value;
   if(edPMode==='guided')$('ed_personality').value=gpCompile(edGP);
   if(edMMode==='rows')$('ed_mesex').value=gmCompile(edGM);
-  const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,tags:$('ed_tags').value,creator:me,profileId:Number($('ed_profile').value)||null};
+  const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,nicknames:$('ed_nicks').value,creator:me,profileId:Number($('ed_profile').value)||null};
   if(!b.name)return alert('needs a name');
   const r=id?await api('cards/update',{id:Number(id),...b}):await api('cards',b);
   // A cropped-but-never-saved card keeps its avatar as pending b64 —
@@ -186,7 +186,7 @@ const WZ_STEPS=['Basics','Character','Personality','Voice','Review'];
 let wz=null;
 function openWizard(){
   clearEd();
-  wz={step:0,name:'',tags:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
+  wz={step:0,name:'',nicks:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
   $('editor').style.display='none';$('refs').style.display='none';
   $('wizard').style.display='block';
   wzRender();mpScrollTo($('wizard'));
@@ -220,14 +220,14 @@ function wzRender(){
         <button onclick="wzPickAv()" style="padding:6px 12px">Choose image</button></div>
       </div>
       <label class="cap">Name</label><input id="wz_name" value="${esc(wz.name)}">
-      <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label><input id="wz_tags" value="${esc(wz.tags)}">
+      <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label><input id="wz_nicks" value="${esc(wz.nicks)}">
       <label class="cap">API profile <small>— uses default unless changed</small></label>
       <select id="wz_profile" style="width:100%;padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px">${$('ed_profile').innerHTML}</select>
       <div class="hint" style="margin-top:10px">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
     if(wz.pendingAv){$('wz_av').src='data:image/png;base64,'+wz.pendingAv;$('wz_av').style.visibility='visible';}
     $('wz_profile').value=wz.profileId;
     $('wz_name').oninput=e=>wz.name=e.target.value;
-    $('wz_tags').oninput=e=>wz.tags=e.target.value;
+    $('wz_nicks').oninput=e=>wz.nicks=e.target.value;
     $('wz_profile').onchange=e=>wz.profileId=e.target.value;
     $('wz_name').focus();
   }else if(wz.step===1){
@@ -290,14 +290,14 @@ function wzRev(m){wz.rev=m;wzRender()}
 function wzAdvanced(){
   const w=wz;wzCancel();
   newCard();
-  $('ed_name').value=w.name;$('ed_tags').value=w.tags;$('ed_profile').value=w.profileId;
+  $('ed_name').value=w.name;$('ed_nicks').value=w.nicks;$('ed_profile').value=w.profileId;
   $('ed_desc').value=w.desc;$('ed_scenario').value=w.scenario;$('ed_first').value=w.first;
   $('ed_personality').value=gpCompile(w.gp);$('ed_mesex').value=gmCompile(w.gm);
   if(w.pendingAv){$('ed_av').src='data:image/png;base64,'+w.pendingAv;$('ed_av').dataset.pending=w.pendingAv;$('ed_av').style.visibility='visible';}
   initGuided();
 }
 async function wzFinish(){
-  const b={name:wz.name.trim(),description:wz.desc,personality:gpCompile(wz.gp),scenario:wz.scenario,first_message:wz.first,mes_example:gmCompile(wz.gm),tags:wz.tags,creator:me,profileId:Number(wz.profileId)||null};
+  const b={name:wz.name.trim(),description:wz.desc,personality:gpCompile(wz.gp),scenario:wz.scenario,first_message:wz.first,mes_example:gmCompile(wz.gm),nicknames:wz.nicks,creator:me,profileId:Number(wz.profileId)||null};
   if(!b.name)return alert('needs a name');
   const r=await api('cards',b);
   if(r.error)return alert(r.error);

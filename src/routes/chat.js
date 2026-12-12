@@ -89,7 +89,7 @@ export default {
             else if (roomRow.ai_trigger === 'named')
                 picks = ais.filter(c => {
                     let nicks = [];
-                    try { nicks = JSON.parse(c.tags || '[]'); } catch { /* malformed tag list */ }
+                    try { nicks = JSON.parse(c.nicknames || '[]'); } catch { /* malformed nickname list */ }
                     return [c.name, ...nicks].filter(Boolean)
                         .some(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(b.text || ''));
                 });
