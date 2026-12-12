@@ -20,7 +20,7 @@
     // without one (profile) keep it under the nav brand as a fallback.
     const hasSidebar = !!(document.getElementById('sidebar') || document.getElementById('rsidebar'));
     const nav = document.createElement('nav');
-    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt="">B.O.L.L.O.C.K.S</span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
+    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
             `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
