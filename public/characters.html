@@ -53,6 +53,8 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 /* wizard */
 #wizard{display:none;border:1px solid var(--edge);border-radius:6px;padding:14px;background:var(--panel);margin-bottom:14px}
 .wizsteps{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px;font-size:.85em;color:var(--faint)}
+.wizsteps span{cursor:pointer}
+.wizsteps span:hover{color:var(--dim)}
 .wizsteps .on{color:var(--text);font-weight:700}
 .wizsteps .done{color:var(--dim)}
 #wizard input{width:100%}
@@ -60,6 +62,9 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 #wz_desc{min-height:120px}
 #wz_first{min-height:100px}
 .wzprev{white-space:pre-wrap;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.85em;max-height:240px;overflow:auto;margin:0}
+.wzaxes{margin:0 0 4px;font-size:.85em}
+.wzax{display:flex;justify-content:space-between;gap:10px;padding:1px 0;color:var(--dim)}
+.wzax>span:last-child{font-style:italic;color:var(--text)}
 .wiznav{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
 .wiznav>span{display:flex;gap:8px}
 .wiznav button{margin:0}

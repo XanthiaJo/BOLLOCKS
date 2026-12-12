@@ -198,7 +198,17 @@ function wzStep(d){
   wz.step+=d;wzRender();
 }
 function wzRender(){
-  $('wzsteps').innerHTML=WZ_STEPS.map((t,i)=>`<span class="${i===wz.step?'on':i<wz.step?'done':''}">${i+1} ${t}</span>`).join('');
+  $('wzsteps').innerHTML='';
+  WZ_STEPS.forEach((t,i)=>{
+    const s=document.createElement('span');
+    s.className=i===wz.step?'on':i<wz.step?'done':'';
+    s.textContent=`${i+1} ${t}`;
+    s.onclick=()=>{
+      if(i>wz.step&&wz.step===0&&!wz.name.trim())return alert('needs a name');
+      wz.step=i;wzRender();
+    };
+    $('wzsteps').append(s);
+  });
   $('wzback').style.visibility=wz.step?'visible':'hidden';
   $('wznextbtn').textContent=wz.step===WZ_STEPS.length-1?'Create character':'Next';
   const b=$('wzbody');
@@ -242,9 +252,16 @@ function wzRender(){
     buildRowsUI($('wz_gm'),wz.gm);
   }else{
     const pers=gpCompile(wz.gp),mes=gmCompile(wz.gm);
+    const cap=s=>s[0].toUpperCase()+s.slice(1);
+    const axes=wz.gp.axes.map((v,i)=>{
+      const ax=TRAIT_AXES[i];
+      return `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,v)||'—'}</span></div>`;
+    }).join('');
     b.innerHTML=`
       <h4 style="margin-top:0">${esc(wz.name.trim()||'(unnamed)')}</h4>
       <div class="hint">${wz.desc.trim()?esc(wz.desc.trim().slice(0,160))+(wz.desc.trim().length>160?'…':''):'no description'}</div>
+      <label class="cap">Traits — your slider positions</label>
+      <div class="wzaxes">${axes}</div>
       <label class="cap">Personality — compiled from the sliders and boxes</label>
       <pre class="wzprev">${esc(pers)||'— empty —'}</pre>
       <label class="cap">Example dialogue</label>
