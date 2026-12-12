@@ -59,6 +59,14 @@ export default {
             .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1).lastInsertRowid;
         send(res, 200, { id });
     },
+    'POST /api/profiles/duplicate': async (req, res, u) => {
+        const b = await readBody(req);
+        const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
+        if (!p) return send(res, 404, { error: 'not found' });
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response) VALUES (?,?,?,?,?,0,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response).lastInsertRowid;
+        send(res, 200, { id });
+    },
     'POST /api/profiles/update': async (req, res, u) => {
         const b = await readBody(req);
         const sets = ['name=?', 'api_url=?', 'model=?'];

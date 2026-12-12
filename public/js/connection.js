@@ -34,7 +34,7 @@ async function load(){
       name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}`,
       meta:`${esc(p.api_url)} · ${esc(p.model)} · ${p.has_key?'key set':'no key'}`,
       onclick:`edit(${p.id})`,
-      btns:`${p.active?'':`<button class="act" onclick="activate(${p.id})">Make active</button>`}<button class="del" onclick="del(${p.id})">Delete</button>`,
+      btns:`${p.active?'':`<button class="act" onclick="activate(${p.id})">Make active</button>`}<button class="sec" onclick="dup(${p.id})">Duplicate</button><button class="del" onclick="del(${p.id})">Delete</button>`,
     })).join('')||'<small>No profiles yet.</small>';
   }
 }
@@ -138,4 +138,5 @@ async function saveProf(){
 }
 async function activate(id){await api(curTab==='inj'?'promptprofiles/activate':'profiles/activate',{id});load()}
 async function del(id){if(confirm('Delete this profile?')){await api(curTab==='inj'?'promptprofiles/delete':'profiles/delete',{id});load()}}
+async function dup(id){await api('profiles/duplicate',{id});load()}
 load().then(newProf);
