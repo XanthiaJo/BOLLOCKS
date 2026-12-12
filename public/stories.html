@@ -2,6 +2,13 @@
 <html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Stories</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
@@ -21,13 +28,14 @@
   <div class="panel" id="newarcbox" style="display:none">
     <div class="edhead" data-save="saveNewArc" data-cancel="cancelNewArc"><h3>New thread</h3></div>
     <input id="newarctitle" placeholder="Thread title — e.g. The missing map" style="width:100%">
-    <textarea id="newarcsummary" placeholder="What is underway — the current beat (optional)" style="min-height:50px;width:100%;margin-top:4px"></textarea>
+    <textarea id="newarcsummary" placeholder="What is underway — the current beat (optional)" style="min-height:80px;width:100%;margin-top:4px"></textarea>
     <span class="hint">Open threads stay in the prompt until resolved — the AI keeps advancing them. Extraction can also open and close them on its own (Smart tab).</span>
   </div>
   <div class="panel" id="list"></div>
 </main>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
 
 <script src="js/stories.js"></script>
 </body>

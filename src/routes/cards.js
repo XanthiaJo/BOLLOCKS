@@ -38,11 +38,12 @@ export default {
     'POST /api/cards': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
+        const list = v => JSON.stringify(typeof v === 'string' ? v.split(',').map(t => t.trim()).filter(Boolean) : (v || []));
         const id = db.prepare(`INSERT INTO cards (owner_users_id_fk,name,description,personality,scenario,first_message,
-            mes_example,system_prompt,post_history_instructions,tags,creator,api_profiles_id_fk) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
             .run(u.users_id_pk, b.name, b.description || '', b.personality || '', b.scenario || '', b.first_message || '',
                 b.mes_example || '', b.system_prompt || '', b.post_history_instructions || '',
-                JSON.stringify(typeof b.tags === 'string' ? b.tags.split(',').map(t => t.trim()).filter(Boolean) : (b.tags || [])),
+                list(b.tags), list(b.nicknames),
                 b.creator || '', b.profileId || null).lastInsertRowid;
         send(res, 200, { id });
     },
@@ -154,15 +155,21 @@ export default {
     },
     'POST /api/cards/update': async (req, res, u) => {
         const b = await readBody(req);
+        // profileId tri-state: undefined = keep current pin, null = unpin,
+        // number = pin. (COALESCE can't express this — NULL is a real value.)
+        const id = b.id || b.world_books_id_pk;
+        const pin = b.profileId !== undefined ? b.profileId
+            : db.prepare('SELECT api_profiles_id_fk AS p FROM cards WHERE cards_id_pk=?').get(id)?.p ?? null;
         db.prepare(`UPDATE cards SET name=COALESCE(?,name), description=COALESCE(?,description),
             personality=COALESCE(?,personality), scenario=COALESCE(?,scenario),
             first_message=COALESCE(?,first_message), mes_example=COALESCE(?,mes_example),
             system_prompt=COALESCE(?,system_prompt), post_history_instructions=COALESCE(?,post_history_instructions),
-            tags=COALESCE(?,tags), creator=COALESCE(?,creator), api_profiles_id_fk=? WHERE cards_id_pk=? AND owner_users_id_fk=?`)
+            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=? WHERE cards_id_pk=? AND owner_users_id_fk=?`)
             .run(b.name ?? null, b.description ?? null, b.personality ?? null, b.scenario ?? null, b.first_message ?? null, b.mes_example ?? null,
                 b.system_prompt ?? null, b.post_history_instructions ?? null,
                 b.tags !== undefined ? JSON.stringify(typeof b.tags === 'string' ? b.tags.split(',').map(t => t.trim()).filter(Boolean) : b.tags) : null,
-                b.creator ?? null, b.profileId ?? null, b.id || b.world_books_id_pk, u.users_id_pk);
+                b.nicknames !== undefined ? JSON.stringify(typeof b.nicknames === 'string' ? b.nicknames.split(',').map(t => t.trim()).filter(Boolean) : b.nicknames) : null,
+                b.creator ?? null, pin, id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/cards/delete': async (req, res, u) => {

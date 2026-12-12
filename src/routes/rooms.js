@@ -54,6 +54,27 @@ export default {
             JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
         send(res, 200, { rooms });
     },
+    // Per-room unread counts behind the home-screen app badge and the sidebar
+    // dots. Read state is per-device (the client posts its last-seen message
+    // id per room in `seen`); messages authored by the caller's own cards
+    // never count as unread.
+    'POST /api/rooms/unread': async (req, res, u) => {
+        const b = await readBody(req);
+        const seen = b.seen && typeof b.seen === 'object' && !Array.isArray(b.seen) ? b.seen : {};
+        const myRooms = db.prepare(`SELECT DISTINCT rm.rooms_id_fk AS id FROM room_members rm
+            JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=?`).all(u.users_id_pk).map(r => r.id);
+        const myCards = db.prepare('SELECT cards_id_pk AS id FROM cards WHERE owner_users_id_fk=?').all(u.users_id_pk).map(c => c.id);
+        const notMine = myCards.length ? ` AND (m.cards_id_fk IS NULL OR m.cards_id_fk NOT IN (${myCards.map(() => '?').join(',')}))` : '';
+        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ?${notMine}`);
+        const rooms = {};
+        let total = 0;
+        for (const id of myRooms) {
+            const n = count.get(id, Number(seen[id]) || 0, ...myCards).n;
+            if (n) rooms[id] = n;
+            total += n;
+        }
+        send(res, 200, { rooms, total });
+    },
     'POST /api/rooms': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });

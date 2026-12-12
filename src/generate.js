@@ -1,6 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
+import { refreshStaleState } from './memwriter.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
@@ -11,7 +12,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card) {
+export async function generateReply(roomId, card, beforeId) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -20,9 +21,11 @@ export async function generateReply(roomId, card) {
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
+    // `beforeId` bounds history for swipe regeneration: the reply being
+    // replaced (and everything after it) must not appear in the prompt.
     const history = db.prepare(
-        MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk  DESC LIMIT 30'
-    ).all(roomId).reverse();
+        MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
+    ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 
     // {{char}}/{{user}} macro substitution — ST cards are full of them.
@@ -49,8 +52,10 @@ export async function generateReply(roomId, card) {
         new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
     // Keyword-triggered world entries: constant entries always in; keyed
     // entries fire when a key appears in recent chat or the card's fields.
+    let cardNicks = [];
+    try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
-        + ' ' + (card.name || '') + ' ' + (card.description || '')).toLowerCase();
+        + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -129,12 +134,20 @@ export async function generateReply(roomId, card) {
     // held objects, ongoing conditions. Always injected when present (it is
     // by definition relevant), never trigger-gated, own token budget. The
     // as-of stamp tells the model how old the sample is — sampled state,
-    // not a truth claim.
+    // not a truth claim. Gap recovery: if the room slept and woke, the
+    // snapshot predates the new epoch — refresh it before reading it.
+    await refreshStaleState(roomId);
     const sceneRows = cap(db.prepare(`SELECT m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE} ORDER BY m.memories_id_pk`).all(roomId),
         mem?.mem_state_budget ?? 400);
+    const newestAt = sceneRows.map(r => r.created).sort().at(-1) || '';
+    const stAt = Date.parse(newestAt.replace(' ', 'T') + 'Z');
+    let sceneAge = 'just now';
+    if (Number.isFinite(stAt))
+        for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
+            if (Date.now() - stAt >= ms) { const n = Math.round((Date.now() - stAt) / ms); sceneAge = `~${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
     const sceneText = sceneRows.length
-        ? `Scene (as of ${sceneRows.map(r => r.created).sort().at(-1).slice(0, 16)}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
+        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
         : null;
 
     // Dormancy bookkeeping: a memory counts as fired only when it actually
@@ -201,7 +214,7 @@ export async function generateReply(roomId, card) {
             for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
                 if (d >= ms) { const n = Math.round(d / ms); ago = `${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
         }
-        timeText = `Current time: ${fmt}.` + (ago ? ` Last message: ${ago}.` : '');
+        timeText = `It is now ${fmt} — answer time-of-day questions from this, not from older chat lines.` + (ago ? ` Last message: ${ago}.` : '');
         blocks.time = timeText;
     }
     let order;
@@ -209,7 +222,15 @@ export async function generateReply(roomId, card) {
     if (!Array.isArray(order)) order = [];
     const known = new Set(PROMPT_BLOCKS.map(b => b.key));
     order = order.filter(k => known.has(k));
-    for (const b of PROMPT_BLOCKS) if (!order.includes(b.key)) order.push(b.key);
+    // Blocks missing from a stored order (e.g. saved before a block existed)
+    // slot into their canonical position — never appended at the end, where
+    // they'd land past 'history' and get injected after the chat transcript.
+    const canonIdx = k => PROMPT_BLOCKS.findIndex(x => x.key === k);
+    for (const b of PROMPT_BLOCKS) {
+        if (order.includes(b.key)) continue;
+        const at = order.findIndex(k => canonIdx(k) > canonIdx(b.key));
+        if (at < 0) order.push(b.key); else order.splice(at, 0, b.key);
+    }
     // 'history' is a position marker, not a text block: everything above it
     // joins the system prompt; everything below is appended as a second
     // system message after the chat history, right before the reply nudge.
@@ -313,8 +334,27 @@ export async function generateReply(roomId, card) {
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.
     {
-        const esc = card.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        text = text.replace(new RegExp(`^\\**\\[?${esc}\\]?\\**\\s*:\\s*`, 'i'), '').trimStart();
+        const own = [card.name, ...cardNicks].filter(Boolean)
+            .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+        text = text.replace(new RegExp(`^\\**\\[?(?:${own})\\]?\\**\\s*:\\s*`, 'i'), '').trimStart();
+    }
+    // Drop whole "OtherName:" lines — models sometimes write a line for
+    // another character despite the instructions (their own past turns
+    // teach the habit), and a retagged line lands in the transcript under
+    // the wrong speaker. Only a line-opening "Name:" counts; mid-line
+    // mentions ("as Buddy says…") stay.
+    const memberNames = db.prepare(`SELECT c.name, c.nicknames FROM room_members rm
+        JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=? AND c.cards_id_pk!=?`)
+        .all(roomId, card.id).flatMap(r => {
+            let nicks = [];
+            try { nicks = JSON.parse(r.nicknames || '[]'); } catch { /* malformed nickname list */ }
+            return [r.name, ...nicks];
+        }).filter(Boolean);
+    if (memberNames.length) {
+        const escAll = memberNames.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+        const otherTag = new RegExp(`^\\s*\\**\\[?(?:${escAll})\\]?\\**\\s*:`, 'i');
+        const kept = text.split('\n').filter(l => !otherTag.test(l));
+        if (kept.join('\n').trim()) text = kept.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
     }
     if (refreshN > 1) db.prepare('UPDATE rooms SET mem_refresh_count=? WHERE rooms_id_pk=?').run(refreshKey + 1, roomId);
     return text;

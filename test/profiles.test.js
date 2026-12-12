@@ -29,6 +29,16 @@ describe('api and memory profiles', () => {
 
         assert.equal((await s.post('profiles/update', { id: p2, name: 'Second2', apiUrl: 'http://x/v1', model: 'y' })).status, 200);
         assert.equal((await s.post('profiles/delete', { id: p2 })).status, 200);
+
+        const dup = await s.post('profiles/duplicate', { id: p1 });
+        assert.equal(dup.status, 200);
+        const copy = (await s.get('profiles')).json.profiles.find(p => p.id === dup.json.id);
+        assert.equal(copy.name, 'Mock (copy)');
+        assert.equal(copy.model, 'mock-7b');
+        assert.equal(copy.active, 0);      // clones never steal the active flag
+        assert.equal(copy.has_key, 1);     // key copied server-side
+        assert.equal((await s.post('profiles/duplicate', { id: p1 + 9999 })).status, 404);
+        assert.equal((await s.post('profiles/delete', { id: dup.json.id })).status, 200);
     });
 
     test('/api/models proxies the connection; failures surface as 502', async () => {

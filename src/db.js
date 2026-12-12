@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS cards (
     first_message TEXT DEFAULT '',
     personality TEXT DEFAULT '', scenario TEXT DEFAULT '', mes_example TEXT DEFAULT '',
     system_prompt TEXT DEFAULT '', post_history_instructions TEXT DEFAULT '',
-    alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', creator TEXT DEFAULT '',
+    alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
     api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
@@ -59,7 +59,9 @@ CREATE TABLE IF NOT EXISTS messages (
     cards_id_fk INTEGER REFERENCES cards(cards_id_pk),
     text TEXT NOT NULL,
     send_date TEXT DEFAULT (datetime('now')),
-    supersedes_messages_id_fk INTEGER
+    supersedes_messages_id_fk INTEGER,
+    swipes TEXT,
+    swipe_idx INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -143,7 +145,8 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     strip_prefix INTEGER DEFAULT 1,
     headers TEXT DEFAULT '{}',
     context_size INTEGER DEFAULT 0,
-    max_response INTEGER DEFAULT 2048
+    max_response INTEGER DEFAULT 2048,
+    extra_body TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,6 +202,7 @@ CREATE TABLE IF NOT EXISTS prompt_logs (
     response TEXT DEFAULT '',
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
+    warn TEXT,
     created TEXT DEFAULT (datetime('now'))
 );
 `);
@@ -269,6 +273,18 @@ export function migrateSchema() {
         db.exec('ALTER TABLE mem_profiles ADD COLUMN mem_sweep_every INTEGER DEFAULT 5');
     if (!colsOf('mem_profiles').includes('sweep_api_profiles_id_fk'))
         db.exec('ALTER TABLE mem_profiles ADD COLUMN sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+    // ST-style swipes: alternative texts for a message (JSON array; `text`
+    // is always the active one) plus the index the user is viewing.
+    if (!colsOf('messages').includes('swipes'))
+        db.exec('ALTER TABLE messages ADD COLUMN swipes TEXT');
+    if (!colsOf('messages').includes('swipe_idx'))
+        db.exec('ALTER TABLE messages ADD COLUMN swipe_idx INTEGER DEFAULT 0');
+    if (!colsOf('prompt_logs').includes('warn'))
+        db.exec('ALTER TABLE prompt_logs ADD COLUMN warn TEXT');
+    if (!colsOf('api_profiles').includes('extra_body'))
+        db.exec("ALTER TABLE api_profiles ADD COLUMN extra_body TEXT DEFAULT ''");
+    if (!colsOf('cards').includes('nicknames'))
+        db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
     if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
         db.exec('PRAGMA user_version=8');
 }

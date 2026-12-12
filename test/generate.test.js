@@ -56,6 +56,26 @@ describe('generation (mock LLM)', () => {
         assert.equal(logs[0].request.messages.at(-1).content, 'Kira:');
     });
 
+    test('replies drop lines the model wrote for other room members', async () => {
+        const ext = await mockLLM('The pork is fine.\nBuddy: *watches the fan.*\nAs Buddy says, hush.\nBud: *waves.*\n\nBuddy: *stretches.*');
+        try {
+            const profId = (await s.post('profiles', { name: 'Strip', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const buddy = (await s.post('cards', { name: 'Buddy', nicknames: 'Bud' })).json.id;
+            const rack = (await s.post('cards', { name: 'Rack', profileId: profId })).json.id;
+            const r2 = (await s.post('rooms', { name: 'Strip room' })).json.id;
+            await s.post('members', { room: r2, cardId: buddy });
+            await s.post('members', { room: r2, cardId: rack });
+            const g = await s.post('generate', { room: r2, card: rack });
+            assert.equal(g.status, 200);
+            // "Buddy:" line-starts are the model speaking for him — dropped;
+            // the mid-line mention stays.
+            assert.equal(g.json.text, 'The pork is fine.\nAs Buddy says, hush.');
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: rack });
+            await s.post('cards/delete', { id: buddy });
+        } finally { await ext.close(); }
+    });
+
     test('memory triggers phrase-match whole comma-separated keywords', async () => {
         const mem = (await s.post('memories', { room, content: 'SECRET PHRASE FACT', type: 'fact', triggers: 'dr pepper' })).json.id;
         const sysOf = async () => {
@@ -114,13 +134,13 @@ describe('generation (mock LLM)', () => {
         await s.post('generate', { room, card });
         const msgs = JSON.parse(llm.requests.at(-1).body).messages;
         assert.equal(msgs.at(-2).role, 'system'); // below 'history', before the nudge
-        assert.match(msgs.at(-2).content, /Current time: \w+,? \d+ \w+ \d{4}, \d{2}:\d{2}\./);
+        assert.match(msgs.at(-2).content, /It is now \w+,? \d+ \w+ \d{4}, \d{2}:\d{2}/);
         assert.match(msgs.at(-2).content, /Last message: just now\./);
         await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null, includeTime: 0 });
         llm.requests.length = 0;
         await s.post('generate', { room, card });
         const msgs2 = JSON.parse(llm.requests.at(-1).body).messages;
-        assert.doesNotMatch(msgs2.at(-2).content, /Current time:/);
+        assert.doesNotMatch(msgs2.at(-2).content, /It is now \w+.*\d{2}:\d{2}/);
     });
 
     test("prompt_order injects sections below 'history' after the chat", async () => {
@@ -136,6 +156,23 @@ describe('generation (mock LLM)', () => {
         assert.equal(msgs.at(-2).role, 'system');          // appended after history…
         assert.match(msgs.at(-2).content, /You are Kira and ONLY Kira/);
         assert.equal(msgs.at(-1).content, 'Kira:');        // …and before the nudge
+        await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null });
+    });
+
+    test('prompt_order missing keys slot into canonical position', async () => {
+        const mps = (await s.get('promptprofiles')).json;
+        const prof = mps.profiles[0];
+        // Stored order without 'description' (e.g. saved before the block
+        // existed) must not dump it after 'history' — it goes back where
+        // PROMPT_BLOCKS places it, inside the system prompt.
+        const order = mps.promptBlocks.map(b => b.key).filter(k => k !== 'description');
+        await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order });
+        llm.requests.length = 0;
+        await s.post('generate', { room, card });
+        const msgs = JSON.parse(llm.requests.at(-1).body).messages;
+        assert.match(msgs[0].content, /Description:\nKira is Kira/);
+        const postSys = msgs.filter((m, i) => i > 0 && m.role === 'system');
+        for (const m of postSys) assert.doesNotMatch(m.content, /Kira is Kira/);
         await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null });
     });
 
@@ -174,6 +211,11 @@ describe('generation (mock LLM)', () => {
         assert.equal(await count(), n); // no reply
         await s.post('say', { room, text: 'hey Kira, ping' });
         await until(async () => (await count()) === n + 1 ? true : null, 'named-trigger reply');
+        // Nicknames count as mentions too.
+        await s.post('cards/update', { id: card, nicknames: 'Kiki' });
+        await s.post('say', { room, text: 'hey Kiki, ping' });
+        await until(async () => (await count()) === n + 2 ? true : null, 'nickname-trigger reply');
+        await s.post('cards/update', { id: card, nicknames: '' });
         await s.post('room/trigger', { room, mode: 'manual' });
     });
 
@@ -386,12 +428,76 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('empty/truncated extraction retries once and the pass warns in prompt_logs', async () => {
+        let n = 0;
+        const ext = await mockLLM(() => ++n === 1
+            ? { content: '', finish_reason: 'length' }
+            : '- [fact] retried fact lands.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Retry', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Retry', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Retry room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            const mems = await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length ? m : null;
+            }, 'retried memory');
+            assert.equal(mems[0].content, 'retried fact lands.');
+            assert.equal(ext.requests.length, 2);
+            // The retry appends a brief-answer nudge to the failed request.
+            const retryMsgs = JSON.parse(ext.requests[1].body).messages;
+            assert.match(retryMsgs.at(-1).content, /briefly/);
+            const logs = (await s.get(`promptlog?room=${mroom}`)).json.logs;
+            assert.equal(logs.length, 2);
+            assert.equal(logs[1].warn, 'empty'); // first attempt
+            assert.equal(logs[0].warn, null);    // recovered retry
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('persistent empty output still no-ops, but every attempt logs a warn row', async () => {
+        const ext = await mockLLM(() => ({ content: '' }));
+        try {
+            const profId = (await s.post('profiles', { name: 'Empty', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Empty', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Empty room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            const logs = await until(async () => {
+                const l = (await s.get(`promptlog?room=${mroom}`)).json.logs;
+                return l?.length >= 2 ? l : null;
+            }, 'two warned log rows');
+            assert.equal(logs[0].warn, 'empty');
+            assert.equal(logs[1].warn, 'empty');
+            assert.ok(!(await s.get(`memories?card=0&room=${mroom}`)).json.memories?.length);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('api_profiles.extra_body merges into every LLM request body', async () => {
+        const ext = await mockLLM('- [fact] xbody fact.');
+        try {
+            const profId = (await s.post('profiles', { name: 'XBody', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('profiles/update', { id: profId, name: 'XBody', apiUrl: `${ext.url}/v1`, model: 'mock-7b', extraBody: '{"reasoning":{"exclude":true}}' });
+            const mp = (await s.post('memprofiles', { name: 'XB', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'XBody room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            const req = JSON.parse(ext.requests.at(-1).body);
+            assert.equal(req.reasoning.exclude, true);
+            assert.equal(req.model, 'mock-7b'); // caller fields still win
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('scene-state rows inject as a Scene block, never canon', async () => {
         const st = (await s.post('memories', { room, content: 'Wren is in the kitchen', type: 'state' })).json.id;
         llm.requests.length = 0;
         await s.post('generate', { room, card });
         const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
-        assert.match(sys, /Scene \(as of [^)]*\):\n- Wren is in the kitchen/);
+        assert.match(sys, /Scene \(as of [^)]*, (just now|~\d+ \w+ ago)\):\n- Wren is in the kitchen/);
         assert.ok(!sys.includes('Canon:\n- Wren is in the kitchen'));
         await s.post('memories/delete', { id: st });
     });
@@ -403,7 +509,7 @@ describe('generation (mock LLM)', () => {
         let stateCalls = 0;
         const ext = await mockLLM(body => body.includes('keyed set')
             ? (++stateCalls === 1
-                ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning"}'
+                ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning","time":"10:09 AM"}'
                 : '{"Wren":"by the door","blue tin":"on the counter"}')
             : '- [fact] Wren keeps biscuits in the blue tin.');
         try {
@@ -422,6 +528,9 @@ describe('generation (mock LLM)', () => {
             const byKey = Object.fromEntries(first.map(m => [m.state_key, m]));
             assert.equal(byKey['Wren'].content, 'Wren — in the kitchen');
             assert.equal(byKey['blue tin'].content, 'blue tin — on the counter');
+            // Clock-time subjects are dropped mechanically — a snapshot of
+            // "now" is stale by the next tick; the prompt ban is advisory.
+            assert.ok(!byKey['time']);
             await s.post('say', { room: mroom, text: 'scene two' });
             // Second run: Wren's new value supersedes via a fresh row (the
             // old one stays as history), the unchanged tin keeps its row,

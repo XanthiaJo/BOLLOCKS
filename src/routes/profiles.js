@@ -48,7 +48,7 @@ export default {
         } catch (e) { send(res, 502, { error: String(e.message || e) }); }
     },
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
         send(res, 200, { profiles });
     },
     'POST /api/profiles': async (req, res, u) => {
@@ -59,6 +59,14 @@ export default {
             .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1).lastInsertRowid;
         send(res, 200, { id });
     },
+    'POST /api/profiles/duplicate': async (req, res, u) => {
+        const b = await readBody(req);
+        const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
+        if (!p) return send(res, 404, { error: 'not found' });
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body) VALUES (?,?,?,?,?,0,?,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body).lastInsertRowid;
+        send(res, 200, { id });
+    },
     'POST /api/profiles/update': async (req, res, u) => {
         const b = await readBody(req);
         const sets = ['name=?', 'api_url=?', 'model=?'];
@@ -67,6 +75,7 @@ export default {
         if (b.contextSize !== undefined) { sets.push('context_size=?'); args.push(Number(b.contextSize) || 0); }
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
+        if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
         if (b.key) { sets.push('key=?'); args.push(b.key); }
         args.push(b.id || b.world_books_id_pk, u.users_id_pk);
         db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);

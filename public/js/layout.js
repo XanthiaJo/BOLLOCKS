@@ -20,7 +20,7 @@
     // without one (profile) keep it under the nav brand as a fallback.
     const hasSidebar = !!(document.getElementById('sidebar') || document.getElementById('rsidebar'));
     const nav = document.createElement('nav');
-    nav.innerHTML = '<span class="brand">🍒 B.O.L.L.O.C.K.S' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
+    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
             `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
@@ -35,7 +35,7 @@
         '<span class="usermenu">' +
         '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
         '<div class="userdrop" id="mpuserdrop">' +
-        '<a href="/profile.html">Profile Settings</a><hr>' +
+        '<a href="/profile.html">Profile settings</a><hr>' +
         `<a href="/api/logout" onclick="localStorage.removeItem('mp_token')">Logout</a>` +
         '</div></span>';
 
@@ -187,7 +187,7 @@ function mpUpdOpen(anchor) {
     // Am I admin? Decides whether the pull/update action is offered.
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin && mpUpdLast) { mpAdmin = true; mpUpdRender(mpUpdLast); }
+            if (d?.admin) { mpAdmin = true; if (mpUpdLast) mpUpdRender(mpUpdLast); }
         }).catch(() => {});
 }
 
@@ -365,6 +365,25 @@ function initSidebar({ tabs = [], sections = [], buttons = [], footer = '' } = {
     mpVerBadge(); // innerHTML wipe removes the version badge — pin it back
 }
 
+/* Dirty-form guard — issue #168. initEdHeads marks each editor's container
+   [data-dirty] (the .edhead's parent is the form); any input/change inside
+   sets the flag, the injected Save/Cancel clears it, and removing the form
+   subtree clears it (tab switches, sidebar picks, re-rendered lists).
+   beforeunload covers nav links, drawer picks, tab close and refresh —
+   every page is a full document. Forms without an .edhead (the character
+   wizard) opt in by putting data-dirty on their root and calling
+   clearDirty() on their own cancel path. */
+let formDirty = false;
+const clearDirty = () => { formDirty = false; };
+document.addEventListener('input', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
+document.addEventListener('change', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
+new MutationObserver(muts => {
+    if (!formDirty) return;
+    for (const m of muts) for (const n of m.removedNodes)
+        if (n.nodeType === 1 && (n.matches?.('[data-dirty]') || n.querySelector?.('[data-dirty]'))) return clearDirty();
+}).observe(document.body, { childList: true, subtree: true });
+window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
+
 /* Editor form header — every editor's first child is
    <div class="edhead" data-save="fnName" data-cancel="fnName"><h3 id="…">…</h3></div>
    and this injects the shared [Cancel][Save] pair wired to those globals.
@@ -373,10 +392,11 @@ function initSidebar({ tabs = [], sections = [], buttons = [], footer = '' } = {
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
+        h.parentElement?.setAttribute('data-dirty', '1');
         const bar = document.createElement('span'); bar.className = 'edbtns';
         for (const [fn, label, cls] of [[h.dataset.cancel, 'Cancel', 'sec'], [h.dataset.save, 'Save', 'act']]) {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-            b.onclick = () => window[fn]?.(); bar.appendChild(b);
+            b.onclick = () => { window[fn]?.(); clearDirty(); }; bar.appendChild(b);
         }
         h.appendChild(bar);
     });
@@ -435,3 +455,8 @@ function fillFields(d) {
 /* trigList('a,b,c') -> 'a, b, c' — memory_triggers stores a bare
    comma-joined string; always render it through this. */
 function trigList(s) { return (s || '').split(',').join(', '); }
+
+/* PWA install — registering the (no-op) service worker is what makes the
+   site installable, which is what the home-screen app badge requires.
+   The worker intercepts nothing, so deploys are never shadowed by a cache. */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });

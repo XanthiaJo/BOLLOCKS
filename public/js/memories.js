@@ -79,7 +79,7 @@ function editForm(m){
     roomCards.map(c=>`<option value="${c.id}"${m.cards_id_fk===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
   return `<div class="card editing">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
-    <textarea id="em_content_${m.id}" style="min-height:60px;width:100%">${esc(m.content)}</textarea>
+    <textarea id="em_content_${m.id}" style="min-height:110px;width:100%">${esc(m.content)}</textarea>
     <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
       <select id="em_type_${m.id}" style="width:auto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
       ${curTab==='user'?`<select id="em_scope_${m.id}" style="width:auto">${scopeOpts}</select>`:''}
