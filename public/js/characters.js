@@ -267,7 +267,7 @@ function wzRender(){
       const axes=wz.gp.axes.map(ax=>
         `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,ax.v)||'—'}</span></div>`).join('');
       const list=(cap,items)=>items&&items.length?`<label class="cap">${cap}</label><div class="wzlist">${items.map(esc).join(', ')}</div>`:'';
-      const dlg=wz.gm.rows.filter(r=>!r.ex).map(r=>r.t==='brk'
+      const dlg=wz.gm.rows.map(r=>r.t==='brk'
         ?`<div class="wzbrk">· · · new example · · ·</div>`
         :`<div class="wzline"><b>${esc(r.speaker||'{{char}}')}:</b> ${esc(r.text)}</div>`).join('');
       b.innerHTML=tog+`

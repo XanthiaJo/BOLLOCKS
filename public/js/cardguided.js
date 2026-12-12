@@ -225,10 +225,9 @@ function buildPersonalityUI(container, st) {
    imported cards round-trip; lines that don't match a "Name:" pattern or
    a <START> are preserved in a trailing verbatim block. */
 
-// Shown when a card has no example dialogue yet: a starter pair that
-// demonstrates the format ({{user}} asks, {{char}} answers with action +
-// speech). Rows carry `ex` — they render muted and gmCompile skips them
-// until the user edits one, so the template never lands in a saved card.
+// Shown in the rows view while a card has no rows yet — a static
+// illustration of the format, never part of the row state, so it can
+// never compile into a card.
 const GM_SEED = [
     { t: 'line', speaker: '{{user}}', text: 'Hey — is this seat taken?' },
     { t: 'line', speaker: '{{char}}', text: '*glances up, marks the page* All yours.' },
@@ -244,13 +243,12 @@ function gmParse(text) {
         else tail.push(line);
     }
     st.tail = tail.join('\n').replace(/^\n+|\n+$/g, '');
-    if (!st.rows.length && !st.tail) st.rows = GM_SEED.map(r => ({ ...r, ex: true }));
     return st;
 }
 
 function gmCompile(st) {
     const body = st.rows
-        .map(r => r.ex ? '' : r.t === 'brk' ? '<START>'
+        .map(r => r.t === 'brk' ? '<START>'
             : r.text.trim() ? `${r.speaker.trim() || '{{char}}'}: ${r.text}` : '')
         .filter(Boolean).join('\n');
     return st.tail.trim() ? (body ? body + '\n' : '') + st.tail.trim() : body;
@@ -262,12 +260,18 @@ const gmStructured = text =>
 function buildRowsUI(container, st) {
     const draw = () => {
         container.innerHTML = '';
-        let excap = null;
-        const unex = (r, d) => { r.ex = false; d.classList.remove('gex'); if (excap && !st.rows.some(x => x.ex)) excap.remove(); };
-        if (st.rows.some(r => r.ex)) {
-            excap = document.createElement('div'); excap.className = 'cap gexcap';
-            excap.textContent = "Example — edit these to make them yours; untouched they aren't saved";
-            container.append(excap);
+        if (!st.rows.length) {
+            const eb = document.createElement('div'); eb.className = 'gexbox';
+            const c = document.createElement('div'); c.className = 'cap gexcap';
+            c.textContent = 'For example — your rows will look like this:';
+            eb.append(c);
+            for (const r of GM_SEED) {
+                const l = document.createElement('div'); l.className = 'wzline';
+                const b = document.createElement('b'); b.textContent = r.speaker + ':';
+                l.append(b, document.createTextNode(' ' + r.text));
+                eb.append(l);
+            }
+            container.append(eb);
         }
         for (const [i, r] of st.rows.entries()) {
             if (r.t === 'brk') {
@@ -278,13 +282,13 @@ function buildRowsUI(container, st) {
                 x.onclick = () => { st.rows.splice(i, 1); draw(); };
                 d.append(s, x); container.append(d); continue;
             }
-            const d = document.createElement('div'); d.className = 'grow-line' + (r.ex ? ' gex' : '');
+            const d = document.createElement('div'); d.className = 'grow-line';
             const sp = document.createElement('input'); sp.className = 'sp';
             sp.value = r.speaker; sp.placeholder = '{{char}}'; sp.title = 'Speaker — {{char}}, {{user}}, or a name';
-            sp.oninput = () => { r.speaker = sp.value; unex(r, d); };
+            sp.oninput = () => { r.speaker = sp.value; };
             const tx = document.createElement('input'); tx.className = 'tx';
             tx.value = r.text; tx.placeholder = 'what they say or do';
-            tx.oninput = () => { r.text = tx.value; unex(r, d); };
+            tx.oninput = () => { r.text = tx.value; };
             const x = document.createElement('button'); x.className = 'sec'; x.textContent = '×';
             x.title = 'Remove line';
             x.onclick = () => { st.rows.splice(i, 1); draw(); };
