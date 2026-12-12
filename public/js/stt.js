@@ -1,3 +1,4 @@
+/* global toolOn */
 // Dictation: composer mic → /api/stt (whisper sidecar) → transcript lands
 // in the input for a sanity check before sending — ASR will occasionally
 // hear a name wrong, so nothing posts directly. The button only appears
@@ -10,7 +11,8 @@ if (sttBtn) {
         .then(r => r.json())
         .then(d => {
             if (!d?.enabled) return sttBtn.remove();
-            sttBtn.style.display = '';
+            // toolOn (app.js) — the Options → Composer toggle can hide it.
+            if (typeof toolOn !== 'function' || toolOn('mic')) sttBtn.style.display = '';
             // Mic capture needs a secure context (HTTPS/localhost) — over
             // plain HTTP keep the button as a hint instead of vanishing.
             if (!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder)) {
