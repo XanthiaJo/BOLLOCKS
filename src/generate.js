@@ -209,7 +209,15 @@ export async function generateReply(roomId, card) {
     if (!Array.isArray(order)) order = [];
     const known = new Set(PROMPT_BLOCKS.map(b => b.key));
     order = order.filter(k => known.has(k));
-    for (const b of PROMPT_BLOCKS) if (!order.includes(b.key)) order.push(b.key);
+    // Blocks missing from a stored order (e.g. saved before a block existed)
+    // slot into their canonical position — never appended at the end, where
+    // they'd land past 'history' and get injected after the chat transcript.
+    const canonIdx = k => PROMPT_BLOCKS.findIndex(x => x.key === k);
+    for (const b of PROMPT_BLOCKS) {
+        if (order.includes(b.key)) continue;
+        const at = order.findIndex(k => canonIdx(k) > canonIdx(b.key));
+        if (at < 0) order.push(b.key); else order.splice(at, 0, b.key);
+    }
     // 'history' is a position marker, not a text block: everything above it
     // joins the system prompt; everything below is appended as a second
     // system message after the chat history, right before the reply nudge.

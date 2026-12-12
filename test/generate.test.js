@@ -139,6 +139,23 @@ describe('generation (mock LLM)', () => {
         await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null });
     });
 
+    test('prompt_order missing keys slot into canonical position', async () => {
+        const mps = (await s.get('promptprofiles')).json;
+        const prof = mps.profiles[0];
+        // Stored order without 'description' (e.g. saved before the block
+        // existed) must not dump it after 'history' — it goes back where
+        // PROMPT_BLOCKS places it, inside the system prompt.
+        const order = mps.promptBlocks.map(b => b.key).filter(k => k !== 'description');
+        await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order });
+        llm.requests.length = 0;
+        await s.post('generate', { room, card });
+        const msgs = JSON.parse(llm.requests.at(-1).body).messages;
+        assert.match(msgs[0].content, /Description:\nKira is Kira/);
+        const postSys = msgs.filter((m, i) => i > 0 && m.role === 'system');
+        for (const m of postSys) assert.doesNotMatch(m.content, /Kira is Kira/);
+        await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null });
+    });
+
     test('generate with no AI member 404s; no connection surfaces a 500', async () => {
         const humansOnly = (await s.post('rooms', { name: 'Humans only' })).json.id; // new rooms seat only the owner persona
         assert.equal((await s.post('generate', { room: humansOnly })).status, 404);
