@@ -24,10 +24,14 @@ const traitDesc = (ax, v) =>
         : v > 2 ? `${v === 3 ? 'somewhat' : 'very'} ${ax.r}`
             : '';
 
-const GP_LABEL = /^\s*(traits?|likes|dislikes|hobbies|speech quirks|quirks)\s*:\s*(.*)$/im;
+const GP_LABEL = /^\s*(traits?|likes|dislikes|hobbies|speech quirks|quirks|favou?rite colou?r)\s*:\s*(.*)$/im;
+
+// List questions are chip lists in the UI but plain comma lists in the
+// text — "Likes: tea, rain" round-trips to two chips.
+const GP_LISTS = ['likes', 'dislikes', 'hobbies', 'quirks'];
 
 function gpParse(text) {
-    const st = { axes: TRAIT_AXES.map(() => 2), extraTraits: [], likes: '', dislikes: '', hobbies: '', quirks: '', notes: '' };
+    const st = { axes: TRAIT_AXES.map(() => 2), extraTraits: [], likes: [], dislikes: [], hobbies: [], quirks: [], favColour: '', notes: '' };
     const notes = [];
     for (const line of String(text || '').split('\n')) {
         const m = line.match(GP_LABEL);
@@ -45,10 +49,9 @@ function gpParse(text) {
                 });
                 if (!hit) st.extraTraits.push(tok);
             }
-        } else if (label === 'likes') st.likes = val;
-        else if (label === 'dislikes') st.dislikes = val;
-        else if (label === 'hobbies') st.hobbies = val;
-        else st.quirks = val;
+        } else if (label === 'quirks' || label === 'speech quirks') st.quirks = val.split(',').map(s => s.trim()).filter(Boolean);
+        else if (/^favou?rite colou?r$/.test(label)) st.favColour = val;
+        else st[label] = val.split(',').map(s => s.trim()).filter(Boolean); // likes | dislikes | hobbies
     }
     st.notes = notes.join('\n').replace(/^\n+|\n+$/g, '');
     return st;
@@ -58,10 +61,11 @@ function gpCompile(st) {
     const traits = st.axes.map((v, i) => traitDesc(TRAIT_AXES[i], v)).filter(Boolean).concat(st.extraTraits || []);
     const lines = [];
     if (traits.length) lines.push('Traits: ' + traits.join(', '));
-    if (st.likes.trim()) lines.push('Likes: ' + st.likes.trim());
-    if (st.dislikes.trim()) lines.push('Dislikes: ' + st.dislikes.trim());
-    if (st.hobbies.trim()) lines.push('Hobbies: ' + st.hobbies.trim());
-    if (st.quirks.trim()) lines.push('Speech quirks: ' + st.quirks.trim());
+    for (const k of GP_LISTS) {
+        const items = st[k].map(s => s.trim()).filter(Boolean);
+        if (items.length) lines.push((k === 'quirks' ? 'Speech quirks' : k[0].toUpperCase() + k.slice(1)) + ': ' + items.join(', '));
+    }
+    if (st.favColour.trim()) lines.push('Favourite colour: ' + st.favColour.trim());
     if (st.notes.trim()) lines.push(st.notes.trim());
     return lines.join('\n');
 }
@@ -89,17 +93,43 @@ function buildPersonalityUI(container, st) {
         row.append(head, rng);
         container.append(row);
     }
-    const q = (cap, key, ph) => {
+    // Chip-list questions — one item per answer, Enter or Add commits it.
+    // Easier to fill than a prose field and compiles to the same text.
+    const listField = (cap, key, ph) => {
         const l = document.createElement('label'); l.className = 'cap'; l.textContent = cap;
-        const inp = document.createElement('input');
-        inp.value = st[key]; inp.placeholder = ph;
-        inp.oninput = () => { st[key] = inp.value; };
-        container.append(l, inp);
+        const box = document.createElement('div'); box.className = 'glist';
+        const draw = () => {
+            box.innerHTML = '';
+            st[key].forEach((item, i) => {
+                const c = document.createElement('span'); c.className = 'gchip';
+                c.append(document.createTextNode(item));
+                const x = document.createElement('button'); x.className = 'gchipx'; x.textContent = '×';
+                x.title = 'Remove';
+                x.onclick = () => { st[key].splice(i, 1); draw(); };
+                c.append(x); box.append(c);
+            });
+            const inp = document.createElement('input'); inp.className = 'glist-add'; inp.placeholder = ph;
+            const add = () => {
+                const v = inp.value.trim();
+                if (v) st[key].push(v);
+                inp.value = ''; draw(); inp.focus();
+            };
+            inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+            const btn = document.createElement('button'); btn.className = 'sec'; btn.textContent = '+ Add';
+            btn.onclick = add;
+            box.append(inp, btn);
+        };
+        draw();
+        container.append(l, box);
     };
-    q('Likes', 'likes', 'favourite things, people, activities');
-    q('Dislikes', 'dislikes', 'pet peeves, things they avoid');
-    q('Hobbies', 'hobbies', 'how they spend free time');
-    q('Speech quirks', 'quirks', 'catchphrases, verbal habits, how they talk');
+    listField('Likes', 'likes', 'one thing at a time — tea, rain on windows…');
+    listField('Dislikes', 'dislikes', 'pet peeves, things they avoid');
+    listField('Hobbies', 'hobbies', 'how they spend free time');
+    listField('Speech quirks', 'quirks', 'catchphrases, verbal habits');
+    const ql = document.createElement('label'); ql.className = 'cap'; ql.textContent = 'Favourite colour';
+    const qi = document.createElement('input'); qi.value = st.favColour; qi.placeholder = 'pick one';
+    qi.oninput = () => { st.favColour = qi.value; };
+    container.append(ql, qi);
     const nl = document.createElement('label'); nl.className = 'cap'; nl.textContent = 'Extra personality notes — anything the boxes missed';
     const nt = document.createElement('textarea'); nt.value = st.notes;
     nt.oninput = () => { st.notes = nt.value; };

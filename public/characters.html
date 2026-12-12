@@ -40,6 +40,13 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 .grow-line .tx{flex:1}
 .grow-line button,.grow-bar button,.gbreak button{flex:none;margin:0}
 .grow-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+/* chip lists — one answer per chip */
+.glist{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px}
+.gchip{display:inline-flex;align-items:center;gap:4px;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:2px 4px 2px 10px;font-size:.85em}
+.gchip .gchipx{margin:0;padding:0 4px;background:none;border:0;color:var(--dim);font-size:1.1em;line-height:1}
+.gchip .gchipx:hover{color:var(--text)}
+.glist-add{flex:1;min-width:160px}
+.glist>button{margin:0}
 .gbreak{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:.85em;margin:6px 0}
 /* wizard */
 #wizard{display:none;border:1px solid var(--edge);border-radius:6px;padding:14px;background:var(--panel);margin-bottom:14px}
