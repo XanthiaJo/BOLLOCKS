@@ -15,6 +15,7 @@ const TRAIT_AXES = [
     { l: 'calm', r: 'energetic' },
     { l: 'serious', r: 'playful' },
     { l: 'cautious', r: 'bold' },
+    { l: 'arty', r: 'technical' },
 ];
 
 // Slider 0..4, neutral at 2 (emits nothing).
