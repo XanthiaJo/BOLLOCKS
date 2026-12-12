@@ -324,6 +324,20 @@ export async function generateReply(roomId, card) {
         const esc = card.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         text = text.replace(new RegExp(`^\\**\\[?${esc}\\]?\\**\\s*:\\s*`, 'i'), '').trimStart();
     }
+    // Drop whole "OtherName:" lines — models sometimes write a line for
+    // another character despite the instructions (their own past turns
+    // teach the habit), and a retagged line lands in the transcript under
+    // the wrong speaker. Only a line-opening "Name:" counts; mid-line
+    // mentions ("as Buddy says…") stay.
+    const memberNames = db.prepare(`SELECT c.name FROM room_members rm
+        JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=? AND c.cards_id_pk!=?`)
+        .all(roomId, card.id).map(r => r.name).filter(Boolean);
+    if (memberNames.length) {
+        const escAll = memberNames.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+        const otherTag = new RegExp(`^\\s*\\**\\[?(?:${escAll})\\]?\\**\\s*:`, 'i');
+        const kept = text.split('\n').filter(l => !otherTag.test(l));
+        if (kept.join('\n').trim()) text = kept.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
+    }
     if (refreshN > 1) db.prepare('UPDATE rooms SET mem_refresh_count=? WHERE rooms_id_pk=?').run(refreshKey + 1, roomId);
     return text;
 }

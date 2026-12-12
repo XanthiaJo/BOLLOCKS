@@ -17,6 +17,10 @@ import {
 // instead: stopwords and room member names never count (every second
 // thread is about Buddy — a shared name means nothing).
 const ARC_STOP = new Set(['the', 'a', 'an', 'in', 'of', 'on', 'at', 'to', 'for', 'and', 'or', 'vs', 's', 'his', 'her', 'its', 'my', 'your', 'with', 'is']);
+// Scene-state subjects that can never stay true — a snapshot of "now" is
+// stale the moment it's written. The MEM_STATE_PROMPT ban is advisory;
+// this is the mechanical backstop.
+const STATE_CLOCK_KEYS = new Set(['time', 'the time', 'current time', 'local time', 'time of day', 'clock', 'date', 'the date', 'today', 'day', 'the day']);
 const arcNames = roomId => new Set(
     db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
         .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
@@ -338,9 +342,13 @@ async function maybeUpdateState(roomId, mem, conn) {
                 const o = JSON.parse(j[0]);
                 if (o && typeof o === 'object' && !Array.isArray(o)) {
                     set = new Map();
+                    // Clock-time subjects are dropped outright — the prompt
+                    // already bans them but models add them anyway, and a
+                    // frozen snapshot of "now" is a lie by the next tick.
                     for (const [k, v] of Object.entries(o)) {
                         const key = k.trim(), val = String(v ?? '').trim();
-                        if (key && val && (typeof v !== 'object' || v === null)) set.set(key, val);
+                        if (key && val && (typeof v !== 'object' || v === null)
+                            && !STATE_CLOCK_KEYS.has(key.toLowerCase())) set.set(key, val);
                     }
                 }
             } catch { /* unparseable — keep the last good snapshot */ }
