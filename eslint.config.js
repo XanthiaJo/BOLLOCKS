@@ -49,6 +49,16 @@ export default [
         renderMprofPicker: "readonly",
         // Defined in tts.js.
         ttsAuto: "readonly",
+        // Defined in cardguided.js — guided card-authoring helpers shared
+        // by the characters editor and the creation wizard.
+        gpParse: "readonly",
+        gpCompile: "readonly",
+        gpStructured: "readonly",
+        buildPersonalityUI: "readonly",
+        gmParse: "readonly",
+        gmCompile: "readonly",
+        gmStructured: "readonly",
+        buildRowsUI: "readonly",
       },
     },
     rules: {
@@ -58,9 +68,9 @@ export default [
     },
   },
   {
-    // layout.js/tts.js define the shared globals — allowed to declare them
-    // themselves.
-    files: ["public/js/layout.js", "public/js/tts.js"],
+    // layout.js/tts.js/cardguided.js define the shared globals — allowed
+    // to declare them themselves.
+    files: ["public/js/layout.js", "public/js/tts.js", "public/js/cardguided.js"],
     rules: {
       "no-redeclare": "off",
     },
