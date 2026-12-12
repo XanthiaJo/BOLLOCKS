@@ -31,6 +31,7 @@ initSidebar({
         { title: 'Chat settings', id: 'optbox', wrap: 'w_opt' },
         { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
+        { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
     ],
 });
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
@@ -60,11 +61,14 @@ $('optbox').innerHTML = `
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
-const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks']];
+const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog']];
+let chatTabCur = 0;
 function chatTab(i) {
+    chatTabCur = i;
     document.querySelectorAll('#rsidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
     CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.style.display = CHAT_TAB_WRAPS[i].includes(id) ? '' : 'none'; });
     localStorage.mp_chatTab = i;
+    if (i === 2) loadPlog();
 }
 chatTab(Math.min(Number(localStorage.mp_chatTab) || 0, CHAT_TAB_WRAPS.length - 1));
 
@@ -121,6 +125,37 @@ function pickEmoji(e) {
     t.setRangeText(e, t.selectionStart, t.selectionEnd, 'end');
     t.dispatchEvent(new Event('input'));
     localStorage.mp_emojix = JSON.stringify([e, ...JSON.parse(localStorage.mp_emojix || '[]').filter(x => x !== e)].slice(0, 24));
+}
+
+// Prompt log — Debug-tab inspector for /api/promptlog (last-25 LLM calls:
+// reply/extract/state/sweep). Rows toggle an inline request+response detail;
+// expanded ids survive refresh so a live log doesn't collapse under you.
+const plogOpen = new Set();
+function togglePlog(id) {
+    plogOpen.has(id) ? plogOpen.delete(id) : plogOpen.add(id);
+    loadPlog();
+}
+async function loadPlog() {
+    if (chatTabCur !== 2) return;
+    const { logs } = await get(`promptlog?room=${room}&n=25`).catch(() => ({}));
+    if (!Array.isArray(logs) || !logs.length) { $('plog').innerHTML = '<div class="hint">no LLM calls yet</div>'; return; }
+    const cardName = id => roomMembers.find(m => m.cards_id_fk === id)?.card_name || (id ? `#${id}` : '—');
+    $('plog').innerHTML = logs.map(l => {
+        const d = l.created ? new Date(l.created.replace(' ', 'T') + 'Z') : null; // stored UTC
+        const hm = d ? (d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
+            : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toTimeString().slice(0, 5)}`) : '';
+        const msgs = l.request?.messages || [];
+        const toks = l.prompt_tokens != null || l.completion_tokens != null
+            ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
+        return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
+            `<div class="ph"><span class="kind">${esc(l.kind)}</span> <b>${esc(cardName(l.cards_id_fk))}</b>` +
+            `<span class="meta">${hm}${toks ? ' · ' + toks : ''}</span></div>` +
+            `<div class="plb"${plogOpen.has(l.prompt_logs_id_pk) ? '' : ' hidden'}>` +
+            `<div class="cap">response</div><pre>${esc(l.response || '(empty)')}</pre>` +
+            `<div class="cap">request · ${msgs.length} messages${l.request?.model ? ' · ' + esc(l.request.model) : ''}</div>` +
+            msgs.map(m => `<div class="role">${esc(m.role)}</div><pre>${esc(m.content)}</pre>`).join('') +
+            `</div></div>`;
+    }).join('');
 }
 
 // Minimal markdown for RP text: *i* **b** ***bi*** _i_ __b__ ~~s~~ `code` #..####
@@ -286,13 +321,14 @@ async function loadRoom() {
             if (typing.delete(d.message.name)) renderTyping(); // their reply arrived
             get(`lastmem?room=${room}`).then(renderLastMem);
             renderToks();
+            loadPlog();
         }
         if (d.type === 'typing') noteTyping(d);
         if (d.type === 'update' && d.message.rooms_id_fk === room) updMsg(d.message);
         if (d.type === 'delete') document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
-            if (d.phase === 'done') get(`lastmem?room=${room}`).then(renderLastMem);
+            if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }
         }
     };
     // Network drops auto-retry, but an HTTP error response leaves the source
@@ -301,6 +337,7 @@ async function loadRoom() {
     renderRooms();
     renderWorld();
     renderToks();
+    loadPlog();
     get('rooms').then(({ rooms }) => {
         const r = (rooms || []).find(x => x.id === room);
         document.title = `BOLLOCKS · ${r?.name || `room ${room}`}`;

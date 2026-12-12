@@ -54,6 +54,13 @@
 #emojimenu .eg{display:grid;grid-template-columns:repeat(8,1fr)}
 #emojimenu .e{font-size:1.25em;text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;line-height:1.2}
 #emojimenu .e:hover{background:var(--surface2)}
+.plog{border-bottom:1px solid var(--line2);padding:5px 2px;cursor:pointer;font-size:.85em}
+.plog:hover{background:var(--surface2)}
+.plog .ph{display:flex;gap:6px;align-items:baseline}
+.plog .kind{color:var(--dim);font-size:.8em;text-transform:uppercase;letter-spacing:.03em}
+.plog .meta{margin-left:auto;color:var(--faint);font-size:.8em;white-space:nowrap}
+.plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.plog pre{white-space:pre-wrap;word-break:break-word;background:var(--input);border-radius:4px;padding:6px;max-height:180px;overflow:auto;font-size:.9em;margin:2px 0 6px;color:var(--desc)}
 #composer input{flex:1;margin:0}
 #composer button{width:auto;margin:0;white-space:nowrap}
 button.gen{background:var(--ok)}
