@@ -18,11 +18,12 @@ const TRAIT_AXES = [
     { l: 'arty', r: 'technical' },
 ];
 
-// Slider 0..4, neutral at 2 (emits nothing).
+// Slider 0..4; neutral (2) is a real position too — it emits an explicit
+// "neither X nor Y" so an untouched slider still registers as a trait.
 const traitDesc = (ax, v) =>
     v < 2 ? `${v ? 'somewhat' : 'very'} ${ax.l}`
         : v > 2 ? `${v === 3 ? 'somewhat' : 'very'} ${ax.r}`
-            : '';
+            : `neither ${ax.l} nor ${ax.r}`;
 
 const GP_LABEL = /^\s*(traits?|likes|dislikes|hobbies|speech quirks|quirks|favou?rite colou?r)\s*:\s*(.*)$/im;
 
@@ -44,6 +45,7 @@ function gpParse(text) {
                 TRAIT_AXES.forEach((ax, i) => {
                     if (t === `very ${ax.l}`) { st.axes[i] = 0; hit = true; }
                     else if (t === `somewhat ${ax.l}`) { st.axes[i] = 1; hit = true; }
+                    else if (t === `neither ${ax.l} nor ${ax.r}`) { st.axes[i] = 2; hit = true; }
                     else if (t === `somewhat ${ax.r}`) { st.axes[i] = 3; hit = true; }
                     else if (t === `very ${ax.r}`) { st.axes[i] = 4; hit = true; }
                 });
@@ -88,7 +90,7 @@ function buildPersonalityUI(container, st) {
         head.append(dl, dd, dr);
         const rng = document.createElement('input');
         rng.type = 'range'; rng.min = 0; rng.max = 4; rng.step = 1; rng.value = st.axes[i];
-        const upd = () => { st.axes[i] = +rng.value; dd.textContent = traitDesc(ax, st.axes[i]) || '—'; };
+        const upd = () => { st.axes[i] = +rng.value; dd.textContent = st.axes[i] === 2 ? 'neutral' : traitDesc(ax, st.axes[i]); };
         rng.oninput = upd; upd();
         row.append(head, rng);
         container.append(row);
