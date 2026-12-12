@@ -86,6 +86,17 @@ textarea{min-height:90px;font-family:inherit;width:100%}
   #editor textarea{min-height:40dvh}
   #editor #ed_sysp,#editor #ed_phi{min-height:18dvh}
   main{margin:8px auto;padding:0 10px}
+  /* Guided-mode rows stack on a phone — a 120px speaker box beside a
+     text input doesn't fit, so speaker takes its own line and the
+     text shares its line with the ×. */
+  .grow-line{flex-wrap:wrap}
+  .grow-line .sp{flex:1 1 auto;min-width:0}
+  .grow-line .tx{flex:1 1 calc(100% - 44px)}
+  /* Custom-axis pair: each input gets its own full-width line. */
+  .gaxcustom{flex-wrap:wrap}
+  .gaxcustom input{flex:1 1 100%}
+  /* Chip-list add field shrinks instead of overflowing the row. */
+  .glist-add{min-width:0;flex:1 1 140px}
 }
 </style>
 </head>
