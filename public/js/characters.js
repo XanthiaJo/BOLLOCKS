@@ -79,7 +79,7 @@ function setMMode(mode,init){
   if(!init&&mode===edMMode)return;
   if(mode==='rows'){
     if(!init)edGM=gmParse($('ed_mesex').value);
-    buildRowsUI($('g_mesex'),edGM,$('ed_name').value.trim()||'{{char}}');
+    buildRowsUI($('g_mesex'),edGM);
     $('g_mesex').style.display='';$('ed_mesex').style.display='none';
   }else{
     if(!init)$('ed_mesex').value=gmCompile(edGM);
@@ -239,7 +239,7 @@ function wzRender(){
       <div id="wz_gm"></div>
       <div class="hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>`;
     $('wz_first').oninput=e=>wz.first=e.target.value;
-    buildRowsUI($('wz_gm'),wz.gm,wz.name.trim()||'{{char}}');
+    buildRowsUI($('wz_gm'),wz.gm);
   }else{
     const pers=gpCompile(wz.gp),mes=gmCompile(wz.gm);
     b.innerHTML=`

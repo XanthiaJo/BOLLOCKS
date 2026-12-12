@@ -175,7 +175,7 @@ function gmCompile(st) {
 const gmStructured = text =>
     String(text || '').split('\n').every(l => !l.trim() || l.trim() === '<START>' || /^\s*[^:\n]{1,40}:/.test(l));
 
-function buildRowsUI(container, st, charName) {
+function buildRowsUI(container, st) {
     const draw = () => {
         container.innerHTML = '';
         let excap = null;
@@ -212,8 +212,8 @@ function buildRowsUI(container, st, charName) {
             b.onclick = fn; return b;
         };
         bar.append(
-            mk(`+ ${charName || '{{char}}'} line`, () => { st.rows.push({ t: 'line', speaker: '{{char}}', text: '' }); draw(); }),
             mk('+ {{user}} line', () => { st.rows.push({ t: 'line', speaker: '{{user}}', text: '' }); draw(); }),
+            mk('+ {{char}} line', () => { st.rows.push({ t: 'line', speaker: '{{char}}', text: '' }); draw(); }),
             mk('+ scene break', () => { st.rows.push({ t: 'brk' }); draw(); }),
         );
         container.append(bar);
