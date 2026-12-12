@@ -100,7 +100,7 @@ export const PROMPT_BLOCKS = [
     { key: 'history', label: 'Chat history',
         example: 'Alice: We should leave before dawn.\nAria: The tide says otherwise.' },
     { key: 'time', label: 'Current time',
-        example: 'Current time: Friday 13 November 2026, 21:49. Last message: 3 minutes ago.' },
+        example: 'It is now Friday 13 November 2026, 21:49 — answer time-of-day questions from this. Last message: 3 minutes ago.' },
 ];
 
 /** Effective memory settings for a room: always the memory profile it follows
