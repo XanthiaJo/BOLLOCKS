@@ -1,3 +1,5 @@
+<p align="center"><img src="public/icons/icon-192.png" width="96" alt="BOLLOCKS logo"></p>
+
 # What is BOLLOCKS?
 
 **Bots' Own Lore Logic & Open Chat Konversation System**
