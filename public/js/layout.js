@@ -20,7 +20,7 @@
     // without one (profile) keep it under the nav brand as a fallback.
     const hasSidebar = !!(document.getElementById('sidebar') || document.getElementById('rsidebar'));
     const nav = document.createElement('nav');
-    nav.innerHTML = '<span class="brand">🍒 B.O.L.L.O.C.K.S' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
+    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
             `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
@@ -455,3 +455,8 @@ function fillFields(d) {
 /* trigList('a,b,c') -> 'a, b, c' — memory_triggers stores a bare
    comma-joined string; always render it through this. */
 function trigList(s) { return (s || '').split(',').join(', '); }
+
+/* PWA install — registering the (no-op) service worker is what makes the
+   site installable, which is what the home-screen app badge requires.
+   The worker intercepts nothing, so deploys are never shadowed by a cache. */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });

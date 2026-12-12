@@ -56,6 +56,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Non-members cannot read (`room`, `lastmem`, `genstats`), listen (`stream`), or act (`say`, `generate`, `memories`, `messages/delete`) in a room
 - [x] Memory mutations (`update`, `triggers`, `move`, `delete`) require membership in the memory's room; missing memory 404s
 - [x] Talkativeness: members set their own, owners set any, values clamped to 0–100
+- [x] `rooms/unread`: counts only messages past the client's `seen` cursor per room, skips the caller's own cards, `total` is the sum
 - [x] Room background upload/serve/remove round-trips
 
 **`test/cards.test.js`**

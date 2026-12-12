@@ -62,6 +62,9 @@ export default [
         gmCompile: "readonly",
         gmStructured: "readonly",
         buildRowsUI: "readonly",
+        // Defined in badge.js — app-badge + sidebar unread counters.
+        mpMarkSeen: "readonly",
+        mpPaintUnread: "readonly",
       },
     },
     rules: {
@@ -71,9 +74,9 @@ export default [
     },
   },
   {
-    // layout.js/tts.js/cardguided.js define the shared globals — allowed
-    // to declare them themselves.
-    files: ["public/js/layout.js", "public/js/tts.js", "public/js/cardguided.js"],
+    // layout.js/tts.js/cardguided.js/badge.js define the shared globals —
+    // allowed to declare them themselves.
+    files: ["public/js/layout.js", "public/js/tts.js", "public/js/cardguided.js", "public/js/badge.js"],
     rules: {
       "no-redeclare": "off",
     },

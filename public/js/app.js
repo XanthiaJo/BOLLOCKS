@@ -290,6 +290,7 @@ async function loadRoom() {
     newBelow = 0; $('newmsgs')?.classList.remove('on');
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
+    mpMarkSeen(room, r.messages?.at(-1)?.id);
     $('members').innerHTML = (r.members || [])
         .map(m => `<div class="member">` +
             `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.style.display='none'">` +
@@ -317,6 +318,7 @@ async function loadRoom() {
         const d = JSON.parse(e.data);
         if (d.type === 'message' && d.message.rooms_id_fk === room) {
             addMsg(d.message);
+            if (!document.hidden) mpMarkSeen(room, d.message.id);
             ttsAuto(d.message);
             if (typing.delete(d.message.name)) renderTyping(); // their reply arrived
             get(`lastmem?room=${room}`).then(renderLastMem);
@@ -352,11 +354,13 @@ async function loadRoom() {
 async function renderRooms() {
     const { rooms } = await get('rooms');
     $('rooms').innerHTML = (rooms || [])
-        .map(r => `<div class="room${r.id === room ? ' on' : ''}" onclick="pick(${r.id})"><span style="font-size:.85em">${(r.members||0)>2?'👥':'👤'}</span><span class="n">${r.name}</span>` +
+        .map(r => `<div class="room${r.id === room ? ' on' : ''}" data-rid="${r.id}" onclick="pick(${r.id})"><span style="font-size:.85em">${(r.members||0)>2?'👥':'👤'}</span><span class="n">${r.name}</span>` +
             `${(r.members||0)>2?`<span style="font-size:.72em;color:var(--dim)">${r.members}</span>`:''}` +
+            `<span class="un"></span>` +
             (r.is_owner ? `<span class="rbtns"><a href="#" title="Rename" onclick="event.stopPropagation();renameRoom(${r.id});return false">✎</a>` +
             `<a href="#" title="Delete" onclick="event.stopPropagation();delRoom(${r.id});return false" style="color:var(--err)">✕</a></span>` : '') + `</div>`)
         .join('');
+    mpPaintUnread();
 }
 function applyOwnerUI() {
     for (const id of ['trigsel', 'worldsel', 'mprofsel', 'ctxmax', 'bgfile']) {
@@ -375,6 +379,11 @@ function fillAddPick() {
         cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (ai)</option>`).join('') || '<option>— everyone\'s in —</option>';
 }
 function pick(id) { room = id; localStorage.mp_room = id; loadRoom(); }
+// Coming back to the tab counts as having seen the room's tail — without
+// this, messages that streamed in while hidden stay unread forever.
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+});
 async function renameRoom(id) {
     const n = prompt('Rename chat:', '');
     if (!n) return;
@@ -516,7 +525,7 @@ async function say() {
     $('in').value = '';
     $('in').style.height = 'auto';
     const m = await api('say', { room, cardId: persona?.id || null, text });
-    if (m?.id) addMsg(m, true); // own message always snaps — SSE may be a dead socket
+    if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); } // own message always snaps — SSE may be a dead socket
     else if (m?.error) alert(m.error);
 }
 // NPC ▸ opens a picker of the room's AI members — explicit is friendlier

@@ -2,6 +2,13 @@
 <html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Chat</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
 <style>
 #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
@@ -77,6 +84,8 @@ button.gen{background:var(--ok)}
 .room:hover .rbtns{display:inline}
 .room .rbtns a{color:var(--dim);text-decoration:none;margin-left:6px}
 .room .rbtns a:hover{color:var(--white)}
+.room .un{display:none;flex:none;min-width:18px;padding:1px 5px;border-radius:9px;background:var(--err);color:var(--white);font-size:.72em;text-align:center;font-weight:600}
+.room .un.on{display:block}
 .member .fgen{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border:1px solid var(--ok-deep);border-radius:4px;cursor:pointer;color:var(--gen)}
 .member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
 .member .fgen:disabled{opacity:.3;cursor:default}
@@ -138,6 +147,7 @@ button.gen{background:var(--ok)}
   </div>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
 <script src="js/tts.js"></script>
 <script src="js/app.js"></script>
 <script src="js/stt.js"></script>
