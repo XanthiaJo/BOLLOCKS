@@ -56,7 +56,7 @@ const server = http.createServer(async (req, res) => {
             res.writeHead(302, { Location: '/login.html', 'Cache-Control': 'no-store' });
             return res.end();
         }
-        const ext = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'text/plain';
+        const ext = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }[path.extname(file)] || 'text/plain';
         // no-cache: browsers and CDN edges must revalidate every load, so
         // deploys are picked up immediately; Last-Modified keeps the
         // revalidation cheap via 304s.

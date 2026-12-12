@@ -435,3 +435,8 @@ function fillFields(d) {
 /* trigList('a,b,c') -> 'a, b, c' — memory_triggers stores a bare
    comma-joined string; always render it through this. */
 function trigList(s) { return (s || '').split(',').join(', '); }
+
+/* PWA install — registering the (no-op) service worker is what makes the
+   site installable, which is what the home-screen app badge requires.
+   The worker intercepts nothing, so deploys are never shadowed by a cache. */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });
