@@ -12,7 +12,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card) {
+export async function generateReply(roomId, card, beforeId) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -21,9 +21,11 @@ export async function generateReply(roomId, card) {
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
+    // `beforeId` bounds history for swipe regeneration: the reply being
+    // replaced (and everything after it) must not appear in the prompt.
     const history = db.prepare(
-        MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk  DESC LIMIT 30'
-    ).all(roomId).reverse();
+        MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
+    ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 
     // {{char}}/{{user}} macro substitution — ST cards are full of them.
