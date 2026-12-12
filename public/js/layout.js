@@ -187,7 +187,7 @@ function mpUpdOpen(anchor) {
     // Am I admin? Decides whether the pull/update action is offered.
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin && mpUpdLast) { mpAdmin = true; mpUpdRender(mpUpdLast); }
+            if (d?.admin) { mpAdmin = true; if (mpUpdLast) mpUpdRender(mpUpdLast); }
         }).catch(() => {});
 }
 
