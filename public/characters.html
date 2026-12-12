@@ -29,7 +29,13 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 .gmode{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;margin:0 0 10px}
 .gmode button{margin:0;border:0;border-radius:0;padding:4px 12px;background:var(--input);color:var(--muted)}
 .gmode button.on{background:var(--accent);color:var(--white)}
-.gslider{margin:2px 0 10px}
+.gslider{display:flex;gap:8px;align-items:flex-start;margin:2px 0 10px}
+.gsbody{flex:1;min-width:0}
+.gax{margin:0;padding:0 4px;background:none;border:0;color:var(--dim);font-size:1.1em;line-height:1}
+.gax:hover{color:var(--text)}
+.gaxpick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.gaxcustom{display:flex;gap:6px;width:100%}
+.gaxcustom input{flex:1;min-width:0}
 /* 1fr/auto/1fr keeps the descriptor centred regardless of label width —
    space-between drifts when the two ends differ. */
 .gshead{display:grid;grid-template-columns:1fr auto 1fr;font-size:.82em;color:var(--dim)}

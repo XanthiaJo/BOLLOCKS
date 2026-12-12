@@ -264,10 +264,8 @@ function wzRender(){
         +`<div class="hint">This exact text lands in every reply prompt; {{char}}/{{user}} get substituted at generation. The first message isn't in the prompt — it posts as the opening chat line.</div>`;
     }else{
       const cap=s=>s[0].toUpperCase()+s.slice(1);
-      const axes=wz.gp.axes.map((v,i)=>{
-        const ax=TRAIT_AXES[i];
-        return `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,v)||'—'}</span></div>`;
-      }).join('');
+      const axes=wz.gp.axes.map(ax=>
+        `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,ax.v)||'—'}</span></div>`).join('');
       const list=(cap,items)=>items&&items.length?`<label class="cap">${cap}</label><div class="wzlist">${items.map(esc).join(', ')}</div>`:'';
       const dlg=wz.gm.rows.filter(r=>!r.ex).map(r=>r.t==='brk'
         ?`<div class="wzbrk">· · · new example · · ·</div>`
