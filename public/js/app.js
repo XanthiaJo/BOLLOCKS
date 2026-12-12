@@ -148,7 +148,7 @@ async function loadPlog() {
         const toks = l.prompt_tokens != null || l.completion_tokens != null
             ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
         return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
-            `<div class="ph"><span class="kind">${esc(l.kind)}</span> <b>${esc(cardName(l.cards_id_fk))}</b>` +
+            `<div class="ph"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''} <b>${esc(cardName(l.cards_id_fk))}</b>` +
             `<span class="meta">${hm}${toks ? ' · ' + toks : ''}</span></div>` +
             `<div class="plb"${plogOpen.has(l.prompt_logs_id_pk) ? '' : ' hidden'}>` +
             `<div class="cap">response</div><pre>${esc(l.response || '(empty)')}</pre>` +

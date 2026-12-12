@@ -145,7 +145,8 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     strip_prefix INTEGER DEFAULT 1,
     headers TEXT DEFAULT '{}',
     context_size INTEGER DEFAULT 0,
-    max_response INTEGER DEFAULT 2048
+    max_response INTEGER DEFAULT 2048,
+    extra_body TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -201,6 +202,7 @@ CREATE TABLE IF NOT EXISTS prompt_logs (
     response TEXT DEFAULT '',
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
+    warn TEXT,
     created TEXT DEFAULT (datetime('now'))
 );
 `);
@@ -277,6 +279,10 @@ export function migrateSchema() {
         db.exec('ALTER TABLE messages ADD COLUMN swipes TEXT');
     if (!colsOf('messages').includes('swipe_idx'))
         db.exec('ALTER TABLE messages ADD COLUMN swipe_idx INTEGER DEFAULT 0');
+    if (!colsOf('prompt_logs').includes('warn'))
+        db.exec('ALTER TABLE prompt_logs ADD COLUMN warn TEXT');
+    if (!colsOf('api_profiles').includes('extra_body'))
+        db.exec("ALTER TABLE api_profiles ADD COLUMN extra_body TEXT DEFAULT ''");
     if (!colsOf('cards').includes('nicknames'))
         db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
     if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)

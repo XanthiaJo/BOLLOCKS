@@ -18,7 +18,7 @@ block is the baseline and `migrateSchema()` starts fresh at
   `memories.triggers` *should* have followed (see below).
 - `sessions`, `messages.supersedes_messages_id_fk` self-FK, `users.handle` UNIQUE —
   all properly constrained.
-- JSON blobs (`users.settings`, `api_profiles.headers`, `prompt_order`,
+- JSON blobs (`users.settings`, `api_profiles.headers`, `api_profiles.extra_body`, `prompt_order`,
   `prompt_logs.request/response`, `messages.swipes` reply variants,
   `meta` EAV) — opaque config/audit data.
   Normalizing them buys nothing; leave alone.
