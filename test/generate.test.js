@@ -57,10 +57,10 @@ describe('generation (mock LLM)', () => {
     });
 
     test('replies drop lines the model wrote for other room members', async () => {
-        const ext = await mockLLM('The pork is fine.\nBuddy: *watches the fan.*\nAs Buddy says, hush.\n\nBuddy: *stretches.*');
+        const ext = await mockLLM('The pork is fine.\nBuddy: *watches the fan.*\nAs Buddy says, hush.\nBud: *waves.*\n\nBuddy: *stretches.*');
         try {
             const profId = (await s.post('profiles', { name: 'Strip', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const buddy = (await s.post('cards', { name: 'Buddy' })).json.id;
+            const buddy = (await s.post('cards', { name: 'Buddy', tags: 'Bud' })).json.id;
             const rack = (await s.post('cards', { name: 'Rack', profileId: profId })).json.id;
             const r2 = (await s.post('rooms', { name: 'Strip room' })).json.id;
             await s.post('members', { room: r2, cardId: buddy });
@@ -211,6 +211,11 @@ describe('generation (mock LLM)', () => {
         assert.equal(await count(), n); // no reply
         await s.post('say', { room, text: 'hey Kira, ping' });
         await until(async () => (await count()) === n + 1 ? true : null, 'named-trigger reply');
+        // Nicknames (card tags) count as mentions too.
+        await s.post('cards/update', { id: card, tags: 'Kiki' });
+        await s.post('say', { room, text: 'hey Kiki, ping' });
+        await until(async () => (await count()) === n + 2 ? true : null, 'nickname-trigger reply');
+        await s.post('cards/update', { id: card, tags: '' });
         await s.post('room/trigger', { room, mode: 'manual' });
     });
 

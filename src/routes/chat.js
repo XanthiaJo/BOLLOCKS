@@ -87,7 +87,12 @@ export default {
             let picks = [];
             if (roomRow.ai_trigger === 'all') picks = ais.filter(roll);
             else if (roomRow.ai_trigger === 'named')
-                picks = ais.filter(c => new RegExp('\\b' + c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(b.text || ''));
+                picks = ais.filter(c => {
+                    let nicks = [];
+                    try { nicks = JSON.parse(c.tags || '[]'); } catch { /* malformed tag list */ }
+                    return [c.name, ...nicks].filter(Boolean)
+                        .some(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(b.text || ''));
+                });
             else if (roomRow.ai_trigger === 'roundrobin') picks = ais.length ? [ais[Math.floor(Math.random() * ais.length)]] : [];
             for (let i = picks.length - 1; i > 0; i--) { // roll for who speaks first
                 const j = Math.floor(Math.random() * (i + 1));

@@ -220,7 +220,7 @@ function wzRender(){
         <button onclick="wzPickAv()" style="padding:6px 12px">Choose image</button></div>
       </div>
       <label class="cap">Name</label><input id="wz_name" value="${esc(wz.name)}">
-      <label class="cap">Tags <small>— comma separated; labels on the card file only, they don't affect replies</small></label><input id="wz_tags" value="${esc(wz.tags)}">
+      <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label><input id="wz_tags" value="${esc(wz.tags)}">
       <label class="cap">API profile <small>— uses default unless changed</small></label>
       <select id="wz_profile" style="width:100%;padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px">${$('ed_profile').innerHTML}</select>
       <div class="hint" style="margin-top:10px">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
