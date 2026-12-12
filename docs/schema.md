@@ -19,7 +19,8 @@ block is the baseline and `migrateSchema()` starts fresh at
 - `sessions`, `messages.supersedes_messages_id_fk` self-FK, `users.handle` UNIQUE —
   all properly constrained.
 - JSON blobs (`users.settings`, `api_profiles.headers`, `prompt_order`,
-  `prompt_logs.request/response`, `meta` EAV) — opaque config/audit data.
+  `prompt_logs.request/response`, `messages.swipes` reply variants,
+  `meta` EAV) — opaque config/audit data.
   Normalizing them buys nothing; leave alone.
 
 ## Stage 1 — done
