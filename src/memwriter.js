@@ -1,6 +1,8 @@
 // The memory-writer: distills chat into smart memories, scene state, and
 // story threads on the room's memory profile. Everything here is a
-// background pass — it runs after messages land, never inside a reply.
+// background pass — it runs after messages land, never inside a reply,
+// except refreshStaleState (gap recovery before a reply reads a stale
+// scene).
 import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
@@ -73,14 +75,11 @@ export async function maybeSummarize(roomId) {
     if (!intervalMet && !thresholdMet) return;
     // Memory extraction uses only the profile the room owner configured —
     // no fallback. Unset, missing, or owned by someone else: skip.
-    const ext = mem.extraction_api_profiles_id_fk
-        ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(mem.extraction_api_profiles_id_fk)
-        : null;
-    if (!ext?.api_url || ext.users_id_fk !== room.owner_users_id_fk) {
+    const conn = extractionConn(room, mem);
+    if (!conn) {
         if (mem.mem_activity) console.log(`[mem] activity: extraction skipped for room ${roomId} (no owner-configured extraction profile)`);
         return;
     }
-    const conn = { ...ext, apiUrl: ext.api_url };
     const excerpt = db.prepare(
         MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? ORDER BY m.messages_id_pk LIMIT 30')
         .all(roomId, room.mem_last_messages_id_fk);
@@ -298,10 +297,46 @@ export async function maybeSummarize(roomId) {
 // current value. Runs on the extraction connection every mem_state_every
 // extraction runs; state rows are room-shared, carry no triggers (always
 // relevant → always injected), and skip arc folding.
-async function maybeUpdateState(roomId, mem, conn) {
+// Pre-generation scene refresh — the ONE pass allowed inside a reply.
+// When a room goes quiet for hours and chat resumes, the scene snapshot
+// predates the new epoch and the extraction cadence hasn't caught up
+// yet; the first replies would read last night's scene. If the live
+// snapshot is older than STATE_STALE_MS and newer messages exist, run
+// the pass now (bypassing mem_state_every). Rate-limited to one attempt
+// per window per room so a failing pass can't retry every generation.
+const STATE_STALE_MS = 30 * 60e3;
+const stateRefreshTried = new Map();
+export async function refreshStaleState(roomId) {
+    const room = db.prepare('SELECT * FROM rooms WHERE rooms_id_pk=?').get(roomId);
+    const mem = room && memProfileFor(room);
+    if (!mem?.mem_state) return;
+    const lastMsg = db.prepare('SELECT send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1').get(roomId);
+    const lastAt = db.prepare(`SELECT MAX(m.created) c FROM memories m
+        JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.superseded_by_memories_id_fk IS NULL`).get(roomId)?.c;
+    if (!lastMsg?.send_date) return;
+    const stAt = lastAt ? Date.parse(lastAt.replace(' ', 'T') + 'Z') : 0;
+    const msgAt = Date.parse(lastMsg.send_date.replace(' ', 'T') + 'Z');
+    if (msgAt <= stAt || Date.now() - stAt < STATE_STALE_MS) return;
+    if (Date.now() - (stateRefreshTried.get(roomId) || 0) < STATE_STALE_MS) return;
+    stateRefreshTried.set(roomId, Date.now());
+    const conn = extractionConn(room, mem);
+    if (conn) await maybeUpdateState(roomId, mem, conn, true);
+}
+
+// Extraction passes use only the profile the room owner configured — no
+// fallback. Unset, missing, or owned by someone else: unusable.
+function extractionConn(room, mem) {
+    const ext = mem.extraction_api_profiles_id_fk
+        ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(mem.extraction_api_profiles_id_fk)
+        : null;
+    return (ext?.api_url && ext.users_id_fk === room.owner_users_id_fk) ? { ...ext, apiUrl: ext.api_url } : null;
+}
+
+async function maybeUpdateState(roomId, mem, conn, force = false) {
     const room = db.prepare('SELECT mem_extract_count FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const every = Math.max(1, mem.mem_state_every || 1);
-    if ((room.mem_extract_count || 0) % every !== 0) return;
+    if (!force && (room.mem_extract_count || 0) % every !== 0) return;
     // State describes NOW — take the tail of the conversation, not the
     // extraction watermark window.
     const excerpt = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT 30')
