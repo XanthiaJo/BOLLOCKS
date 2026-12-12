@@ -56,6 +56,26 @@ describe('generation (mock LLM)', () => {
         assert.equal(logs[0].request.messages.at(-1).content, 'Kira:');
     });
 
+    test('replies drop lines the model wrote for other room members', async () => {
+        const ext = await mockLLM('The pork is fine.\nBuddy: *watches the fan.*\nAs Buddy says, hush.\n\nBuddy: *stretches.*');
+        try {
+            const profId = (await s.post('profiles', { name: 'Strip', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const buddy = (await s.post('cards', { name: 'Buddy' })).json.id;
+            const rack = (await s.post('cards', { name: 'Rack', profileId: profId })).json.id;
+            const r2 = (await s.post('rooms', { name: 'Strip room' })).json.id;
+            await s.post('members', { room: r2, cardId: buddy });
+            await s.post('members', { room: r2, cardId: rack });
+            const g = await s.post('generate', { room: r2, card: rack });
+            assert.equal(g.status, 200);
+            // "Buddy:" line-starts are the model speaking for him — dropped;
+            // the mid-line mention stays.
+            assert.equal(g.json.text, 'The pork is fine.\nAs Buddy says, hush.');
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: rack });
+            await s.post('cards/delete', { id: buddy });
+        } finally { await ext.close(); }
+    });
+
     test('memory triggers phrase-match whole comma-separated keywords', async () => {
         const mem = (await s.post('memories', { room, content: 'SECRET PHRASE FACT', type: 'fact', triggers: 'dr pepper' })).json.id;
         const sysOf = async () => {
@@ -420,7 +440,7 @@ describe('generation (mock LLM)', () => {
         let stateCalls = 0;
         const ext = await mockLLM(body => body.includes('keyed set')
             ? (++stateCalls === 1
-                ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning"}'
+                ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning","time":"10:09 AM"}'
                 : '{"Wren":"by the door","blue tin":"on the counter"}')
             : '- [fact] Wren keeps biscuits in the blue tin.');
         try {
@@ -439,6 +459,9 @@ describe('generation (mock LLM)', () => {
             const byKey = Object.fromEntries(first.map(m => [m.state_key, m]));
             assert.equal(byKey['Wren'].content, 'Wren — in the kitchen');
             assert.equal(byKey['blue tin'].content, 'blue tin — on the counter');
+            // Clock-time subjects are dropped mechanically — a snapshot of
+            // "now" is stale by the next tick; the prompt ban is advisory.
+            assert.ok(!byKey['time']);
             await s.post('say', { room: mroom, text: 'scene two' });
             // Second run: Wren's new value supersedes via a fresh row (the
             // old one stays as history), the unchanged tin keeps its row,
