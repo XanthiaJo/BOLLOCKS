@@ -24,10 +24,16 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 #ed_first,#ed_mesex{min-height:120px}
 #ed_sysp,#ed_phi{min-height:60px}
 /* guided mode — sliders, question inputs, dialogue rows */
-.gmode{display:flex;gap:6px;margin:0 0 10px}
-.gmode button{margin:0}
+/* Guided/Raw is a segmented control — two equal options, not stacked
+   buttons. .on marks the mode in use. */
+.gmode{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;margin:0 0 10px}
+.gmode button{margin:0;border:0;border-radius:0;padding:4px 12px;background:var(--input);color:var(--muted)}
+.gmode button.on{background:var(--accent);color:var(--white)}
 .gslider{margin:2px 0 10px}
-.gshead{display:flex;justify-content:space-between;font-size:.82em;color:var(--dim)}
+/* 1fr/auto/1fr keeps the descriptor centred regardless of label width —
+   space-between drifts when the two ends differ. */
+.gshead{display:grid;grid-template-columns:1fr auto 1fr;font-size:.82em;color:var(--dim)}
+.gshead>span:last-child{text-align:right}
 .gshead .gdesc{color:var(--text);font-style:italic}
 .grow-line{display:flex;gap:6px;align-items:center;margin:4px 0}
 .grow-line .sp{width:120px;flex:none}
@@ -104,8 +110,8 @@ textarea{min-height:90px;font-family:inherit;width:100%}
     <textarea id="ed_desc"></textarea>
     <h4>Personality</h4>
     <div class="gmode">
-      <button type="button" id="p_guided" class="act" onclick="setPMode('guided')">Guided</button>
-      <button type="button" id="p_raw" class="sec" onclick="setPMode('raw')">Raw text</button>
+      <button type="button" id="p_guided" class="on" onclick="setPMode('guided')">Guided</button>
+      <button type="button" id="p_raw" onclick="setPMode('raw')">Raw text</button>
     </div>
     <div id="g_personality"></div>
     <textarea id="ed_personality" style="display:none"></textarea>
@@ -115,8 +121,8 @@ textarea{min-height:90px;font-family:inherit;width:100%}
     <textarea id="ed_first"></textarea>
     <h4>Example dialogue</h4>
     <div class="gmode">
-      <button type="button" id="m_rows" class="act" onclick="setMMode('rows')">Rows</button>
-      <button type="button" id="m_raw" class="sec" onclick="setMMode('raw')">Raw text</button>
+      <button type="button" id="m_rows" class="on" onclick="setMMode('rows')">Rows</button>
+      <button type="button" id="m_raw" onclick="setMMode('raw')">Raw text</button>
     </div>
     <div id="g_mesex"></div>
     <div class="hint" id="mesex_hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>

@@ -71,8 +71,8 @@ function setPMode(mode,init){
     $('g_personality').style.display='none';$('ed_personality').style.display='';
   }
   edPMode=mode;
-  $('p_guided').className=mode==='guided'?'act':'sec';
-  $('p_raw').className=mode==='raw'?'act':'sec';
+  $('p_guided').className=mode==='guided'?'on':'';
+  $('p_raw').className=mode==='raw'?'on':'';
   roApply();
 }
 function setMMode(mode,init){
@@ -86,8 +86,8 @@ function setMMode(mode,init){
     $('g_mesex').style.display='none';$('ed_mesex').style.display='';
   }
   edMMode=mode;
-  $('m_rows').className=mode==='rows'?'act':'sec';
-  $('m_raw').className=mode==='raw'?'act':'sec';
+  $('m_rows').className=mode==='rows'?'on':'';
+  $('m_raw').className=mode==='raw'?'on':'';
   roApply();
 }
 // (Re)build both guided views from the textareas — called after any

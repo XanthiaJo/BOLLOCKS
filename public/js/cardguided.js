@@ -76,9 +76,10 @@ function buildPersonalityUI(container, st) {
     for (const [i, ax] of TRAIT_AXES.entries()) {
         const row = document.createElement('div'); row.className = 'gslider';
         const head = document.createElement('div'); head.className = 'gshead';
-        const dl = document.createElement('span'); dl.textContent = ax.l;
+        const cap = s => s[0].toUpperCase() + s.slice(1);
+        const dl = document.createElement('span'); dl.textContent = cap(ax.l);
         const dd = document.createElement('span'); dd.className = 'gdesc';
-        const dr = document.createElement('span'); dr.textContent = ax.r;
+        const dr = document.createElement('span'); dr.textContent = cap(ax.r);
         head.append(dl, dd, dr);
         const rng = document.createElement('input');
         rng.type = 'range'; rng.min = 0; rng.max = 4; rng.step = 1; rng.value = st.axes[i];
