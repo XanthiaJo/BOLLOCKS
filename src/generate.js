@@ -1,6 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
+import { refreshStaleState } from './memwriter.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
@@ -129,12 +130,20 @@ export async function generateReply(roomId, card) {
     // held objects, ongoing conditions. Always injected when present (it is
     // by definition relevant), never trigger-gated, own token budget. The
     // as-of stamp tells the model how old the sample is — sampled state,
-    // not a truth claim.
+    // not a truth claim. Gap recovery: if the room slept and woke, the
+    // snapshot predates the new epoch — refresh it before reading it.
+    await refreshStaleState(roomId);
     const sceneRows = cap(db.prepare(`SELECT m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE} ORDER BY m.memories_id_pk`).all(roomId),
         mem?.mem_state_budget ?? 400);
+    const newestAt = sceneRows.map(r => r.created).sort().at(-1) || '';
+    const stAt = Date.parse(newestAt.replace(' ', 'T') + 'Z');
+    let sceneAge = 'just now';
+    if (Number.isFinite(stAt))
+        for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
+            if (Date.now() - stAt >= ms) { const n = Math.round((Date.now() - stAt) / ms); sceneAge = `~${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
     const sceneText = sceneRows.length
-        ? `Scene (as of ${sceneRows.map(r => r.created).sort().at(-1).slice(0, 16)}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
+        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
         : null;
 
     // Dormancy bookkeeping: a memory counts as fired only when it actually
