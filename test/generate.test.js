@@ -114,13 +114,13 @@ describe('generation (mock LLM)', () => {
         await s.post('generate', { room, card });
         const msgs = JSON.parse(llm.requests.at(-1).body).messages;
         assert.equal(msgs.at(-2).role, 'system'); // below 'history', before the nudge
-        assert.match(msgs.at(-2).content, /Current time: \w+,? \d+ \w+ \d{4}, \d{2}:\d{2}\./);
+        assert.match(msgs.at(-2).content, /It is now \w+,? \d+ \w+ \d{4}, \d{2}:\d{2}/);
         assert.match(msgs.at(-2).content, /Last message: just now\./);
         await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null, includeTime: 0 });
         llm.requests.length = 0;
         await s.post('generate', { room, card });
         const msgs2 = JSON.parse(llm.requests.at(-1).body).messages;
-        assert.doesNotMatch(msgs2.at(-2).content, /Current time:/);
+        assert.doesNotMatch(msgs2.at(-2).content, /It is now \w+.*\d{2}:\d{2}/);
     });
 
     test("prompt_order injects sections below 'history' after the chat", async () => {

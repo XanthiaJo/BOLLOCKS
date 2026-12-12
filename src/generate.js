@@ -201,7 +201,7 @@ export async function generateReply(roomId, card) {
             for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
                 if (d >= ms) { const n = Math.round(d / ms); ago = `${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
         }
-        timeText = `Current time: ${fmt}.` + (ago ? ` Last message: ${ago}.` : '');
+        timeText = `It is now ${fmt} — answer time-of-day questions from this, not from older chat lines.` + (ago ? ` Last message: ${ago}.` : '');
         blocks.time = timeText;
     }
     let order;
