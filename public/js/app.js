@@ -15,6 +15,149 @@ const api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 const get = p => api(p, null, 'GET');
 
+// Right sidebar — shared skeleton with Members / Options / Debug tabs.
+// initSidebar renders h3+div per section inside a toggle wrap; the control
+// markup lives here and is injected so ids ($('trigsel') etc.) resolve
+// before start() → loadRoom() reads them.
+initSidebar({
+    tabs: [
+        { label: 'Members', on: true, onclick: 'chatTab(0)' },
+        { label: 'Options', onclick: 'chatTab(1)' },
+        { label: 'Debug', onclick: 'chatTab(2)' },
+    ],
+    sections: [
+        { title: 'In this chat', id: 'members', wrap: 'w_mem' },
+        { title: 'AI trigger', id: 'trigbox', wrap: 'w_trig' },
+        { title: 'Chat settings', id: 'optbox', wrap: 'w_opt' },
+        { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
+        { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
+        { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
+    ],
+});
+$('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
+    <option value="manual">Manual only</option>
+    <option value="all">Reply to every message</option>
+    <option value="named">Only when named</option>
+    <option value="roundrobin">Round-robin</option>
+</select>`;
+$('optbox').innerHTML = `
+    <div class="cap">World</div>
+    <select id="worldsel" onchange="setWorld(this.value)" style="width:100%"></select>
+    <div class="cap">Smart memory</div>
+    <select id="mprofsel" onchange="setMProf(this.value)" style="width:100%"></select>
+    <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
+    <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
+    <div class="cap">Chat background</div>
+    <div style="display:flex;gap:6px">
+        <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" style="flex:1;font-size:.8em;min-width:0">
+        <button onclick="clearBg()" style="width:auto;margin:0">✕</button>
+    </div>
+    <div class="cap">Composer</div>
+    <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
+    <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
+    <label class="cb"><input type="checkbox" id="tool_tts" onchange="setTool('tts',this.checked)"> Read-aloud button</label>
+    <label class="cb"><input type="checkbox" id="tool_mic" onchange="setTool('mic',this.checked)"> Mic button (when available)</label>
+    <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>`;
+$('toks').innerHTML = '<small>generate to see</small>';
+
+// Tab switching toggles the wrap divs; the pick persists per device.
+const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog']];
+let chatTabCur = 0;
+function chatTab(i) {
+    chatTabCur = i;
+    document.querySelectorAll('#rsidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
+    CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.style.display = CHAT_TAB_WRAPS[i].includes(id) ? '' : 'none'; });
+    localStorage.mp_chatTab = i;
+    if (i === 2) loadPlog();
+}
+chatTab(Math.min(Number(localStorage.mp_chatTab) || 0, CHAT_TAB_WRAPS.length - 1));
+
+// Composer tools — which buttons flank the input, toggled per device under
+// Options → Composer. mp_tools is a {emoji,mic,tts,npc:true/false} map;
+// absent key = on. stt.js/tts.js may still .remove() a button entirely
+// when the browser/backend can't support it.
+const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn' };
+const toolOn = k => JSON.parse(localStorage.mp_tools || '{}')[k] !== false;
+function applyComposerTools() {
+    for (const [k, id] of Object.entries(TOOL_BTNS)) {
+        const el = $(id); if (el) el.style.display = toolOn(k) ? '' : 'none';
+    }
+}
+function setTool(k, on) {
+    const t = JSON.parse(localStorage.mp_tools || '{}'); t[k] = on;
+    localStorage.mp_tools = JSON.stringify(t);
+    applyComposerTools();
+}
+applyComposerTools();
+
+// Emoji picker — 😀 toggles a grid popover above the composer (desktop
+// only; the button is display:none under the mobile breakpoint). Clicks
+// insert at the caret and feed a localStorage recents row.
+const EMOJI_CATS = [
+    ['Smileys', '😀 😃 😄 😁 😆 😅 😂 🤣 ☺️ 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🤩 🥳 😏 😒 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠'],
+    ['Gestures', '👋 🤚 🖐 ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 💪'],
+    ['People', '🧑 👩 👨 🧒 👧 👦 👶 🧓 👵 👴 🧑‍🦰 🧑‍🦱 🧑‍🦳 🧑‍🦲 🧙 🧛 🧟 🧞 🧜 🧚 👼 🤰 🤱 👮 💂 🕵 👷 🤴 👸 👳 👲 🧕 🤵 👰 🙇 💁 🙋 🧏 🤦 🤷 💆 💇 🚶 🧍 🧎 🏃 💃 🕺 🕴 👯 🧖 🧗 🤺 🏇 ⛷ 🏂 🏌 🏄 🚣 🏊 ⛹ 🏋 🚴 🚵 🤸 🤼 🤽 🤾 🤹 🧘 🛀 🛌'],
+    ['Hearts', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ☮️ ✝️ ☪️ 🕉 ☸️ ✡️ 🔯 🕎 ☯️ ☦️'],
+    ['Animals', '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🦂 🦀 🐙 🦑 🐠 🐟 🐬 🐳 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦛 🐪 🐫 🦒 🦘 🐂 🐄 🐎 🐖 🐏 🐑 🦙 🐐 🦌 🐕 🐩 🐈 🐓 🦃 🦚 🦜 🦢 🕊 🐇 🦝 🦨 🦡 🦦 🦥 🐁 🐀 🦔 🐾 🐉 🐲'],
+    ['Food', '🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶 🫑 🌽 🥕 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🥨 🧀 🥚 🍳 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🥙 🧆 🌮 🌯 🥗 🥘 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🥠 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 ☕ 🍵 🧃 🥤 🧋 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🍾'],
+    ['Fun', '⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🪀 🏓 🏸 🏒 🏑 🥍 🏏 🪃 🥅 ⛳ 🪁 🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸ 🥌 🎿 🏆 🥇 🥈 🥉 🏅 🎖 🏵 🎗 🎫 🎟 🎪 🤹 🎭 🩰 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🪕 🎻 🎲 ♟ 🎯 🎳 🎮 🎰 🧩'],
+    ['Places', '🚗 🚕 🚙 🚌 🚎 🏎 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🛴 🚲 🛵 🏍 🛺 🚨 🚔 🚍 🚘 🚖 🚡 🚠 🚃 🚋 🚞 🚝 🚄 🚅 🚈 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 🛩 💺 🛰 🚀 🛸 🚁 🛶 ⛵ 🚤 🛥 🛳 ⛴ 🚢 ⚓ 🚧 🚦 🚥 🗺 🗿 🗽 🗼 🏰 🏯 🏟 🎡 🎢 🎠 ⛲ ⛱ 🏖 🏝 🏜 🌋 ⛰ 🏔 🗻 🏕 ⛺ 🏠 🏡 🏘 🏚 🏗 🏭 🏢 🏬 🏣 🏤 🏥 🏦 🏨 🏪 🏫 🏩 💒 🏛 ⛪ 🕌 🛕 🕍 🕋 ⛩ 🌅 🌄 🌠 🎇 🎆 🌇 🌆 🏙 🌃 🌌 🌉'],
+    ['Weather', '☀️ 🌤 ⛅ 🌥 ☁️ 🌦 🌧 ⛈ 🌩 🌨 ❄️ ☃️ ⛄ 🌬 💨 🌪 🌫 🌈 ☂️ ☔ 💧 💦 🌊 🔥 ⭐ 🌟 ✨ ⚡ ☄️ 💥 🌝 🌛 🌜 🌚 🌕 🌖 🌗 🌘 🌑 🌒 🌓 🌔 🌙 🌎 🌍 🌏 🪐 💫 🌞'],
+    ['Objects', '⌚ 📱 💻 ⌨️ 🖥 🖨 🖱 🕹 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽 🎞 📞 ☎️ 📟 📠 📺 📻 🎙 🎚 🎛 🧭 ⏱ ⏲ ⏰ 🕰 ⌛ ⏳ 🔋 🔌 💡 🔦 🕯 🧯 💸 💵 💴 💶 💷 💰 💳 💎 ⚖️ 🧰 🔧 🔨 ⚒ 🛠 ⛏ 🔩 ⚙️ 🧱 ⛓ 🧲 🔫 💣 🧨 🪓 🔪 🗡 ⚔️ 🛡 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 🕳 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡 🧹 🧺 🧻 🚽 🚰 🚿 🛁 🧼 🪒 🧽 🧴 🛎 🔑 🗝 🚪 🪑 🛋 🛏 🧸 🖼 🛍 🛒 🎁 🎈 🎀 🎊 🎉 🏮 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷 📮 📜 📃 📄 📑 🧾 📊 📈 📉 🗒 🗓 📆 📅 🗑 📇 🗃 🗳 🗄 📋 📁 📂 🗂 🗞 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🧷 🔗 📎 🖇 📐 📏 🧮 📌 📍 ✂️ 🖊 🖋 ✒️ 🖌 🖍 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓'],
+    ['Symbols', '✅ ✔️ ❌ ❎ ➕ ➖ ➗ ✖️ 💯 🔞 ⭕ 🚫 ❗ ❓ ❕ ❔ ‼️ ⁉️ 💤 ♨️ 🚸 ⚠️ 🔰 ♻️ ✳️ ❇️ 🔱 🎵 🎶 ➰ ➿ 〽️ ✴️ 🈁 🈂️ 🈷️ 🈶 🈯 🉐 🈹 🈚 🈲 🉑 🈸 🈴 🈳 ㊗️ ㊙️ 🈺 🈵'],
+];
+function emojiMenu() {
+    const el = $('emojimenu');
+    if (!el.hidden) { el.hidden = true; return; }
+    const cat = (n, list) => list.length ? `<div class="ecat">${n}</div><div class="eg">` +
+        list.map(e => `<span class="e" onmousedown="pickEmoji('${e}');event.preventDefault()">${e}</span>`).join('') + '</div>' : '';
+    el.innerHTML = cat('Recent', JSON.parse(localStorage.mp_emojix || '[]')) +
+        EMOJI_CATS.map(([n, s]) => cat(n, s.split(' '))).join('');
+    $('cmdmenu').hidden = true; $('npcmenu').hidden = true;
+    el.hidden = false;
+    setTimeout(() => document.addEventListener('mousedown', function h(e) {
+        if (!el.contains(e.target) && e.target !== $('emojibtn')) { el.hidden = true; document.removeEventListener('mousedown', h); }
+    }), 0);
+}
+function pickEmoji(e) {
+    const t = $('in');
+    t.focus();
+    t.setRangeText(e, t.selectionStart, t.selectionEnd, 'end');
+    t.dispatchEvent(new Event('input'));
+    localStorage.mp_emojix = JSON.stringify([e, ...JSON.parse(localStorage.mp_emojix || '[]').filter(x => x !== e)].slice(0, 24));
+}
+
+// Prompt log — Debug-tab inspector for /api/promptlog (last-25 LLM calls:
+// reply/extract/state/sweep). Rows toggle an inline request+response detail;
+// expanded ids survive refresh so a live log doesn't collapse under you.
+const plogOpen = new Set();
+function togglePlog(id) {
+    plogOpen.has(id) ? plogOpen.delete(id) : plogOpen.add(id);
+    loadPlog();
+}
+async function loadPlog() {
+    if (chatTabCur !== 2) return;
+    const { logs } = await get(`promptlog?room=${room}&n=25`).catch(() => ({}));
+    if (!Array.isArray(logs) || !logs.length) { $('plog').innerHTML = '<div class="hint">no LLM calls yet</div>'; return; }
+    const cardName = id => roomMembers.find(m => m.cards_id_fk === id)?.card_name || (id ? `#${id}` : '—');
+    $('plog').innerHTML = logs.map(l => {
+        const d = l.created ? new Date(l.created.replace(' ', 'T') + 'Z') : null; // stored UTC
+        const hm = d ? (d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
+            : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toTimeString().slice(0, 5)}`) : '';
+        const msgs = l.request?.messages || [];
+        const toks = l.prompt_tokens != null || l.completion_tokens != null
+            ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
+        return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
+            `<div class="ph"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''} <b>${esc(cardName(l.cards_id_fk))}</b>` +
+            `<span class="meta">${hm}${toks ? ' · ' + toks : ''}</span></div>` +
+            `<div class="plb"${plogOpen.has(l.prompt_logs_id_pk) ? '' : ' hidden'}>` +
+            `<div class="cap">response</div><pre>${esc(l.response || '(empty)')}</pre>` +
+            `<div class="cap">request · ${msgs.length} messages${l.request?.model ? ' · ' + esc(l.request.model) : ''}</div>` +
+            msgs.map(m => `<div class="role">${esc(m.role)}</div><pre>${esc(m.content)}</pre>`).join('') +
+            `</div></div>`;
+    }).join('');
+}
+
 // Minimal markdown for RP text: *i* **b** ***bi*** _i_ __b__ ~~s~~ `code` #..####
 function md(src) {
     const esc = String(src ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -180,13 +323,14 @@ async function loadRoom() {
             if (typing.delete(d.message.name)) renderTyping(); // their reply arrived
             get(`lastmem?room=${room}`).then(renderLastMem);
             renderToks();
+            loadPlog();
         }
         if (d.type === 'typing') noteTyping(d);
         if (d.type === 'update' && d.message.rooms_id_fk === room) updMsg(d.message);
         if (d.type === 'delete') document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
-            if (d.phase === 'done') get(`lastmem?room=${room}`).then(renderLastMem);
+            if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }
         }
     };
     // Network drops auto-retry, but an HTTP error response leaves the source
@@ -195,6 +339,7 @@ async function loadRoom() {
     renderRooms();
     renderWorld();
     renderToks();
+    loadPlog();
     get('rooms').then(({ rooms }) => {
         const r = (rooms || []).find(x => x.id === room);
         document.title = `BOLLOCKS · ${r?.name || `room ${room}`}`;
@@ -388,6 +533,7 @@ async function say() {
 function npcMenu() {
     const el = $('npcmenu');
     if (!el.hidden) { el.hidden = true; return; }
+    $('emojimenu').hidden = true;
     const ais = roomMembers.filter(m => m.kind === 'ai' && m.cards_id_fk);
     el.innerHTML = ais.length
         ? ais.map(m => `<div class="opt" onmousedown="pickNpc(${m.cards_id_fk});event.preventDefault()"><img src="/api/avatar?id=${m.cards_id_fk}" onerror="this.style.display='none'"><span>${m.card_name}</span></div>`).join('')
@@ -475,6 +621,7 @@ async function start() {
     $('entersend').checked = localStorage.mp_entersend === undefined
         ? !matchMedia('(pointer:coarse)').matches
         : localStorage.mp_entersend === '1';
+    for (const k of Object.keys(TOOL_BTNS)) { const c = $('tool_' + k); if (c) c.checked = toolOn(k); }
     $('msgs').addEventListener('scroll', () => {
         const el = $('msgs');
         if (newBelow && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {

@@ -313,6 +313,7 @@ erDiagram
         string response
         int prompt_tokens
         int completion_tokens
+        string warn "null|empty|truncated|parse|http"
     }
 
     USERS ||--o{ PROMPT_PROFILES : owns
@@ -321,7 +322,7 @@ erDiagram
 ```
 - **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag)
 - **sessions** — bearer tokens (`sessions_token_pk`)
-- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`)
+- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `bg`, `mem_profiles_id_fk` → the memory profile it follows, `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
@@ -333,7 +334,7 @@ erDiagram
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
-- **prompt_logs** — newest 50 LLM calls per room (`kind` reply|extract, request JSON, raw response, token usage) — the prompt inspector's durable half
+- **prompt_logs** — newest 50 LLM calls per room (`kind` reply|extract|state|sweep, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms
 - **world_entries** — lore entries (`content`, `constant`, `enabled`, `ord`, `comment`)

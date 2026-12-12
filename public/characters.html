@@ -25,11 +25,11 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 #editor h3{margin-top:0}
 #editor input{width:100%}
 #editor .acc textarea{width:100%}
-#ed_desc{min-height:140px}
-#ed_personality{min-height:100px}
-#ed_scenario{min-height:70px}
-#ed_first,#ed_mesex{min-height:120px}
-#ed_sysp,#ed_phi{min-height:60px}
+#ed_desc{min-height:280px}
+#ed_personality{min-height:240px}
+#ed_scenario{min-height:160px}
+#ed_first,#ed_mesex{min-height:240px}
+#ed_sysp,#ed_phi{min-height:120px}
 /* guided mode — sliders, question inputs, dialogue rows */
 /* Guided/Raw is a segmented control — two equal options, not stacked
    buttons. .on marks the mode in use. */
@@ -72,8 +72,8 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 .wizsteps .done{color:var(--dim)}
 #wizard input{width:100%}
 #wizard textarea{width:100%;min-height:90px;font-family:inherit}
-#wz_desc{min-height:120px}
-#wz_first{min-height:100px}
+#wz_desc{min-height:180px}
+#wz_first{min-height:160px}
 .wzprev{white-space:pre-wrap;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.85em;max-height:240px;overflow:auto;margin:0}
 .wzaxes{margin:0 0 4px;font-size:.85em}
 .wzax{display:flex;justify-content:space-between;gap:10px;padding:1px 0;color:var(--dim)}
@@ -175,7 +175,7 @@ textarea{min-height:90px;font-family:inherit;width:100%}
     <label class="cap">Post-history instructions</label>
     <textarea id="ed_phi"></textarea>
   </div>
-  <div id="wizard">
+  <div id="wizard" data-dirty>
     <div class="edhead"><h3 id="wztitle">New character</h3><span class="edbtns"><button class="sec" onclick="wzCancel()">Cancel</button></span></div>
     <div class="wizsteps" id="wzsteps"></div>
     <div id="wzbody"></div>

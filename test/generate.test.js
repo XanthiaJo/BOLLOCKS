@@ -428,6 +428,70 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('empty/truncated extraction retries once and the pass warns in prompt_logs', async () => {
+        let n = 0;
+        const ext = await mockLLM(() => ++n === 1
+            ? { content: '', finish_reason: 'length' }
+            : '- [fact] retried fact lands.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Retry', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Retry', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Retry room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            const mems = await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length ? m : null;
+            }, 'retried memory');
+            assert.equal(mems[0].content, 'retried fact lands.');
+            assert.equal(ext.requests.length, 2);
+            // The retry appends a brief-answer nudge to the failed request.
+            const retryMsgs = JSON.parse(ext.requests[1].body).messages;
+            assert.match(retryMsgs.at(-1).content, /briefly/);
+            const logs = (await s.get(`promptlog?room=${mroom}`)).json.logs;
+            assert.equal(logs.length, 2);
+            assert.equal(logs[1].warn, 'empty'); // first attempt
+            assert.equal(logs[0].warn, null);    // recovered retry
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('persistent empty output still no-ops, but every attempt logs a warn row', async () => {
+        const ext = await mockLLM(() => ({ content: '' }));
+        try {
+            const profId = (await s.post('profiles', { name: 'Empty', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Empty', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Empty room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            const logs = await until(async () => {
+                const l = (await s.get(`promptlog?room=${mroom}`)).json.logs;
+                return l?.length >= 2 ? l : null;
+            }, 'two warned log rows');
+            assert.equal(logs[0].warn, 'empty');
+            assert.equal(logs[1].warn, 'empty');
+            assert.ok(!(await s.get(`memories?card=0&room=${mroom}`)).json.memories?.length);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('api_profiles.extra_body merges into every LLM request body', async () => {
+        const ext = await mockLLM('- [fact] xbody fact.');
+        try {
+            const profId = (await s.post('profiles', { name: 'XBody', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('profiles/update', { id: profId, name: 'XBody', apiUrl: `${ext.url}/v1`, model: 'mock-7b', extraBody: '{"reasoning":{"exclude":true}}' });
+            const mp = (await s.post('memprofiles', { name: 'XB', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'XBody room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            const req = JSON.parse(ext.requests.at(-1).body);
+            assert.equal(req.reasoning.exclude, true);
+            assert.equal(req.model, 'mock-7b'); // caller fields still win
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('scene-state rows inject as a Scene block, never canon', async () => {
         const st = (await s.post('memories', { room, content: 'Wren is in the kitchen', type: 'state' })).json.id;
         llm.requests.length = 0;
