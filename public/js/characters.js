@@ -251,23 +251,43 @@ function wzRender(){
     $('wz_first').oninput=e=>wz.first=e.target.value;
     buildRowsUI($('wz_gm'),wz.gm);
   }else{
-    const pers=gpCompile(wz.gp),mes=gmCompile(wz.gm);
-    const cap=s=>s[0].toUpperCase()+s.slice(1);
-    const axes=wz.gp.axes.map((v,i)=>{
-      const ax=TRAIT_AXES[i];
-      return `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,v)||'—'}</span></div>`;
-    }).join('');
-    b.innerHTML=`
-      <h4 style="margin-top:0">${esc(wz.name.trim()||'(unnamed)')}</h4>
-      <div class="hint">${wz.desc.trim()?esc(wz.desc.trim().slice(0,160))+(wz.desc.trim().length>160?'…':''):'no description'}</div>
-      <label class="cap">Traits — your slider positions</label>
-      <div class="wzaxes">${axes}</div>
-      <label class="cap">Personality — compiled from the sliders and boxes</label>
-      <pre class="wzprev">${esc(pers)||'— empty —'}</pre>
-      <label class="cap">Example dialogue</label>
-      <pre class="wzprev">${esc(mes)||'— empty —'}</pre>`;
+    const mode=wz.rev||'review';
+    const tog=`<div class="gmode"><button type="button" class="${mode==='review'?'on':''}" onclick="wzRev('review')">Review</button><button type="button" class="${mode==='prompt'?'on':''}" onclick="wzRev('prompt')">Prompt</button></div>`;
+    if(mode==='prompt'){
+      // Mirrors generate.js block assembly — verbatim text per field,
+      // empties skipped, in prompt order. first_message isn't in the
+      // system prompt (it posts as the opening line), so it's excluded.
+      const blocks=[['Description',wz.desc],['Personality',gpCompile(wz.gp)],['Scenario',wz.scenario],['Example dialogue',gmCompile(wz.gm)]]
+        .filter(([,v])=>v.trim()).map(([k,v])=>k+':\n'+v.trim()).join('\n\n');
+      b.innerHTML=tog
+        +`<pre class="wzprev" style="max-height:380px">${esc(blocks)||'— nothing to send yet —'}</pre>`
+        +`<div class="hint">This exact text lands in every reply prompt; {{char}}/{{user}} get substituted at generation. The first message isn't in the prompt — it posts as the opening chat line.</div>`;
+    }else{
+      const cap=s=>s[0].toUpperCase()+s.slice(1);
+      const axes=wz.gp.axes.map((v,i)=>{
+        const ax=TRAIT_AXES[i];
+        return `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,v)||'—'}</span></div>`;
+      }).join('');
+      const list=(cap,items)=>items&&items.length?`<label class="cap">${cap}</label><div class="wzlist">${items.map(esc).join(', ')}</div>`:'';
+      const dlg=wz.gm.rows.filter(r=>!r.ex).map(r=>r.t==='brk'
+        ?`<div class="wzbrk">· · · new example · · ·</div>`
+        :`<div class="wzline"><b>${esc(r.speaker||'{{char}}')}:</b> ${esc(r.text)}</div>`).join('');
+      b.innerHTML=tog+`
+        <h4 style="margin-top:6px">${esc(wz.name.trim()||'(unnamed)')}</h4>
+        <div class="hint">${wz.desc.trim()?esc(wz.desc.trim()):'no description'}</div>
+        ${wz.scenario.trim()?`<label class="cap">Scenario</label><div class="wzlist">${esc(wz.scenario.trim())}</div>`:''}
+        <label class="cap">Traits — your slider positions</label>
+        <div class="wzaxes">${axes}</div>
+        ${list('Likes',wz.gp.likes)}${list('Dislikes',wz.gp.dislikes)}${list('Hobbies',wz.gp.hobbies)}${list('Speech quirks',wz.gp.quirks)}
+        ${wz.gp.favColour.trim()?`<label class="cap">Favourite colour</label><div class="wzlist">${esc(wz.gp.favColour.trim())}</div>`:''}
+        ${wz.gp.notes.trim()?`<label class="cap">Extra notes</label><div class="wzlist">${esc(wz.gp.notes.trim())}</div>`:''}
+        ${wz.first.trim()?`<label class="cap">First message</label><pre class="wzprev">${esc(wz.first.trim())}</pre>`:''}
+        ${dlg?`<label class="cap">Example dialogue</label><div class="wzdlg">${dlg}</div>`:''}
+        ${wz.gm.tail.trim()?`<label class="cap">Unparsed lines — kept as-is</label><pre class="wzprev">${esc(wz.gm.tail.trim())}</pre>`:''}`;
+    }
   }
 }
+function wzRev(m){wz.rev=m;wzRender()}
 // Escape hatch — carry everything entered so far into the raw editor.
 function wzAdvanced(){
   const w=wz;wzCancel();
