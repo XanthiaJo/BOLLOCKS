@@ -26,6 +26,19 @@ describe('cards and avatars', () => {
         assert.ok(!(await s.get('cards')).json.cards.some(c => c.id === id));
     });
 
+    test('cards/update profileId is tri-state: absent keeps, null unpins', async () => {
+        const pid = (await s.post('profiles', { name: 'PinProf', apiUrl: 'http://x/v1', model: 'm' })).json.id;
+        const id = (await s.post('cards', { name: 'Pinned', profileId: pid })).json.id;
+        const pinOf = async () => (await s.get('cards')).json.cards.find(c => c.id === id)?.api_profiles_id_fk;
+        assert.equal(await pinOf(), pid);
+        assert.equal((await s.post('cards/update', { id, name: 'Pinned2' })).status, 200); // no profileId
+        assert.equal(await pinOf(), pid);
+        assert.equal((await s.post('cards/update', { id, profileId: null })).status, 200); // explicit unpin
+        assert.equal(await pinOf(), null);
+        assert.equal((await s.post('cards/delete', { id })).status, 200);
+        assert.equal((await s.post('profiles/delete', { id: pid })).status, 200);
+    });
+
     test('avatar: fallback SVG, upload restricted to the owner', async () => {
         const id = (await s.post('cards', { name: 'NoPic' })).json.id;
         const svg = await s.raw('GET', `/api/avatar?id=${id}`);

@@ -154,6 +154,11 @@ export default {
     },
     'POST /api/cards/update': async (req, res, u) => {
         const b = await readBody(req);
+        // profileId tri-state: undefined = keep current pin, null = unpin,
+        // number = pin. (COALESCE can't express this — NULL is a real value.)
+        const id = b.id || b.world_books_id_pk;
+        const pin = b.profileId !== undefined ? b.profileId
+            : db.prepare('SELECT api_profiles_id_fk AS p FROM cards WHERE cards_id_pk=?').get(id)?.p ?? null;
         db.prepare(`UPDATE cards SET name=COALESCE(?,name), description=COALESCE(?,description),
             personality=COALESCE(?,personality), scenario=COALESCE(?,scenario),
             first_message=COALESCE(?,first_message), mes_example=COALESCE(?,mes_example),
@@ -162,7 +167,7 @@ export default {
             .run(b.name ?? null, b.description ?? null, b.personality ?? null, b.scenario ?? null, b.first_message ?? null, b.mes_example ?? null,
                 b.system_prompt ?? null, b.post_history_instructions ?? null,
                 b.tags !== undefined ? JSON.stringify(typeof b.tags === 'string' ? b.tags.split(',').map(t => t.trim()).filter(Boolean) : b.tags) : null,
-                b.creator ?? null, b.profileId ?? null, b.id || b.world_books_id_pk, u.users_id_pk);
+                b.creator ?? null, pin, id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/cards/delete': async (req, res, u) => {
