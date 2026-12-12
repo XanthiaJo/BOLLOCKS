@@ -46,6 +46,7 @@ export default [
         draftFields: "readonly",
         fillFields: "readonly",
         trigList: "readonly",
+        clearDirty: "readonly",
         renderMprofPicker: "readonly",
         // Defined in tts.js.
         ttsAuto: "readonly",

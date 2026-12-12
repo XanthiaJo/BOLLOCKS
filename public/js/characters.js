@@ -191,7 +191,7 @@ function openWizard(){
   $('wizard').style.display='block';
   wzRender();mpScrollTo($('wizard'));
 }
-function wzCancel(){$('wizard').style.display='none';wz=null;avTarget='ed'}
+function wzCancel(){$('wizard').style.display='none';wz=null;avTarget='ed';clearDirty()}
 function wzStep(d){
   if(d>0&&wz.step===0&&!wz.name.trim())return alert('needs a name');
   if(d>0&&wz.step===WZ_STEPS.length-1)return wzFinish();
@@ -302,7 +302,7 @@ async function wzFinish(){
   const r=await api('cards',b);
   if(r.error)return alert(r.error);
   if(wz.pendingAv)await api('cards/avatar',{id:r.id,png_b64:wz.pendingAv});
-  $('wizard').style.display='none';wz=null;
+  $('wizard').style.display='none';wz=null;clearDirty();
   mpFlashSaved('Character created');load();
 }
 setupAcc(document.getElementById('editor'), 'mp_card_acc', ['Basics', 'Description']);
