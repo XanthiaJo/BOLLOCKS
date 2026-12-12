@@ -49,6 +49,18 @@
 #npcmenu .opt:hover{background:var(--surface2)}
 #npcmenu .opt img{width:20px;height:20px;border-radius:50%;object-fit:cover;flex:none}
 #npcmenu .note{padding:7px 10px;font-size:.85em;color:var(--dim)}
+#emojimenu{position:absolute;bottom:calc(100% + 6px);right:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;width:320px;max-height:320px;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:60;padding:6px}
+#emojimenu .ecat{font-size:.7em;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin:6px 2px 2px}
+#emojimenu .eg{display:grid;grid-template-columns:repeat(8,1fr)}
+#emojimenu .e{font-size:1.25em;text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;line-height:1.2}
+#emojimenu .e:hover{background:var(--surface2)}
+.plog{border-bottom:1px solid var(--line2);padding:5px 2px;cursor:pointer;font-size:.85em}
+.plog:hover{background:var(--surface2)}
+.plog .ph{display:flex;gap:6px;align-items:baseline}
+.plog .kind{color:var(--dim);font-size:.8em;text-transform:uppercase;letter-spacing:.03em}
+.plog .meta{margin-left:auto;color:var(--faint);font-size:.8em;white-space:nowrap}
+.plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.plog pre{white-space:pre-wrap;word-break:break-word;background:var(--input);border-radius:4px;padding:6px;max-height:180px;overflow:auto;font-size:.9em;margin:2px 0 6px;color:var(--desc)}
 #composer input{flex:1;margin:0}
 #composer button{width:auto;margin:0;white-space:nowrap}
 button.gen{background:var(--ok)}
@@ -85,6 +97,7 @@ button.gen{background:var(--ok)}
   .mes .who{width:44px}
   .room .rbtns{display:inline}
   #composer{padding:8px;gap:6px}
+  #emojibtn{display:none} /* OS emoji picker already lives on the touch keyboard */
   /* touch targets — the 9px slider thumb and 22px icon buttons are
      unreachable on a touchscreen */
   .member .fgen,.member .frem{width:28px;height:28px;line-height:24px;font-size:12px}
@@ -102,35 +115,7 @@ button.gen{background:var(--ok)}
   <input id="newroom" placeholder="New chat name">
   <button onclick="newRoom()">+ Chat</button>
 </aside>
-<aside id="rsidebar">
-  <h3>In this chat</h3>
-  <div id="members"></div>
-  <h3 style="margin-top:16px">AI trigger</h3>
-  <select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
-    <option value="manual">Manual only</option>
-    <option value="all">Reply to every message</option>
-    <option value="named">Only when named</option>
-    <option value="roundrobin">Round-robin</option>
-  </select>
-  <h3 style="margin-top:16px">Chat settings</h3>
-  <div class="cap">World</div>
-  <select id="worldsel" onchange="setWorld(this.value)" style="width:100%"></select>
-  <div class="cap">Smart memory</div>
-  <select id="mprofsel" onchange="setMProf(this.value)" style="width:100%"></select>
-  <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
-  <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
-  <div class="cap">Chat background</div>
-  <div style="display:flex;gap:6px">
-    <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" style="flex:1;font-size:.8em;min-width:0">
-    <button onclick="clearBg()" style="width:auto;margin:0">✕</button>
-  </div>
-  <div class="cap">Composer</div>
-  <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
-  <h3 style="margin-top:16px">Last saved memory</h3>
-  <div id="lastmem"></div>
-  <h3 style="margin-top:16px">Prompt use</h3>
-  <div id="toks"><small>generate to see</small></div>
-</aside>
+<aside id="rsidebar"></aside>
 
 <div id="content">
   <div id="chat">
@@ -141,11 +126,13 @@ button.gen{background:var(--ok)}
     <div id="composer">
       <div id="cmdmenu" hidden></div>
       <textarea id="in" placeholder="Type a message — / for commands" autofocus rows="1" onkeydown="inKey(event)" style="resize:none;overflow:hidden;padding:10px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:6px;flex:1;font:inherit" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"></textarea>
+      <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker">😀</button>
       <button onclick="say()">Send</button>
       <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
       <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" style="display:none">🎤</button>
-      <button class="gen" onclick="npcMenu()">NPC ▸</button>
+      <button id="npcbtn" class="gen" onclick="npcMenu()">NPC ▸</button>
       <div id="npcmenu" hidden></div>
+      <div id="emojimenu" hidden></div>
     </div>
   </div>
 </div>
