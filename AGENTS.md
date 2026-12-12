@@ -69,7 +69,7 @@ Core tables:
 
 - `users` / `sessions` — accounts; `sessions.sessions_token_pk` is the bearer/cookie token.
 - `rooms` — chats; carries `ai_trigger` (manual/all/named/roundrobin), `bg`, `max_context`, `mem_profiles_id_fk`, `owner_users_id_fk`, `mem_last_messages_id_fk`, `mem_refresh_count`.
-- `cards` — character sheets (ST v2 field parity); `is_persona=1` marks a user's human persona; `owner_users_id_fk` owns it; `api_profiles_id_fk` may pin a generation profile.
+- `cards` — character sheets (ST v2 field parity); `is_persona=1` marks a user's human persona; `owner_users_id_fk` owns it; `api_profiles_id_fk` may pin a generation profile. `nicknames` (JSON array) are real aliases — they match the `named` ai_trigger, the `Name:`-line reply strips, and the trigger-scan haystack; `tags` are inert ST import/export metadata only.
 - `room_members` — junction joining cards into rooms; holds per-room `talkativeness`. Humans sit in rooms via their persona card.
 - `messages` — chat log per room (`cards_id_fk` NULL = system line); use `MSG_SQL` for the standard SELECT (adds `id`, `name`, `kind` ∈ say/ai/sys). `swipes` JSON array + `swipe_idx` hold ST-style alternative replies; `text` is always the active variant.
 - `world_books` → `book_entries` → `world_entries` → `world_entry_keys` (primary/secondary keyword rows); `room_books` links at most one book to a room.
@@ -145,7 +145,7 @@ Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all 
 
 ## Commits, branches, and PRs
 
-- Use **Conventional Commits** where practical (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `ci:`, `test:`, `perf:`, `style:`; `!`/`BREAKING` for breaking changes). CI/release automation relies on commit conventions.
+- **Every commit must use a Conventional Commits subject** — `type(scope): imperative summary`, no exceptions (this includes follow-up fixes on open PR branches). Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `ci`, `test`, `perf`, `style` (`!`/`BREAKING` for breaking changes). Scope is optional but preferred when the change is clearly one area — recent scopes in use: `chat`, `generate`, `cards`, `profiles`, `ui`, `state`, `db`. Pick `feat` for user-visible capability, `fix` for correcting behavior, `docs` for documentation-only, `test` for test-only. CI/release automation relies on commit conventions.
 - **Never push directly to `dev`, `beta`, or `master`.** All changes go on a feature branch and land via PR — even docs or one-line fixes. Release automation is fully local: `beta.yml`/`release.yml` drive `scripts/release.mjs` (`dev` → beta/release processes; see workflow files).
 - PRs: `pr-autofill.yml` refreshes an autofilled commit list above any manual PR description (without changing the PR title); `pr-checks.yml` runs lint and `npm test` on PR updates. Ensure both pass before opening/updating a PR.
 - **Issues: every filed issue needs an issue type and at least one label.** Types: `Bug`/`Feature`/`Task` (the coarse axis). Labels are the area axis — `memory`, `ui`, `db`, `llm`, `api`, `tests`, `docs`, `deploy` — plus the stock `duplicate`/`wontfix`/`invalid`/`question`/`documentation` workflow labels. `gh issue create` can't set a type: file with `gh issue create --label <area>` then set the type via `gh api graphql` `updateIssue` (repo type IDs are stable; look them up once with the `issueTypes` query).

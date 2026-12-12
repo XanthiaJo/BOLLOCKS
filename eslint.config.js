@@ -54,6 +54,8 @@ export default [
         gpParse: "readonly",
         gpCompile: "readonly",
         gpStructured: "readonly",
+        TRAIT_AXES: "readonly",
+        traitDesc: "readonly",
         buildPersonalityUI: "readonly",
         gmParse: "readonly",
         gmCompile: "readonly",

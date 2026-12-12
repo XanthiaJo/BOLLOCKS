@@ -71,23 +71,23 @@ function setPMode(mode,init){
     $('g_personality').style.display='none';$('ed_personality').style.display='';
   }
   edPMode=mode;
-  $('p_guided').className=mode==='guided'?'act':'sec';
-  $('p_raw').className=mode==='raw'?'act':'sec';
+  $('p_guided').className=mode==='guided'?'on':'';
+  $('p_raw').className=mode==='raw'?'on':'';
   roApply();
 }
 function setMMode(mode,init){
   if(!init&&mode===edMMode)return;
   if(mode==='rows'){
     if(!init)edGM=gmParse($('ed_mesex').value);
-    buildRowsUI($('g_mesex'),edGM,$('ed_name').value.trim()||'{{char}}');
+    buildRowsUI($('g_mesex'),edGM);
     $('g_mesex').style.display='';$('ed_mesex').style.display='none';
   }else{
     if(!init)$('ed_mesex').value=gmCompile(edGM);
     $('g_mesex').style.display='none';$('ed_mesex').style.display='';
   }
   edMMode=mode;
-  $('m_rows').className=mode==='rows'?'act':'sec';
-  $('m_raw').className=mode==='raw'?'act':'sec';
+  $('m_rows').className=mode==='rows'?'on':'';
+  $('m_raw').className=mode==='raw'?'on':'';
   roApply();
 }
 // (Re)build both guided views from the textareas — called after any
@@ -105,7 +105,7 @@ function edit(c){
   $('wizard').style.display='none';
   $('edtitle').textContent=(mine?'Edit ':'')+c.name+(mine?'':` (${c.owner})`);
   $('ed_av').src=c.avatar?'/api/avatar?id='+c.id+'&t='+Date.now():'';
-  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_tags').value=JSON.parse(c.tags||'[]').join(', ');
+  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_nicks').value=JSON.parse(c.nicknames||'[]').join(', ');
   if(mine){$('ed_creator').value=c.creator||'';$('ed_profile').value=c.api_profiles_id_fk||'';}
   initGuided();
   document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
@@ -147,7 +147,7 @@ function cropConfirm(){
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_tags','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';initGuided()}
+function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
 function newCard(){edRO=false;clearEd();$('wizard').style.display='none';document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
 
@@ -155,7 +155,7 @@ async function saveCard(){
   const id=$('ed_id').value;
   if(edPMode==='guided')$('ed_personality').value=gpCompile(edGP);
   if(edMMode==='rows')$('ed_mesex').value=gmCompile(edGM);
-  const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,tags:$('ed_tags').value,creator:me,profileId:Number($('ed_profile').value)||null};
+  const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,nicknames:$('ed_nicks').value,creator:me,profileId:Number($('ed_profile').value)||null};
   if(!b.name)return alert('needs a name');
   const r=id?await api('cards/update',{id:Number(id),...b}):await api('cards',b);
   // A cropped-but-never-saved card keeps its avatar as pending b64 —
@@ -186,7 +186,7 @@ const WZ_STEPS=['Basics','Character','Personality','Voice','Review'];
 let wz=null;
 function openWizard(){
   clearEd();
-  wz={step:0,name:'',tags:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
+  wz={step:0,name:'',nicks:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
   $('editor').style.display='none';$('refs').style.display='none';
   $('wizard').style.display='block';
   wzRender();mpScrollTo($('wizard'));
@@ -198,7 +198,17 @@ function wzStep(d){
   wz.step+=d;wzRender();
 }
 function wzRender(){
-  $('wzsteps').innerHTML=WZ_STEPS.map((t,i)=>`<span class="${i===wz.step?'on':i<wz.step?'done':''}">${i+1} ${t}</span>`).join('');
+  $('wzsteps').innerHTML='';
+  WZ_STEPS.forEach((t,i)=>{
+    const s=document.createElement('span');
+    s.className=i===wz.step?'on':i<wz.step?'done':'';
+    s.textContent=`${i+1} ${t}`;
+    s.onclick=()=>{
+      if(i>wz.step&&wz.step===0&&!wz.name.trim())return alert('needs a name');
+      wz.step=i;wzRender();
+    };
+    $('wzsteps').append(s);
+  });
   $('wzback').style.visibility=wz.step?'visible':'hidden';
   $('wznextbtn').textContent=wz.step===WZ_STEPS.length-1?'Create character':'Next';
   const b=$('wzbody');
@@ -210,14 +220,14 @@ function wzRender(){
         <button onclick="wzPickAv()" style="padding:6px 12px">Choose image</button></div>
       </div>
       <label class="cap">Name</label><input id="wz_name" value="${esc(wz.name)}">
-      <label class="cap">Tags <small>— comma separated</small></label><input id="wz_tags" value="${esc(wz.tags)}">
+      <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label><input id="wz_nicks" value="${esc(wz.nicks)}">
       <label class="cap">API profile <small>— uses default unless changed</small></label>
       <select id="wz_profile" style="width:100%;padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px">${$('ed_profile').innerHTML}</select>
       <div class="hint" style="margin-top:10px">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
     if(wz.pendingAv){$('wz_av').src='data:image/png;base64,'+wz.pendingAv;$('wz_av').style.visibility='visible';}
     $('wz_profile').value=wz.profileId;
     $('wz_name').oninput=e=>wz.name=e.target.value;
-    $('wz_tags').oninput=e=>wz.tags=e.target.value;
+    $('wz_nicks').oninput=e=>wz.nicks=e.target.value;
     $('wz_profile').onchange=e=>wz.profileId=e.target.value;
     $('wz_name').focus();
   }else if(wz.step===1){
@@ -239,30 +249,55 @@ function wzRender(){
       <div id="wz_gm"></div>
       <div class="hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>`;
     $('wz_first').oninput=e=>wz.first=e.target.value;
-    buildRowsUI($('wz_gm'),wz.gm,wz.name.trim()||'{{char}}');
+    buildRowsUI($('wz_gm'),wz.gm);
   }else{
-    const pers=gpCompile(wz.gp),mes=gmCompile(wz.gm);
-    b.innerHTML=`
-      <h4 style="margin-top:0">${esc(wz.name.trim()||'(unnamed)')}</h4>
-      <div class="hint">${wz.desc.trim()?esc(wz.desc.trim().slice(0,160))+(wz.desc.trim().length>160?'…':''):'no description'}</div>
-      <label class="cap">Personality — compiled from the sliders and boxes</label>
-      <pre class="wzprev">${esc(pers)||'— empty —'}</pre>
-      <label class="cap">Example dialogue</label>
-      <pre class="wzprev">${esc(mes)||'— empty —'}</pre>`;
+    const mode=wz.rev||'review';
+    const tog=`<div class="gmode"><button type="button" class="${mode==='review'?'on':''}" onclick="wzRev('review')">Review</button><button type="button" class="${mode==='prompt'?'on':''}" onclick="wzRev('prompt')">Prompt</button></div>`;
+    if(mode==='prompt'){
+      // Mirrors generate.js block assembly — verbatim text per field,
+      // empties skipped, in prompt order. first_message isn't in the
+      // system prompt (it posts as the opening line), so it's excluded.
+      const blocks=[['Description',wz.desc],['Personality',gpCompile(wz.gp)],['Scenario',wz.scenario],['Example dialogue',gmCompile(wz.gm)]]
+        .filter(([,v])=>v.trim()).map(([k,v])=>k+':\n'+v.trim()).join('\n\n');
+      b.innerHTML=tog
+        +`<pre class="wzprev" style="max-height:380px">${esc(blocks)||'— nothing to send yet —'}</pre>`
+        +`<div class="hint">This exact text lands in every reply prompt; {{char}}/{{user}} get substituted at generation. The first message isn't in the prompt — it posts as the opening chat line.</div>`;
+    }else{
+      const cap=s=>s[0].toUpperCase()+s.slice(1);
+      const axes=wz.gp.axes.map(ax=>
+        `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,ax.v)||'—'}</span></div>`).join('');
+      const list=(cap,items)=>items&&items.length?`<label class="cap">${cap}</label><div class="wzlist">${items.map(esc).join(', ')}</div>`:'';
+      const dlg=wz.gm.rows.map(r=>r.t==='brk'
+        ?`<div class="wzbrk">· · · new example · · ·</div>`
+        :`<div class="wzline"><b>${esc(r.speaker||'{{char}}')}:</b> ${esc(r.text)}</div>`).join('');
+      b.innerHTML=tog+`
+        <h4 style="margin-top:6px">${esc(wz.name.trim()||'(unnamed)')}</h4>
+        <div class="hint">${wz.desc.trim()?esc(wz.desc.trim()):'no description'}</div>
+        ${wz.scenario.trim()?`<label class="cap">Scenario</label><div class="wzlist">${esc(wz.scenario.trim())}</div>`:''}
+        <label class="cap">Traits — your slider positions</label>
+        <div class="wzaxes">${axes}</div>
+        ${list('Likes',wz.gp.likes)}${list('Dislikes',wz.gp.dislikes)}${list('Hobbies',wz.gp.hobbies)}${list('Speech quirks',wz.gp.quirks)}
+        ${wz.gp.favColour.trim()?`<label class="cap">Favourite colour</label><div class="wzlist">${esc(wz.gp.favColour.trim())}</div>`:''}
+        ${wz.gp.notes.trim()?`<label class="cap">Extra notes</label><div class="wzlist">${esc(wz.gp.notes.trim())}</div>`:''}
+        ${wz.first.trim()?`<label class="cap">First message</label><pre class="wzprev">${esc(wz.first.trim())}</pre>`:''}
+        ${dlg?`<label class="cap">Example dialogue</label><div class="wzdlg">${dlg}</div>`:''}
+        ${wz.gm.tail.trim()?`<label class="cap">Unparsed lines — kept as-is</label><pre class="wzprev">${esc(wz.gm.tail.trim())}</pre>`:''}`;
+    }
   }
 }
+function wzRev(m){wz.rev=m;wzRender()}
 // Escape hatch — carry everything entered so far into the raw editor.
 function wzAdvanced(){
   const w=wz;wzCancel();
   newCard();
-  $('ed_name').value=w.name;$('ed_tags').value=w.tags;$('ed_profile').value=w.profileId;
+  $('ed_name').value=w.name;$('ed_nicks').value=w.nicks;$('ed_profile').value=w.profileId;
   $('ed_desc').value=w.desc;$('ed_scenario').value=w.scenario;$('ed_first').value=w.first;
   $('ed_personality').value=gpCompile(w.gp);$('ed_mesex').value=gmCompile(w.gm);
   if(w.pendingAv){$('ed_av').src='data:image/png;base64,'+w.pendingAv;$('ed_av').dataset.pending=w.pendingAv;$('ed_av').style.visibility='visible';}
   initGuided();
 }
 async function wzFinish(){
-  const b={name:wz.name.trim(),description:wz.desc,personality:gpCompile(wz.gp),scenario:wz.scenario,first_message:wz.first,mes_example:gmCompile(wz.gm),tags:wz.tags,creator:me,profileId:Number(wz.profileId)||null};
+  const b={name:wz.name.trim(),description:wz.desc,personality:gpCompile(wz.gp),scenario:wz.scenario,first_message:wz.first,mes_example:gmCompile(wz.gm),nicknames:wz.nicks,creator:me,profileId:Number(wz.profileId)||null};
   if(!b.name)return alert('needs a name');
   const r=await api('cards',b);
   if(r.error)return alert(r.error);
