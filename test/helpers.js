@@ -126,9 +126,13 @@ export async function mockLLM(reply = 'Mock reply.') {
             res.setHeader('Content-Type', 'application/json');
             if (req.method === 'GET' && req.url.endsWith('/models'))
                 return res.end(JSON.stringify({ data: [{ id: 'mock-13b' }, { id: 'mock-7b' }] }));
+            // reply may be a string, a fn(body), or either returning
+            // {content, finish_reason, usage} for finer control.
+            const r = typeof reply === 'function' ? reply(body) : reply;
+            const ch = r && typeof r === 'object' ? r : { content: r };
             res.end(JSON.stringify({
-                choices: [{ message: { role: 'assistant', content: typeof reply === 'function' ? reply(body) : reply } }],
-                usage: { prompt_tokens: 42, completion_tokens: 3 },
+                choices: [{ message: { role: 'assistant', content: ch.content || '' }, finish_reason: ch.finish_reason || 'stop' }],
+                usage: ch.usage || { prompt_tokens: 42, completion_tokens: 3 },
             }));
         });
     });

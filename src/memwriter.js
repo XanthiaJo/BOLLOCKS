@@ -6,7 +6,7 @@
 import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
-import { llmFetch, logPrompt, tok } from './lib/llm.js';
+import { llmCall, tok } from './lib/llm.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, memProfileFor,
@@ -128,11 +128,9 @@ export async function maybeSummarize(roomId) {
         ],
         temperature: 0.3, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
-    const resp = await llmFetch(conn, reqBody);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    const text = data?.choices?.[0]?.message?.content?.trim() || '';
-    logPrompt(roomId, null, 'extract', reqBody, text, data?.usage);
+    const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
+    const text = r.text;
+    if (!text) return;
     let added = 0;
     const ins = db.prepare("INSERT INTO memories (content,type,origin) VALUES (?,?, 'smart')");
     const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
@@ -362,11 +360,13 @@ async function maybeUpdateState(roomId, mem, conn, force = false) {
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
     try {
-        const resp = await llmFetch(conn, reqBody);
-        if (!resp.ok) return;
-        const data = await resp.json();
-        const text = data?.choices?.[0]?.message?.content?.trim() || '';
-        logPrompt(roomId, null, 'state', reqBody, text, data?.usage);
+        const r = await llmCall(conn, reqBody, {
+            roomId, kind: 'state',
+            // Unparseable JSON is a failed pass — warn + retry like truncation.
+            check: t => { const m = t.match(/\{[\s\S]*\}/); if (!m) return 'parse'; try { JSON.parse(m[0]); } catch { return 'parse'; } return null; },
+        });
+        const text = r.text;
+        if (!text) return;
         // The set string: one JSON object, subject → current state. Grab the
         // first {...} span — models wrap output in prose/fences. Non-string
         // values are coerced except objects (a nested state is a misfire).
@@ -473,11 +473,9 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
     try {
-        const resp = await llmFetch(conn, reqBody);
-        if (!resp.ok) return;
-        const data = await resp.json();
-        const text = data?.choices?.[0]?.message?.content?.trim() || '';
-        logPrompt(roomId, null, 'sweep', reqBody, text, data?.usage);
+        const r = await llmCall(conn, reqBody, { roomId, kind: 'sweep' });
+        const text = r.text;
+        if (!text) return;
         const ins = db.prepare("INSERT INTO memories (content,type,origin) VALUES (?,?, 'smart')");
         const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
         const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
@@ -600,14 +598,8 @@ export async function consolidateArc(roomId, arcId) {
             ],
             temperature: 0.3, max_tokens: 300,
         };
-        const resp = await llmFetch(conn, reqBody);
-        if (resp.ok) {
-            const summary = (await resp.json())?.choices?.[0]?.message?.content?.trim();
-            if (summary) {
-                db.prepare("UPDATE room_arcs SET summary=?, updated=datetime('now') WHERE room_arcs_id_pk=?").run(summary, arcId);
-                logPrompt(roomId, null, 'extract', reqBody, summary, null);
-            }
-        }
+        const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
+        if (r.text) db.prepare("UPDATE room_arcs SET summary=?, updated=datetime('now') WHERE room_arcs_id_pk=?").run(r.text, arcId);
     }
     // Fold smart, triggered memories created since the arc opened under
     // it. (No upper bound: consolidation runs once, at close — memory
