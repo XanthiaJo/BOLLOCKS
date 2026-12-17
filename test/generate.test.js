@@ -554,6 +554,37 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('state pass drops container-keyed occupancy rows', async () => {
+        // "beanbag: has admin on it" is the occupant's location keyed
+        // backwards — the fact belongs under the occupant ("admin: on the
+        // beanbag"). The prompt bans the form; the writer drops it.
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? '{"admin":"on the beanbag","beanbag":"has admin on it","the hat":"on admin\'s head","blue tin":"on the counter"}'
+            : '- [event] A filler beat.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Occ', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Occ', every: 1,
+                state: 1, stateEvery: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Occ room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const states = async () =>
+                ((await s.get(`memories?card=0&room=${mroom}`)).json.memories || []).filter(m => m.type === 'state');
+            await s.post('say', { room: mroom, text: 'scene one' });
+            const live = await until(async () => {
+                const st = await states();
+                return st.length === 3 ? st : null;
+            }, 'filtered snapshot');
+            const byKey = Object.fromEntries(live.map(m => [m.state_key, m]));
+            assert.equal(byKey['admin'].content, 'admin — on the beanbag');
+            assert.ok(!byKey['beanbag']); // occupant-as-keyed-container dropped
+            // Member-named value is fine when the fact is the key's own —
+            // the hat's location IS "on admin's head".
+            assert.equal(byKey['the hat'].content, "the hat — on admin's head");
+            assert.equal(byKey['blue tin'].content, 'blue tin — on the counter');
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('state pass fuzzy-chains a renamed subject key instead of tombstone+insert', async () => {
         // The extractor paraphrased a subject between passes — "Buddy's ear"
         // → "Buddy". Without the fuzzy fallback that's a retraction plus a

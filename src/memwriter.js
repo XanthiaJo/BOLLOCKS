@@ -23,6 +23,13 @@ const ARC_STOP = new Set(['the', 'a', 'an', 'in', 'of', 'on', 'at', 'to', 'for',
 // stale the moment it's written. The MEM_STATE_PROMPT ban is advisory;
 // this is the mechanical backstop.
 const STATE_CLOCK_KEYS = new Set(['time', 'the time', 'current time', 'local time', 'time of day', 'clock', 'date', 'the date', 'today', 'day', 'the day']);
+// Container-keyed occupancy rows — "beanbag: has Karima on it" — are the
+// occupant's location keyed backwards; the fact belongs under the
+// occupant's own key. The prompt bans them; this regex pair is the
+// mechanical backstop (member named in the value + containment phrasing,
+// while the key isn't a member). A container's own state ("fire: burned
+// low", "beanbag: moved to the corner") passes — no member is named.
+const STATE_OCCUPANT_RE = /\b(?:has|holds?|holding|seats?|seating|contains?|supports?|carries|carrying|cradles?|occupied|hosts?|hosting|bears?|bearing)\b|\b(?:on|in|inside|atop|upon|under|within|on top of)\s+(?:it|this|them)\b/i;
 const arcNames = roomId => new Set(
     db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
         .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
@@ -377,13 +384,21 @@ async function maybeUpdateState(roomId, mem, conn, force = false) {
                 const o = JSON.parse(j[0]);
                 if (o && typeof o === 'object' && !Array.isArray(o)) {
                     set = new Map();
+                    // Room-member name parts — the occupant filter below needs
+                    // them to spot "somebody is on/in this key" rows.
+                    const memberBits = [...arcNames(roomId)].filter(w => w.length > 3);
+                    const memberRe = memberBits.length
+                        ? new RegExp('\\b(?:' + memberBits.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i')
+                        : null;
                     // Clock-time subjects are dropped outright — the prompt
                     // already bans them but models add them anyway, and a
                     // frozen snapshot of "now" is a lie by the next tick.
                     for (const [k, v] of Object.entries(o)) {
                         const key = k.trim(), val = String(v ?? '').trim();
+                        const occupantKeyed = memberRe && !memberRe.test(key)
+                            && memberRe.test(val) && STATE_OCCUPANT_RE.test(val);
                         if (key && val && (typeof v !== 'object' || v === null)
-                            && !STATE_CLOCK_KEYS.has(key.toLowerCase())) set.set(key, val);
+                            && !STATE_CLOCK_KEYS.has(key.toLowerCase()) && !occupantKeyed) set.set(key, val);
                     }
                 }
             } catch { /* unparseable — keep the last good snapshot */ }
