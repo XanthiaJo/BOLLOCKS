@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS world_entries (
     constant INTEGER DEFAULT 0,
     enabled INTEGER DEFAULT 1,
     ord INTEGER DEFAULT 0,
-    comment TEXT DEFAULT ''
+    comment TEXT DEFAULT '',
+    place INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS world_entry_keys (
     world_entries_id_fk INTEGER NOT NULL REFERENCES world_entries(world_entries_id_pk),
@@ -285,6 +286,8 @@ export function migrateSchema() {
         db.exec("ALTER TABLE api_profiles ADD COLUMN extra_body TEXT DEFAULT ''");
     if (!colsOf('cards').includes('nicknames'))
         db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
+    if (!colsOf('world_entries').includes('place'))
+        db.exec('ALTER TABLE world_entries ADD COLUMN place INTEGER DEFAULT 0');
     if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
         db.exec('PRAGMA user_version=8');
 }

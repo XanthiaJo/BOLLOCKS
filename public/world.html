@@ -12,6 +12,10 @@
 <link rel="stylesheet" href="css/layout.css">
 <style>
 textarea{min-height:220px;font-family:inherit}
+#pl_notes{min-height:80px}
+.itemrow{display:flex;gap:6px;margin:3px 0}
+.itemrow input{flex:1}
+.itemrow .del{margin:0;padding:2px 8px}
 </style>
 </head>
 <body>
@@ -39,6 +43,14 @@ textarea{min-height:220px;font-family:inherit}
     <div class="panel" id="editor" style="display:none"></div>
     <div class="panel" id="elist"></div>
   </div>
+  <div id="placesView" style="display:none">
+    <div class="cvhead">
+      <h2>Places</h2>
+      <span class="cvbtns"><button class="act" onclick="newPlace()">+ New place</button></span>
+    </div>
+    <div class="panel" id="placeEditor" style="display:none"></div>
+    <div class="panel" id="plist"></div>
+  </div>
 </main>
 </div>
 <script src="js/layout.js"></script>
@@ -50,19 +62,21 @@ const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-let books=[],rooms=[],allEntries=[],me='';
-let selBook=Number(new URLSearchParams(location.search).get('id')||localStorage.mp_worldbook||0),selEntry=0;
+let books=[],rooms=[],allEntries=[],places=[],me='';
+let selBook=Number(new URLSearchParams(location.search).get('id')||localStorage.mp_worldbook||0),selEntry=0,selPlace=0;
 function setSelBook(id){selBook=id;localStorage.mp_worldbook=id}
 initSidebar({
-  tabs:[{label:'Books',on:true,onclick:'newBookPanel()'}],
-  sections:[{title:'Books',id:'rbooks'}],
-  buttons:[{label:'+ New book',onclick:'newBookPanel()'}],
-  footer:'Select a book to browse and edit its entries — they reach the AI when their keywords appear in chat. Link a book to a room in that room\'s chat settings.'
+  tabs:[{id:'tabBooks',label:'Books',on:true,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',onclick:'showPlaces()'}],
+  sections:[{title:'Books',id:'rbooks',wrap:'wbooks'},{title:'Places',id:'rplaces',wrap:'wplaces'}],
+  buttons:[{label:'+ New book',id:'btnNewBook',onclick:'newBookPanel()'},{label:'+ New place',id:'btnNewPlace',onclick:'newPlace()',cls:'act'}],
+  footer:'Entries reach the AI when their keywords appear in chat. Places are guided entries for things that don\'t move — each item becomes a keyword. Link a book to a room in chat settings.'
 });
 
 async function load(){
-  const [{books:bb,rooms:rr},who]=await Promise.all([get('world/books'),get('me')]);
-  books=bb||[];rooms=rr||[];me=who.handle;
+  const [{books:bb,rooms:rr},who,{places:pp}]=await Promise.all([get('world/books'),get('me'),get('world/places')]);
+  books=bb||[];rooms=rr||[];me=who.handle;places=pp||[];
+  if(selPlace&&!places.some(p=>p.id===selPlace))selPlace=0;
+  renderPlaces();
   if(selBook&&!books.some(b=>b.id===selBook))setSelBook(0);
   const {entries}=selBook?await get('world?book='+selBook):{entries:[]};
   allEntries=entries||[];
@@ -101,6 +115,9 @@ async function load(){
 }
 
 function showPanel(p){$('bookPanel').style.display=p==='book'?'block':'none';$('bookView').style.display=p==='view'?'block':'none'}
+function tabOn(id){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id))}
+function showBooks(){tabOn('tabBooks');$('wbooks').style.display='';$('wplaces').style.display='none';$('btnNewBook').style.display='';$('btnNewPlace').style.display='none';$('placesView').style.display='none';showPanel(selBook?'view':'book')}
+function showPlaces(){tabOn('tabPlaces');$('wbooks').style.display='none';$('wplaces').style.display='';$('btnNewBook').style.display='none';$('btnNewPlace').style.display='';$('bookPanel').style.display='none';$('bookView').style.display='none';$('placesView').style.display='block';load()}
 
 /* books */
 function fillBook(b){
@@ -160,7 +177,90 @@ async function saveEnt(){
 }
 async function toggle(id,en){await api('world/update',{id,enabled:!!en});load()}
 async function del(id){if(confirm('Delete this entry?')){await api('world/delete',{id});if(selEntry===id)selEntry=0;load()}}
-load().then(()=>selBook?pickBook(selBook):newBookPanel());
+
+/* places — guided entries for things that don't move. A place compiles to a
+   normal world entry: comment = place name, content = "The X contains …",
+   primary keys = place name + every item name. place=1 marks it managed. */
+function placeItems(p){return JSON.parse(p.keys||'[]').filter(k=>k.toLowerCase()!==(p.comment||'').toLowerCase())}
+function compilePlace(name,items){
+  const names=items.map(i=>/^the\s/i.test(i)?i:'the '+i);
+  const list=names.length>1?names.slice(0,-1).join(', ')+' and '+names.at(-1):names[0];
+  return `The ${name.replace(/^the\s+/i,'').toLowerCase()} contains ${list}.`;
+}
+function placeForm(){return `
+  <div class="edhead" data-save="savePlace" data-cancel="cancelPlace"><h3 id="pltitle"></h3></div>
+  <input type="hidden" id="pl_id">
+  <input id="pl_name" placeholder="Place — e.g. Living Room">
+  <div id="pl_items"></div>
+  <button class="sec" style="margin:6px 0" onclick="addItemRow()">+ Add item</button>
+  <textarea id="pl_notes" placeholder="Notes (optional) — anything else that's always true of this place"></textarea>
+  <select id="pl_book" title="Which book this place lives in — the book must be linked to a chat room to reach the AI"></select>`}
+function addItemRow(v=''){
+  const d=document.createElement('div');d.className='itemrow';
+  d.innerHTML=`<input class="plitem" placeholder="Item — e.g. the beanbag"><button class="del" title="Remove" onclick="this.parentElement.remove()">×</button>`;
+  d.querySelector('input').value=v;$('pl_items').appendChild(d);
+}
+function fillPlace(p){
+  $('pltitle').textContent=p?'Edit place: '+p.comment:'New place';
+  $('pl_id').value=p?.id||'';$('pl_name').value=p?.comment||'';
+  $('pl_items').innerHTML='';
+  const items=p?placeItems(p):[];
+  (items.length?items:['']).forEach(addItemRow);if(items.length)addItemRow('');
+  const booksOpts=books.filter(b=>!b.owner||b.owner===me);
+  $('pl_book').innerHTML=booksOpts.map(b=>`<option value="${b.id}"${p&&p.book===b.id?' selected':''}>${esc(b.name)}</option>`).join('');
+  // notes = whatever the compiled sentence doesn't cover (hand edits survive)
+  const sentence=p&&items.length?compilePlace(p.comment,items):'';
+  $('pl_notes').value=p?(p.content.startsWith(sentence)?p.content.slice(sentence.length).trim():p.content):'';
+}
+function renderPlaces(){
+  $('rplaces').innerHTML=places.map(p=>{
+    const items=placeItems(p);
+    return rprofRow({name:esc(p.comment||'Place #'+p.id),
+      meta:`${items.length} item${items.length===1?'':'s'} · ${esc(p.book_name||'')}`,
+      sel:p.id===selPlace,onclick:`pickPlace(${p.id})`});
+  }).join('')||'<small>No places yet — "+ New place" for things that don\'t move.</small>';
+  $('plist').innerHTML=places.map(p=>{
+    if(p.id===selPlace)return `<div class="card editing">${placeForm()}</div>`;
+    const items=placeItems(p);
+    return `<div class="card${p.enabled?'':' off'}">
+      <div>
+        <div class="comment">${esc(p.comment||'Place #'+p.id)}</div>
+        <div class="keys">${esc(items.join(', ')||'(no items)')}</div>
+        <div class="desc">${esc(p.content)}</div>
+        <div class="meta">in ${esc(p.book_name||'?')}${p.enabled?'':' · disabled'}</div>
+      </div>
+      <div class="btns">
+        <button onclick="pickPlace(${p.id})">Edit</button>
+        <button class="sec" onclick="toggle(${p.id},${p.enabled?0:1})">${p.enabled?'Disable':'Enable'}</button>
+        <button class="del" onclick="delPlace(${p.id})">Delete</button>
+      </div>
+    </div>`;
+  }).join('')||'<small>No places yet — "+ New place".</small>';
+  initEdHeads($('plist'));
+  const p=places.find(x=>x.id===selPlace);if(p)fillPlace(p);
+}
+function pickPlace(id){selPlace=id;load().then(()=>document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'start'}))}
+function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHeads($('placeEditor'));fillPlace(null);$('placeEditor').style.display='block';$('pl_name').focus()}
+function cancelPlace(){selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').style.display='none';load()}
+async function savePlace(){
+  const id=$('pl_id').value,name=$('pl_name').value.trim();
+  if(!name)return alert('needs a place name');
+  const items=[...document.querySelectorAll('#pl_items .plitem')].map(i=>i.value.trim()).filter(Boolean);
+  const notes=$('pl_notes').value.trim();
+  const book=Number($('pl_book').value);
+  if(!book)return alert('create a book first — places live inside books');
+  let content=items.length?compilePlace(name,items):'';
+  if(notes)content=(content?content+' ':'')+notes;
+  if(!content)return alert('add at least one item or a note');
+  const keys=[name,...items].join(', ');
+  const b={book,comment:name,content,keys,place:true,enabled:true};
+  if(id)await api('world/update',{id:Number(id),...b});
+  else await api('world',b);
+  selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').style.display='none';
+  mpFlashSaved();load();
+}
+async function delPlace(id){if(confirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
+load().then(()=>{showBooks();selBook?pickBook(selBook):newBookPanel()});
 </script>
 </body>
 </html>
