@@ -55,6 +55,36 @@ describe('world books', () => {
         assert.equal((await s.post('world/books/delete', { id: r.json.id })).status, 200);
     });
 
+    test('place entries: flagged, listed across books, movable between books', async () => {
+        const b2 = (await s.post('world/books', { name: 'Second Lore' })).json.id;
+        const pid = (await s.post('world', {
+            book, comment: 'Living Room',
+            content: 'The living room contains the beanbag, the sofa, and the VR setup.',
+            keys: 'Living Room, beanbag, sofa, VR', place: true,
+        })).json.id;
+        let places = (await s.get('world/places')).json.places;
+        assert.equal(places.length, 1);
+        assert.equal(places[0].id, pid);
+        assert.equal(places[0].book_name, 'Suite Lore');
+        assert.deepEqual(new Set(JSON.parse(places[0].keys)), new Set(['Living Room', 'beanbag', 'sofa', 'VR'])); // key order is index-dependent
+        // a non-place entry in the same book stays out of the list
+        assert.ok(!places.some(p => p.id === entry));
+        // move it to the second book
+        assert.equal((await s.post('world/update', { id: pid, book: b2 })).status, 200);
+        places = (await s.get('world/places')).json.places;
+        assert.equal(places[0].book, b2);
+        assert.equal((await s.get(`world?book=${book}`)).json.entries.some(e => e.id === pid), false);
+        assert.equal((await s.get(`world?book=${b2}`)).json.entries[0].id, pid);
+        // moving to someone else's book is refused — admin owns the entry but
+        // not alice's book
+        let foreign;
+        await asAlice(async () => { foreign = (await s.post('world/books', { name: 'Alice book' })).json.id; });
+        assert.equal((await s.post('world/update', { id: pid, book: foreign })).status, 403);
+        assert.equal((await s.post('world/delete', { id: pid })).status, 200);
+        assert.equal((await s.get('world/places')).json.places.length, 0);
+        assert.equal((await s.post('world/books/delete', { id: b2 })).status, 200);
+    });
+
     test('linking a book to a room is owner-only; deletion cascades', async () => {
         const room = (await s.post('rooms', { name: 'Lore room' })).json.id;
         assert.equal((await s.post('world/link', { room, book })).status, 200);
