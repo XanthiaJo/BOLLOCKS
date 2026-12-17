@@ -100,7 +100,7 @@ Core tables:
   const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
   ```
   Keep that pattern (including the 401→login redirect) when adding pages.
-- `localStorage` keys: `mp_token` (session), `mp_room` (last room), `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` — composer button visibility), `mp_emojix` (JSON recent-emoji array).
+- `localStorage` keys: `mp_token` (session), `mp_room` (last room), `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` — composer button visibility), `mp_emojix` (JSON recent-emoji array), `mp_worldbook` (last world book), `mp_worldtab` (`'books'`/`'places'` — world page tab).
 - Images/SSE can't send headers — `/api/avatar`, `/api/roombg` authenticate via the `mp_token` cookie; `EventSource` uses `?token=`. Don't re-add public exemptions for them.
 - Element IDs like `$('msgs')`, `$('members')` come from each page's markup; the `$` helper is defined per-page.
 - **Sidebar anatomy** — every settings page declares a bare `<aside id="rsidebar"></aside>` and calls `initSidebar({tabs, sections, buttons, footer})` (layout.js); the skeleton (tabs → h3 → list → buttons → caption) exists only there. Picker rows render through `rprofRow()` and style via `.rprof` (layout.css): `sel:` is the single accent "selected" state, "in use/active" is a `.badge` — don't hand-write row HTML or per-page highlight classes.

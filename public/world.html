@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="css/layout.css">
 <style>
 textarea{min-height:220px;font-family:inherit}
-#pl_notes{min-height:80px}
+#pl_content{min-height:60px;opacity:.75}
 .itemrow{display:flex;gap:6px;margin:3px 0}
 .itemrow input{flex:1}
 .itemrow .del{margin:0;padding:2px 8px}
@@ -116,8 +116,8 @@ async function load(){
 
 function showPanel(p){$('bookPanel').style.display=p==='book'?'block':'none';$('bookView').style.display=p==='view'?'block':'none'}
 function tabOn(id){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id))}
-function showBooks(){tabOn('tabBooks');$('wbooks').style.display='';$('wplaces').style.display='none';$('btnNewBook').style.display='';$('btnNewPlace').style.display='none';$('placesView').style.display='none';showPanel(selBook?'view':'book')}
-function showPlaces(){tabOn('tabPlaces');$('wbooks').style.display='none';$('wplaces').style.display='';$('btnNewBook').style.display='none';$('btnNewPlace').style.display='';$('bookPanel').style.display='none';$('bookView').style.display='none';$('placesView').style.display='block';load()}
+function showBooks(){localStorage.mp_worldtab='books';tabOn('tabBooks');$('wbooks').style.display='';$('wplaces').style.display='none';$('btnNewBook').style.display='';$('btnNewPlace').style.display='none';$('placesView').style.display='none';showPanel(selBook?'view':'book')}
+function showPlaces(){localStorage.mp_worldtab='places';tabOn('tabPlaces');$('wbooks').style.display='none';$('wplaces').style.display='';$('btnNewBook').style.display='none';$('btnNewPlace').style.display='';$('bookPanel').style.display='none';$('bookView').style.display='none';$('placesView').style.display='block';load()}
 
 /* books */
 function fillBook(b){
@@ -193,12 +193,17 @@ function placeForm(){return `
   <input id="pl_name" placeholder="Place — e.g. Living Room">
   <div id="pl_items"></div>
   <button class="sec" style="margin:6px 0" onclick="addItemRow()">+ Add item</button>
-  <textarea id="pl_notes" placeholder="Notes (optional) — anything else that's always true of this place"></textarea>
+  <textarea id="pl_content" readonly title="This exact text reaches the AI when a keyword matches"></textarea>
   <select id="pl_book" title="Which book this place lives in — the book must be linked to a chat room to reach the AI"></select>`}
 function addItemRow(v=''){
   const d=document.createElement('div');d.className='itemrow';
-  d.innerHTML=`<input class="plitem" placeholder="Item — e.g. the beanbag"><button class="del" title="Remove" onclick="this.parentElement.remove()">×</button>`;
+  d.innerHTML=`<input class="plitem" placeholder="Item — e.g. the beanbag"><button class="del" title="Remove" onclick="this.parentElement.remove();updatePlacePreview()">×</button>`;
   d.querySelector('input').value=v;$('pl_items').appendChild(d);
+}
+function updatePlacePreview(){
+  const name=$('pl_name')?.value.trim()||'';
+  const items=[...document.querySelectorAll('#pl_items .plitem')].map(i=>i.value.trim()).filter(Boolean);
+  $('pl_content').value=name&&items.length?compilePlace(name,items):'— the compiled text appears here once the place has a name and an item —';
 }
 function fillPlace(p){
   $('pltitle').textContent=p?'Edit place: '+p.comment:'New place';
@@ -208,9 +213,11 @@ function fillPlace(p){
   (items.length?items:['']).forEach(addItemRow);if(items.length)addItemRow('');
   const booksOpts=books.filter(b=>!b.owner||b.owner===me);
   $('pl_book').innerHTML=booksOpts.map(b=>`<option value="${b.id}"${p&&p.book===b.id?' selected':''}>${esc(b.name)}</option>`).join('');
-  // notes = whatever the compiled sentence doesn't cover (hand edits survive)
-  const sentence=p&&items.length?compilePlace(p.comment,items):'';
-  $('pl_notes').value=p?(p.content.startsWith(sentence)?p.content.slice(sentence.length).trim():p.content):'';
+  // existing entries keep their stored text verbatim; fresh forms preview live
+  $('pl_content').value=p?.content||'';
+  if(!p)updatePlacePreview();
+  $('pl_name').oninput=updatePlacePreview;
+  $('pl_items').oninput=updatePlacePreview;
 }
 function renderPlaces(){
   $('rplaces').innerHTML=places.map(p=>{
@@ -246,12 +253,10 @@ async function savePlace(){
   const id=$('pl_id').value,name=$('pl_name').value.trim();
   if(!name)return alert('needs a place name');
   const items=[...document.querySelectorAll('#pl_items .plitem')].map(i=>i.value.trim()).filter(Boolean);
-  const notes=$('pl_notes').value.trim();
   const book=Number($('pl_book').value);
   if(!book)return alert('create a book first — places live inside books');
-  let content=items.length?compilePlace(name,items):'';
-  if(notes)content=(content?content+' ':'')+notes;
-  if(!content)return alert('add at least one item or a note');
+  const content=items.length?compilePlace(name,items):'';
+  if(!content)return alert('add at least one item');
   const keys=[name,...items].join(', ');
   const b={book,comment:name,content,keys,place:true,enabled:true};
   if(id)await api('world/update',{id:Number(id),...b});
@@ -260,7 +265,10 @@ async function savePlace(){
   mpFlashSaved();load();
 }
 async function delPlace(id){if(confirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
-load().then(()=>{showBooks();selBook?pickBook(selBook):newBookPanel()});
+load().then(()=>{
+  if(localStorage.mp_worldtab==='places')return showPlaces();
+  showBooks();selBook?pickBook(selBook):newBookPanel();
+});
 </script>
 </body>
 </html>
