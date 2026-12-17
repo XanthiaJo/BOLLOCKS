@@ -119,7 +119,7 @@ export async function maybeSummarize(roomId) {
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
           AND m.superseded_by_memories_id_fk IS NULL
-        ORDER BY m.memories_id_pk DESC LIMIT 30`).all(roomId).reverse();
+        ORDER BY COALESCE(m.last_fired_messages_id_fk, m.memories_id_pk) DESC LIMIT 30`).all(roomId).reverse();
     const supersedeSuffix = supersedable.length
         ? ' If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.'
         : '';
