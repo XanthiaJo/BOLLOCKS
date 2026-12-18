@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- NoActionBar — the WebView app draws all its own chrome. Background
+         matches the site's so launch doesn't flash white. -->
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#1a1b1e</item>
+        <item name="android:statusBarColor">#1a1b1e</item>
+    </style>
+</resources>
