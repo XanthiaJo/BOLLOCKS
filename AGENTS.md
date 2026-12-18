@@ -144,6 +144,7 @@ Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all 
 - Backend routes follow the existing pattern in `src/server.js` (`router` map of `"METHOD /path"` handlers returning JSON via `send()`).
 - Database changes should fit the existing migration approach in `src/db.js` (additive/evolving schema handled in code) and preserve established column naming patterns where applicable.
 - Frontend is frameworkless browser JS; avoid introducing a build step unless explicitly requested.
+- **Every change updates docs — always.** If a change alters behavior, setup, routes, schema, or workflow, the same commit updates the docs that describe it: `README.md`, `docs/` (including `docs/android.md` for the shell), `AGENTS.md`'s file map and conventions, `docs/tests.md` for coverage. A change with stale docs is an incomplete change.
 
 ## Commits, branches, and PRs
 
