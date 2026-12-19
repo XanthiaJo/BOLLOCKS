@@ -39,7 +39,8 @@ talkativeness.
   instead of an ever-growing sidebar section
 - [ ] **Member management** — seat/remove humans and AI cards from one
   place, with talkativeness alongside
-- [ ] **Room list polish** — unread/message counts, maybe last-activity sort
+- [ ] **Room list polish** — last-activity sort (unread + member counts
+  shipped 2026-12-12 with the app-badge work)
 
 ## Smart memory sections
 
@@ -94,6 +95,21 @@ separates chains by hand.
   *(2026-11-17)*
 - [x] Update check + admin pull-and-update in the version badge
   *(2026-11-17)*
-- [ ] **Swipes** — regenerate a reply and keep alternates
-- [ ] **Message edit** — for humans and AI replies
-- [ ] **Notification affordances** — unread markers per room
+- [x] Typing indicator — humans + AIs, live over SSE *(2026-11-21)*
+- [x] Slash commands — `/roll` dice + owner-only `/ruling`, resolved
+  server-side in `say`; `/` palette over the composer *(2026-11-21)*
+- [x] Tarball self-update for non-checkout deploys *(2026-11-22)*
+- [x] Read-aloud (TTS) button via `speechSynthesis` *(2026-11-23)*
+- [x] Dictation (STT) mic — whisper sidecar, transcript into composer
+  *(2026-11-23)*
+- [x] **Swipes** — regenerate a reply and keep alternates *(2026-12-12)*
+- [x] **Message edit** — for humans and AI replies *(2026-12-12)*
+- [x] **Notification affordances** — unread markers per room + installed-PWA
+  app badge *(2026-12-12)*
+- [x] Chat sidebar tabs + toggleable composer tools + emoji picker
+  *(2026-12-12)*
+- [x] Prompt-log inspector in the Debug tab *(2026-12-12)*
+- [x] Places editor — guided set-dressing tab on the world page *(2026-12-17)*
+- [x] Android WebView app — LAN-friendly APK client *(2026-12-19)*
+- [x] Message history paging — newest-page room view, scroll-back fetches
+  older pages *(2026-12-19)*
