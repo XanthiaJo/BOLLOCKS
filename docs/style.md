@@ -109,6 +109,25 @@ wizard).
 holds settings rows: `.row` (grid `1fr auto` — `.lbl` + `.hint` left,
 control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
 
+## Page plumbing
+
+- `localStorage` keys: `mp_token` (session), `mp_room` (last room),
+  `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults
+  off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat
+  sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` —
+  composer button visibility), `mp_emojix` (JSON recent-emoji array),
+  `mp_worldbook` (last world book), `mp_worldtab`
+  (`'books'`/`'places'` — world page tab), `mp_seen` (per-device read
+  cursor for unread counts/badges).
+- Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
+  authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.
+  Don't re-add public exemptions for them.
+- Element IDs like `$('msgs')`, `$('members')` come from each page's
+  markup; the `$` helper is defined per-page.
+- Logout: nav link → `GET /api/logout` (deletes session server-side +
+  clears cookie + redirects); the click handler clears
+  `localStorage.mp_token`.
+
 ## JS helpers (layout.js globals)
 
 | Helper | Use |
