@@ -608,7 +608,7 @@ export async function consolidateArc(roomId, arcId) {
           AND m.superseded_by_memories_id_fk IS NULL AND m.created >= ?
           AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
           AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
-        ORDER BY m.created DESC LIMIT 100`).all(spanStart, roomId).reverse();
+        ORDER BY m.memories_id_pk ASC LIMIT 100`).all(spanStart, roomId);
     if (cands.length) {
         const notes = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId)?.summary || arc.summary;
         const reqBody = {
