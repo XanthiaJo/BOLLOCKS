@@ -3,3 +3,8 @@ node_modules/
 *.log
 .playwright-mcp/
 .deploy-sha
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+android/app/release/

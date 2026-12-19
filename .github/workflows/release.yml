@@ -34,7 +34,7 @@ jobs:
       release_tag: ${{ steps.plan.outputs.release_tag }}
       should_release: ${{ steps.plan.outputs.should_release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -51,7 +51,7 @@ jobs:
     if: needs.plan.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Update package.json and push
         env:
           RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
@@ -82,7 +82,7 @@ jobs:
       needs.bump-package.result != 'cancelled'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -172,7 +172,7 @@ jobs:
     permissions:
       contents: write # gh release upload
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.release_tag }}
 
