@@ -10,6 +10,9 @@ android/build/
 android/app/build/
 android/app/release/
 ops/
+desktop/bin/
+desktop/obj/
+desktop/pub-*/
 android-server/.gradle/
 android-server/local.properties
 android-server/build/
