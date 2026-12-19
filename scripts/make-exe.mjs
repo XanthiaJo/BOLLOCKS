@@ -22,7 +22,9 @@ const args = process.argv.slice(2);
 const arg = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
 const outBase = arg('--out', 'dist/bollocks');
 const nodeBin = arg('--node', process.execPath);
-const OUT = path.resolve(ROOT, outBase + (process.platform === 'win32' || /\.exe$/i.test(nodeBin) ? '.exe' : ''));
+// The target platform is the injected binary's, not the builder's —
+// node.exe targets get .exe, unix `node` binaries get no extension.
+const OUT = path.resolve(ROOT, outBase + (/\.exe$/i.test(nodeBin) && !/\.exe$/i.test(outBase) ? '.exe' : ''));
 
 const walk = (dir, base, prefix) => fs.readdirSync(dir, { withFileTypes: true })
     .flatMap(d => d.isDirectory()

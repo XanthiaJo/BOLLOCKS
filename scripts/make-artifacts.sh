@@ -136,7 +136,59 @@ else
     echo "exe build failed — skipping (docker + source artifacts still ship)" >&2
 fi
 
-# --- D: android APK (WebView client shell) ---------------------------------
+# --- D: macOS portable binaries (issue #237) --------------------------------
+# Same --build-sea mechanism, injected into stock darwin node binaries.
+# Modified binaries lose Node's code signature — Apple Silicon kills
+# unsigned Mach-O outright, so rcodesign re-signs ad-hoc on the runner
+# (no Mac needed). Gatekeeper still warns on downloaded files; each zip
+# carries a README explaining the one-time right-click→Open bypass.
+RC_VER=0.29.0
+curl -fsSL "https://github.com/indygreg/apple-codesign/releases/download/apple-codesign%2F${RC_VER}/apple-codesign-${RC_VER}-x86_64-unknown-linux-musl.tar.gz" \
+    | tar -xz -C "$work" --wildcards '*/rcodesign' --strip-components=1 2>/dev/null || true
+[ -f "$work/rcodesign" ] && chmod +x "$work/rcodesign"
+
+for MACARCH in arm64 x64; do
+    BIN="$work/bollocks-macos-${MACARCH}"
+    if curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-darwin-${MACARCH}.tar.gz" | tar -xz -C "$work" \
+        && "$work/node-${NODE_VER}-linux-x64/bin/node" "$ROOT/scripts/make-exe.mjs" \
+            --node "$work/node-${NODE_VER}-darwin-${MACARCH}/bin/node" --out "$BIN"; then
+        if [ -x "$work/rcodesign" ] && "$work/rcodesign" sign "$BIN"; then
+            : # ad-hoc signature applied
+        elif [ "$MACARCH" = "arm64" ]; then
+            # arm64 macOS refuses to run a binary whose signature is absent or
+            # invalid — don't ship one that can't launch.
+            echo "rcodesign unavailable — skipping macos-arm64 (would be killed on launch)" >&2
+            continue
+        else
+            echo "rcodesign unavailable — macos-x64 ships unsigned (Gatekeeper warning only)" >&2
+        fi
+        chmod +x "$BIN"
+        mkdir -p "$work/macos-${MACARCH}"
+        mv "$BIN" "$work/macos-${MACARCH}/bollocks"
+        cat > "$work/macos-${MACARCH}/READ-ME-FIRST.txt" <<EOF
+BOLLOCKS ${TAG} — macOS (${MACARCH})
+
+macOS blocks programs downloaded without an Apple developer signature.
+To run it the first time:
+
+  Right-click (or Control-click) 'bollocks' -> Open -> Open Anyway
+
+or in Terminal, inside this folder:
+
+  xattr -d com.apple.quarantine bollocks
+  ./bollocks
+
+A Terminal window opens and your browser goes to http://localhost:8100.
+Keep the window open while you use it. Your data lives in a data/
+folder created beside the program.
+EOF
+        mkzip "$work/macos-${MACARCH}" "$OUT/bollocks-${VER}-macos-${MACARCH}.zip"
+    else
+        echo "macos-${MACARCH} build failed — skipping (other artifacts still ship)" >&2
+    fi
+done
+
+# --- E: android APK (WebView client shell) ---------------------------------
 # Built here — inside the release pipeline — rather than a
 # `release: published` workflow: releases created by GITHUB_TOKEN never fire
 # downstream triggers, so a separate release-listening workflow never runs.
