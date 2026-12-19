@@ -16,6 +16,12 @@ function tab(t){curTab=t;editId=0;permPickId=0;localStorage.mp_memtab=t;
   if(t==='smart'&&cardId!==0){cardId=0;scopeName='';}// smart memories are room-scoped
   load();
 }
+// State rows store 'subject — state' in content with the subject in
+// state_key — the UI splits them back into key + value fields.
+const stateVal=m=>{if(!m.state_key)return m.content;
+  const p=m.state_key.toLowerCase();
+  return m.content.toLowerCase().startsWith(p)?m.content.slice(p.length).replace(/^\s*[—–:-]\s*/,''):m.content;};
+
 function renderList(){
   $('t_manual').classList.toggle('on',curTab==='user');
   $('t_smart').classList.toggle('on',curTab==='smart');
@@ -49,7 +55,7 @@ function renderList(){
   const memRow=m=>{const n=chainBehind(m.id).length,tomb=m.superseded_by_memories_id_fk===m.id;
     return `
     <div><div class="card"${m.superseded_by_memories_id_fk===m.id?' style="opacity:.65" title="Retracted — no longer in the live set"':' draggable="true" data-mid="'+m.id+'" title="Drag onto another card to link them as retellings — the newest telling stays live"'}>
-      <div><div class="comment">${m.type==='state'&&m.state_key?`<b>${esc(m.state_key)}</b> — `:''}${esc(m.content)}</div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span>${m.room_arcs_id_fk?' <span class="mtag" title="Folded under a story thread — injects via the thread, not standalone">folded</span>':''}${supTag(m)}${!m.triggers&&m.type!=='state'?' <span class="mtag" title="Always injected into the prompt">canon</span>':''} ${m.triggers?esc(trigList(m.triggers)):''}</div><div class="meta">#${m.id} · ${m.created||''} · ${curTab==='user'?esc(memScope(m.cards_id_fk)):'shared'}${m.last_fired_at?` · fired ${m.last_fired_at}`:(m.origin==='smart'&&m.triggers?' · never fired':'')}</div></div>
+      <div><div class="comment">${m.type==='state'&&m.state_key?`<b>${esc(m.state_key)}</b> — ${esc(stateVal(m))}`:esc(m.content)}</div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span>${m.room_arcs_id_fk?' <span class="mtag" title="Folded under a story thread — injects via the thread, not standalone">folded</span>':''}${supTag(m)}${!m.triggers&&m.type!=='state'?' <span class="mtag" title="Always injected into the prompt">canon</span>':''} ${m.triggers?esc(trigList(m.triggers)):''}</div><div class="meta">#${m.id} · ${m.created||''} · ${curTab==='user'?esc(memScope(m.cards_id_fk)):'shared'}${m.last_fired_at?` · fired ${m.last_fired_at}`:(m.origin==='smart'&&m.triggers?' · never fired':'')}</div></div>
       <div class="btns">${histOf(m).length?`<button onclick="histToggle(${m.id})">${histId===m.id?'history ▾':'history ▸'} (${histOf(m).length})</button>`:''}<button onclick="editMem(${m.id})">Edit</button>${curTab==='smart'?`<button onclick="permPick(${m.id})">&rarr; manual</button>`:''}${delPickId===m.id
         ?`<div style="position:relative;display:flex;justify-content:flex-end"><button style="visibility:hidden" tabindex="-1">Cancel</button><div style="position:absolute;right:0;top:0;display:flex;gap:6px;white-space:nowrap"><button class="del" style="min-width:92px" title="${tomb?'Delete — un-retracts the previous version as current':n?'Delete — restores the previous version as current':'Delete this memory'}" onclick="delConfirm(${m.id},0)">Delete</button>${n?`<button class="del" style="min-width:92px" title="Delete this and its ${n} earlier version${n>1?'s':''}" onclick="delConfirm(${m.id},1)">Delete +${n}</button>`:''}<button onclick="delPick(${m.id})" style="min-width:92px">Cancel</button></div></div>`
         :`<button class="del" onclick="del(${m.id})">Delete</button>`}</div>
@@ -79,7 +85,7 @@ function editForm(m){
     roomCards.map(c=>`<option value="${c.id}"${m.cards_id_fk===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
   return `<div class="card editing">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
-    <textarea id="em_content_${m.id}" style="min-height:110px;width:100%"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.content)}</textarea>
+    <textarea id="em_content_${m.id}" style="min-height:110px;width:100%"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
     <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
       ${m.type==='state'?`<input id="em_key_${m.id}" placeholder="subject — what this state is about" value="${esc(m.state_key||'')}" style="width:auto;flex:0 1 180px" title="Subject key — the diff handle the scene-state pass updates">`:''}
       <select id="em_type_${m.id}" style="width:auto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
@@ -91,7 +97,11 @@ function editForm(m){
 function cancelEdit(){editId=0;renderList()}
 async function saveEdit(){
   const id=editId;const m=allMems.find(x=>x.id===id);if(!m)return;
-  await api('memories/update',{id,content:$('em_content_'+id).value,type:$('em_type_'+id).value,triggers:$('em_trig_'+id).value,...($('em_key_'+id)?{stateKey:$('em_key_'+id).value}:{})});
+  const keyEl=$('em_key_'+id);
+  const body={id,type:$('em_type_'+id).value,triggers:$('em_trig_'+id).value};
+  body.content=keyEl?(keyEl.value.trim()?keyEl.value.trim()+' — ':'')+$('em_content_'+id).value:$('em_content_'+id).value;
+  if(keyEl)body.stateKey=keyEl.value;
+  await api('memories/update',body);
   if(curTab==='user'){
     const scope=Number($('em_scope_'+id).value)||0;
     if(scope!==(m.cards_id_fk||0)) await api('memories/move',{id,cardId:scope||null});
