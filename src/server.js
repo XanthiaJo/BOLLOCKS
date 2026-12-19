@@ -94,7 +94,11 @@ server.listen(PORT, () => {
     }
     const url = `http://localhost:${PORT}`;
     console.log(`B.O.L.L.O.C.K.S. is running at ${url} — keep this window open (your data lives in the data/ folder next to this program)`);
-    const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
-        : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-    try { execFile(cmd, args, { stdio: 'ignore' }); } catch { /* no opener — they can browse manually */ }
+    // The desktop shell spawns this binary hidden and shows its own
+    // window — opening a browser tab on top would be double UX.
+    if (!process.env.BOLLOCKS_NO_OPEN) {
+        const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
+            : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+        try { execFile(cmd, args, { stdio: 'ignore' }); } catch { /* no opener — they can browse manually */ }
+    }
 });

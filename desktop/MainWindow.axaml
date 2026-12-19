@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Bollocks.Desktop.ViewModels"
+        xmlns:models="using:Bollocks.Desktop.Models"
+        xmlns:conv="using:Bollocks.Desktop.Converters"
+        x:Class="Bollocks.Desktop.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="B.O.L.L.O.C.K.S. — server" Width="880" Height="560"
+        MinWidth="480" MinHeight="320"
+        Icon="/Assets/icon.png">
+  <Window.Resources>
+    <conv:ErrorBrushConverter x:Key="ErrorBrush"/>
+  </Window.Resources>
+  <Grid RowDefinitions="Auto,*">
+    <Border Grid.Row="0" Padding="12,10" BorderThickness="0,0,0,1" BorderBrush="#333">
+      <StackPanel Spacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Ellipse Width="10" Height="10" VerticalAlignment="Center" Fill="{Binding StatusBrush}"/>
+          <TextBlock Text="B.O.L.L.O.C.K.S. server" FontWeight="Bold" FontSize="15" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Opacity="0.75"/>
+          <TextBlock Text="{Binding Version}" VerticalAlignment="Center" Opacity="0.5" FontSize="12"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{Binding Url}" VerticalAlignment="Center" Opacity="0.75"/>
+          <Button Content="Open in browser" Padding="10,3" Command="{Binding OpenBrowserCommand}"
+                  IsVisible="{Binding IsLive}"/>
+          <Button Content="Restart" Padding="10,3" Command="{Binding RestartCommand}"
+                  IsVisible="{Binding CanRestart}"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <ListBox Grid.Row="1" x:Name="Log" ItemsSource="{Binding Log}"
+             FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12"
+             Background="#141414" Padding="8">
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="models:LogLine">
+          <TextBlock Text="{Binding Text}" Foreground="{Binding Err, Converter={StaticResource ErrorBrush}}" TextWrapping="Wrap"/>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</Window>

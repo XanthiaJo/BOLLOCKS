@@ -10,4 +10,6 @@ android/build/
 android/app/build/
 android/app/release/
 ops/
-dist/
+desktop/bin/
+desktop/obj/
+desktop/pub-*/

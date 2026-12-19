@@ -1,0 +1,45 @@
+name: desktop
+
+# Builds the Avalonia server-console shell on desktop/ changes and on
+# demand. Releases get their app zips from scripts/make-artifacts.sh
+# instead — releases are created by GITHUB_TOKEN, which never fires
+# `release: published` triggers, so release-time building must live in
+# the release pipeline.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
+      # One job publishes every RID — the shell is managed code + bundled
+      # native libs, so RID-targeted publish works from any host.
+      - name: Publish all platforms
+        run: |
+          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+            echo "=== $rid ==="
+            dotnet publish desktop/Bollocks.Desktop.csproj -c Release -r "$rid" \
+              --self-contained -p:PublishSingleFile=true \
+              -p:DebugType=none -p:DebugSymbols=false \
+              -o "dist/app-$rid"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-apps
+          path: dist/app-*/
