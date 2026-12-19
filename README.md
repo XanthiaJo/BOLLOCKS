@@ -117,6 +117,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 
 - [docs/roadmap.md](docs/roadmap.md) — where it's headed
 - [docs/memories.md](docs/memories.md) — the memory system, end to end
+- [docs/prompts.md](docs/prompts.md) — every default prompt, verbatim, and where it's used
 - [docs/database.md](docs/database.md) — schema ER diagrams + table guide
 - [docs/schema.md](docs/schema.md) — schema refinement history and proposals
 - [docs/android.md](docs/android.md) — the Android WebView shell

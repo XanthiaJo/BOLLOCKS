@@ -66,6 +66,7 @@ in `docs/` — read the row matching your task, not everything:
 | `scripts/` | Node ESM maintenance scripts run manually: `backfill-triggers.mjs` (LLM-fill memory trigger keywords on a live server), `pull-st-connection.mjs` (import a SillyTavern host's API connection over ssh), `screenshots.mjs` (Playwright — refresh docs/screenshots on a seeded instance; resolves playwright from node_modules or the npx cache, `BASE_URL`/`SHOTS_USER`/`SHOTS_PASS` env), `ensure-ops.mjs` (clone/pull the `ops/` notes repo — runs on `npm install` via postinstall, or `npm run ops`; best-effort, never fails) |
 | `docs/backend.md` | Backend reference — request lifecycle, route/permission conventions, data model, generation pipeline (moved out of this file) |
 | `docs/memories.md` | Design doc for the memory system (kinds, ownership rules, extraction flow) |
+| `docs/prompts.md` | Every default LLM prompt verbatim, with when each fires, which connection it uses, and how to override it |
 | `docs/database.md` | Runtime schema reference — ER diagrams + table guide (the `CREATE TABLE` block in `db.js` is canonical) |
 | `docs/tests.md` | Checklist of exactly what the test suite covers + known gaps it has surfaced |
 | `docs/refactors.md` | Checklist of oversized files flagged for refactor review — populated whenever a source file crosses ~400 lines |
