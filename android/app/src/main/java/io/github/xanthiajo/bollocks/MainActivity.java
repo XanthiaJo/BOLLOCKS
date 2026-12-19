@@ -1,0 +1,266 @@
+package io.github.xanthiajo.bollocks;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Bundle;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * BOLLOCKS is a WebView shell around a self-hosted server. The server
+ * address is entered once (SharedPreferences), then the app is just a
+ * fullscreen browser: login, chat, SSE, file upload — all the site's own UI.
+ * LAN/plain-HTTP is expected (usesCleartextTraffic in the manifest) and
+ * self-signed certs are accepted — this is a personal wrapper, not a store app.
+ */
+public class MainActivity extends Activity {
+
+    private static final String PREFS = "bollocks";
+    private static final String KEY_URL = "server_url";
+    private static final int REQ_FILE = 1;
+    private static final int REQ_PERMS = 2;
+
+    private WebView web;
+    private ValueCallback<Uri[]> fileCallback;
+    private PermissionRequest pendingPerm;
+
+    private SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
+    private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
+        String url = prefs().getString(KEY_URL, null);
+        if (url == null) showSetup(null); else showWeb(url);
+    }
+
+    // --- Setup screen: first run, unreachable server, or "Change server" ---
+
+    private void showSetup(String error) {
+        int pad = dp(24);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(pad, dp(48), pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("BOLLOCKS server");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView hint = new TextView(this);
+        hint.setText("Address of your BOLLOCKS server — the host:port it listens on.");
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(8), 0, dp(16));
+        box.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+
+        if (error != null) {
+            TextView err = new TextView(this);
+            err.setText(error);
+            err.setTextColor(0xFFFF7A7A);
+            err.setGravity(Gravity.CENTER);
+            err.setPadding(0, 0, 0, dp(8));
+            box.addView(err, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        EditText input = new EditText(this);
+        input.setHint("http://192.168.0.92:8100");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setSingleLine();
+        input.setText(prefs().getString(KEY_URL, ""));
+        input.setSelection(input.getText().length());
+        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+
+        Button go = new Button(this);
+        go.setText("Connect");
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2);
+        gp.topMargin = dp(16);
+        box.addView(go, gp);
+        go.setOnClickListener(v -> {
+            String u = input.getText().toString().trim();
+            if (u.isEmpty()) { input.setError("Enter the server address"); return; }
+            u = normalize(u);
+            prefs().edit().putString(KEY_URL, u).apply();
+            showWeb(u);
+        });
+
+        // "Back" only exists when there is something to go back to.
+        String saved = prefs().getString(KEY_URL, null);
+        if (saved != null) {
+            TextView back = new TextView(this);
+            back.setText("← back to " + saved);
+            back.setPadding(0, dp(20), 0, 0);
+            box.addView(back, new LinearLayout.LayoutParams(-2, -2));
+            back.setOnClickListener(v -> showWeb(saved));
+        }
+
+        setContentView(box);
+    }
+
+    private static String normalize(String url) {
+        if (!url.contains("://")) url = "http://" + url;
+        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+        return url;
+    }
+
+    // --- WebView ---
+
+    private void showWeb(String url) {
+        FrameLayout root = new FrameLayout(this);
+
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true); // session token lives in localStorage
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(web, true);
+
+        web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+
+        // Floating gear — lifted above the composer so it doesn't sit on Send.
+        Button gear = new Button(this);
+        gear.setText("⚙");
+        gear.setAlpha(0.4f);
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        gp.setMargins(0, 0, dp(10), dp(84));
+        root.addView(gear, gp);
+        gear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setItems(new CharSequence[]{"Change server", "Reload"}, (d, i) -> {
+                    if (i == 0) showSetup(null); else web.reload();
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+
+        setContentView(root);
+        web.loadUrl(url);
+    }
+
+    private class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+            return false; // every link stays inside the shell
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+            if (req.isForMainFrame())
+                showSetup("Can't reach " + prefs().getString(KEY_URL, "the server"));
+        }
+
+        @Override
+        public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            handler.proceed(); // self-signed on LAN is fine for a personal shell
+        }
+    }
+
+    private class Chrome extends WebChromeClient {
+        // <input type=file> — avatar upload, card import.
+        @Override
+        public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {
+            fileCallback = cb;
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*");
+            startActivityForResult(Intent.createChooser(i, "Select file"), REQ_FILE);
+            return true;
+        }
+
+        // getUserMedia — dictation mic, avatar camera. The page asks the
+        // WebView; Android makes the app hold the runtime permission first.
+        @Override
+        public void onPermissionRequest(PermissionRequest req) {
+            List<String> need = new ArrayList<>();
+            for (String res : req.getResources()) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res) &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    need.add(Manifest.permission.RECORD_AUDIO);
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res) &&
+                        checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                    need.add(Manifest.permission.CAMERA);
+            }
+            if (!need.isEmpty()) {
+                pendingPerm = req;
+                requestPermissions(need.toArray(new String[0]), REQ_PERMS);
+                return;
+            }
+            req.grant(req.getResources());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE && fileCallback != null) {
+            Uri[] uris = null;
+            if (res == RESULT_OK && data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    uris = new Uri[clip.getItemCount()];
+                    for (int i = 0; i < clip.getItemCount(); i++) uris[i] = clip.getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    uris = new Uri[]{data.getData()};
+                }
+            }
+            fileCallback.onReceiveValue(uris);
+            fileCallback = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req == REQ_PERMS && pendingPerm != null) {
+            // Grant whatever the page asked for; Android-permission-less
+            // resources just produce no frames, which is acceptable.
+            pendingPerm.grant(pendingPerm.getResources());
+            pendingPerm = null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+}
