@@ -1,5 +1,8 @@
 # Schema refinement proposal
 
+> The current schema lives in [database.md](database.md) — this file is
+> the refinement history/proposals.
+
 Where the database stands, what's worth changing, and in what order.
 The runtime schema is mostly well-normalized — the "bonkers" impression
 came from `migrateSchema()`, a ~500-line fossil record of every shape
