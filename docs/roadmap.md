@@ -1,18 +1,14 @@
 # Roadmap
 
 Where BOLLOCKS is headed. Each `##` section is one page (or surface) of the
-app — the page itself is the section's first checkmark row, so a planned
-page = a new section + an unchecked row. Directions, not commitments —
+app — the page itself is a checkmark row — unchecked while
+planned, folded into the Shipped block once it exists. Directions, not commitments —
 reorder freely. Open items get sub-bullets for what's already landed vs
 what's still missing; bold the lead point of every row. Shipped rows sit
 collapsed in a `<details>` block so open work stays visible.
 
 ## Chat — `index.html`
 
-- [x] **Chat page** — rooms sidebar with unread markers, message stream,
-  Members / Options / Debug tabs in the right sidebar. The room **owner**
-  controls the configuration; members seat their own cards and set their
-  own characters' talkativeness.
 - [ ] **Room settings panel** — a proper view for the room's configuration
   instead of an ever-growing sidebar section
   - [x] **all settings exist** — in the sidebar's Options tab *(2026-11-07)*
@@ -37,9 +33,13 @@ collapsed in a `<details>` block so open work stays visible.
   after" when deleting a message
   ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
 
-<details open>
-<summary>Shipped (14)</summary>
+<details>
+<summary>Shipped (15)</summary>
 
+- [x] **Chat page** — rooms sidebar with unread markers, message stream,
+  Members / Options / Debug tabs in the right sidebar. The room **owner**
+  controls the configuration; members seat their own cards and set their
+  own characters' talkativeness.
 - [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
 - [x] **Chat settings in the sidebar** — world link, memory profile,
   context cap, background *(2026-11-07)*
@@ -67,12 +67,12 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Characters — `characters.html`
 
+
+<details>
+<summary>Shipped (2)</summary>
+
 - [x] **Characters page** — card list + editor, avatar upload with
   in-browser crop
-
-<details open>
-<summary>Shipped (1)</summary>
-
 - [x] **Guided card authoring** — creation wizard + guided/raw editor
   modes: trait sliders, labeled question boxes and dialogue rows that
   compile to the same personality/mes_example fields *(2026-12-12)*
@@ -81,12 +81,12 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## World — `world.html`
 
+
+<details>
+<summary>Shipped (2)</summary>
+
 - [x] **World page** — lorebooks with book + entry pickers; the guided
   Places tab compiles set-dressing to flagged world entries
-
-<details open>
-<summary>Shipped (1)</summary>
-
 - [x] **Places editor** — guided set-dressing tab on the world page
   *(2026-12-17)*
 
@@ -94,10 +94,6 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Memories — `memories.html`
 
-- [x] **Memories page** — Manual/Smart browser: permanent vs extracted
-  memories with scope picker, supersede chains, drag-drop merge/separate.
-  (The smart-memory engine behind it lives in `memwriter.js` — typed
-  bullets, trigger keywords, caps, dormancy, arc folding.)
 - [ ] **Review flow** — glance at what extraction produced, discard noise
   - [x] **edit/promote** on any memory *(2026-11-16)*
   - [ ] **a review-focused view**
@@ -109,9 +105,13 @@ collapsed in a `<details>` block so open work stays visible.
   on `memories` so provenance is visible
   ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
 
-<details open>
-<summary>Shipped (9)</summary>
+<details>
+<summary>Shipped (10)</summary>
 
+- [x] **Memories page** — Manual/Smart browser: permanent vs extracted
+  memories with scope picker, supersede chains, drag-drop merge/separate.
+  (The smart-memory engine behind it lives in `memwriter.js` — typed
+  bullets, trigger keywords, caps, dormancy, arc folding.)
 - [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
 - [x] **Shared + per-character permanent memories** *(2026-11-07)*
 - [x] **Edit + promote** — edit content/type/triggers/scope on any memory,
@@ -142,17 +142,17 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Stories — `stories.html`
 
-- [x] **Stories page** — arc browser, Manual/Smart tabs by
-  `room_arcs.origin`, `extractions ▸` toggle
 - [ ] **Arc beats timeline** — arcs close to a single summary today;
   keeping intermediate beats would preserve the story's turning points
   ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
   - [x] **close-out summary + folded memories** on arc close *(2026-11-22)*
   - [ ] **intermediate beats**, not just open→close
 
-<details open>
-<summary>Shipped (1)</summary>
+<details>
+<summary>Shipped (2)</summary>
 
+- [x] **Stories page** — arc browser, Manual/Smart tabs by
+  `room_arcs.origin`, `extractions ▸` toggle
 - [x] **Arc extractions** — smart arcs folded under their extraction thread,
   `consolidateArc` summarizes the span and folds its smart memories on
   close, reopen re-anchors to the latest message *(2026-11-22)*
@@ -161,8 +161,13 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Memory profiles — `memsettings.html`
 
+<details>
+<summary>Shipped (1)</summary>
+
 - [x] **Memory profiles page** — named `mem_profiles` presets a room
   follows; accordion editor shared with the chat Options tab
+
+</details>
 - [ ] **Complete smart-memory settings** — the remaining profile dials
   ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
   - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
@@ -171,22 +176,27 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Connection — `connection.html`
 
+<details>
+<summary>Shipped (1)</summary>
+
 - [x] **Connection page** — API profiles (OpenAI-compatible connections)
   + Injection presets (prompt-assembly profiles incl. prompt order)
 
+</details>
+
 ## Admin — `admin.html`
 
-- [x] **Admin page** — a `users.admin` flag marks site admins (the first
-  registered account is backfilled); everyone else manages their own
-  handle/email/password on the profile page
 - [ ] **Roles** — beyond the admin flag if a second tier ever proves
   useful; keep it minimal until then
 - [ ] **Invite/reset links** — optional; manual account creation covers the
   private-server case for now
 
-<details open>
-<summary>Shipped (3)</summary>
+<details>
+<summary>Shipped (4)</summary>
 
+- [x] **Admin page** — a `users.admin` flag marks site admins (the first
+  registered account is backfilled); everyone else manages their own
+  handle/email/password on the profile page
 - [x] **Admin-gated account registration** — the admin can create and
   delete users via the API *(2026-11-07)*
 - [x] **Admin users page** — list accounts, create users, edit
@@ -199,7 +209,7 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Misc
 
-<details open>
+<details>
 <summary>Shipped (5)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
