@@ -37,8 +37,8 @@ collapsed in a `<details>` block so open work stays visible.
   - [ ] **idle-time sweep** — server interval rolls per AI member weighted
     by `talkativeness` after a room cooldown, posts via `generateReply`
   - [ ] **chat presets** — `chat_profiles` table (à la `mem_profiles`)
-    carrying `chat_after` / `chat_jitter` / `chat_max_chain`; the room
-    link is the on/off switch
+    splitting chat settings out of `rooms`; starts with `chat_after` /
+    `chat_jitter` / `chat_max_chain`, the room link is the switch
   - [ ] **guards** — consecutive-AI cap, jittered cooldown, AI members
     only (never personas)
 
