@@ -1,45 +1,18 @@
 # Roadmap
 
-Where BOLLOCKS is headed, roughly in order of "needed soonest" → "would be
-nice". Directions, not commitments — reorder freely. Open items get
-sub-bullets for what's already landed vs what's still missing; bold
-the lead point of every row, parents and sub-bullets alike. Shipped rows
-sit collapsed in a <details> block so open work stays visible.
+Where BOLLOCKS is headed. Each `##` section is one page (or surface) of the
+app — the page itself is the section's first checkmark row, so a planned
+page = a new section + an unchecked row. Directions, not commitments —
+reorder freely. Open items get sub-bullets for what's already landed vs
+what's still missing; bold the lead point of every row. Shipped rows sit
+collapsed in a <details> block so open work stays visible.
 
-## User management
+## Chat — `index.html`
 
-Today: a `users.admin` flag marks site admins (the first registered account
-is backfilled as admin). Admins get an **Admin** page — everyone else
-manages their own handle/email/password on the profile page.
-
-- [ ] **Roles** — beyond the admin flag if a second tier ever proves
-  useful; keep it minimal until then
-- [ ] **Invite/reset links** — optional; manual account creation covers the
-  private-server case for now
-
-
-<details>
-<summary>Shipped (3)</summary>
-
-- [x] **Admin-gated account registration** — the admin can create and
-  delete users via the API *(2026-11-07)*
-- [x] **Admin users page** — list accounts, create users, edit
-  handle/email, reset passwords (old sessions revoked), delete via cascade
-  *(2026-11-17)*
-- [x] **Multi-admin flag** — promote/demote admins by checkbox; the last
-  admin can't be demoted *(2026-11-17)*
-</details>
-
-## Chat & room settings
-
-Today: room settings live in the chat page's tabbed right sidebar
-(Members / Options / Debug) — AI trigger, linked world book, memory
-profile, context cap, background, members with talkativeness, last saved
-memory, prompt-token use, prompt log. The left sidebar's room list shows
-per-room unread markers. Rooms are created and renamed from the left
-sidebar. The room **owner** controls the configuration; members seat
-their own cards and set their own characters' talkativeness.
-
+- [x] **Chat page** — rooms sidebar with unread markers, message stream,
+  Members / Options / Debug tabs in the right sidebar. The room **owner**
+  controls the configuration; members seat their own cards and set their
+  own characters' talkativeness.
 - [ ] **Room settings panel** — a proper view for the room's configuration
   instead of an ever-growing sidebar section
   - [x] **all settings exist** — in the sidebar's Options tab *(2026-11-07)*
@@ -52,11 +25,17 @@ their own cards and set their own characters' talkativeness.
 - [ ] **Room list polish**
   - [x] **unread markers + member counts** *(2026-12-12, app-badge work)*
   - [ ] **last-activity sort**
-
+- [ ] **Organize the prompt view** — show smart memories grouped by section
+  (per type and per character) so it's clear what the AI is carrying into
+  each generation
+  - [x] **per-section token inspector + click-to-view section text**
+    (Debug tab) *(2026-12-12)*
+  - [ ] **per-type grouping** in the inspector
+  - [ ] **per-member memory views** (only the generating card's scope shows
+    today)
 - [ ] **Delete scope choice** — "this message" vs "this and everything
   after" when deleting a message
   ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
-
 
 <details>
 <summary>Shipped (14)</summary>
@@ -66,6 +45,9 @@ their own cards and set their own characters' talkativeness.
   context cap, background *(2026-11-07)*
 - [x] **Room ownership** — owner controls room config; members manage
   their own characters' seats and talkativeness *(2026-11-16)*
+- [x] **Prompt inspector** — per-section token use scaled to the actual
+  API total, cut-from-history visibility, per-section and full-request
+  JSON *(2026-11-17)*
 - [x] **Typing indicator** — humans + AIs, live over SSE *(2026-11-21)*
 - [x] **Slash commands** — `/roll` dice + owner-only `/ruling`, resolved
   server-side in `say`; `/` palette over the composer *(2026-11-21)*
@@ -77,31 +59,45 @@ their own cards and set their own characters' talkativeness.
 - [x] **Notification affordances** — unread markers per room +
   installed-PWA app badge *(2026-12-12)*
 - [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
-- [x] **Prompt inspector** — per-section token use scaled to the actual
-  API total, cut-from-history visibility, per-section and full-request
-  JSON *(2026-11-17)*
 - [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
+
 </details>
 
-## Smart memory sections
+## Characters — `characters.html`
 
-Today: smart memories are extracted each interval by a second AI, typed
-(fact/event/relationship/preference) with trigger keywords, and live in a
-room-scoped list with an auditable lifecycle — supersede chains, scene-state
-keyed replacement, scene drift over long silences, dormancy pruning, arc
-folding. Profiles control how/when extraction runs; drag-drop on the
-memories page merges or separates chains by hand.
+- [x] **Characters page** — card list + editor, avatar upload with
+  in-browser crop
 
-- [ ] **Organize the prompt view** — show smart memories grouped by section
-  (per type and per character) so it's clear what the AI is carrying into
-  each generation
-  - [x] **per-section token inspector + click-to-view section text**
-    (Debug tab) *(2026-12-12)*
-  - [ ] **per-type grouping** in the inspector
-  - [ ] **per-member memory views** (only the generating card's scope shows
-    today)
+<details>
+<summary>Shipped (1)</summary>
+
+- [x] **Guided card authoring** — creation wizard + guided/raw editor
+  modes: trait sliders, labeled question boxes and dialogue rows that
+  compile to the same personality/mes_example fields *(2026-12-12)*
+
+</details>
+
+## World — `world.html`
+
+- [x] **World page** — lorebooks with book + entry pickers; the guided
+  Places tab compiles set-dressing to flagged world entries
+
+<details>
+<summary>Shipped (1)</summary>
+
+- [x] **Places editor** — guided set-dressing tab on the world page
+  *(2026-12-17)*
+
+</details>
+
+## Memories — `memories.html`
+
+- [x] **Memories page** — Manual/Smart browser: permanent vs extracted
+  memories with scope picker, supersede chains, drag-drop merge/separate.
+  (The smart-memory engine behind it lives in `memwriter.js` — typed
+  bullets, trigger keywords, caps, dormancy, arc folding.)
 - [ ] **Review flow** — glance at what extraction produced, discard noise
   - [x] **edit/promote** on any memory *(2026-11-16)*
   - [ ] **a review-focused view**
@@ -109,23 +105,12 @@ memories page merges or separates chains by hand.
   room-scoped; character-scoped smart memories are the natural next step
   ([#144](https://github.com/XanthiaJo/BOLLOCKS/issues/144) — ST-style
   global character memory)
-- [ ] **Arc beats timeline** — arcs close to a single summary today;
-  keeping intermediate beats would preserve the story's turning points
-  ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
-  - [x] **close-out summary + folded memories** on arc close *(2026-11-22)*
-  - [ ] **intermediate beats**, not just open→close
-- [ ] **Complete smart-memory settings** — the remaining profile dials
-  ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
-  - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
-    caps, sweep, state, pruning) *(2026-11-22)*
-  - [ ] **the remainder** per #96
 - [ ] **Memory audit columns** — `updated` timestamp + `owner_users_id_fk`
   on `memories` so provenance is visible
   ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
 
-
 <details>
-<summary>Shipped (10)</summary>
+<summary>Shipped (9)</summary>
 
 - [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
 - [x] **Shared + per-character permanent memories** *(2026-11-07)*
@@ -152,17 +137,70 @@ memories page merges or separates chains by hand.
   (tombstone, never deleted); caps consolidate before retiring, and
   `last_fired_*` tracking makes the LRU signal visible on each card
   *(2026-11-22)*
+
+</details>
+
+## Stories — `stories.html`
+
+- [x] **Stories page** — arc browser, Manual/Smart tabs by
+  `room_arcs.origin`, `extractions ▸` toggle
+- [ ] **Arc beats timeline** — arcs close to a single summary today;
+  keeping intermediate beats would preserve the story's turning points
+  ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
+  - [x] **close-out summary + folded memories** on arc close *(2026-11-22)*
+  - [ ] **intermediate beats**, not just open→close
+
+<details>
+<summary>Shipped (1)</summary>
+
 - [x] **Arc extractions** — smart arcs folded under their extraction thread,
-  `extractions ▸` toggle on the Stories page, `consolidateArc` summarizes the
-  span and folds its smart memories on close, reopen re-anchors to the
-  latest message *(2026-11-22)*
+  `consolidateArc` summarizes the span and folds its smart memories on
+  close, reopen re-anchors to the latest message *(2026-11-22)*
+
+</details>
+
+## Memory profiles — `memsettings.html`
+
+- [x] **Memory profiles page** — named `mem_profiles` presets a room
+  follows; accordion editor shared with the chat Options tab
+- [ ] **Complete smart-memory settings** — the remaining profile dials
+  ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
+  - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
+    caps, sweep, state, pruning) *(2026-11-22)*
+  - [ ] **the remainder** per #96
+
+## Connection — `connection.html`
+
+- [x] **Connection page** — API profiles (OpenAI-compatible connections)
+  + Injection presets (prompt-assembly profiles incl. prompt order)
+
+## Admin — `admin.html`
+
+- [x] **Admin page** — a `users.admin` flag marks site admins (the first
+  registered account is backfilled); everyone else manages their own
+  handle/email/password on the profile page
+- [ ] **Roles** — beyond the admin flag if a second tier ever proves
+  useful; keep it minimal until then
+- [ ] **Invite/reset links** — optional; manual account creation covers the
+  private-server case for now
+
+<details>
+<summary>Shipped (3)</summary>
+
+- [x] **Admin-gated account registration** — the admin can create and
+  delete users via the API *(2026-11-07)*
+- [x] **Admin users page** — list accounts, create users, edit
+  handle/email, reset passwords (old sessions revoked), delete via cascade
+  *(2026-11-17)*
+- [x] **Multi-admin flag** — promote/demote admins by checkbox; the last
+  admin can't be demoted *(2026-11-17)*
+
 </details>
 
 ## Misc
 
-
 <details>
-<summary>Shipped (7)</summary>
+<summary>Shipped (5)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
@@ -170,11 +208,6 @@ memories page merges or separates chains by hand.
 - [x] **Update check + pull-and-update** in the version badge
   *(2026-11-17)*
 - [x] **Tarball self-update** for non-checkout deploys *(2026-11-22)*
-- [x] **Guided card authoring** — creation wizard + guided/raw editor
-  modes: trait sliders, labeled question boxes and dialogue rows that
-  compile to the same personality/mes_example fields *(2026-12-12)*
-- [x] **Places editor** — guided set-dressing tab on the world page
-  *(2026-12-17)*
 - [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
 
 </details>
@@ -186,7 +219,7 @@ memories page merges or separates chains by hand.
   ([#93](https://github.com/XanthiaJo/BOLLOCKS/issues/93))
 - [ ] **Test coverage gaps** — the deliberate holes in `docs/tests.md`
   ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
-  - [x] threshold/watermark/cap + `typing`/`mem` SSE fan-out *(2026-12-19,
+  - [x] **threshold/watermark/cap + `typing`/`mem` SSE fan-out** *(2026-12-19,
     #216)*
-  - [ ] `maybeSummarize` cadence edges, `scripts/` utils, DOM-side,
-    Android shell
+  - [ ] **`maybeSummarize` cadence edges, `scripts/` utils, DOM-side,
+    Android shell**
