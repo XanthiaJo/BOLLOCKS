@@ -191,7 +191,41 @@ EOF
     fi
 done
 
-# --- E: android APK (WebView client shell) ---------------------------------
+# --- E: linux portable binary (issue #237) ----------------------------------
+# The linux-x64 node downloaded above is itself a valid injection target —
+# same build, plus a .desktop launcher so file managers get double-click UX.
+BIN="$work/bollocks-linux-x64"
+if "$work/node-${NODE_VER}-linux-x64/bin/node" "$ROOT/scripts/make-exe.mjs" \
+    --node "$work/node-${NODE_VER}-linux-x64/bin/node" --out "$BIN"; then
+    chmod +x "$BIN"
+    mkdir -p "$work/linux-x64"
+    mv "$BIN" "$work/linux-x64/bollocks"
+    cat > "$work/linux-x64/BOLLOCKS.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=B.O.L.L.O.C.K.S.
+Comment=Group chat with AI characters
+Exec=sh -c 'cd "\$(dirname "%k")" && ./bollocks'
+Terminal=true
+Categories=Network;
+EOF
+    chmod +x "$work/linux-x64/BOLLOCKS.desktop"
+    cat > "$work/linux-x64/READ-ME.txt" <<EOF
+BOLLOCKS ${TAG} — Linux (x64)
+
+Double-click BOLLOCKS.desktop to run it in a terminal (if your desktop
+marks it untrusted, right-click it and choose 'Allow Launching'). Or just
+run ./bollocks directly — a terminal opens and your browser goes to
+http://localhost:8100. Keep it open while you use the app.
+
+Your data lives in a data/ folder created beside the program.
+EOF
+    mkzip "$work/linux-x64" "$OUT/bollocks-${VER}-linux-x64.zip"
+else
+    echo "linux-x64 build failed — skipping (other artifacts still ship)" >&2
+fi
+
+# --- F: android APK (WebView client shell) ---------------------------------
 # Built here — inside the release pipeline — rather than a
 # `release: published` workflow: releases created by GITHUB_TOKEN never fire
 # downstream triggers, so a separate release-listening workflow never runs.
