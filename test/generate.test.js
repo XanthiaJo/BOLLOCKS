@@ -610,6 +610,56 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('state pass inverts occupant claims into per-member rows', async () => {
+        // "duvet: covering admin" is a member's location keyed to the
+        // container — if the member leaves, only a full-value rewrite could
+        // fix it, which the model may not bother with. The writer inverts
+        // it to a per-member row ("admin — under the duvet") so a departure
+        // supersedes the member's own key, and the container row never
+        // exists to go stale. The model's own row for a member wins.
+        let stateCalls = 0;
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? (++stateCalls === 1
+                ? '{"duvet":"covering admin and the hat","blue tin":"on the counter"}'
+                // Pass two: admin left — but the model also carried the stale
+                // duvet row forward verbatim. Her own key wins the conflict
+                // and the stale container row still drops.
+                : '{"admin":"in the kitchen","duvet":"covering admin and the hat","blue tin":"on the counter"}')
+            : '- [event] A filler beat.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Inv', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Inv', every: 1,
+                state: 1, stateEvery: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Inv room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const states = async () =>
+                ((await s.get(`memories?card=0&room=${mroom}`)).json.memories || []).filter(m => m.type === 'state');
+            await s.post('say', { room: mroom, text: 'scene one' });
+            // Pass one: the duvet row inverts to a member row for admin —
+            // "the hat" isn't a member so it earns nothing.
+            const first = await until(async () => {
+                const st = await states();
+                return st.length === 2 ? st : null;
+            }, 'inverted snapshot');
+            const byKey = Object.fromEntries(first.map(m => [m.state_key, m]));
+            assert.equal(byKey['admin'].content, 'admin — under the duvet');
+            assert.ok(!byKey['duvet']);
+            const adminRow = byKey['admin'];
+            await s.post('say', { room: mroom, text: 'scene two' });
+            const all = await until(async () => {
+                const st = await states();
+                const live = st.filter(m => !m.superseded_by_memories_id_fk);
+                return live.some(m => m.state_key === 'admin' && m.content === 'admin — in the kitchen') ? st : null;
+            }, 'departure diff');
+            const live = all.filter(m => !m.superseded_by_memories_id_fk);
+            const liveByKey = Object.fromEntries(live.map(m => [m.state_key, m]));
+            assert.ok(!liveByKey['duvet']);
+            const oldAdmin = all.find(m => m.memories_id_pk === adminRow.memories_id_pk);
+            assert.equal(oldAdmin.superseded_by_memories_id_fk, liveByKey['admin'].memories_id_pk);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('state pass fuzzy-chains a renamed subject key instead of tombstone+insert', async () => {
         // The extractor paraphrased a subject between passes — "Buddy's ear"
         // → "Buddy". Without the fuzzy fallback that's a retraction plus a

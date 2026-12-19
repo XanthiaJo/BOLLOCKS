@@ -18,13 +18,18 @@ import {
 // stale the moment it's written. The MEM_STATE_PROMPT ban is advisory;
 // this is the mechanical backstop.
 const STATE_CLOCK_KEYS = new Set(['time', 'the time', 'current time', 'local time', 'time of day', 'clock', 'date', 'the date', 'today', 'day', 'the day']);
-// Container-keyed occupancy rows — "beanbag: has Karima on it" — are the
-// occupant's location keyed backwards; the fact belongs under the
-// occupant's own key. The prompt bans them; this regex pair is the
-// mechanical backstop (member named in the value + containment phrasing,
-// while the key isn't a member). A container's own state ("fire: burned
-// low", "beanbag: moved to the corner") passes — no member is named.
-const STATE_OCCUPANT_RE = /\b(?:has|holds?|holding|seats?|seating|contains?|supports?|carries|carrying|cradles?|occupied|hosts?|hosting|bears?|bearing)\b|\b(?:on|in|inside|atop|upon|under|within|on top of)\s+(?:it|this|them)\b/i;
+// Container-keyed occupancy rows — "beanbag: has Karima on it", "duvet:
+// covering Ellie, Buddy" — are the occupant's location keyed backwards;
+// the fact belongs under the occupant's own key. The prompt bans them;
+// this regex pair is the mechanical backstop (member named in the value +
+// containment phrasing, while the key isn't a member). A container's own
+// state ("fire: burned low", "beanbag: moved to the corner") passes — no
+// member is named.
+const STATE_OCCUPANT_RE = /\b(?:has|holds?|holding|seats?|seating|contains?|supports?|carries|carrying|cradles?|occupied|hosts?|hosting|bears?|bearing|covers?|covering|covered|drapes?|draped|draping|wraps?|wrapped|wrapping|swaddles?|encloses?|enclosing|shelters?|sheltering|over)\b|\b(?:on|in|inside|atop|upon|under|within|on top of)\s+(?:it|this|them)\b/i;
+// Inversion prepositions for occupant rows: cover-verbs put the member
+// UNDER the key, seat/carry-verbs ON it, hold/contain-verbs IN it.
+const STATE_COVER_RE = /\b(?:covers?|covering|covered|drapes?|draped|draping|wraps?|wrapped|wrapping|swaddles?|encloses?|enclosing|shelters?|sheltering|over)\b/i;
+const STATE_ON_RE = /\b(?:seats?|seating|supports?|carries|carrying|cradles?|bears?|bearing)\b/i;
 
 /**
  * Smart memories: ask the model to distill an excerpt into bullet facts,
@@ -365,21 +370,35 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
                 const o = JSON.parse(j[0]);
                 if (o && typeof o === 'object' && !Array.isArray(o)) {
                     set = new Map();
-                    // Room-member name parts — the occupant filter below needs
-                    // them to spot "somebody is on/in this key" rows.
+                    // Room-member name parts — the occupant handling below
+                    // needs them to spot "somebody is on/in this key" rows.
                     const memberBits = [...arcNames(roomId)].filter(w => w.length > 3);
                     const memberRe = memberBits.length
                         ? new RegExp('\\b(?:' + memberBits.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i')
                         : null;
+                    // Canonical member names for inverted occupant rows —
+                    // "duvet — covering Ellie, Buddy" becomes per-member
+                    // "Ellie — under the duvet" rows, so a member leaving
+                    // diffs on THEIR key and no container can carry a stale
+                    // occupant list. The model's own row for a member wins.
+                    const roster = memberRe ? db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
+                        .all(roomId).map(r => ({ n: r.n, bits: r.n.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 3).map(w => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i')) })) : [];
+                    const ownKeys = new Set(Object.keys(o).map(k => k.trim().toLowerCase()));
                     // Clock-time subjects are dropped outright — the prompt
                     // already bans them but models add them anyway, and a
                     // frozen snapshot of "now" is a lie by the next tick.
                     for (const [k, v] of Object.entries(o)) {
                         const key = k.trim(), val = String(v ?? '').trim();
+                        if (!key || !val || (typeof v === 'object' && v !== null)
+                            || STATE_CLOCK_KEYS.has(key.toLowerCase())) continue;
                         const occupantKeyed = memberRe && !memberRe.test(key)
                             && memberRe.test(val) && STATE_OCCUPANT_RE.test(val);
-                        if (key && val && (typeof v !== 'object' || v === null)
-                            && !STATE_CLOCK_KEYS.has(key.toLowerCase()) && !occupantKeyed) set.set(key, val);
+                        if (!occupantKeyed) { set.set(key, val); continue; }
+                        const where = STATE_COVER_RE.test(val) ? 'under the ' : STATE_ON_RE.test(val) ? 'on the ' : 'in the ';
+                        const obj = key.replace(/^the\s+/i, '');
+                        for (const m of roster)
+                            if (m.bits.some(re => re.test(val)) && !ownKeys.has(m.n.toLowerCase()))
+                                set.set(m.n, where + obj);
                     }
                 }
             } catch { /* unparseable — keep the last good snapshot */ }
