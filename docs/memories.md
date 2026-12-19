@@ -180,6 +180,17 @@ carry no triggers, never fold into arcs, are excluded from the canon query
 and the global `mem_max` cap, and inject as their own `Scene:` prompt
 block (capped by `mem_state_budget`).
 
+**Occupant claims are inverted, never stored on the container.** A row
+like `duvet — covering Ellie, Buddy` is occupants' locations keyed
+backwards — if a member left, only a full-value rewrite could fix it,
+which the model won't reliably do. So when a non-member key's value names
+room members with containment phrasing (`covering`/`has`/`seats`/…), the
+writer re-keys the fact per member (`Ellie — under the duvet`) and drops
+the container row; a departure then supersedes the member's own key like
+any other location change. The model's own entry for a member wins over
+the inversion, and a value naming no member ("fire: burned low") stays a
+plain container row.
+
 Outside the cadence, `refreshStaleState` (in `generate.js`, before every
 reply) re-runs the pass when the snapshot is >30min stale and new
 messages exist — so post-silence replies don't read last night's scene.
