@@ -324,8 +324,18 @@ describe('generation (mock LLM)', () => {
         assert.equal((await s.post('arcs/delete', { id: arcId })).status, 200);
     });
 
-    test('arc close consolidates the span and folds smart memories under it', async () => {
-        const ext = await mockLLM('Wren hid the poison in the tin. (triggers: poison)');
+    test('arc close consolidates the span and folds only on-thread smart memories', async () => {
+        let extCalls = 0;
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: 1';
+            if (sys.includes('chronicler')) return 'Wren hid the poison in the tin.';
+            // Extraction calls: first writes the on-thread memory, later
+            // ones an unrelated memory in the same span window.
+            return ++extCalls === 1
+                ? 'Wren hid the poison in the tin. (triggers: poison)'
+                : 'Karima admired the new curtains. (triggers: curtains)';
+        });
         try {
             const profId = (await s.post('profiles', { name: 'ExtractCons', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'ExtCons', every: 1, triggers: true, profileId: profId, arcProfileId: profId })).json.id;
@@ -335,11 +345,18 @@ describe('generation (mock LLM)', () => {
             await s.post('members', { room: mroom, cardId: mcard });
             const arcId = (await s.post('arcs', { room: mroom, title: 'The Poisoning' })).json.id;
             await s.post('say', { room: mroom, text: 'Wren looked shifty.' });
-            // Extraction writes the span's smart memory first.
+            // Extraction writes the span's on-thread smart memory first.
             await until(async () => {
                 const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
                 return m?.length ? m : null;
             }, 'smart memory');
+            // A second extraction adds an unrelated memory to the same
+            // span window — the close must not clump it under the thread.
+            await s.post('say', { room: mroom, text: 'the curtains look nice' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length >= 2 ? m : null;
+            }, 'second smart memory');
             // Resolving the arc consolidates: the chronicler's reply becomes
             // the chapter summary and the span's triggered memory folds in.
             await s.post('arcs/resolve', { id: arcId });
@@ -363,10 +380,16 @@ describe('generation (mock LLM)', () => {
             const fired = await sysOf();
             assert.match(fired, /Earlier events:\n- The Poisoning — Wren hid the poison in the tin/);
             assert.match(fired, /\n {2}- Wren hid the poison in the tin/);
-            // The arcs endpoint surfaces folded extractions for the UI toggle.
-            const arcNow = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
-            assert.equal(arcNow.mems.length, 1);
+            // The arcs endpoint surfaces folded extractions for the UI toggle —
+            // exactly the on-thread member, never the unrelated one.
+            const arcNow = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.mems?.length === 1 ? a : null;
+            }, 'folded member');
             assert.equal(arcNow.mems[0].content, 'Wren hid the poison in the tin.');
+            // The off-thread memory stayed top-level and injects standalone.
+            await s.post('say', { room: mroom, text: 'what about the curtains?' });
+            assert.match(await sysOf(), /Karima admired the new curtains/);
             await s.post('rooms/delete', { id: mroom });
             await s.post('cards/delete', { id: mcard });
         } finally { await ext.close(); }

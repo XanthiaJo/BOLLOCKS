@@ -10,7 +10,8 @@ import { llmCall, tok } from './lib/llm.js';
 import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
-    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor,
+    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE,
+    MEM_ARC_MEMBERS_PROMPT, memProfileFor,
 } from './lib/memprompts.js';
 
 // Scene-state subjects that can never stay true — a snapshot of "now" is
@@ -596,14 +597,37 @@ export async function consolidateArc(roomId, arcId) {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
         if (r.text) db.prepare("UPDATE room_arcs SET summary=?, updated=datetime('now') WHERE room_arcs_id_pk=?").run(r.text, arcId);
     }
-    // Fold smart, triggered memories created since the arc opened under
-    // it. (No upper bound: consolidation runs once, at close — memory
-    // timestamps are extraction-time, so they always postdate the close
-    // anchor's send_date.)
-    db.prepare(`UPDATE memories SET room_arcs_id_fk=? WHERE origin='smart' AND room_arcs_id_fk IS NULL
-        AND superseded_by_memories_id_fk IS NULL
-        AND created >= ?
-        AND memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
-        AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=memories.memories_id_pk)`)
-        .run(arcId, spanStart, roomId);
+    // Fold the memories the model identifies as beats of THIS thread.
+    // The candidate pool is every smart, triggered memory created since
+    // the arc opened — but a bare time window clumps unrelated scenes
+    // under the first arc to close, so the model picks the members.
+    // Unparseable replies fold nothing: a missed fold leaves a memory
+    // top-level, while a wrong one misfiles it under this headline.
+    const cands = db.prepare(`SELECT m.memories_id_pk AS id, m.content FROM memories m
+        WHERE m.origin='smart' AND m.room_arcs_id_fk IS NULL
+          AND m.superseded_by_memories_id_fk IS NULL AND m.created >= ?
+          AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
+          AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
+        ORDER BY m.created DESC LIMIT 100`).all(spanStart, roomId).reverse();
+    if (cands.length) {
+        const notes = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId)?.summary || arc.summary;
+        const reqBody = {
+            model: conn.model || 'local',
+            messages: [
+                { role: 'system', content: MEM_ARC_MEMBERS_PROMPT },
+                { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
+            ],
+            temperature: 0.2, max_tokens: 100,
+        };
+        const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
+        const pick = r.text?.match(/\bmembers?\s*:\s*([\d,\s]+)/i)
+            || (/^[\d,\s]+$/.test(r.text?.trim() || '') ? r.text : null);
+        if (pick) {
+            const fold = db.prepare('UPDATE memories SET room_arcs_id_fk=? WHERE memories_id_pk=?');
+            for (const n of (typeof pick === 'string' ? pick : pick[1]).match(/\d+/g) || []) {
+                const m = cands[+n - 1];
+                if (m) fold.run(arcId, m.id);
+            }
+        }
+    }
 }
