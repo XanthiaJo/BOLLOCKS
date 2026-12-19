@@ -2,7 +2,8 @@
 
 Where BOLLOCKS is headed, roughly in order of "needed soonest" → "would be
 nice". Directions, not commitments — reorder freely. Open items get
-sub-bullets for what's already landed vs what's still missing.
+sub-bullets for what's already landed vs what's still missing; bold
+the lead point of every row, parents and sub-bullets alike.
 
 ## User management
 
@@ -39,16 +40,16 @@ their own cards and set their own characters' talkativeness.
   their own characters' seats and talkativeness *(2026-11-16)*
 - [ ] **Room settings panel** — a proper view for the room's configuration
   instead of an ever-growing sidebar section
-  - [x] all settings exist — in the sidebar's Options tab *(2026-11-07)*
-  - [ ] dedicated settings view
+  - [x] **all settings exist** — in the sidebar's Options tab *(2026-11-07)*
+  - [ ] **dedicated settings view**
 - [ ] **Member management** — seat/remove humans and AI cards from one
   place, with talkativeness alongside
-  - [x] Members tab: add picker, remove, per-member talkativeness
+  - [x] **Members tab** — add picker, remove, per-member talkativeness
     *(2026-12-12)*
-  - [ ] fold into the room settings view when it lands
+  - [ ] **fold into the room settings view** when it lands
 - [ ] **Room list polish**
-  - [x] unread markers + member counts *(2026-12-12, app-badge work)*
-  - [ ] last-activity sort
+  - [x] **unread markers + member counts** *(2026-12-12, app-badge work)*
+  - [ ] **last-activity sort**
 
 ## Smart memory sections
 
@@ -68,14 +69,14 @@ memories page merges or separates chains by hand.
 - [ ] **Organize the prompt view** — show smart memories grouped by section
   (per type and per character) so it's clear what the AI is carrying into
   each generation
-  - [x] per-section token inspector + click-to-view exact section text
+  - [x] **per-section token inspector + click-to-view section text**
     (Debug tab) *(2026-12-12)*
-  - [ ] per-type grouping in the inspector
-  - [ ] per-member memory views (only the generating card's scope shows
+  - [ ] **per-type grouping** in the inspector
+  - [ ] **per-member memory views** (only the generating card's scope shows
     today)
 - [ ] **Review flow** — glance at what extraction produced, discard noise
-  - [x] edit/promote on any memory *(2026-11-16)*
-  - [ ] a review-focused view
+  - [x] **edit/promote** on any memory *(2026-11-16)*
+  - [ ] **a review-focused view**
 - [x] **Dedup/merge** — retellings chain under the newest telling via an
   IDF-weighted trigger-overlap scorer (insert-time + sweep + cap-pressure),
   the writer's `[supersede N]` tag for true paraphrases, and manual
@@ -94,13 +95,13 @@ memories page merges or separates chains by hand.
 - [ ] **Arc beats timeline** — arcs close to a single summary today;
   keeping intermediate beats would preserve the story's turning points
   ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
-  - [x] close-out summary + folded memories on arc close *(2026-11-22)*
-  - [ ] intermediate beats, not just open→close
+  - [x] **close-out summary + folded memories** on arc close *(2026-11-22)*
+  - [ ] **intermediate beats**, not just open→close
 - [ ] **Complete smart-memory settings** — the remaining profile dials
   ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
-  - [x] most dials shipped as `mem_profiles` fields (cadence, budgets,
+  - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
     caps, sweep, state, pruning) *(2026-11-22)*
-  - [ ] the remainder per #96
+  - [ ] **the remainder** per #96
 - [x] **Retraction/supersede** — `[supersede N]` extraction tags mark a
   smart memory replaced by a newer one (kept for audit, never injected)
   *(2026-11-22)*
