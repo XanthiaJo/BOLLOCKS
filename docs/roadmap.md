@@ -1,7 +1,8 @@
 # Roadmap
 
 Where BOLLOCKS is headed, roughly in order of "needed soonest" → "would be
-nice". Directions, not commitments — reorder freely.
+nice". Directions, not commitments — reorder freely. Open items get
+sub-bullets for what's already landed vs what's still missing.
 
 ## User management
 
@@ -9,8 +10,8 @@ Today: a `users.admin` flag marks site admins (the first registered account
 is backfilled as admin). Admins get an **Admin** page — everyone else
 manages their own handle/email/password on the profile page.
 
-- [x] Admin-gated account registration — the admin can create and delete
-  users via the API *(2026-11-07)*
+- [x] **Admin-gated account registration** — the admin can create and
+  delete users via the API *(2026-11-07)*
 - [x] **Admin users page** — list accounts, create users, edit
   handle/email, reset passwords (old sessions revoked), delete via cascade
   *(2026-11-17)*
@@ -31,17 +32,23 @@ per-room unread markers. Rooms are created and renamed from the left
 sidebar. The room **owner** controls the configuration; members seat
 their own cards and set their own characters' talkativeness.
 
-- [x] Per-room AI trigger modes + per-member talkativeness *(2026-11-07)*
-- [x] Chat settings in the sidebar — world link, memory profile, context
-  cap, background *(2026-11-07)*
-- [x] Room ownership — owner controls room config; members manage their
-  own characters' seats and talkativeness *(2026-11-16)*
+- [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
+- [x] **Chat settings in the sidebar** — world link, memory profile,
+  context cap, background *(2026-11-07)*
+- [x] **Room ownership** — owner controls room config; members manage
+  their own characters' seats and talkativeness *(2026-11-16)*
 - [ ] **Room settings panel** — a proper view for the room's configuration
   instead of an ever-growing sidebar section
+  - [x] all settings exist — in the sidebar's Options tab *(2026-11-07)*
+  - [ ] dedicated settings view
 - [ ] **Member management** — seat/remove humans and AI cards from one
   place, with talkativeness alongside
-- [ ] **Room list polish** — last-activity sort (unread + member counts
-  shipped 2026-12-12 with the app-badge work)
+  - [x] Members tab: add picker, remove, per-member talkativeness
+    *(2026-12-12)*
+  - [ ] fold into the room settings view when it lands
+- [ ] **Room list polish**
+  - [x] unread markers + member counts *(2026-12-12, app-badge work)*
+  - [ ] last-activity sort
 
 ## Smart memory sections
 
@@ -52,17 +59,23 @@ keyed replacement, scene drift over long silences, dormancy pruning, arc
 folding. Profiles control how/when extraction runs; drag-drop on the
 memories page merges or separates chains by hand.
 
-- [x] Typed smart memories with trigger keywords *(2026-11-07)*
-- [x] Shared + per-character permanent memories *(2026-11-07)*
-- [x] Edit + promote — edit content/type/triggers/scope on any memory,
+- [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
+- [x] **Shared + per-character permanent memories** *(2026-11-07)*
+- [x] **Edit + promote** — edit content/type/triggers/scope on any memory,
   promote smart ↔ permanent *(2026-11-16)*
-- [x] Extraction discipline — one memory per interval, typed by rules not
-  defaults, grounded in member card sheets *(2026-11-16)*
+- [x] **Extraction discipline** — one memory per interval, typed by rules
+  not defaults, grounded in member card sheets *(2026-11-16)*
 - [ ] **Organize the prompt view** — show smart memories grouped by section
   (per type and per character) so it's clear what the AI is carrying into
   each generation
+  - [x] per-section token inspector + click-to-view exact section text
+    (Debug tab) *(2026-12-12)*
+  - [ ] per-type grouping in the inspector
+  - [ ] per-member memory views (only the generating card's scope shows
+    today)
 - [ ] **Review flow** — glance at what extraction produced, discard noise
-  (edit/promote shipped; a review-focused view hasn't)
+  - [x] edit/promote on any memory *(2026-11-16)*
+  - [ ] a review-focused view
 - [x] **Dedup/merge** — retellings chain under the newest telling via an
   IDF-weighted trigger-overlap scorer (insert-time + sweep + cap-pressure),
   the writer's `[supersede N]` tag for true paraphrases, and manual
@@ -81,8 +94,13 @@ memories page merges or separates chains by hand.
 - [ ] **Arc beats timeline** — arcs close to a single summary today;
   keeping intermediate beats would preserve the story's turning points
   ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
+  - [x] close-out summary + folded memories on arc close *(2026-11-22)*
+  - [ ] intermediate beats, not just open→close
 - [ ] **Complete smart-memory settings** — the remaining profile dials
   ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
+  - [x] most dials shipped as `mem_profiles` fields (cadence, budgets,
+    caps, sweep, state, pruning) *(2026-11-22)*
+  - [ ] the remainder per #96
 - [x] **Retraction/supersede** — `[supersede N]` extraction tags mark a
   smart memory replaced by a newer one (kept for audit, never injected)
   *(2026-11-22)*
@@ -98,32 +116,32 @@ memories page merges or separates chains by hand.
 
 ## Smaller items
 
-- [x] Seeded first-run demo — users, room, character, lorebook, memories
-  *(2026-11-13)*
-- [x] Identicon avatars for seeded cards *(2026-11-13)*
-- [x] Prompt inspector — per-section token use scaled to the actual API
-  total, cut-from-history visibility, per-section and full-request JSON
+- [x] **Seeded first-run demo** — users, room, character, lorebook,
+  memories *(2026-11-13)*
+- [x] **Identicon avatars** for seeded cards *(2026-11-13)*
+- [x] **Prompt inspector** — per-section token use scaled to the actual
+  API total, cut-from-history visibility, per-section and full-request
+  JSON *(2026-11-17)*
+- [x] **Update check + pull-and-update** in the version badge
   *(2026-11-17)*
-- [x] Update check + admin pull-and-update in the version badge
-  *(2026-11-17)*
-- [x] Typing indicator — humans + AIs, live over SSE *(2026-11-21)*
-- [x] Slash commands — `/roll` dice + owner-only `/ruling`, resolved
+- [x] **Typing indicator** — humans + AIs, live over SSE *(2026-11-21)*
+- [x] **Slash commands** — `/roll` dice + owner-only `/ruling`, resolved
   server-side in `say`; `/` palette over the composer *(2026-11-21)*
-- [x] Tarball self-update for non-checkout deploys *(2026-11-22)*
-- [x] Read-aloud (TTS) button via `speechSynthesis` *(2026-11-23)*
-- [x] Dictation (STT) mic — whisper sidecar, transcript into composer
+- [x] **Tarball self-update** for non-checkout deploys *(2026-11-22)*
+- [x] **Read-aloud (TTS)** button via `speechSynthesis` *(2026-11-23)*
+- [x] **Dictation (STT)** mic — whisper sidecar, transcript into composer
   *(2026-11-23)*
 - [x] **Swipes** — regenerate a reply and keep alternates *(2026-12-12)*
 - [x] **Message edit** — for humans and AI replies *(2026-12-12)*
-- [x] **Notification affordances** — unread markers per room + installed-PWA
-  app badge *(2026-12-12)*
-- [x] Chat sidebar tabs + toggleable composer tools + emoji picker
-  *(2026-12-12)*
-- [x] Prompt-log inspector in the Debug tab *(2026-12-12)*
-- [x] Guided card authoring — creation wizard + guided/raw editor modes:
-  trait sliders, labeled question boxes and dialogue rows that compile to
-  the same personality/mes_example fields *(2026-12-12)*
-- [x] Places editor — guided set-dressing tab on the world page *(2026-12-17)*
-- [x] Android WebView app — LAN-friendly APK client *(2026-12-19)*
-- [x] Message history paging — newest-page room view, scroll-back fetches
-  older pages *(2026-12-19)*
+- [x] **Notification affordances** — unread markers per room +
+  installed-PWA app badge *(2026-12-12)*
+- [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
+- [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
+- [x] **Guided card authoring** — creation wizard + guided/raw editor
+  modes: trait sliders, labeled question boxes and dialogue rows that
+  compile to the same personality/mes_example fields *(2026-12-12)*
+- [x] **Places editor** — guided set-dressing tab on the world page
+  *(2026-12-17)*
+- [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
+- [x] **Message history paging** — newest-page room view, scroll-back
+  fetches older pages *(2026-12-19)*
