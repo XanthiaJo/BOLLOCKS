@@ -119,7 +119,24 @@ echo "$SHA" > "$work/source/.deploy-sha"
 sed -i "s|\${GIT_SHA:-}|$SHA|g" "$work/source/docker-compose.yml"
 mkzip "$work/source" "$OUT/bollocks-${VER}-source.zip"
 
-# --- C: android APK (WebView client shell) ---------------------------------
+# --- C: standalone Windows exe (issue #237) ---------------------------------
+# node --build-sea: src/ + public/ ride inside the exe as a VFS-mounted ZIP —
+# the whole app is one file with zero prerequisites. The building node and
+# the injected binary must be the same Node version, so pin one release and
+# fetch it for both the host (linux) and the target (windows x64).
+NODE_VER="${BOLLOCKS_EXE_NODE_VER:-v26.13.0}"
+if curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-linux-x64.tar.xz" | tar -xJ -C "$work" \
+    && curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-win-x64.zip" -o "$work/node-win.zip" \
+    && unzip -q "$work/node-win.zip" -d "$work" \
+    && "$work/node-${NODE_VER}-linux-x64/bin/node" "$ROOT/scripts/make-exe.mjs" \
+        --node "$work/node-${NODE_VER}-win-x64/node.exe" \
+        --out "$OUT/bollocks-${VER}-windows-x64"; then
+    echo "Standalone exe built."
+else
+    echo "exe build failed — skipping (docker + source artifacts still ship)" >&2
+fi
+
+# --- D: android APK (WebView client shell) ---------------------------------
 # Built here — inside the release pipeline — rather than a
 # `release: published` workflow: releases created by GITHUB_TOKEN never fire
 # downstream triggers, so a separate release-listening workflow never runs.

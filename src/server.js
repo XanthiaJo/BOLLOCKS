@@ -1,6 +1,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { isSea } from 'node:sea';
 import { db, seed, migrateProfiles, migrateSchema } from './db.js';
 import { send, auth } from './lib/util.js';
 import { PUB } from './lib/files.js';
@@ -81,4 +83,14 @@ server.on('error', e => {
 // The pull route closes this before spawning its replacement twin so the
 // port is free regardless of what the pulled code supports.
 globalThis.mpServer = server;
-server.listen(PORT, () => console.log(`[rp] listening on :${PORT}`));
+server.listen(PORT, () => {
+    console.log(`[rp] listening on :${PORT}`);
+    // Standalone exe (node --build-sea): double-clicked by non-technical
+    // users — explain the console window and open the browser for them.
+    if (!isSea()) return;
+    const url = `http://localhost:${PORT}`;
+    console.log(`B.O.L.L.O.C.K.S. is running at ${url} — keep this window open (your data lives in the data/ folder next to this program)`);
+    const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
+        : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+    try { execFile(cmd, args, { stdio: 'ignore' }); } catch { /* no opener — they can browse manually */ }
+});

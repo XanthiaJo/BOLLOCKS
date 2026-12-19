@@ -4,6 +4,7 @@
 // reports the dev tip against the running SHA). GitHub API base/repo are
 // overridable via env so tests can point them at a local mock.
 import { execFileSync, spawn } from 'node:child_process';
+import { isSea } from 'node:sea';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -123,6 +124,8 @@ export default {
         const channel = CHANNELS.includes(b.channel) ? b.channel : '';
         if (!channel) return send(res, 400, { error: 'channel must be stable, beta or nightly' });
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
+        // A --build-sea exe runs from a read-only VFS — no overlay possible.
+        if (isSea()) return send(res, 400, { error: 'standalone build — download the newest exe instead' });
         const root = path.join(PUB, '..');
         const branch = BRANCHES[channel];
         try {

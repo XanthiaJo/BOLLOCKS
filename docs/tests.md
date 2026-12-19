@@ -156,6 +156,13 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `extractCardJson`: tEXt `chara`, zTXt (deflate) `chara`/`ccv3`; junk/missing/garbage chunks → `null`
 - [x] `normalizeCard`: v2 (`data`-wrapped) and v1 (flat) shapes; string→array tags; field defaults
 
+## `test/exe.test.js` — standalone-exe packaging (`--build-sea`)
+
+- [x] `scripts/lib/zip.mjs` `zipStore` emits a parseable store-only archive (external `tar -tf` when present, else central-directory structure)
+- [x] `files.js` `PUB` resolves in repo layout (the flattened-VFS fallback path a SEA needs stays valid)
+- [x] `node:sea` imports and `isSea()` is false outside a SEA — the runtime guards in `db.js`/`server.js`/`update.js` are safe on plain installs
+- The full `node --build-sea` build + binary smoke run is exercised manually / in release tooling, not CI
+
 ## Remaining soft spots (deliberate, documented)
 
 - `GET /api/avatar` serves any card's avatar to any logged-in user (no room scoping — images aren't sensitive and `<img>` can't send headers). Responses carry `Cache-Control: private, max-age=3600`; uploads bust it via the client's `&t=` param.
