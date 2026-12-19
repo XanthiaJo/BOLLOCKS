@@ -61,4 +61,22 @@ describe('api and memory profiles', () => {
         assert.notEqual((await s.get('rooms')).json.rooms.find(r => r.id === room).mem_profiles_id_fk, mp);
         await s.post('rooms/delete', { id: room });
     });
+
+    test('chatprofile CRUD and room assignment', async () => {
+        const cp = (await s.post('chatprofiles', { name: 'Chatty', after: 120, jitter: 30, maxChain: 4 })).json.id;
+        const prof = (await s.get('chatprofiles')).json.profiles.find(p => p.chat_profiles_id_pk === cp);
+        assert.equal(prof.chat_after, 120);
+        assert.equal(prof.chat_max_chain, 4);
+        assert.equal((await s.post('chatprofiles/update', { id: cp, name: 'Chattier', maxChain: 2 })).status, 200);
+        assert.equal((await s.get('chatprofiles')).json.profiles.find(p => p.chat_profiles_id_pk === cp).chat_max_chain, 2);
+        const room = (await s.post('rooms', { name: 'CP room' })).json.id;
+        assert.equal((await s.post('room/chatsettings', { room, chatProfile: cp })).status, 200);
+        const rm = (await s.get('rooms')).json.rooms.find(r => r.id === room);
+        assert.equal(rm.chat_profiles_id_fk, cp);
+        assert.equal(rm.chat_profile_name, 'Chattier');
+        assert.equal((await s.post('chatprofiles/delete', { id: cp })).status, 200);
+        // Room re-pointed at another profile rather than left dangling.
+        assert.notEqual((await s.get('rooms')).json.rooms.find(r => r.id === room).chat_profiles_id_fk, cp);
+        await s.post('rooms/delete', { id: room });
+    });
 });
