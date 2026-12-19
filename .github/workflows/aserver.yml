@@ -1,22 +1,9 @@
 name: android-server
 
-# Builds the server-host APK on android-server/ changes and on demand —
+# Builds the server-host APK on demand only —
 # a sibling of the client shell: this one makes the PHONE the host.
 # Releases get the APK from scripts/make-artifacts.sh instead.
 on:
-  push:
-    branches: [dev]
-    paths:
-      - 'android-server/**'
-      - 'scripts/make-android-server.sh'
-      - 'src/**'
-      - 'public/**'
-      - '.github/workflows/aserver.yml'
-  pull_request:
-    paths:
-      - 'android-server/**'
-      - 'scripts/make-android-server.sh'
-      - '.github/workflows/aserver.yml'
   workflow_dispatch:
 
 jobs:
