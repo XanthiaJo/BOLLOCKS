@@ -111,7 +111,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 - **Frontend** — plain HTML/JS pages + shared layout shell (`layout.js/css`), no build step
 - **Realtime** — Server-Sent Events (`/api/stream`) for live updates
 - **Generation** — OpenAI-compatible `chat/completions`; per-profile URL/key/model, custom headers, context size, max response
-- **Deploy** — `npm start`, Docker (`docker-compose.yml`), a zero-prerequisite standalone exe (`node --build-sea` via `scripts/make-exe.mjs` — self-updates by swapping the binary in place), or tarball self-update; Android WebView APK in `android/`
+- **Deploy** — `npm start`, Docker (`docker-compose.yml`), a zero-prerequisite standalone exe (`node --build-sea` via `scripts/make-exe.mjs` — self-updates by swapping the binary in place), a desktop app that wraps the exe in a small server window ([`desktop/`](docs/desktop.md)), or tarball self-update; Android WebView APK in `android/`
 
 # Docs
 
@@ -120,6 +120,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 - [docs/database.md](docs/database.md) — schema ER diagrams + table guide
 - [docs/schema.md](docs/schema.md) — schema refinement history and proposals
 - [docs/android.md](docs/android.md) — the Android WebView shell
+- [docs/desktop.md](docs/desktop.md) — the desktop server-console app
 - [docs/style.md](docs/style.md) — frontend conventions
 - [docs/tests.md](docs/tests.md) — what the test suite covers + known gaps
 - [docs/refactors.md](docs/refactors.md) — oversized-file review checklist
