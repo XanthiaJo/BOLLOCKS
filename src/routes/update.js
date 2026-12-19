@@ -5,6 +5,7 @@
 // overridable via env so tests can point them at a local mock.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { send, readBody } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
@@ -57,6 +58,29 @@ export function cmpVersion(a, b) {
     return 0;
 }
 
+// Top-level install-root entries the tarball overlay must never remove —
+// runtime state and deploy-layer artifacts that aren't in the repo tree.
+const PRESERVE = new Set(['data', 'node_modules', '.deploy-sha']);
+
+// Mirror src into dst: copy new/changed files, delete dst entries src
+// lacks, prune emptied dirs. tar overlays but never deletes, so files
+// removed upstream would linger — this makes the install root honest.
+export function overlayDir(src, dst, top = true) {
+    const want = new Map(fs.readdirSync(src, { withFileTypes: true }).map(e => [e.name, e]));
+    for (const e of fs.readdirSync(dst, { withFileTypes: true })) {
+        if (top && PRESERVE.has(e.name)) continue;
+        const s = want.get(e.name), d = path.join(dst, e.name);
+        if (!s) { fs.rmSync(d, { recursive: true, force: true }); continue; }
+        if (e.isDirectory() && s.isDirectory()) overlayDir(path.join(src, e.name), d, false);
+        else if (e.isDirectory() !== s.isDirectory()) fs.rmSync(d, { recursive: true, force: true });
+    }
+    for (const [, e] of want) {
+        const s = path.join(src, e.name), d = path.join(dst, e.name);
+        if (e.isDirectory()) { fs.mkdirSync(d, { recursive: true }); overlayDir(s, d, false); }
+        else fs.copyFileSync(s, d);
+    }
+}
+
 export default {
     'GET /api/update': async (req, res) => {
         const q = new URL(req.url, 'http://x').searchParams;
@@ -102,18 +126,25 @@ export default {
         const root = path.join(PUB, '..');
         const branch = BRANCHES[channel];
         try {
-            // Managed/container deploy — no checkout to pull. Overlay the
-            // channel's tarball on the install root, stamp the resolved sha
-            // for version.js, then exit: the supervisor (docker restart
-            // policy, systemd, pm2) brings the new code up.
+            // Managed/container deploy — no checkout to pull. Extract the
+            // channel's tarball to staging, mirror it over the install root
+            // (deleting files removed upstream), stamp the resolved sha for
+            // version.js, then exit: the supervisor (docker restart policy,
+            // systemd, pm2) brings the new code up.
             if (!fs.existsSync(path.join(root, '.git'))) {
                 const [c] = await gh(`commits?sha=${branch}&per_page=1`) || [];
                 if (!c) return send(res, 404, { error: `no ${channel} ref on origin` });
                 const sha = c.sha.slice(0, 7);
                 const t = await fetch(`${GH}/repos/${REPO}/tarball/${branch}`, { headers: { 'User-Agent': 'BOLLOCKS' } });
                 if (!t.ok) return send(res, 502, { error: `tarball fetch: HTTP ${t.status}` });
-                execFileSync('tar', ['-xzf', '-', '--strip-components=1', '-C', root], { input: Buffer.from(await t.arrayBuffer()) });
-                fs.writeFileSync(path.join(root, '.deploy-sha'), sha);
+                const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'bollocks-up-'));
+                try {
+                    execFileSync('tar', ['-xzf', '-', '--strip-components=1', '-C', stage], { input: Buffer.from(await t.arrayBuffer()) });
+                    overlayDir(stage, root);
+                    fs.writeFileSync(path.join(root, '.deploy-sha'), sha);
+                } finally {
+                    fs.rmSync(stage, { recursive: true, force: true });
+                }
                 send(res, 200, { ok: true, branch, sha });
                 setTimeout(() => process.exit(0), 300);
                 return;
