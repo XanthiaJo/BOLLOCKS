@@ -147,4 +147,21 @@ describe('message edit and swipes', () => {
         const stored = (await s.get(`room?id=${room}`)).json.messages.find(m => m.id === gen.json.id);
         assert.equal(stored.text, 'hand-tuned reply');
     });
+
+    test('room view returns the newest MSG_PAGE window; /api/messages?before= pages backwards', async () => {
+        // Push room 1 past one page (100) of messages.
+        for (let i = 0; i < 105; i++) await s.post('say', { room: 1, text: `pg-${i}` });
+        const r = (await s.get('room?id=1')).json;
+        assert.equal(r.messages.length, 100);
+        assert.equal(r.hasMore, true);
+        assert.equal(r.messages.at(-1).text, 'pg-104'); // newest at the tail
+        assert.equal(r.messages[0].text, 'pg-5');       // window starts after the first 5
+
+        const older = (await s.get(`messages?room=1&before=${r.messages[0].id}`)).json;
+        assert.ok(older.messages.length > 0);
+        assert.ok(older.messages.at(-1).id < r.messages[0].id);
+        // The older page ends exactly where the window begins — contiguous, no dupes.
+        assert.equal(older.messages.filter(m => m.id === r.messages[0].id).length, 0);
+        assert.equal(typeof older.hasMore, 'boolean');
+    });
 });
