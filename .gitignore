@@ -3,9 +3,11 @@ node_modules/
 *.log
 .playwright-mcp/
 .deploy-sha
+dist/
 android/.gradle/
 android/local.properties
 android/build/
 android/app/build/
 android/app/release/
 ops/
+dist/
