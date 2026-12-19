@@ -4,6 +4,7 @@
 // reports the dev tip against the running SHA). GitHub API base/repo are
 // overridable via env so tests can point them at a local mock.
 import { execFileSync, spawn } from 'node:child_process';
+import { isSea } from 'node:sea';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import { send, readBody } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 import { PUB } from '../lib/files.js';
 import { VERSION, SHA } from '../lib/version.js';
+import { unzipEntry } from '../lib/unzip.mjs';
 
 const REPO = process.env.BOLLOCKS_REPO || 'XanthiaJo/BOLLOCKS';
 const GH = process.env.BOLLOCKS_GH_API || 'https://api.github.com';
@@ -81,6 +83,62 @@ export function overlayDir(src, dst, top = true) {
     }
 }
 
+// --- Standalone-exe self-update -------------------------------------------
+// A --build-sea exe can't overlay source into its read-only VFS, but it can
+// swap the binary itself: download this platform's release asset beside the
+// exe, spawn a detached swap script, exit — the script waits for the
+// process to die, moves <exe>.new over <exe>, and relaunches. The running
+// process writes the file itself, so macOS never applies a quarantine attr
+// (self-updates bypass Gatekeeper's downloaded-file warning entirely).
+
+// Pick the release asset matching this platform/arch, or null.
+export function seaAsset(release) {
+    const re = process.platform === 'win32' ? /-windows-x64\.exe$/
+        : process.platform === 'linux' ? /-linux-x64\.zip$/
+        : process.platform === 'darwin' ? new RegExp(`-macos-${process.arch}\\.zip$`)
+        : null;
+    return (re ? (release?.assets || []).find(a => re.test(a.name)) : null) || null;
+}
+
+// The swap script text for this platform. Windows can't overwrite a
+// running exe, so it retries the move until the old process exits.
+export function seaSwapScript(exe, pid) {
+    if (process.platform === 'win32') return [
+        '@echo off', ':wait',
+        `move /y "${exe}.new" "${exe}" >nul 2>&1 && goto run`,
+        'ping -n 2 127.0.0.1 >nul',
+        'goto wait', ':run',
+        `start "" "${exe}"`,
+        'del "%~f0"', '',
+    ].join('\r\n');
+    return [
+        '#!/bin/sh',
+        `while kill -0 ${pid} 2>/dev/null; do sleep 1; done`,
+        `mv -f "${exe}.new" "${exe}"`,
+        `chmod +x "${exe}"`,
+        'rm -f -- "$0"',
+        `nohup "${exe}" >/dev/null 2>&1 &`,
+        '',
+    ].join('\n');
+}
+
+// Download the asset, extract the binary if it ships in a zip, and stage
+// <exe>.new + the swap script beside `exe`. Exported for tests — the
+// route adds the spawn-and-exit step.
+export async function stageSeaUpdate(asset, exe = process.execPath) {
+    const r = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'BOLLOCKS' } });
+    if (!r.ok) throw new Error(`download: HTTP ${r.status}`);
+    let bin = Buffer.from(await r.arrayBuffer());
+    if (asset.name.endsWith('.zip')) {
+        bin = unzipEntry(bin, 'bollocks');
+        if (!bin) throw new Error('bollocks binary missing from the zip');
+    }
+    fs.writeFileSync(exe + '.new', bin, { mode: 0o755 });
+    const file = `${exe}-update.${process.platform === 'win32' ? 'cmd' : 'sh'}`;
+    fs.writeFileSync(file, seaSwapScript(exe, process.pid));
+    return { file };
+}
+
 export default {
     'GET /api/update': async (req, res) => {
         const q = new URL(req.url, 'http://x').searchParams;
@@ -123,6 +181,34 @@ export default {
         const channel = CHANNELS.includes(b.channel) ? b.channel : '';
         if (!channel) return send(res, 400, { error: 'channel must be stable, beta or nightly' });
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
+        // Standalone exe: binary-swap self-update — fetch the platform
+        // asset, stage <exe>.new + swap script, then exit and let it swap.
+        if (isSea()) {
+            if (channel === 'nightly') return send(res, 400, { error: 'nightly has no prebuilt binary — dev builds ship as releases only' });
+            const release = channel === 'stable'
+                ? await gh('releases/latest')
+                : (await gh('releases?per_page=30') || []).find(x => x.prerelease && /-beta\.\d+$/.test(x.tag_name));
+            if (!release) return send(res, 404, { error: `no ${channel} release found` });
+            const asset = seaAsset(release);
+            if (!asset) return send(res, 404, { error: `${release.tag_name} ships no ${process.platform}-${process.arch} binary` });
+            try {
+                const sw = await stageSeaUpdate(asset);
+                send(res, 200, { ok: true, branch: channel, sha: release.tag_name });
+                setTimeout(() => {
+                    globalThis.mpServer?.close();
+                    // shell:true — an explicit `cmd /c "<path>"` dies silently
+                    // when the script path contains spaces (verified).
+                    const p = process.platform === 'win32'
+                        ? spawn(sw.file, [], { detached: true, stdio: 'ignore', shell: true, windowsHide: true })
+                        : spawn('sh', [sw.file], { detached: true, stdio: 'ignore' });
+                    p.unref();
+                    setTimeout(() => process.exit(0), 400);
+                }, 200);
+            } catch (e) {
+                send(res, 500, { error: `update failed: ${e?.message || e}` });
+            }
+            return;
+        }
         const root = path.join(PUB, '..');
         const branch = BRANCHES[channel];
         try {
