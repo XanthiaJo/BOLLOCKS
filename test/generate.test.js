@@ -3,7 +3,7 @@
 // ai_trigger policies that fire replies after a say.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, tmp, asUser, mockLLM, until } from './helpers.js';
+import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
 
 let s;
 let llm;
@@ -882,5 +882,80 @@ describe('generation (mock LLM)', () => {
             assert.equal(open.mems.length, 0);
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); await sw.close(); }
+    });
+
+    test('context threshold alone triggers extraction when the interval is unmet', async () => {
+        const ext = await mockLLM('- [fact] threshold fact.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Thr', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            // Interval 100 can never be met here — only the % of max_context
+            // accumulated since the watermark can fire the pass.
+            const mp = (await s.post('memprofiles', { name: 'Thr', every: 100, contextThreshold: 1, activity: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Threshold room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const st = await openStream(s, mroom);
+            await s.post('say', { room: mroom, text: 'short beat' }); // ~2 tok — far under 1%
+            // tok = chars/4; 1% of the default 6400 max_context needs ≥64 tok.
+            await s.post('say', { room: mroom, text: 'x'.repeat(400) });
+            await until(() => ext.requests.length || null, 'threshold-triggered pass');
+            // Exactly one request total — the short say above never fired a
+            // pass, and its text still joined the extracted span.
+            assert.equal(ext.requests.filter(r => r.url.endsWith('/chat/completions')).length, 1);
+            assert.match(JSON.parse(ext.requests.at(-1).body).messages.at(-1).content, /short beat/);
+            // The pass signals activity over SSE: start (mem_activity) → done.
+            const ev = await st.readFor('"phase":"done"', 'mem done event');
+            assert.ok(ev.includes('"phase":"start"'));
+            await st.cancel();
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('a failed pass does not advance the watermark — the next pass re-reads the span', async () => {
+        let n = 0;
+        const ext = await mockLLM(() => ++n <= 2 ? { content: '' } : '- [fact] span fact lands.');
+        try {
+            const profId = (await s.post('profiles', { name: 'WM', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'WM', every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Watermark room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'first beat' });
+            // llmCall retries once in-call: two attempts, both empty → the
+            // pass no-ops and mem_last_messages_id_fk stays put.
+            await until(() => ext.requests.length >= 2 || null, 'two failed attempts');
+            await s.post('say', { room: mroom, text: 'second beat' });
+            const mems = await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length ? m : null;
+            }, 'memory after retry');
+            assert.equal(mems[0].content, 'span fact lands.');
+            // The retrying pass re-read from the stale watermark: both beats
+            // are in its excerpt.
+            const retryReq = JSON.parse(ext.requests.at(-1).body);
+            assert.match(retryReq.messages.at(-1).content, /first beat/);
+            assert.match(retryReq.messages.at(-1).content, /second beat/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('per-type cap tombstones the oldest live memory of that type', async () => {
+        const ext = await mockLLM('- [event] A distinct newer happening. (triggers: happening)');
+        try {
+            const profId = (await s.post('profiles', { name: 'Cap', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Cap', every: 1, profileId: profId, maxEvent: 1 })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Cap room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            // Live smart event with disjoint triggers — the consolidation
+            // sweep can't merge the pair, so the cap itself must retire one.
+            const old = (await s.post('memories', { room: mroom, content: 'An older unrelated episode.', type: 'event', triggers: 'zephyr' })).json.id;
+            await s.post('memories/update', { id: old, origin: 'smart' });
+            await s.post('say', { room: mroom, text: 'tick' });
+            const get = async () => (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            await until(async () =>
+                (await get()).find(x => x.memories_id_pk === old)?.superseded_by_memories_id_fk === old || null,
+                'oldest event tombstoned');
+            const fresh = (await get()).find(x => /newer happening/.test(x.content));
+            assert.equal(fresh.superseded_by_memories_id_fk, null); // newest keeps its slot
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
     });
 });
