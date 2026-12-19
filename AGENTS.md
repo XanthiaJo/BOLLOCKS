@@ -156,6 +156,7 @@ Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all 
 
 ## Validation
 
+- **New features come with tests.** A new route, permission rule, or behavior change adds coverage in the matching `test/*.test.js` suite (or a new file for a new domain), reusing the `test/helpers.js` harness (`boot`, `mockLLM`, `asUser`, `pub`). API surface added in `public/` must stay honest with `api-contract.test.js`. A feature with no test coverage is an incomplete change.
 - `npm run lint` for static checks; `npm test` (`node --test`, no extra deps) runs `test/`:
   - `api-contract.test.js` — every `api()`/`get()` call in `public/` must hit an existing route, and every field it sends must be read by that handler (`b.<field>`). Add a field to the handler or drop it from the page; don't send dead fields.
   - `upgrade.test.js` — populates a DB through the API using the base branch plus `origin/dev`/`beta`/`master` (override with `UPGRADE_FROM="ref ref"`), boots this checkout on it twice, and checks no rows/links were lost, `integrity_check`/`foreign_key_check` are clean, no FK points at a renamed column, and the second boot changes nothing. Run `git fetch origin dev beta master` first locally. When you add a table or link, extend `populate()` so it gets covered.
