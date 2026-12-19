@@ -149,6 +149,7 @@ Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all 
 - Frontend is frameworkless browser JS; avoid introducing a build step unless explicitly requested.
 - **File size watch:** when a source file (`src/`, `public/`, `scripts/`) crosses ~400 lines, add a row to `docs/refactors.md` (file, size, candidate seams) so it gets reviewed for splitting into smaller targeted functions. Rows are review prompts, not mandates — check them off when looked at.
 - **Every change updates docs — always.** If a change alters behavior, setup, routes, schema, or workflow, the same commit updates the docs that describe it: `README.md`, `docs/` (including `docs/android.md` for the shell), `AGENTS.md`'s file map and conventions, `docs/tests.md` for coverage. A change with stale docs is an incomplete change.
+- **Docs formatting:** `**bold**` marks the lead point of a row/term/definition (`**Term** — description`, `**Term** = …`); emphasis inside prose is `*italics*`. Don't bold mid-sentence.
 
 ## Commits, branches, and PRs
 

@@ -1,7 +1,7 @@
 # Style & frontend conventions
 
 How the UI is built: one shared stylesheet, one shared helper script, and a
-small vocabulary of components reused on every page. **DRY is the rule** —
+small vocabulary of components reused on every page. *DRY is the rule* —
 before adding a class or a button pattern, check this doc: it almost
 certainly already exists.
 
@@ -10,8 +10,8 @@ certainly already exists.
   diverges (e.g. `characters.html` redefines `.card`'s grid columns).
 - All shared JS helpers live in `public/js/layout.js`, injected into every
   page. Pages talk to them via globals — no imports, no modules.
-- Theme color = CSS custom properties. **Never hardcode hex** in markup or
-  page CSS — use the tokens below.
+- **Theme color** = CSS custom properties — *never hardcode hex* in markup
+  or page CSS; use the tokens below.
 
 ## Design tokens (`:root`, layout.css)
 
@@ -59,7 +59,7 @@ Every page = `js/layout.js` shell + page markup:
 that's the vertical rhythm; in ad-hoc flex rows it misaligns siblings —
 strip it with `margin:0` on those buttons. `.cvhead button` already does.
 
-`.del` (red) = destructive action. Confirm destructive actions **inline**,
+`.del` (red) = destructive action. Confirm destructive actions *inline*,
 not `confirm()`: the established pattern is a toggle-render — click sets a
 `*PickId` global, `renderList()` re-renders, the row swaps to confirm
 options (see `delPickId`/`permPickId`/`editId`/`histId` in
@@ -86,7 +86,7 @@ use/active" is a `.badge`. Don't invent per-page highlight classes.
 `setupAcc(panelEl, storageKey, openDefaultTitles)` wraps every `<h4>` +
 following siblings into `.acc` sections (`.acc-h` header, `.arrow`,
 `.acc-b` body). Open state persists in `localStorage[storageKey]` keyed
-by **h4 text** — keep dynamic content out of the h4. `openDefaultTitles`
+by *h4 text* — keep dynamic content out of the h4. `openDefaultTitles`
 = open on first visit; omitted = all collapsed.
 
 ### `.edhead` — editor headers
