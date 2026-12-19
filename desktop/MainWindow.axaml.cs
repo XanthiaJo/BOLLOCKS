@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Bollocks.Desktop.ViewModels;
 
 namespace Bollocks.Desktop;
@@ -19,5 +20,20 @@ public partial class MainWindow : Window
         };
         Opened += async (_, _) => await vm.StartAsync();
         Closing += (_, _) => vm.Shutdown();
+    }
+
+    // Clipboard is a view concern — the VM exposes LanUrl, the view copies it.
+    private async void CopyLan_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || vm.LanUrl.Length == 0 || Clipboard is null)
+            return;
+        await Clipboard.SetTextAsync(vm.LanUrl);
+        if (sender is Button b)
+        {
+            var orig = b.Content;
+            b.Content = "copied";
+            await Task.Delay(1200);
+            b.Content = orig;
+        }
     }
 }
