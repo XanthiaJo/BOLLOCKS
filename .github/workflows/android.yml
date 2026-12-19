@@ -1,23 +1,24 @@
 name: android
 
-# Builds the WebView shell APK. Triggered by changes to android/ on dev,
-# manually, and after every published release — where the APK is uploaded
-# alongside the docker bundle artifacts (issue #170 pattern).
+# Builds the WebView shell APK on android/ changes and on demand.
+# Releases get their APK from scripts/make-artifacts.sh instead — releases
+# are created by GITHUB_TOKEN, which never fires `release: published`
+# triggers, so release-time APK building must live in the release pipeline.
 on:
   push:
     branches: [dev]
     paths:
       - 'android/**'
       - '.github/workflows/android.yml'
-  release:
-    types: [published]
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
 
 jobs:
   apk:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # gh release upload
     steps:
       - uses: actions/checkout@v5
 
@@ -45,12 +46,3 @@ jobs:
         with:
           name: bollocks-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Attach APK to release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          VER="${GITHUB_REF_NAME#v}"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "bollocks-${VER}.apk"
-          gh release upload "$GITHUB_REF_NAME" "bollocks-${VER}.apk" --clobber

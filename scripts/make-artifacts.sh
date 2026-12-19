@@ -119,5 +119,26 @@ echo "$SHA" > "$work/source/.deploy-sha"
 sed -i "s|\${GIT_SHA:-}|$SHA|g" "$work/source/docker-compose.yml"
 mkzip "$work/source" "$OUT/bollocks-${VER}-source.zip"
 
+# --- C: android APK (WebView client shell) ---------------------------------
+# Built here — inside the release pipeline — rather than a
+# `release: published` workflow: releases created by GITHUB_TOKEN never fire
+# downstream triggers, so a separate release-listening workflow never runs.
+if [ -d "$ROOT/android" ]; then
+    echo "Building APK…"
+    export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+    GRADLE_VER=8.10.2
+    GRADLE_HOME="$work/gradle-${GRADLE_VER}"
+    curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o "$work/gradle.zip"
+    unzip -q "$work/gradle.zip" -d "$work"
+    SDKM="${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager"
+    [ -x "$SDKM" ] || SDKM=sdkmanager
+    yes | "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" >/dev/null 2>&1 || true
+    if (cd "$ROOT/android" && "$GRADLE_HOME/bin/gradle" --no-daemon -q assembleDebug); then
+        cp "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$OUT/bollocks-${VER}.apk"
+    else
+        echo "APK build failed — skipping (docker + source artifacts still ship)" >&2
+    fi
+fi
+
 echo "Built:"
 ls -lh "$OUT"
