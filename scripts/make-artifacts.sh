@@ -167,6 +167,9 @@ for MACARCH in arm64 x64; do
         mv "$BIN" "$work/macos-${MACARCH}/bollocks"
         cat > "$work/macos-${MACARCH}/READ-ME-FIRST.txt" <<EOF
 BOLLOCKS ${TAG} — macOS (${MACARCH})
+NOTE: this build is untested on real Mac hardware — feedback welcome.
+
+macOS blocks programs downloaded without an Apple developer signature.
 
 macOS blocks programs downloaded without an Apple developer signature.
 To run it the first time:
