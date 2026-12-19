@@ -161,6 +161,12 @@ collapsed in a `<details>` block so open work stays visible.
 
 ## Memory profiles — `memsettings.html`
 
+- [ ] **Complete smart-memory settings** — the remaining profile dials
+  ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
+  - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
+    caps, sweep, state, pruning) *(2026-11-22)*
+  - [ ] **the remainder** per #96
+
 <details>
 <summary>Shipped (1)</summary>
 
@@ -168,11 +174,6 @@ collapsed in a `<details>` block so open work stays visible.
   follows; accordion editor shared with the chat Options tab
 
 </details>
-- [ ] **Complete smart-memory settings** — the remaining profile dials
-  ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
-  - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
-    caps, sweep, state, pruning) *(2026-11-22)*
-  - [ ] **the remainder** per #96
 
 ## Connection — `connection.html`
 
