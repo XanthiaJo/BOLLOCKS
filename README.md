@@ -6,6 +6,8 @@
 
 - Group chat that allows a mixture of AI and humans while maintaining control over your own AI character's API key and personality
 
+**Using it?** The friendly [user guide lives in the wiki](https://github.com/XanthiaJo/BOLLOCKS/wiki) — install, first chat, and every page explained. This README and `docs/` are for people running or developing the server itself.
+
 ## Why over SillyTavern?
 
 - SillyTavern is great for single character interactions, but BOLLOCKS is designed for group chat with multiple AI characters and humans
@@ -113,7 +115,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 - **Generation** — OpenAI-compatible `chat/completions`; per-profile URL/key/model, custom headers, context size, max response
 - **Deploy** — `npm start`, Docker (`docker-compose.yml`), or tarball self-update; Android WebView APK in `android/`
 
-# Docs
+# Docs (development)
 
 - [docs/roadmap.md](docs/roadmap.md) — where it's headed
 - [docs/memories.md](docs/memories.md) — the memory system, end to end
