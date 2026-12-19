@@ -168,6 +168,31 @@ export function rawPath(base, p, headers = {}) {
     });
 }
 
+/** Open an SSE stream on `room` as the session user. `readFor(needle)` reads
+ * chunks until one contains it (returns everything read); `cancel()` closes. */
+export async function openStream(s, room) {
+    const res = await fetch(`${s.base}/api/stream?room=${room}`, { headers: { Authorization: `Bearer ${s.token}` } });
+    if (res.status !== 200) throw new Error(`stream: ${res.status}`);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let pending = null;
+    const readFor = async (needle, what = needle) => {
+        const deadline = Date.now() + 4000;
+        let buf = '';
+        while (Date.now() < deadline && !buf.includes(needle)) {
+            pending = pending || reader.read();
+            const r = await Promise.race([pending, new Promise(x => setTimeout(() => x(null), 500))]);
+            if (r === null) continue; // still waiting on the same read
+            pending = null;
+            if (r.done) throw new Error(`stream closed waiting for ${what}`);
+            buf += dec.decode(r.value);
+        }
+        if (!buf.includes(needle)) throw new Error(`timed out waiting for ${what}`);
+        return buf;
+    };
+    return { res, readFor, cancel: () => reader.cancel() };
+}
+
 /** Poll `fn` until it returns truthy or ~4s elapse. For async fan-out (SSE/AI). */
 export async function until(fn, what = 'condition') {
     const deadline = Date.now() + 4000;
