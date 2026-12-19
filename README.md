@@ -2,7 +2,7 @@
 
 # What is BOLLOCKS?
 
-**Bots' Own Lore Logic & Open Chat Konversation System**
+*Bots' Own Lore Logic & Open Chat Konversation System*
 
 - Group chat that allows a mixture of AI and humans while maintaining control over your own AI character's API key and personality
 
@@ -22,7 +22,7 @@
 - **Group chat** with multiple AI characters and humans in one room
 - **Control over your own AI character's API key and personality** — every profile is per-user; cards can pin a profile or fall back to their owner's active one
 - **Personas** — your own player character; your messages carry its name and avatar
-- **Import existing SillyTavern characters** (V1/V2/V3 PNG + JSON) **and LoreBooks**
+- **Import existing SillyTavern characters** (V1/V2/V3 PNG + JSON) *and LoreBooks*
 - **World books** — keyword-triggered and constant lore entries, linkable per chat, plus a guided Places set-dressing editor
 - **Memories** — manual (per-character or shared) and smart (AI-extracted, typed + trigger-keyworded) with a full auditable lifecycle: supersede chains instead of edits, a keyed scene-state snapshot, dormancy pruning that retires instead of deletes, and drag-link curation for retellings — a memory with no triggers is canon, always injected
 - **Story threads** — room-scoped arcs the extraction pass opens/updates/closes, or you manage by hand; injected while open, summarized and folded under on close
@@ -46,9 +46,9 @@ Environment overrides: `PORT` for the listen port, `BOLLOCKS_DATA` for the data 
 
 Dev commands: `npm test` (route + generation suites against mock LLMs), `npm run lint`.
 
-First run seeds a demo: four demo users (`admin` — the site admin — plus `alice`, `bob`, `carol`, all password `changeme`), a chat called **The House** with the character **Wren** seated in it, a linked lorebook, and some example memories — so there's something to click through straight away. Skip it with `BOLLOCKS_SEED=0` and register your own account instead.
+First run seeds a demo: four demo users (`admin` — the site admin — plus `alice`, `bob`, `carol`, all password `changeme`), a chat called *The House* with the character *Wren* seated in it, a linked lorebook, and some example memories — so there's something to click through straight away. Skip it with `BOLLOCKS_SEED=0` and register your own account instead.
 
-To actually generate replies, sign in and set up an API connection on the **Connection** page (any OpenAI-compatible endpoint works).
+To actually generate replies, sign in and set up an API connection on the *Connection* page (any OpenAI-compatible endpoint works).
 
 # The tour
 
@@ -78,7 +78,7 @@ Lorebooks. Two tabs: **Books** — pick a book in the sidebar and its entries sh
 
 ## Memories
 
-Two tabs: **Manual** — memories you write yourself (shared with the room, or scoped to one character) — and **Smart** — what the extraction pass has learned in the picked chat: typed memories, a **State** accordion for the current scene snapshot, and a **Retracted** accordion for pruned ones. Type tags and trigger keywords show on each card; clearing the keywords makes a memory canon (always in the prompt). Retellings collapse under `history ▸` — automatically by the dedupe sweep, or by hand: drag one card onto another to link, drag a dimmed one out to detach. Smart memories can be promoted to manual.
+Two tabs: **Manual** — memories you write yourself (shared with the room, or scoped to one character) — and **Smart** — what the extraction pass has learned in the picked chat: typed memories, a *State* accordion for the current scene snapshot, and a *Retracted* accordion for pruned ones. Type tags and trigger keywords show on each card; clearing the keywords makes a memory canon (always in the prompt). Retellings collapse under `history ▸` — automatically by the dedupe sweep, or by hand: drag one card onto another to link, drag a dimmed one out to detach. Smart memories can be promoted to manual.
 
 ![Memories](docs/screenshots/memories.png)
 
