@@ -5,6 +5,8 @@
     "private": true,
     "scripts": {
         "start": "node src/server.js",
+        "postinstall": "node scripts/ensure-ops.mjs",
+        "ops": "node scripts/ensure-ops.mjs",
         "lint": "eslint .",
         "test": "node --test test/*.test.js",
         "lint:fix": "eslint . --fix"
