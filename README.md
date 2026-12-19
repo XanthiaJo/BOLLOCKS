@@ -111,7 +111,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 - **Frontend** — plain HTML/JS pages + shared layout shell (`layout.js/css`), no build step
 - **Realtime** — Server-Sent Events (`/api/stream`) for live updates
 - **Generation** — OpenAI-compatible `chat/completions`; per-profile URL/key/model, custom headers, context size, max response
-- **Deploy** — `npm start`, Docker (`docker-compose.yml`), a zero-prerequisite standalone exe (`node --build-sea` via `scripts/make-exe.mjs`), or tarball self-update; Android WebView APK in `android/`
+- **Deploy** — `npm start`, Docker (`docker-compose.yml`), a zero-prerequisite standalone exe (`node --build-sea` via `scripts/make-exe.mjs` — self-updates by swapping the binary in place), or tarball self-update; Android WebView APK in `android/`
 
 # Docs
 

@@ -88,6 +88,10 @@ server.listen(PORT, () => {
     // Standalone exe (node --build-sea): double-clicked by non-technical
     // users — explain the console window and open the browser for them.
     if (!isSea()) return;
+    // Drop leftovers from an interrupted self-update swap.
+    for (const suffix of ['.new', '-update.cmd', '-update.sh']) {
+        try { fs.rmSync(process.execPath + suffix, { force: true }); } catch { /* best effort */ }
+    }
     const url = `http://localhost:${PORT}`;
     console.log(`B.O.L.L.O.C.K.S. is running at ${url} — keep this window open (your data lives in the data/ folder next to this program)`);
     const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
