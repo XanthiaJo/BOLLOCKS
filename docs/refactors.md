@@ -11,10 +11,10 @@ update them when you touch a listed file.
 
 ## Over threshold
 
-- [ ] `public/js/app.js` (~690) — chat page controller: room list, message
-  render + pagination, sidebar tabs, composer tools, SSE handling. Seams:
-  composer tools / sidebar sections could each be their own `js/` file
-  like `tts.js`/`stt.js` already are.
+- [x] `public/js/app.js` (~280) — done: split into `msglist.js` (message
+  rows + paging), `composer.js` (typing/commands/say/NPC), `debug.js`
+  (Debug tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
+  app.js keeps shared state + `loadRoom`/SSE dispatch + start().
 - [ ] `src/memwriter.js` (~630) — extraction pass, scene-state pass, LLM
   sweep, arc consolidation, cap machinery. Done: arc-title matching →
   `lib/arcmatch.js`. Remaining seams: the scene-state pass
