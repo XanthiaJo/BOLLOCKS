@@ -169,6 +169,7 @@ export async function generateReply(roomId, card, beforeId) {
                 roomMems.length && 'What happened here:\n' + roomMems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
                 mems.length && `Things ${card.name} remembers:\n` + mems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
             ].filter(Boolean).join('\n\n'))
+            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version.)'
         : null;
 
     // Prompt sections assemble in PROMPT_BLOCKS order — stable -> volatile for

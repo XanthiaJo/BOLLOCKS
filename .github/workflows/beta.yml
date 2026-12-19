@@ -21,7 +21,7 @@ jobs:
       release_tag: ${{ steps.plan.outputs.release_tag }}
       should_release: ${{ steps.plan.outputs.should_release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -38,7 +38,7 @@ jobs:
     outputs:
       suffix: ${{ steps.n.outputs.suffix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: n
@@ -61,7 +61,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -78,20 +78,37 @@ jobs:
             exit 0
           fi
           TITLE="Release ${BASE}${SUFFIX}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Back-merge beta FIRST: beta is the only branch that mutates
+          # package.json independently (the version stamp below), so once dev
+          # carries its own release bumps the dev→beta PR conflicts on the
+          # version line every run and never auto-merges. Reconciling first
+          # makes the PR trivially mergeable. package.json resolves to ours —
+          # the stamp step rewrites beta's version right after anyway.
+          git checkout -B "$HEAD_BRANCH" "origin/$HEAD_BRANCH"
+          git merge "origin/beta" -m "chore(release): merge beta back into $HEAD_BRANCH" || {
+            git checkout --ours -- package.json
+            git add package.json
+            if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+              echo "Conflicts beyond package.json — manual resolution needed:" >&2
+              git diff --name-only --diff-filter=U >&2
+              exit 1
+            fi
+            git commit --no-edit
+          }
+          git push origin "$HEAD_BRANCH"
+
           gh pr create --base beta --head "$HEAD_BRANCH" \
             --title "$TITLE" --body "Automated beta sync." || true
           gh pr merge --merge --subject "$TITLE" "$HEAD_BRANCH" || { sleep 5; gh pr merge --merge --subject "$TITLE" "$HEAD_BRANCH"; }
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin beta "$HEAD_BRANCH"
-          git checkout -B "$HEAD_BRANCH" "origin/$HEAD_BRANCH"
-          git merge "origin/beta" -m "chore(release): merge beta back into $HEAD_BRANCH"
-          git push origin "$HEAD_BRANCH"
-
       # Stamp the beta version into package.json on beta only, so /api/version
-      # shows e.g. 0.2.0-beta.1. Dev picks it up on the next back-merge (dev is
-      # the next beta anyway); the stable bump-package overwrites it at release.
+      # shows e.g. 0.2.0-beta.1. Dev keeps its own version — the back-merge
+      # above resolves package.json to ours, and the stable bump-package
+      # overwrites it at release.
       - name: Stamp beta version into package.json on beta
         env:
           BASE: ${{ needs.plan.outputs.release_tag }}
@@ -122,7 +139,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -164,7 +181,7 @@ jobs:
     permissions:
       contents: write # gh release upload
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.tag-beta.outputs.tag }}
 
@@ -175,7 +192,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.tag-beta.outputs.tag }}
-        run: gh release upload "$TAG" dist/*.zip --clobber
+        run: gh release upload "$TAG" dist/*.zip dist/*.apk --clobber
 
   # After the pre-release exists, prepend a plain-English TL;DR to its notes.
   # Uses OpenRouter (OPENROUTER_API_KEY secret, OPENROUTER_MODEL var optional).

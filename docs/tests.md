@@ -62,8 +62,11 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/cards.test.js`**
 
 - [x] Card CRUD; updates/deletes by non-owners are silent no-ops (card untouched)
+- [x] `cards/update profileId` is tri-state: absent keeps the pin, `null` unpins
 - [x] Avatar fallback SVG; upload restricted to owner; uploaded PNG served
 - [x] `cards/import` handles ST JSON and PNG (tEXt chunk); malformed PNG 400
+- [x] `refs` lists every place a character is mentioned (rooms, memories, world keys)
+- [x] Deleting a card with messages and scoped memories works
 
 **`test/messages.test.js` — messages & SSE**
 
@@ -74,6 +77,9 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Editing a swiped message updates the active variant's stored text
 - [x] `/api/stream` requires auth, returns `text/event-stream`, and flushes headers on connect
 - [x] `message` and `delete` events fan out to connected streams
+- [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
+- [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
+- [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 
 **`test/world.test.js` — lorebook**
 
@@ -81,12 +87,15 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Partial entry updates work (missing fields don't clobber); key lists replaced wholesale
 - [x] ST lorebook JSON import creates book + entries + keys; empty import 400
 - [x] Room linking is owner-only; book deletion cascades entries/keys/links
+- [x] Places: `place=1` entries are flagged, listed across books, and movable between books
 
 **`test/memories.test.js`**
 
 - [x] Create room-scoped and card-scoped memories; `card=-1`/`card=N` scoping
 - [x] Update content/type/triggers/origin; `/api/lastmem` returns latest `origin='smart'`; clearing triggers promotes a memory to canon
 - [x] `memories/move` toggles card↔room scope; delete unlinks and removes
+- [x] `memories/dedupe` retires retold smart events under the newer telling; `user_sorted` rows are invisible to the sweep
+- [x] `memories/link` merges chains by `created` regardless of drop direction
 
 **`test/profiles.test.js` — connections & memory profiles**
 
@@ -101,13 +110,23 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Leading `Name:` tag stripped from the reply; message stored as `kind:'ai'`; `genstats` recorded
 - [x] Lines the model wrote for other members (`Name:` at line-start, name or nickname) are stripped; mid-line mentions stay
 - [x] No AI member → 404; owner with no connection → 500 with a clear error
-- [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned — by card name or a `nicknames` alias
-- [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse
-- [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
+- [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned — by card name or a `nicknames` alias; picked AIs reply one at a time, each seeing the previous reply
+- [x] Prompt profiles: `prompt_order` reorders system blocks (missing keys slot into canonical position); `include_time` injects a current-time block below history
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match
-- [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires) and scans the full fetched history, not just recent lines
-- [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`)
+- [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans the full fetched history, not just recent lines
+- [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
+- [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
+- [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
+- [x] Scene-state: rows inject as a `Scene (as of …)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), drops container-keyed occupancy rows, and fuzzy-chains a renamed subject key
+- [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
+- [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first
+- [x] Dormancy pruning tombstones triggered memories that stop firing into prompts; firing stamps `last_fired` and resets the clock; canon and user memories are exempt
+- [x] LLM sweep (`mem_sweep`) merges duplicates on its own profile and `sweepEvery` cadence, and proposes threads: `[arc-done]` lands a resolved chapter folding the cited beats, `[arc-open]` opens one
+- [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`); variant titles advance the open thread instead of duplicating
 - [x] Arc consolidation: resolving writes a chronicler summary, folds the span's triggered smart memories (`room_arcs_id_fk`), and the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt
+- [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
+- [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
+- [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
 
 **`test/users.test.js`**
 
@@ -122,6 +141,15 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] beta = newest `vX.Y.Z-beta.N` prerelease only (stable/alpha releases skipped)
 - [x] nightly = dev tip commit (short sha + message + link); `update` is true/false, null when the running build has no git sha to compare
 - [x] unknown channel falls back to stable; the route requires a session (401 otherwise)
+- [x] `overlayDir` (the tarball self-update's file sync): adds, replaces, and deletes to mirror the staged tree; `data/`, `node_modules`, `.deploy-sha` are preserved
+- [x] `update/pull`: bogus channel 400, non-admin 403, unauthenticated 401 (the happy path stays manual — it runs git/tar against the real install)
+
+**`test/stt.test.js` — dictation sidecar (mock Whisper endpoint via `BOLLOCKS_STT_URL`)**
+
+- [x] `GET /api/stt` reports enabled when the sidecar answers its probe
+- [x] `POST` forwards audio as multipart to `/v1/audio/transcriptions` and corrects member names in the transcript
+- [x] Non-members and empty bodies are refused
+- [x] Unconfigured (`BOLLOCKS_STT_URL` unset): probe reports disabled, transcription 400s
 
 ## `test/pngcard.test.js` — card parser units
 
@@ -130,7 +158,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 ## Remaining soft spots (deliberate, documented)
 
-- `GET /api/avatar` serves any card's avatar to any logged-in user (no room scoping — images aren't sensitive and `<img>` can't send headers).
+- `GET /api/avatar` serves any card's avatar to any logged-in user (no room scoping — images aren't sensitive and `<img>` can't send headers). Responses carry `Cache-Control: private, max-age=3600`; uploads bust it via the client's `&t=` param.
 - `GET /api/users` lists all handles to any logged-in user — needed by the member-invite picker; handles aren't secret.
 - World books are readable by everyone (the list is a shared resource); only *writing* into a book is owner-scoped.
 - `users.admin` is a real column now (multi-admin shipped) — the first registered user is still backfilled as admin.
@@ -138,8 +166,12 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 ## Deliberately not covered
 
 Tracked as [#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147): real
-LLM output, `maybeSummarize` cadence edge cases, browser-side behavior,
-`scripts/` utilities, theme/CSS correctness.
+LLM output (the mock endpoint covers the request/response contract; a
+real-model check belongs in a manual smoke script), browser-side behavior
+(401→login redirects, localStorage — needs a DOM; asserted indirectly via
+the contract tests), `scripts/` maintenance utilities (interactive, need
+SSH/live server), theme/CSS correctness, the Android WebView shell (CI
+builds the APK; no runtime tests).
 
 ## Running
 
@@ -151,7 +183,8 @@ UPGRADE_FROM=origin/beta npm test     # pin upgrade sources
 
 `test/helpers.js` provides the shared harness: `boot(dataDir, env)` (spawn
 server + session-keeping client), `mockLLM()`, `pngCardBuffer()`, `rawPath()`
-(unnormalized paths for traversal tests), `until()` (poll for async fan-out),
+(unnormalized paths for traversal tests), `openStream()` (SSE reader),
+`until()` (poll for async fan-out),
 `pub(s)` (unauthenticated client), `asUser(s, handle)` (run as another user).
 It also sets a throwaway `BOLLOCKS_DATA` for the test parent process itself —
 suites that import `src/` modules directly (e.g. `update.test.js`) would

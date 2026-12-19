@@ -57,7 +57,8 @@ export default {
     },
     'POST /api/memories/update': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        if (!b.id) return send(res, 400, { error: 'id required' });
+        const id = b.id;
         if (!db.prepare('SELECT 1 FROM memories WHERE memories_id_pk=?').get(id)) return send(res, 404, { error: 'no memory' });
         if (!memoryShared(id, u)) return send(res, 403, { error: 'not a room member' });
         const origin = b.origin === 'smart' || b.origin === 'user' ? b.origin : null;
@@ -71,7 +72,8 @@ export default {
     },
     'POST /api/memories/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        if (!b.id) return send(res, 400, { error: 'id required' });
+        const id = b.id;
         if (!memoryShared(id, u)) return send(res, 403, { error: 'not a room member' });
         // chain=1 also deletes every version this row superseded (walk
         // superseded_by backwards). A plain delete leaves history, and the
@@ -149,14 +151,16 @@ export default {
     },
     'POST /api/memories/triggers': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        if (!b.id) return send(res, 400, { error: 'id required' });
+        const id = b.id;
         if (!memoryShared(id, u)) return send(res, 403, { error: 'not a room member' });
     setTriggers(id, b.triggers);
         send(res, 200, { ok: true });
     },
     'POST /api/memories/move': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        if (!b.id) return send(res, 400, { error: 'id required' });
+        const id = b.id;
         if (!memoryShared(id, u)) return send(res, 403, { error: 'not a room member' });
         // Card-scoped smart memories are not supported yet.
         if (b.cardId && db.prepare("SELECT 1 FROM memories WHERE memories_id_pk=? AND origin='smart'").get(id))

@@ -70,6 +70,18 @@ export default {
         }
         send(res, 200, { id: bid, count: list.length });
     },
+    // Place entries — guided "set dressing" rows across the user's books:
+    // a place compiles to an entry whose keys are the place name + item names.
+    'GET /api/world/places': async (req, res, u) => {
+        const places = db.prepare(`SELECT e.*, e.world_entries_id_pk AS id,
+            be.world_books_id_fk AS book, b.name AS book_name
+            FROM world_entries e JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
+            JOIN world_books b ON b.world_books_id_pk=be.world_books_id_fk
+            WHERE e.place=1 AND b.owner_users_id_fk=? ORDER BY e.ord, e.world_entries_id_pk`).all(u.users_id_pk);
+        const ks = db.prepare('SELECT word FROM world_entry_keys WHERE world_entries_id_fk=? AND kind=\'primary\'');
+        for (const e of places) e.keys = JSON.stringify(ks.all(e.id).map(r => r.word));
+        send(res, 200, { places });
+    },
     'GET /api/world': async (req, res, u) => {
         const bookId = Number(new URL(req.url, 'http://x').searchParams.get('book') || 0);
         const entries = db.prepare('SELECT e.*, e.world_entries_id_pk AS id FROM world_entries e JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk WHERE be.world_books_id_fk=? ORDER BY e.ord, e.world_entries_id_pk').all(bookId);
@@ -89,8 +101,8 @@ export default {
             ? b.keys.split(',').map(k => k.trim()).filter(Boolean) : (b.keys || []);
         const secondary = typeof b.keysecondary === 'string'
             ? b.keysecondary.split(',').map(k => k.trim()).filter(Boolean) : (b.keysecondary || []);
-        const id = db.prepare('INSERT INTO world_entries (comment,content,constant,enabled,ord) VALUES (?,?,?,?,?)')
-            .run(b.comment || '', b.content || '', b.constant ? 1 : 0, b.enabled === false ? 0 : 1, b.ord || 0).lastInsertRowid;
+        const id = db.prepare('INSERT INTO world_entries (comment,content,constant,enabled,ord,place) VALUES (?,?,?,?,?,?)')
+            .run(b.comment || '', b.content || '', b.constant ? 1 : 0, b.enabled === false ? 0 : 1, b.ord || 0, b.place ? 1 : 0).lastInsertRowid;
         const ik2 = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
         for (const w of keys) ik2.run(id, w, 'primary');
         for (const w of secondary) ik2.run(id, w, 'secondary');
@@ -101,6 +113,12 @@ export default {
         const b = await readBody(req);
         const id = b.id || b.world_books_id_pk;
         if (!worldEntryOk(id, u)) return send(res, 403, { error: 'not your entry' });
+        if (b.book) { // move to another of the caller's books
+            const ob = db.prepare('SELECT owner_users_id_fk AS o FROM world_books WHERE world_books_id_pk=?').get(b.book);
+            if (ob?.o !== u.users_id_pk) return send(res, 403, { error: 'not your book' });
+            db.prepare('DELETE FROM book_entries WHERE world_entries_id_fk=?').run(id);
+            db.prepare('INSERT OR IGNORE INTO book_entries (world_books_id_fk,world_entries_id_fk) VALUES (?,?)').run(b.book, id);
+        }
         const keys = typeof b.keys === 'string'
             ? b.keys.split(',').map(k => k.trim()).filter(Boolean) : b.keys;
         const secondary = typeof b.keysecondary === 'string'
@@ -113,10 +131,12 @@ export default {
         }
         db.prepare(`UPDATE world_entries SET
             comment=COALESCE(?,comment), content=COALESCE(?,content),
-            constant=COALESCE(?,constant), enabled=COALESCE(?,enabled), ord=COALESCE(?,ord) WHERE world_entries_id_pk=?`)
+            constant=COALESCE(?,constant), enabled=COALESCE(?,enabled), ord=COALESCE(?,ord),
+            place=COALESCE(?,place) WHERE world_entries_id_pk=?`)
             .run(b.comment ?? null, b.content ?? null,
                 b.constant === undefined ? null : (b.constant ? 1 : 0),
-                b.enabled === undefined ? null : (b.enabled ? 1 : 0), b.ord ?? null, id);
+                b.enabled === undefined ? null : (b.enabled ? 1 : 0), b.ord ?? null,
+                b.place === undefined ? null : (b.place ? 1 : 0), id);
         send(res, 200, { ok: true });
     },
     'POST /api/world/delete': async (req, res, u) => {

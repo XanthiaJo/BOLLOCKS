@@ -7,50 +7,23 @@ import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok } from './lib/llm.js';
+import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
-    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, memProfileFor,
+    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor,
 } from './lib/memprompts.js';
 
-// Title-variant matching for arc tags (#172): the extractor invents new
-// phrasings for a thread that's already open ("Buddy's investment in the
-// wreath" vs "The wreath project") and exact LOWER() matching can't catch
-// it, so the same situation spawns duplicate arcs. Match on content words
-// instead: stopwords and room member names never count (every second
-// thread is about Buddy — a shared name means nothing).
-const ARC_STOP = new Set(['the', 'a', 'an', 'in', 'of', 'on', 'at', 'to', 'for', 'and', 'or', 'vs', 's', 'his', 'her', 'its', 'my', 'your', 'with', 'is']);
 // Scene-state subjects that can never stay true — a snapshot of "now" is
 // stale the moment it's written. The MEM_STATE_PROMPT ban is advisory;
 // this is the mechanical backstop.
 const STATE_CLOCK_KEYS = new Set(['time', 'the time', 'current time', 'local time', 'time of day', 'clock', 'date', 'the date', 'today', 'day', 'the day']);
-const arcNames = roomId => new Set(
-    db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
-        .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
-const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
-    .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !ARC_STOP.has(w) && !names.has(w)));
-
-/** Match a proposed arc title against the room's OPEN arcs: subset
- *  containment, ≥2 shared content words, or one shared word unique across
- *  the open titles. Exactly one hit → that arc; zero or ambiguous → null
- *  (a missed merge leaves a dup arc; a wrong merge corrupts a thread). */
-function arcVariant(roomId, title) {
-    const names = arcNames(roomId);
-    const cand = arcWords(title, names);
-    if (!cand.size) return null;
-    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status='open'")
-        .all(roomId).map(a => ({ ...a, w: arcWords(a.title, names) }));
-    let hit = null;
-    for (const a of open) {
-        const shared = [...cand].filter(w => a.w.has(w));
-        const subset = a.w.size > 0 && (shared.length === cand.size || shared.length === a.w.size);
-        const uniqueWord = shared.length === 1 && open.every(o => o.id === a.id || !o.w.has(shared[0]));
-        if (subset || shared.length >= 2 || uniqueWord) {
-            if (hit) return null;
-            hit = { id: a.id };
-        }
-    }
-    return hit;
-}
+// Container-keyed occupancy rows — "beanbag: has Karima on it" — are the
+// occupant's location keyed backwards; the fact belongs under the
+// occupant's own key. The prompt bans them; this regex pair is the
+// mechanical backstop (member named in the value + containment phrasing,
+// while the key isn't a member). A container's own state ("fire: burned
+// low", "beanbag: moved to the corner") passes — no member is named.
+const STATE_OCCUPANT_RE = /\b(?:has|holds?|holding|seats?|seating|contains?|supports?|carries|carrying|cradles?|occupied|hosts?|hosting|bears?|bearing)\b|\b(?:on|in|inside|atop|upon|under|within|on top of)\s+(?:it|this|them)\b/i;
 
 /**
  * Smart memories: ask the model to distill an excerpt into bullet facts,
@@ -112,7 +85,7 @@ export async function maybeSummarize(roomId) {
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
           AND m.superseded_by_memories_id_fk IS NULL
-        ORDER BY m.memories_id_pk DESC LIMIT 30`).all(roomId).reverse();
+        ORDER BY COALESCE(m.last_fired_messages_id_fk, m.memories_id_pk) DESC LIMIT 30`).all(roomId).reverse();
     const supersedeSuffix = supersedable.length
         ? ' If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.'
         : '';
@@ -307,6 +280,12 @@ export async function maybeSummarize(roomId) {
 // the pass now (bypassing mem_state_every). Rate-limited to one attempt
 // per window per room so a failing pass can't retry every generation.
 const STATE_STALE_MS = 30 * 60e3;
+// Silence shorter than this isn't a "time skip" — nobody needs to have moved.
+const STATE_LAPSE_MS = 45 * 60e3;
+const fmtDur = ms => {
+    const h = Math.round(ms / 36e5);
+    return h < 24 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.round(h / 24)} day${h < 36 ? '' : 's'}`;
+};
 const stateRefreshTried = new Map();
 export async function refreshStaleState(roomId) {
     const room = db.prepare('SELECT * FROM rooms WHERE rooms_id_pk=?').get(roomId);
@@ -322,8 +301,13 @@ export async function refreshStaleState(roomId) {
     if (msgAt <= stAt || Date.now() - stAt < STATE_STALE_MS) return;
     if (Date.now() - (stateRefreshTried.get(roomId) || 0) < STATE_STALE_MS) return;
     stateRefreshTried.set(roomId, Date.now());
+    // Silence length: gap between the newest message and the one before it
+    // (fall back to snapshot age if older messages were pruned). Passed to
+    // the state pass so the scene can drift plausibly over quiet hours.
+    const prev = db.prepare('SELECT send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1 OFFSET 1').get(roomId);
+    const prevAt = prev ? Date.parse(prev.send_date.replace(' ', 'T') + 'Z') : stAt;
     const conn = extractionConn(room, mem);
-    if (conn) await maybeUpdateState(roomId, mem, conn, true);
+    if (conn) await maybeUpdateState(roomId, mem, conn, true, msgAt - prevAt);
 }
 
 // Extraction passes use only the profile the room owner configured — no
@@ -335,7 +319,7 @@ function extractionConn(room, mem) {
     return (ext?.api_url && ext.users_id_fk === room.owner_users_id_fk) ? { ...ext, apiUrl: ext.api_url } : null;
 }
 
-async function maybeUpdateState(roomId, mem, conn, force = false) {
+async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
     const room = db.prepare('SELECT mem_extract_count FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const every = Math.max(1, mem.mem_state_every || 1);
     if (!force && (room.mem_extract_count || 0) % every !== 0) return;
@@ -351,11 +335,14 @@ async function maybeUpdateState(roomId, mem, conn, force = false) {
         WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
         AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk`).all(roomId);
     const prev = rows.length ? 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n') + '\n\n' : '';
+    // Long silence → the snapshot froze mid-scene; let the pass drift
+    // positions to where they'd plausibly settle over the gap.
+    const lapse = lapseMs >= STATE_LAPSE_MS ? MEM_STATE_LAPSE(fmtDur(lapseMs)) : '';
     const reqBody = {
         model: conn.model || 'local',
         messages: [
             { role: 'system', content: mem.mem_state_prompt?.trim() || MEM_STATE_PROMPT },
-            { role: 'user', content: prev + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
         ],
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
@@ -377,13 +364,21 @@ async function maybeUpdateState(roomId, mem, conn, force = false) {
                 const o = JSON.parse(j[0]);
                 if (o && typeof o === 'object' && !Array.isArray(o)) {
                     set = new Map();
+                    // Room-member name parts — the occupant filter below needs
+                    // them to spot "somebody is on/in this key" rows.
+                    const memberBits = [...arcNames(roomId)].filter(w => w.length > 3);
+                    const memberRe = memberBits.length
+                        ? new RegExp('\\b(?:' + memberBits.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i')
+                        : null;
                     // Clock-time subjects are dropped outright — the prompt
                     // already bans them but models add them anyway, and a
                     // frozen snapshot of "now" is a lie by the next tick.
                     for (const [k, v] of Object.entries(o)) {
                         const key = k.trim(), val = String(v ?? '').trim();
+                        const occupantKeyed = memberRe && !memberRe.test(key)
+                            && memberRe.test(val) && STATE_OCCUPANT_RE.test(val);
                         if (key && val && (typeof v !== 'object' || v === null)
-                            && !STATE_CLOCK_KEYS.has(key.toLowerCase())) set.set(key, val);
+                            && !STATE_CLOCK_KEYS.has(key.toLowerCase()) && !occupantKeyed) set.set(key, val);
                     }
                 }
             } catch { /* unparseable — keep the last good snapshot */ }

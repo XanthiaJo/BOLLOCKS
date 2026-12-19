@@ -44,6 +44,7 @@ describe('cards and avatars', () => {
         const svg = await s.raw('GET', `/api/avatar?id=${id}`);
         assert.equal(svg.status, 200);
         assert.match(svg.headers.get('content-type'), /image\/svg\+xml/);
+        assert.match(svg.headers.get('cache-control'), /max-age=3600/);
 
         await asKarima(async () => {
             assert.equal((await s.post('cards/avatar', { id, png_b64: 'AA==' })).status, 403);
@@ -51,6 +52,7 @@ describe('cards and avatars', () => {
         assert.equal((await s.post('cards/avatar', { id, png_b64: pngCardBuffer({}).toString('base64') })).status, 200);
         const png = await s.raw('GET', `/api/avatar?id=${id}`);
         assert.match(png.headers.get('content-type'), /image\/png/);
+        assert.match(png.headers.get('cache-control'), /max-age=3600/);
         await s.post('cards/delete', { id });
     });
 

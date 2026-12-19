@@ -1,0 +1,42 @@
+// Arc title matching (#172): the extractor invents new phrasings for a
+// thread that's already open ("Buddy's investment in the wreath" vs "The
+// wreath project") and exact LOWER() matching can't catch it, so the same
+// situation spawns duplicate arcs. Match on content words instead:
+// stopwords and room member names never count (every second thread is
+// about Buddy — a shared name means nothing).
+import { db } from '../db.js';
+
+const ARC_STOP = new Set(['the', 'a', 'an', 'in', 'of', 'on', 'at', 'to', 'for', 'and', 'or', 'vs', 's', 'his', 'her', 'its', 'my', 'your', 'with', 'is']);
+
+// Room member names as lowercase word parts — shared vocabulary that's
+// meaningless for arc identity (also reused by the state pass's occupant
+// filter).
+export const arcNames = roomId => new Set(
+    db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
+        .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
+
+const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !ARC_STOP.has(w) && !names.has(w)));
+
+/** Match a proposed arc title against the room's OPEN arcs: subset
+ *  containment, ≥2 shared content words, or one shared word unique across
+ *  the open titles. Exactly one hit → that arc; zero or ambiguous → null
+ *  (a missed merge leaves a dup arc; a wrong merge corrupts a thread). */
+export function arcVariant(roomId, title) {
+    const names = arcNames(roomId);
+    const cand = arcWords(title, names);
+    if (!cand.size) return null;
+    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status='open'")
+        .all(roomId).map(a => ({ ...a, w: arcWords(a.title, names) }));
+    let hit = null;
+    for (const a of open) {
+        const shared = [...cand].filter(w => a.w.has(w));
+        const subset = a.w.size > 0 && (shared.length === cand.size || shared.length === a.w.size);
+        const uniqueWord = shared.length === 1 && open.every(o => o.id === a.id || !o.w.has(shared[0]));
+        if (subset || shared.length >= 2 || uniqueWord) {
+            if (hit) return null;
+            hit = { id: a.id };
+        }
+    }
+    return hit;
+}
