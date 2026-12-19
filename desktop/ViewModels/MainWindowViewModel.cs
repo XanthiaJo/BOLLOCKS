@@ -10,9 +10,9 @@ namespace Bollocks.Desktop.ViewModels;
 public partial class MainWindowViewModel : ViewModelBase
 {
     private const int MaxLogLines = 5000;
-    private static readonly IBrush Green = new SolidColorBrush(Color.Parse("#4caf50"));
+    private static readonly IBrush Green = new SolidColorBrush(Color.Parse("#4a7c3a"));
     private static readonly IBrush Amber = new SolidColorBrush(Color.Parse("#c9a227"));
-    private static readonly IBrush Red = new SolidColorBrush(Color.Parse("#e05555"));
+    private static readonly IBrush Red = new SolidColorBrush(Color.Parse("#dd2e44"));
 
     private readonly ServerProcess _server = new();
 
