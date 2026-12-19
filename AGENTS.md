@@ -48,6 +48,7 @@ BOLLOCKS (Bots' Own Lore Logic & Open Chat Konversation System) is a multiplayer
 | `scripts/` | Node ESM maintenance scripts run manually: `backfill-triggers.mjs` (LLM-fill memory trigger keywords on a live server), `pull-st-connection.mjs` (import a SillyTavern host's API connection over ssh), `screenshots.mjs` (Playwright — refresh docs/screenshots on a seeded instance; resolves playwright from node_modules or the npx cache, `BASE_URL`/`SHOTS_USER`/`SHOTS_PASS` env) |
 | `docs/memories.md` | Design doc for the memory system (kinds, ownership rules, extraction flow) |
 | `docs/tests.md` | Checklist of exactly what the test suite covers + known gaps it has surfaced |
+| `docs/refactors.md` | Checklist of oversized files flagged for refactor review — populated whenever a source file crosses ~400 lines |
 | `test/` | `node:test` suites run by `npm test`: `api-contract.test.js` (static frontend↔route checks), `upgrade.test.js` (migration/upgrade), one file per API domain (`auth`, `profile`, `rooms`, `access`, `cards`, `messages`, `world`, `memories`, `profiles`, `generate`, `users`, `update`), `pngcard.test.js` (card parser units), `helpers.js` (shared `boot()`/`mockLLM()`/`pub`/`asUser` harness) |
 | `.github/workflows/` | `pr-autofill.yml` (commit-list above PR body), `pr-checks.yml` (lint + `npm test`), `beta.yml`/`release.yml` (manual releases; planner vendored at `scripts/release.mjs`), `android.yml` (WebView-shell APK on dev pushes/dispatch; release APKs are built by `make-artifacts.sh` — token-created releases never fire `release: published`) |
 | `android/` | WebView shell APK — a client app pointing at a configurable server URL (plain-HTTP LAN friendly). Single `Activity` + `WebView`, zero androidx deps; version read from `package.json`. See `docs/android.md` |
@@ -144,6 +145,7 @@ Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all 
 - Backend routes follow the existing pattern in `src/server.js` (`router` map of `"METHOD /path"` handlers returning JSON via `send()`).
 - Database changes should fit the existing migration approach in `src/db.js` (additive/evolving schema handled in code) and preserve established column naming patterns where applicable.
 - Frontend is frameworkless browser JS; avoid introducing a build step unless explicitly requested.
+- **File size watch:** when a source file (`src/`, `public/`, `scripts/`) crosses ~400 lines, add a row to `docs/refactors.md` (file, size, candidate seams) so it gets reviewed for splitting into smaller targeted functions. Rows are review prompts, not mandates — check them off when looked at.
 - **Every change updates docs — always.** If a change alters behavior, setup, routes, schema, or workflow, the same commit updates the docs that describe it: `README.md`, `docs/` (including `docs/android.md` for the shell), `AGENTS.md`'s file map and conventions, `docs/tests.md` for coverage. A change with stale docs is an incomplete change.
 
 ## Commits, branches, and PRs

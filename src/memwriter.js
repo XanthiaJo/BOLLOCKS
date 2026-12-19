@@ -7,18 +7,12 @@ import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok } from './lib/llm.js';
+import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, memProfileFor,
 } from './lib/memprompts.js';
 
-// Title-variant matching for arc tags (#172): the extractor invents new
-// phrasings for a thread that's already open ("Buddy's investment in the
-// wreath" vs "The wreath project") and exact LOWER() matching can't catch
-// it, so the same situation spawns duplicate arcs. Match on content words
-// instead: stopwords and room member names never count (every second
-// thread is about Buddy — a shared name means nothing).
-const ARC_STOP = new Set(['the', 'a', 'an', 'in', 'of', 'on', 'at', 'to', 'for', 'and', 'or', 'vs', 's', 'his', 'her', 'its', 'my', 'your', 'with', 'is']);
 // Scene-state subjects that can never stay true — a snapshot of "now" is
 // stale the moment it's written. The MEM_STATE_PROMPT ban is advisory;
 // this is the mechanical backstop.
@@ -30,34 +24,6 @@ const STATE_CLOCK_KEYS = new Set(['time', 'the time', 'current time', 'local tim
 // while the key isn't a member). A container's own state ("fire: burned
 // low", "beanbag: moved to the corner") passes — no member is named.
 const STATE_OCCUPANT_RE = /\b(?:has|holds?|holding|seats?|seating|contains?|supports?|carries|carrying|cradles?|occupied|hosts?|hosting|bears?|bearing)\b|\b(?:on|in|inside|atop|upon|under|within|on top of)\s+(?:it|this|them)\b/i;
-const arcNames = roomId => new Set(
-    db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
-        .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
-const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
-    .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !ARC_STOP.has(w) && !names.has(w)));
-
-/** Match a proposed arc title against the room's OPEN arcs: subset
- *  containment, ≥2 shared content words, or one shared word unique across
- *  the open titles. Exactly one hit → that arc; zero or ambiguous → null
- *  (a missed merge leaves a dup arc; a wrong merge corrupts a thread). */
-function arcVariant(roomId, title) {
-    const names = arcNames(roomId);
-    const cand = arcWords(title, names);
-    if (!cand.size) return null;
-    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status='open'")
-        .all(roomId).map(a => ({ ...a, w: arcWords(a.title, names) }));
-    let hit = null;
-    for (const a of open) {
-        const shared = [...cand].filter(w => a.w.has(w));
-        const subset = a.w.size > 0 && (shared.length === cand.size || shared.length === a.w.size);
-        const uniqueWord = shared.length === 1 && open.every(o => o.id === a.id || !o.w.has(shared[0]));
-        if (subset || shared.length >= 2 || uniqueWord) {
-            if (hit) return null;
-            hit = { id: a.id };
-        }
-    }
-    return hit;
-}
 
 /**
  * Smart memories: ask the model to distill an excerpt into bullet facts,
