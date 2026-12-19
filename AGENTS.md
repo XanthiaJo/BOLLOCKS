@@ -6,6 +6,23 @@ Guidance for coding agents working in this repository.
 
 BOLLOCKS (Bots' Own Lore Logic & Open Chat Konversation System) is a multiplayer group-chat server that mixes AI characters and humans. The server owns all state (SQLite + the LLM connection) and exposes a thin HTTP + SSE API consumed by plain HTML/JS pages. There is no build step and no framework anywhere.
 
+## Where to look (task → doc)
+
+This file is the index + the rules that apply to every task. Depth lives
+in `docs/` — read the row matching your task, not everything:
+
+| Working on… | Read first |
+|---|---|
+| Routes, permissions, request flow, schema, generation/extraction | `docs/backend.md` |
+| Any frontend page, component, or styling | `docs/style.md` |
+| Tables/columns/migrations | `docs/database.md` + the `CREATE TABLE` block in `db.js` |
+| Memory system (kinds, scoping, extraction, arcs, supersede) | `docs/memories.md` |
+| Test suite shape or coverage gaps | `docs/tests.md` |
+| Files over ~400 lines | `docs/refactors.md` |
+| What's planned / shipped | `docs/roadmap.md` |
+| Android shell | `docs/android.md` |
+| Old schema proposals (historical) | `docs/schema.md` |
+
 ## Where things live (file map)
 
 ### `src/` — Node.js backend (ES modules)
@@ -45,8 +62,9 @@ BOLLOCKS (Bots' Own Lore Logic & Open Chat Konversation System) is a multiplayer
 | Path | Purpose |
 |---|---|
 | `data/` | Runtime state, gitignored: `app.db` (SQLite), `cards/*.png` (avatars), `bg/*.png` (room backgrounds). Never commit it |
-| `ops/` | Gitignored clone of the **private** `BOLLOCKS-ops` repo — local-only ops notes (live hosts, keys) that must never be committed here. Auto-cloned/pulled by `postinstall` |
+| `ops/` | Gitignored clone of the *private* `BOLLOCKS-ops` repo — local-only ops notes (live hosts, keys) that must never be committed here. Auto-cloned/pulled by `postinstall` |
 | `scripts/` | Node ESM maintenance scripts run manually: `backfill-triggers.mjs` (LLM-fill memory trigger keywords on a live server), `pull-st-connection.mjs` (import a SillyTavern host's API connection over ssh), `screenshots.mjs` (Playwright — refresh docs/screenshots on a seeded instance; resolves playwright from node_modules or the npx cache, `BASE_URL`/`SHOTS_USER`/`SHOTS_PASS` env), `ensure-ops.mjs` (clone/pull the `ops/` notes repo — runs on `npm install` via postinstall, or `npm run ops`; best-effort, never fails) |
+| `docs/backend.md` | Backend reference — request lifecycle, route/permission conventions, data model, generation pipeline (moved out of this file) |
 | `docs/memories.md` | Design doc for the memory system (kinds, ownership rules, extraction flow) |
 | `docs/prompts.md` | Every default LLM prompt verbatim, with when each fires, which connection it uses, and how to override it |
 | `docs/database.md` | Runtime schema reference — ER diagrams + table guide (the `CREATE TABLE` block in `db.js` is canonical) |
@@ -57,65 +75,9 @@ BOLLOCKS (Bots' Own Lore Logic & Open Chat Konversation System) is a multiplayer
 | `android/` | WebView shell APK — a client app pointing at a configurable server URL (plain-HTTP LAN friendly). Single `Activity` + `WebView`, zero androidx deps; version read from `package.json`. See `docs/android.md` |
 | `Dockerfile` / `docker-compose.yml` | Container deploy: `node:24-alpine`, non-root user, `/app/data` volume; compose adds an opt-in whisper STT sidecar (`--profile stt`). Release workflows attach an offline docker bundle + source zip + `bollocks-<ver>.apk` via `scripts/make-artifacts.sh` |
 
-## Request lifecycle (server.js)
-
-1. `auth(req)` resolves the session from, in order: `Authorization: Bearer` header → `mp_token` HttpOnly cookie (set by `/api/login`) → `?token=` query param (for `EventSource`). Returns the user row or undefined.
-2. **API gate:** unauthenticated `/api/*` → 401, except `POST /api/login`, `GET /api/logout`, `GET /api/version`, and `POST /api/register` when zero users exist (first-run bootstrap).
-3. `router[key]` dispatch; handlers get `(req, res, user)`. JSON via `send(res, code, obj)`. Body via `readBody(req)`.
-4. **Static gate:** no session → every file except `login.html` redirects (302) to `/login.html`. Files are confined to `PUB` via `file.startsWith(PUB + path.sep)`.
-5. SSE: `GET /api/stream?room=N` registers `res` in `streams`; `push()` fans `data:` events to a room. Event types: `{type:'message'}`, `{type:'delete'}`, `{type:'update'}` (edit/swipe re-render), `{type:'typing'}`, `{type:'mem'}`.
-
-Route-handler conventions: routes are `export default { 'METHOD /path': handler }` maps in `src/routes/<domain>.js`; updates go through `/api/<thing>/update|delete` POST endpoints (no PUT/DELETE methods). Permission helpers live in `src/access.js`: `roomOwnerOnly(rid, u)` for room-admin routes, `roomMember(rid, u)` for anything reading/posting room content, `memoryShared(id, u)` for memory mutations, `worldEntryOk(id, u)` for lorebook entries, `isAdmin(u)` for user admin (`users.admin` flag; the first registered user is backfilled as admin and the last admin can't be demoted). Object ownership uses `…_users_id_fk === u.users_id_pk`. The `u` arg may be undefined for public routes — don't dereference it unguarded.
-
-## Data model
-
-Canonical column naming: `<table>_<col>_pk` for primary keys, `<referenced_table>_<col>_fk` for foreign keys (e.g. `rooms_id_pk`, `owner_users_id_fk`). The `CREATE TABLE` block at the top of `db.js` IS the canonical baseline — historical migrations were retired at `user_version` 8, so DBs from before that aren't upgraded. **FKs are enforced** (`PRAGMA foreign_keys=ON` at connect) — declared `ON DELETE` actions are the safety net behind the route-ordered delete chains in `lib/cascade.js`, so keep delete order correct rather than relying on cascades.
-
-Core tables:
-
-- `users` / `sessions` — accounts; `sessions.sessions_token_pk` is the bearer/cookie token.
-- `rooms` — chats; carries `ai_trigger` (manual/all/named/roundrobin), `bg`, `max_context`, `mem_profiles_id_fk`, `owner_users_id_fk`, `mem_last_messages_id_fk`, `mem_refresh_count`.
-- `cards` — character sheets (ST v2 field parity); `is_persona=1` marks a user's human persona; `owner_users_id_fk` owns it; `api_profiles_id_fk` may pin a generation profile. `nicknames` (JSON array) are real aliases — they match the `named` ai_trigger, the `Name:`-line reply strips, and the trigger-scan haystack; `tags` are inert ST import/export metadata only.
-- `room_members` — junction joining cards into rooms; holds per-room `talkativeness`. Humans sit in rooms via their persona card.
-- `messages` — chat log per room (`cards_id_fk` NULL = system line); use `MSG_SQL` for the standard SELECT (adds `id`, `name`, `kind` ∈ say/ai/sys). `swipes` JSON array + `swipe_idx` hold ST-style alternative replies; `text` is always the active variant.
-- `world_books` → `book_entries` → `world_entries` → `world_entry_keys` (primary/secondary keyword rows); `room_books` links at most one book to a room.
-- `memories` (+`room_memories`, +`memory_cards`, +`memory_triggers`) — `origin='user'` permanent vs `origin='smart'` auto-extracted; `memory_triggers` rows keyword-gate injection (no rows = canon: always injected in its own early block, immune to refresh); `type` ∈ fact/event/relationship/preference; `room_arcs_id_fk` folds a memory under the arc it was extracted in (folded rows never inject standalone).
-- `room_arcs` — room-scoped story threads (`status` ∈ open/resolved/dropped, `origin` ∈ user/smart); written by `[arc*]` extraction tags, LLM-sweep thread proposals, or `POST /api/arcs*`, injected while open; on close `consolidateArc` summarizes the span into `summary` and folds the span's triggered smart memories under the arc — closed arcs inject an `Earlier events:` line when a title word or a folded memory's trigger hits.
-- `prompt_logs` — per-room LLM request/response log (`kind` ∈ reply/extract/state/sweep; `warn` ∈ NULL/empty/truncated/parse/`http N` marks suspect passes; newest 50 per room) surfaced via `GET /api/promptlog` and browsable in the chat sidebar's Debug tab (`#plog` rows toggle inline request/response detail).
-- `api_profiles` — per-user OpenAI-compatible connections (`active` flag, `headers` JSON, `context_size`, `max_response`, `strip_prefix`, `key`, `extra_body` JSON merged into every request body — e.g. `{"reasoning":{"enabled":false}}` to stop reasoning models burning the token budget on hidden thinking; `reasoning.exclude` only hides the reasoning *field* and does not stop the spend).
-- `mem_profiles` — named memory-setting presets a room follows (`mem_*` columns; see `MEM_PROFILE_FIELDS` in `lib/memprompts.js`).
-- `prompt_profiles` — per-user injection/prompt-assembly presets (`active` flag applies to all of the user's generations; `prompt_order` JSON array of `PROMPT_BLOCKS` keys, NULL = built-in cache-optimal order; `include_time` injects a current-time/last-message-age block below `history`).
-
-**Schema changes** go in `migrateSchema()` in `db.js` AND in the top `CREATE TABLE` block: the CREATE block is the baseline for fresh installs, while guarded `ALTER TABLE ... ADD COLUMN` (checked via `PRAGMA table_info`) or table rebuilds bring existing DBs forward; one-time data fixes are gated by `PRAGMA user_version` bumps. Never add a column in only one of the two places.
-
-## Generation pipeline (generate.js + memwriter.js)
-
-- `generateReply(roomId, card, beforeId)`: picks the connection (card's `api_profiles_id_fk`, else card-owner's active profile), applies `{{char}}`/`{{user}}` macros, injects keyword-triggered world entries + trigger-gated memories (budget-capped, chars/4 estimate), trims history to the smaller of room `max_context` / profile `context_size` (keeps greeting + tail), posts to `/chat/completions`, strips a leading `Name:` tag, records `genStats[roomId]`.
-- `maybeSummarize(roomId)`: if the room follows a memory profile (the link is the switch — the old `auto_mem` flag was dropped), every `mem_every` messages (or context-threshold hit) it asks the LLM to distill recent lines into typed bullet memories, enforces per-type and total caps, and can autotune the injection budget.
-- `consolidateArc(roomId, arcId)`: when an arc closes (resolve/drop/`[arc-close]`/`arcs/update`), a chronicler pass — `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`, owner-owned — summarizes the open→close message span into `room_arcs.summary` and folds the span's smart triggered memories via `memories.room_arcs_id_fk`. Trigger matching (`wordHit`) is whole-word over the full fetched history + card fields — same haystack for memory triggers and world-entry keys.
-- Who replies: `POST /api/say` in `routes/chat.js` applies the room's `ai_trigger` policy (talkativeness roll per AI member; 'named' requires a mention; 'roundrobin' rolls one random AI). Picked AIs reply **one at a time in a shuffled order** — each reply is inserted before the next AI prompts, so later speakers see it in history. One reply chain per room at a time (`genBusy`); generation itself is always server-side.
-
 ## Frontend conventions
 
-**Read `docs/style.md` before doing frontend work** — it's the component/style guide: design tokens, `.card`/`.btns`/`.acc`/`.rprof` anatomy, layout.js helpers, and the render idioms. Don't guess layout behavior; the grid/flex details are documented there.
-
-- Plain browser JS in each page's inline `<script>` + `app.js` for chat. No modules, no imports — pages share helpers via `layout.js` globals and copy this boilerplate:
-  ```js
-  const H=()=>({'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.mp_token||'')});
-  const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringify(b||{})}).then(r=>r.status===401?location='/login.html':r.json());
-  const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
-  ```
-  Keep that pattern (including the 401→login redirect) when adding pages.
-- `localStorage` keys: `mp_token` (session), `mp_room` (last room), `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` — composer button visibility), `mp_emojix` (JSON recent-emoji array), `mp_worldbook` (last world book), `mp_worldtab` (`'books'`/`'places'` — world page tab).
-- Images/SSE can't send headers — `/api/avatar`, `/api/roombg` authenticate via the `mp_token` cookie; `EventSource` uses `?token=`. Don't re-add public exemptions for them.
-- Element IDs like `$('msgs')`, `$('members')` come from each page's markup; the `$` helper is defined per-page.
-- **Sidebar anatomy** — every settings page declares a bare `<aside id="rsidebar"></aside>` and calls `initSidebar({tabs, sections, buttons, footer})` (layout.js); the skeleton (tabs → h3 → list → buttons → caption) exists only there. Picker rows render through `rprofRow()` and style via `.rprof` (layout.css): `sel:` is the single accent "selected" state, "in use/active" is a `.badge` — don't hand-write row HTML or per-page highlight classes.
-- **Mobile (≤`--mob`px, 700)** — the breakpoint is `--mob` in `layout.css` `:root`; JS reads it (`layout.js` `mob()`). `var()` can't appear inside `@media`, so media-query literals duplicate it — keep them in sync. Every page needs `<meta name="viewport" content="width=device-width, initial-scale=1">` or the media queries silently never fire. Sidebars become overlay drawers under the nav (`.open` class, `.mp-scrim` behind); the ☰/⚙ nav toggles enforce one-open-at-a-time, and picking a `.room`/`.rprof` row auto-closes. Hover-only affordances (`.rbtns`) must get `display` fallbacks inside the media query or they're unreachable on touch (message controls `.delm`/`.editm`/`.sw`/`.spk` are always visible).
-- **Content area** — browsing pages share one skeleton: `.cvhead` (title left, contextual `act`/`sec` buttons right) → new-item `.panel` with `.edhead` → `#list` of `.card` rows. "Add" always means a `+ New X` action opening that form — never a permanently-open input box.
-- **`.card` anatomy** — `.card` is a **grid**, not flex: `grid-template-columns:1fr 92px` in `layout.css` (pages can override — `characters.html` uses `64px 1fr auto`). Column 1 is the content cell (`.comment`/`.name`, `.desc`, `.keys`, `.meta` stack normally); column 2 is `.btns`, a `flex-direction:column` stack of narrow action buttons (Edit/Delete/etc). For a full-width row under both columns (confirm rows, pickers), append a third grid child with `grid-column:1/-1` — don't try to squeeze multi-button rows into `.btns`' 92px column, they overflow it. Note the global `input,textarea,select,button` rule gives every button `margin:3px 0` — strip it (`margin:0`) when aligning ad-hoc button rows with `.btns` items.
-- **Accordions** — `setupAcc(panelEl, storageKey, openDefaultTitles)` (layout.js) wraps every `<h4>` + its following siblings into `.acc` collapsible sections. Open state persists in `localStorage[storageKey]` keyed by the **h4's text** — keep dynamic content (counts etc.) out of the h4 or you break the persistence key; put it in a trailing `.hint` inside the section header instead. `openDefaultTitles` = titles open on first visit; omitted means all collapsed.
-- **Editor forms** — every editor panel starts with `<div class="edhead" data-save="fn" data-cancel="fn"><h3 id="edtitle"></h3></div>`; layout.js injects the shared `[Cancel][Save]` pair (wired lazily to the named globals; call `initEdHeads(root)` after injecting form markup dynamically). Saves are explicit — never `onchange` auto-save. **In-place edits** (world entries, memories): a selected row's card swaps for the form via `class="card editing"`; preserve unsaved input across re-renders with `draftFields(ids)`/`fillFields(d)`; cancel collapses the card back. Where a blank form is the page's only content, cancel instead re-clears it. **Dirty guard** — `initEdHeads` marks each editor's container `[data-dirty]`; layout.js arms `beforeunload` while any dirty form exists (cleared by the edhead buttons or by the form leaving the DOM). Forms without an `.edhead` opt in with `data-dirty` on the root + `clearDirty()` in their cancel path.
-- Logout: nav link → `GET /api/logout` (deletes session server-side + clears cookie + redirects); the click handler clears `localStorage.mp_token`.
+**Read `docs/style.md` before doing frontend work** — it's the component/style guide: design tokens, `.card`/`.btns`/`.acc`/`.rprof` anatomy, layout.js helpers, localStorage keys, auth quirks, and the render idioms. Don't guess layout behavior; the grid/flex details are documented there.
 
 ## Tech stack and runtime
 
@@ -150,6 +112,7 @@ Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all 
 - Frontend is frameworkless browser JS; avoid introducing a build step unless explicitly requested.
 - **File size watch:** when a source file (`src/`, `public/`, `scripts/`) crosses ~400 lines, add a row to `docs/refactors.md` (file, size, candidate seams) so it gets reviewed for splitting into smaller targeted functions. Rows are review prompts, not mandates — check them off when looked at.
 - **Every change updates docs — always.** If a change alters behavior, setup, routes, schema, or workflow, the same commit updates the docs that describe it: `README.md`, `docs/` (including `docs/android.md` for the shell), `AGENTS.md`'s file map and conventions, `docs/tests.md` for coverage. A change with stale docs is an incomplete change.
+- **Docs formatting:** `**bold**` marks the lead point of a row/term/definition (`**Term** — description`, `**Term** = …`); emphasis inside prose is `*italics*`. Don't bold mid-sentence.
 
 ## Commits, branches, and PRs
 

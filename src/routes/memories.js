@@ -65,8 +65,9 @@ export default {
         // Card-scoped smart memories are not supported yet.
         if (origin === 'smart' && db.prepare('SELECT 1 FROM memory_cards WHERE memories_id_fk=?').get(id))
             return send(res, 400, { error: 'character smart memories not supported yet' });
-        db.prepare('UPDATE memories SET content=COALESCE(?,content), type=COALESCE(?,type), origin=COALESCE(?,origin) WHERE memories_id_pk=?')
-            .run(b.content ?? null, b.type ?? null, origin, id);
+        const stateKey = (b.stateKey ?? '').toString().trim() || null;
+        db.prepare('UPDATE memories SET content=COALESCE(?,content), type=COALESCE(?,type), origin=COALESCE(?,origin), state_key=COALESCE(?,state_key) WHERE memories_id_pk=?')
+            .run(b.content ?? null, b.type ?? null, origin, stateKey, id);
         if (b.triggers !== undefined) setTriggers(id, b.triggers);
         send(res, 200, { ok: true });
     },
