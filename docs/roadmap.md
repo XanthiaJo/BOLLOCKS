@@ -32,6 +32,12 @@ collapsed in a `<details>` block so open work stays visible.
 - [ ] **Delete scope choice** — "this message" vs "this and everything
   after" when deleting a message
   ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
+- [ ] **Spontaneous AI chat** — AI members speak without a human prompt
+  ([#231](https://github.com/XanthiaJo/BOLLOCKS/issues/231))
+  - [ ] **idle-time sweep** — server interval rolls per AI member weighted
+    by `talkativeness` after a room cooldown, posts via `generateReply`
+  - [ ] **guards** — consecutive-AI cap, jittered cooldown, per-room
+    toggle (default off), AI members only
 
 <details>
 <summary>Shipped (15)</summary>
