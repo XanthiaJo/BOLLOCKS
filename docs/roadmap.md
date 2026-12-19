@@ -114,6 +114,9 @@ memories page merges or separates chains by hand.
   `extractions ▸` toggle on the Stories page, `consolidateArc` summarizes the
   span and folds its smart memories on close, reopen re-anchors to the
   latest message *(2026-11-22)*
+- [ ] **Memory audit columns** — `updated` timestamp + `owner_users_id_fk`
+  on `memories` so provenance is visible
+  ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
 
 ## Smaller items
 
@@ -146,3 +149,18 @@ memories page merges or separates chains by hand.
 - [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
+- [ ] **Delete scope choice** — "this message" vs "this and everything
+  after" when deleting a message
+  ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
+
+## Internals
+
+- [ ] **Schema tidy-ups** — room-state table, index audit, `migrateSchema`
+  readability; optional, revisit next time a rebuild is needed
+  ([#93](https://github.com/XanthiaJo/BOLLOCKS/issues/93))
+- [ ] **Test coverage gaps** — the deliberate holes in `docs/tests.md`
+  ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
+  - [x] threshold/watermark/cap + `typing`/`mem` SSE fan-out *(2026-12-19,
+    #216)*
+  - [ ] `maybeSummarize` cadence edges, `scripts/` utils, DOM-side,
+    Android shell
