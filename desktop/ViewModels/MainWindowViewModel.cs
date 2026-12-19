@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Bollocks.Desktop.Models;
@@ -26,12 +28,10 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _version = "";
     [ObservableProperty] private bool _isLive;
     [ObservableProperty] private bool _canRestart;
+    [ObservableProperty] private string _lanUrl = "";
+    [ObservableProperty] private bool _hasLanUrl;
 
-    // tabs — mirrors the app's .tabs bar; new sections get a bool + row here
-    [ObservableProperty] private bool _isConsoleTab = true;
-    [ObservableProperty] private bool _isInfoTab;
-
-    // info tab fields
+    // info panel fields
     [ObservableProperty] private string _processInfo = "—";
     [ObservableProperty] private string _uptime = "—";
     [ObservableProperty] private string _serverBinary = "—";
@@ -51,13 +51,6 @@ public partial class MainWindowViewModel : ViewModelBase
     public Task StartAsync() => _server.EnsureStartedAsync();
 
     public void Shutdown() { _uptimeTimer.Stop(); _server.Dispose(); }
-
-    [RelayCommand]
-    private void SelectTab(string tab)
-    {
-        IsConsoleTab = tab == "console";
-        IsInfoTab = tab == "info";
-    }
 
     [RelayCommand]
     private void OpenBrowser()
@@ -85,6 +78,19 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    // The UDP-connect trick picks the outward-facing IPv4 without sending
+    // traffic — reliable on multi-NIC machines where Dns.GetHostEntry is not.
+    private static string? LanIp()
+    {
+        try
+        {
+            using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            s.Connect(IPAddress.Parse("192.0.2.1"), 80); // TEST-NET-1, never reached
+            return ((IPEndPoint)s.LocalEndPoint!).Address.ToString();
+        }
+        catch { return null; }
+    }
+
     private void ApplyState(ServerState s)
     {
         Status = s switch
@@ -103,7 +109,12 @@ public partial class MainWindowViewModel : ViewModelBase
         };
         IsLive = s is ServerState.Running or ServerState.Attached;
         if (IsLive && _server.Port is int p)
+        {
             Url = $"http://localhost:{p}";
+            var ip = LanIp();
+            LanUrl = ip is null ? "" : $"http://{ip}:{p}";
+            HasLanUrl = LanUrl.Length > 0;
+        }
         Version = _server.Version is { } v ? $"v{v}" : "";
         CanRestart = s is ServerState.Running or ServerState.Exited or ServerState.Failed;
 
