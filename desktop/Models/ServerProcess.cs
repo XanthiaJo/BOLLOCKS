@@ -23,6 +23,10 @@ public sealed class ServerProcess : IDisposable
     public int? Port { get; private set; }
     public string? Version { get; private set; }
     public int ExitCode { get; private set; }
+    public int? ProcessId { get; private set; }
+    public DateTime? StartedUtc { get; private set; }
+    public string? ServerPath { get; private set; }
+    public string? DataDir { get; private set; }
 
     public async Task EnsureStartedAsync()
     {
@@ -30,6 +34,7 @@ public sealed class ServerProcess : IDisposable
         if (await Probe(preferred))
         {
             Port = preferred; // already up — attach for display; never kill it
+            ProcessId = null;
             SetState(ServerState.Attached);
             Emit($"a server is already listening on :{preferred} — this window shows info only", false);
             return;
@@ -73,6 +78,10 @@ public sealed class ServerProcess : IDisposable
         if (!_child.Start()) { SetState(ServerState.Failed); return; }
         _child.BeginOutputReadLine();
         _child.BeginErrorReadLine();
+        ProcessId = _child.Id;
+        StartedUtc = DateTime.UtcNow;
+        ServerPath = exe;
+        DataDir = Path.Combine(Path.GetDirectoryName(exe)!, "data");
         Emit($"spawned {Path.GetFileName(exe)} (pid {_child.Id}) on :{port}", false);
 
         // Watch in the background — callers aren't blocked on readiness.
