@@ -339,5 +339,21 @@ if [ -d "$ROOT/android" ]; then
     fi
 fi
 
+# --- G: android server APK — the phone hosts the chat ----------------------
+# Sibling of the client shell: bundles a bionic Node (Termux aarch64
+# packages) + the app source, extracts to private storage, and runs the
+# server in a foreground service — friends join from their own browsers
+# over LAN.
+GRADLE_BIN="$work/gradle-${GRADLE_VER:-8.10.2}/bin/gradle"
+if [ -d "$ROOT/android-server" ] && [ -x "$GRADLE_BIN" ]     && bash "$ROOT/scripts/make-android-server.sh"; then
+    if (cd "$ROOT/android-server" && GIT_SHA="$SHA" "$GRADLE_BIN" --no-daemon -q assembleDebug); then
+        cp "$ROOT/android-server/app/build/outputs/apk/debug/app-debug.apk" "$OUT/bollocks-${VER}-server.apk"
+    else
+        echo "server APK build failed — skipping" >&2
+    fi
+else
+    echo "server APK skipped (no android-server/, gradle from section F missing, or runtime fetch failed)" >&2
+fi
+
 echo "Built:"
 ls -lh "$OUT"

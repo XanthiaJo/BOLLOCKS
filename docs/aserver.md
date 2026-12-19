@@ -1,0 +1,53 @@
+# Android server — `android-server/`
+
+The phone *is* the host: a standalone APK (separate app, separate
+`applicationId` from the client shell) that bundles a Node runtime and
+runs the BOLLOCKS server on the device itself. Friends on the same
+network join from their own browsers at `http://<phone-ip>:8100`.
+
+Same philosophy as `desktop/`: a **server console with a face** — status
+dot, LAN URL, live log tail, Start/Stop + Open-in-browser buttons — not
+an embedded browser.
+
+## How it works
+
+- `scripts/make-android-server.sh` fetches Termux's aarch64 `nodejs`
+  deb + its library deps (openssl, icu, c-ares, sqlite, zlib, ffi,
+  libc++), extracts `usr/bin/node` + every `usr/lib/*.so*` (SONAME
+  symlink aliases materialized as real copies so extraction works even
+  on filesystems without symlink support), and drops them into
+  `app/src/main/assets/node/` + `assets/app/` (the plain `src/` +
+  `public/` source — no SEA needed, it's all private).
+- On first run `ServerRuntime.ensureExtracted` copies assets →
+  `filesDir/rt/` (version-marker gated), chmods the binary, and spawns
+  `node src/server.js` with `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`,
+  `PORT`, `BOLLOCKS_DATA`, `BOLLOCKS_NO_OPEN` set. App-private exec is
+  allowed — same uid; SELinux only forbids exec from *shared* storage.
+- `ServerService` is a **foreground service** (persistent notification
+  + partial wake lock) — Android kills background processes; the
+  notification is the price of a server that survives screen-off.
+- `MainActivity` shows the console: LAN IP (enumerated from
+  `NetworkInterface`), status, scrolling log, Start/Stop, Open.
+
+## Caveats
+
+- **Debug-signed APK** (same as the client shell) — sideloaded, not a
+  Play Store listing. ~90–120 MB installed: the price of bundling
+  Node + ICU inside one APK.
+- **Battery:** a running Node server + wake lock drains — Start when
+  hosting, Stop when done.
+- **LAN only by default:** the server binds all interfaces, so anyone
+  on the Wi-Fi can reach `:8100` — run it on networks you trust, the
+  app's own login is the gate.
+- `minSdk 26`, aarch64 runtime only (Termux aarch64 debs) — effectively
+  every modern phone.
+
+## Build
+
+CI (`aserver.yml`, path-filtered) fetches the runtime and assembles;
+releases ship `bollocks-<ver>-server.apk` from `make-artifacts.sh`.
+
+```bash
+bash scripts/make-android-server.sh   # stage assets (needs curl, ar, tar, zstd)
+cd android-server && gradle assembleDebug
+```
