@@ -8,7 +8,7 @@ allowed (`usesCleartextTraffic`); self-signed certs are accepted.
 The shell asks for the server address once (e.g. `http://192.168.0.92:8100`),
 remembers it, and from then on behaves like the site: login, chat, SSE,
 avatars, card import — all the app's own UI. A translucent ⚙ floats above
-the composer for **Change server** / **Reload**; if the server is
+the composer for *Change server* / *Reload*; if the server is
 unreachable the app drops back to the address screen automatically.
 
 There are zero androidx/third-party dependencies — one `Activity`, one
@@ -16,7 +16,7 @@ There are zero androidx/third-party dependencies — one `Activity`, one
 
 ## Building
 
-Needs **JDK 17+** and the **Android SDK** (platform 35) — install Android
+Needs *JDK 17+* and the *Android SDK* (platform 35) — install Android
 Studio, or `cmdline-tools` + `sdkmanager "platforms;android-35"`.
 
 ```bash

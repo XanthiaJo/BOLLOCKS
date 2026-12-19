@@ -12,7 +12,7 @@ There are two kinds of memory, distinguished by `origin`:
 | Kind | `origin` | Created by | Scope | Lifetime |
 |---|---|---|---|---|
 | **Permanent** | `user` | User (always user-driven) | Room-shared or character (card) | Until user deletes it |
-| **Smart** | `smart` | AI extraction | **Room only** (shared) | Capped (`mem_max`) / dormant — auto-**retired**, never deleted |
+| **Smart** | `smart` | AI extraction | *Room only* (shared) | Capped (`mem_max`) / dormant — auto-*retired*, never deleted |
 
 ### Permanent memories (user-driven)
 
@@ -21,19 +21,19 @@ There are two kinds of memory, distinguished by `origin`:
 - Trigger keywords live as `memory_triggers` rows (one per word, lowercase); no rows = always inject, otherwise keyword-gated. The API speaks comma-separated strings at the boundary.
 - Matching is whole-word over the full fetched history + the generating card's fields (name, description, nicknames — `wordHit` in `generate.js`, shared with world entries): `"king"` fires on `"kings"`/`"king's"` but not inside `"looking"`. No substring matching.
 - **Ownership / edit rights:**
-  - A user may edit/delete **character memories** for cards they **own** (`cards.owner_users_id_fk === user`).
-  - A user may edit/delete **room (shared) memories** for any room they are a **member of**.
+  - A user may edit/delete *character memories* for cards they *own* (`cards.owner_users_id_fk === user`).
+  - A user may edit/delete *room (shared) memories* for any room they are a *member of*.
   - Permanent memories are never auto-created, never auto-capped, never auto-deleted.
-- Card-scoped permanent memories travel with that character **within the room(s)** they were created in (linked via `room_memories` + `memory_cards`).
+- Card-scoped permanent memories travel with that character *within the room(s)* they were created in (linked via `room_memories` + `memory_cards`).
 
 ### Smart memories (AI-extracted)
 
 - Created automatically by `maybeSummarize()` after every `mem_every` messages, when the room follows a profile.
-- **Profile link:** a room follows a smart-memory profile via `rooms.mem_profiles_id_fk` — **the link itself is the on/off switch** (the profile dropdown; the old `auto_mem` column has been dropped). Profiles stay user-owned presets (`mem_profiles.users_id_fk`); a room may only follow a profile owned by the room's owner, and only the room owner can change the link (`POST /api/room/memsettings`). No link → smart memories are **off** (no fallback to a default profile). Deleting a profile re-points only the owner's own rooms at another of their profiles.
+- **Profile link:** a room follows a smart-memory profile via `rooms.mem_profiles_id_fk` — *the link itself is the on/off switch* (the profile dropdown; the old `auto_mem` column has been dropped). Profiles stay user-owned presets (`mem_profiles.users_id_fk`); a room may only follow a profile owned by the room's owner, and only the room owner can change the link (`POST /api/room/memsettings`). No link → smart memories are *off* (no fallback to a default profile). Deleting a profile re-points only the owner's own rooms at another of their profiles.
 - Extraction runs only through the room owner's configured extraction profile (`extraction_api_profiles_id_fk` on the memory profile). No fallback: if it is unset, missing, or belongs to someone other than the room owner, extraction is skipped.
 - **Smart memories belong to the chat (room) only** - they are always stored as shared room memories (no `memory_cards` row).
   - Rationale: deciding whether an extracted fact belongs to a specific character vs. the chat as a whole is ambiguous and error-prone. Keep smart memories room-scoped; users can promote a fact to a character's permanent memory manually if desired.
-- Capped to `mem_max` per room (oldest live `origin='smart'` rows **retire** — see Retirement below). Under cap pressure the room runs a **consolidation sweep first** (`dedupeRoom` — merges retold events into chains) so duplicates free slots before any real memory retires. Permanent memories are never subject to the cap.
+- Capped to `mem_max` per room (oldest live `origin='smart'` rows *retire* — see Retirement below). Under cap pressure the room runs a *consolidation sweep first* (`dedupeRoom` — merges retold events into chains) so duplicates free slots before any real memory retires. Permanent memories are never subject to the cap.
 - **Dormancy pruning:** with `mem_prune_messages > 0` on the profile (new profiles default to 50; existing profiles stay 0/off after upgrade), a triggered smart memory that hasn't reached a prompt within the last N room messages retires itself. Injection stamps `last_fired_messages_id_fk` + `last_fired_at` on every memory that actually makes the prompt (budget-capped rows that never make the cut are precisely what the sweep retires). A memory gets the full window from creation before it can be retired. Canon (no triggers) is exempt — always injected by design — as are `state` rows, folded arc rows, and permanent memories.
 - Watermark (`mem_last_messages_id_fk`) advances only after a successful extraction.
 
@@ -48,8 +48,8 @@ memory (memories)  -- standalone entity; no room/card FKs
     └── cards_id_fk → card (character memory; absent => shared room memory)
 ```
 
-- A memory is **shared room memory** iff it has no `memory_cards` row.
-- A memory is **character memory** iff it has one or more `memory_cards` rows.
+- A memory is *shared room memory* iff it has no `memory_cards` row.
+- A memory is *character memory* iff it has one or more `memory_cards` rows.
 - A memory can span multiple rooms (cross-chat) and multiple cards.
 - Smart memories are room-scoped (linked to one room) by design.
 
@@ -150,14 +150,14 @@ are still open; the auth gaps, trigger filter, `set_profile`, and
 ## Canon & arcs
 
 The `.ph` sections on the Memory profiles settings page sketch a richer
-memory system. Two of them — **canon** and **arcs** — are implemented
-end-to-end. UI structure: the Memories page has **Manual** (permanent) and
-**Smart** (extracted) tabs, and story threads live on their own **Stories**
+memory system. Two of them — *canon* and *arcs* — are implemented
+end-to-end. UI structure: the Memories page has *Manual* (permanent) and
+*Smart* (extracted) tabs, and story threads live on their own *Stories*
 page with the same Manual/Smart split (by who opened them). Designed for
 minimal API cost.
 
 Terms: **canon** = always-true facts ("never contradict this") — defined
-mechanically as a memory with **no trigger keywords**, not a flag; **arcs** =
+mechanically as a memory with *no trigger keywords*, not a flag; **arcs** =
 open story threads with a lifecycle ("this is unfolding — advance it").
 Canon is static; arcs open, progress, close.
 
@@ -165,9 +165,9 @@ Canon is static; arcs open, progress, close.
 right now" snapshot — locations, held objects, ongoing conditions. A
 dedicated memory-writer pass (`mem_state` on the profile, every
 `mem_state_every` extraction runs, paced by `rooms.mem_extract_count`)
-emits the scene as a **keyed JSON set** — one `subject → state` entry per
+emits the scene as a *keyed JSON set* — one `subject → state` entry per
 thing worth tracking (`{"Wren":"in the kitchen","blue tin":"on the
-counter"}`) — and the script owns the diff against the **live** rows
+counter"}`) — and the script owns the diff against the *live* rows
 (`superseded_by IS NULL`, keyed by `memories.state_key`): a subject's new
 value stores a fresh row and points the old row's `superseded_by` at it,
 subjects absent from the set are retracted as tombstones
@@ -200,12 +200,12 @@ the room's live events by IDF-weighted trigger overlap (`memdedupe.js`,
 shared rare words count, ubiquitous room vocabulary doesn't) and scores
 above `DEDUPE_MIN` chain the same way — `POST /api/memories/dedupe`
 re-runs that sweep pairwise for cleanup. Retellings the scorer can't see
-(fully paraphrased triggers) fall to the optional **LLM sweep**
+(fully paraphrased triggers) fall to the optional *LLM sweep*
 (`mem_sweep`/`mem_sweep_every` on the memory profile —
 [#141](https://github.com/XanthiaJo/BOLLOCKS/issues/141)): every N
 extraction runs the model reviews the live list and emits
 multi-`[supersede N]` merge lines. With arc tracking on (`mem_max_arcs
-> 0`) the same pass also scans for **retrospective threads** — event
+> 0`) the same pass also scans for *retrospective threads* — event
 clusters that form one situation, including stories that opened and
 closed inside a single extraction window (which forward extraction can
 never tag). The model names one with its cited member rows:
@@ -237,8 +237,8 @@ same undo hatch as deleting a supersede replacement.
 
 ### Who does what
 
-Two cost centers behave differently: **generation calls** (background LLM
-jobs — a cheap/local profile works fine) and **injection** (every prompt block
+Two cost centers behave differently: *generation calls* (background LLM
+jobs — a cheap/local profile works fine) and *injection* (every prompt block
 bills input tokens on the *main* model every reply — only budgets control it).
 
 ```mermaid
@@ -409,7 +409,7 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   whole history since the original open and fold unrelated memories
   extracted in the meantime into the arc.
 - Injection: closed arcs with summaries render `Earlier events:` under the
-  same `arcs` block when a title word reappears in context **or** a folded
+  same `arcs` block when a title word reappears in context *or* a folded
   memory's trigger fires — matching details ride under the headline as
   indented sub-lines. Folded memories never inject standalone, so a closed
   chapter's details collapse into one line until re-evoked.
@@ -424,7 +424,7 @@ correctly.
 
 ### Open decisions
 
-- Canon semantics — settled: **untriggered = canon** (no flag, no separate
+- Canon semantics — settled: *untriggered = canon* (no flag, no separate
   concept). Chosen over an explicit flag after the "scar doesn't need
   injecting every turn" critique — keyword gating stays the relevance
   mechanism, canon is just its absence.
