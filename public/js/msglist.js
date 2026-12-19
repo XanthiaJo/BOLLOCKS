@@ -1,0 +1,158 @@
+// Message list — the #msgs <ul>: append/update/remove of .mes rows,
+// inline edit + swipe controls, older-history paging, and the "↓ N new"
+// pill. Shared state (room, api, $) is declared in app.js.
+// Minimal markdown for RP text: *i* **b** ***bi*** _i_ __b__ ~~s~~ `code` #..####
+function md(src) {
+    const esc = String(src ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return esc
+        .replace(/^####\s*(.+)$/gm, '<h5>$1</h5>')
+        .replace(/^###\s*(.+)$/gm, '<h4>$1</h4>')
+        .replace(/^##\s*(.+)$/gm, '<h3>$1</h3>')
+        .replace(/^#\s*(.+)$/gm, '<h2>$1</h2>')
+        .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+        .replace(/\*\*\*([^*]+)\*\*\*/g, '<b><i>$1</i></b>')
+        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+        .replace(/\*([^*\n]+)\*/g, '<i>$1</i>')
+        .replace(/__([^_]+)__/g, '<b>$1</b>')
+        .replace(/_([^_\n]+)_/g, '<i>$1</i>')
+        .replace(/~~([^~]+)~~/g, '<s>$1</s>');
+}
+
+let newBelow = 0;
+function bumpNew() {
+    const b = $('newmsgs'); if (!b) return;
+    newBelow++;
+    b.textContent = `↓ ${newBelow} new`;
+    b.classList.add('on');
+}
+function jumpLatest() {
+    newBelow = 0;
+    $('newmsgs')?.classList.remove('on');
+    $('msgs').scrollTop = 1e9;
+}
+function addMsg(m, stick) {
+    if (document.querySelector(`li[data-mid="${m.id}"]`)) return; // already rendered (say() appends optimistically, SSE echoes it)
+    const el = $('msgs');
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const li = msgEl(m);
+    el.append(li);
+    if (stick || (stick === undefined && nearBottom)) el.scrollTop = 1e9;
+    else bumpNew();
+}
+function msgEl(m) {
+    const li = document.createElement('li');
+    li.dataset.mid = m.id;
+    li.dataset.txt = m.text;
+    li.className = 'mes' + (m.kind === 'ai' ? ' ai' : m.kind === 'sys' ? ' sys' : '');
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="mav" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+        (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
+        `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
+        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '');
+    li.querySelector('.n').textContent = m.name;
+    if (m.send_date) {
+        const d = new Date(m.send_date.replace(' ', 'T') + 'Z'); // stored UTC
+        const hm = d.toTimeString().slice(0, 5);
+        const w = document.createElement('span');
+        w.className = 'when';
+        w.textContent = d.toDateString() === new Date().toDateString() ? hm
+            : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${hm}`;
+        w.title = d.toLocaleString();
+        li.querySelector('.who').append(w);
+    }
+    fillMsg(li, m);
+    return li;
+}
+// Older history — /api/room ships the newest page only; scroll to the top
+// (or the button) to pull the previous page. Scroll position is preserved
+// so the same messages stay in view.
+let hasMore = false, moreLoading = false;
+function updateMoreBtn() {
+    let b = $('morebtn');
+    if (!hasMore) { b?.remove(); return; }
+    if (!b) {
+        b = document.createElement('li');
+        b.id = 'morebtn';
+        b.innerHTML = '<button class="sec">Load earlier messages…</button>';
+        b.querySelector('button').onclick = loadOlder;
+        $('msgs').prepend(b);
+    }
+}
+async function loadOlder() {
+    if (moreLoading || !hasMore) return;
+    moreLoading = true;
+    const el = $('msgs');
+    const oldest = el.querySelector('li[data-mid]')?.dataset.mid;
+    const prevH = el.scrollHeight;
+    const r = await get(`messages?room=${room}&before=${oldest}`).catch(() => ({}));
+    const anchor = el.querySelector('li[data-mid]');
+    for (const m of r.messages || [])
+        if (!el.querySelector(`li[data-mid="${m.id}"]`)) el.insertBefore(msgEl(m), anchor);
+    hasMore = !!r.hasMore;
+    moreLoading = false;
+    updateMoreBtn();
+    el.scrollTop += el.scrollHeight - prevH;
+}
+// Fill an existing <li> from a message row — shared by addMsg and the
+// 'update' SSE event (edits + swipes re-render in place). Also closes an
+// open inline editor and refreshes the swipe counter/arrows.
+function fillMsg(li, m) {
+    li.dataset.raw = m.text;
+    li.dataset.txt = m.text; // TTS reads this
+    const t = li.querySelector('.t');
+    t.innerHTML = md(m.text);
+    t.style.display = '';
+    li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
+    const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
+    const idx = Math.min(m.swipe_idx || 0, n - 1);
+    const swi = li.querySelector('.swi');
+    if (swi) swi.textContent = `${idx + 1}/${n}`;
+    const btns = li.querySelectorAll('.sw button');
+    if (btns.length) { btns[0].disabled = idx === 0; btns[1].disabled = false; }
+}
+function updMsg(m) {
+    const li = document.querySelector(`li[data-mid="${m.id}"]`);
+    if (li) fillMsg(li, m);
+}
+function editMsg(id) {
+    const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
+    const t = li.querySelector('.t'); if (!t || li.querySelector('.edta')) return;
+    const ta = document.createElement('textarea');
+    ta.className = 'edta';
+    ta.value = li.dataset.raw || '';
+    ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
+    const bar = document.createElement('div');
+    bar.className = 'edbar';
+    bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
+    t.style.display = 'none';
+    t.after(ta, bar);
+    ta.focus();
+}
+function cancelEdit(id) {
+    const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
+    li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
+    li.querySelector('.t').style.display = '';
+}
+async function saveMsg(id) {
+    const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
+    const r = await api('messages/update', { id, text: ta.value });
+    if (r.error) return alert(r.error);
+    updMsg(r); // SSE 'update' refreshes the other clients
+}
+async function swipeMsg(id, dir) {
+    const li = document.querySelector(`li[data-mid="${id}"]`);
+    const btns = li?.querySelectorAll('.sw button');
+    btns?.forEach(b => b.disabled = true);
+    try {
+        const r = await api('messages/swipe', { id, dir });
+        if (r.error) { alert(r.error); btns?.forEach(b => b.disabled = false); return; }
+        updMsg(r); // regenerations also show "<name> is typing…" via SSE
+    } catch {
+        btns?.forEach(b => b.disabled = false);
+    }
+}
+async function delMsg(id, btn) {
+    if (!confirm('Delete this message?')) return;
+    btn.disabled = true;
+    await api('messages/delete', { id });
+}
