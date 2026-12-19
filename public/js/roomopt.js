@@ -1,0 +1,44 @@
+// Room options — the Options-tab pickers and their saves: linked world
+// book, smart-memory profile, AI trigger, context cap, background image,
+// and per-member talkativeness. Shared state (room, roomIsOwner, loadRoom)
+// is declared in app.js.
+async function renderWorld() {
+    const { books, rooms } = await get('world/books');
+    const r = rooms.find(x => x.id === room);
+    $('worldsel').innerHTML = '<option value="0">— no world —</option>' +
+        (books || []).map(b => `<option value="${b.id}"${r?.world_books_id_fk === b.id ? ' selected' : ''}>${b.name}</option>`).join('');
+}
+async function setWorld(bookId) {
+    await api('world/link', { room, book: Number(bookId) || null });
+}
+async function setTrig(mode) {
+    await api('room/trigger', { room, mode });
+}
+async function setCtx(v) {
+    await api('room/settings', { room, maxContext: Math.max(0, Number(v) || 0) });
+}
+async function renderMProf(r) {
+    const sel = $('mprofsel'); if (!sel) return;
+    // Owners pick from their own profiles; members only see the followed name.
+    if (roomIsOwner) {
+        const { profiles } = await get('memprofiles');
+        sel.innerHTML = '<option value="0">Disabled</option>' +
+            (profiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
+        sel.value = String(r?.mem_profiles_id_fk || 0);
+    } else {
+        sel.innerHTML = `<option>${esc(r?.mem_profile_name || 'Disabled')}</option>`;
+    }
+}
+async function setMProf(v) {
+    await api('room/memsettings', { room, memProfile: Number(v) || 0 });
+}
+async function uploadBg(inp) {
+    const f = inp.files?.[0]; if (!f) return;
+    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+    await api('room/background', { room, png_b64: b64 });
+    loadRoom();
+}
+async function clearBg() { await api('room/background/remove', { room }); loadRoom(); }
+async function setTalk(cardId, value) {
+    await api('members/talkativeness', { room, cardId, value });
+}
