@@ -43,7 +43,7 @@ collapsed in a `<details>` block so open work stays visible.
 <summary>Shipped (15)</summary>
 
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
-  Members / Options / Debug tabs in the right sidebar. The room **owner**
+  Members / Options / Debug tabs in the right sidebar. The room *owner*
   controls the configuration; members seat their own cards and set their
   own characters' talkativeness.
 - [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
