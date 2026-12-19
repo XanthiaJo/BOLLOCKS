@@ -23,12 +23,13 @@ manages their own handle/email/password on the profile page.
 
 ## Chat & room settings
 
-Today: room settings live in the chat page's right sidebar — AI trigger,
-linked world book, memory profile, context cap, background, members with
-talkativeness, last saved memory, prompt-token use. Rooms are created and
-renamed from the left sidebar. The room **owner** controls the
-configuration; members seat their own cards and set their own characters'
-talkativeness.
+Today: room settings live in the chat page's tabbed right sidebar
+(Members / Options / Debug) — AI trigger, linked world book, memory
+profile, context cap, background, members with talkativeness, last saved
+memory, prompt-token use, prompt log. The left sidebar's room list shows
+per-room unread markers. Rooms are created and renamed from the left
+sidebar. The room **owner** controls the configuration; members seat
+their own cards and set their own characters' talkativeness.
 
 - [x] Per-room AI trigger modes + per-member talkativeness *(2026-11-07)*
 - [x] Chat settings in the sidebar — world link, memory profile, context
@@ -47,9 +48,9 @@ talkativeness.
 Today: smart memories are extracted each interval by a second AI, typed
 (fact/event/relationship/preference) with trigger keywords, and live in a
 room-scoped list with an auditable lifecycle — supersede chains, scene-state
-keyed replacement, dormancy pruning, arc folding. Profiles control
-how/when extraction runs; drag-drop on the memories page merges or
-separates chains by hand.
+keyed replacement, scene drift over long silences, dormancy pruning, arc
+folding. Profiles control how/when extraction runs; drag-drop on the
+memories page merges or separates chains by hand.
 
 - [x] Typed smart memories with trigger keywords *(2026-11-07)*
 - [x] Shared + per-character permanent memories *(2026-11-07)*
@@ -70,8 +71,18 @@ separates chains by hand.
 - [x] **Scene-state memories** — temporary states ("under sanction",
   "wheel pending") that decay instead of lingering as facts — keyed JSON
   set + scripted diff supersede *(2026-11-22)*
+- [x] **Scene drift** — a >30min-stale snapshot is re-passed before the
+  next reply, carrying a `MEM_STATE_LAPSE` drift note after ≥45min so the
+  scene advances plausibly over quiet hours *(2026-12-19)*
 - [ ] **Per-character smart scope** — extraction currently writes
   room-scoped; character-scoped smart memories are the natural next step
+  ([#144](https://github.com/XanthiaJo/BOLLOCKS/issues/144) — ST-style
+  global character memory)
+- [ ] **Arc beats timeline** — arcs close to a single summary today;
+  keeping intermediate beats would preserve the story's turning points
+  ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
+- [ ] **Complete smart-memory settings** — the remaining profile dials
+  ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
 - [x] **Retraction/supersede** — `[supersede N]` extraction tags mark a
   smart memory replaced by a newer one (kept for audit, never injected)
   *(2026-11-22)*
@@ -109,6 +120,9 @@ separates chains by hand.
 - [x] Chat sidebar tabs + toggleable composer tools + emoji picker
   *(2026-12-12)*
 - [x] Prompt-log inspector in the Debug tab *(2026-12-12)*
+- [x] Guided card authoring — creation wizard + guided/raw editor modes:
+  trait sliders, labeled question boxes and dialogue rows that compile to
+  the same personality/mes_example fields *(2026-12-12)*
 - [x] Places editor — guided set-dressing tab on the world page *(2026-12-17)*
 - [x] Android WebView app — LAN-friendly APK client *(2026-12-19)*
 - [x] Message history paging — newest-page room view, scroll-back fetches
