@@ -50,6 +50,15 @@ Finally — story threads. When several numbered events are clearly beats of ONE
 - [arc-done 3, 7] Title — how it settled          (when the situation completed)
 A sequence that merely shares a subject is not a thread — do not name one.`;
 
+// Member-selection prompt for arc consolidation: at close the model is
+// shown the thread and the smart memories extracted during its span, and
+// names which ones narrate beats of THIS thread. Only the named members
+// fold — the rest stay top-level. An unfounded fold is the failure mode
+// that matters (a memory disappears under the wrong chapter headline), so
+// the instruction is deliberately strict.
+export const MEM_ARC_MEMBERS_PROMPT = `You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".
+A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.`;
+
 // Scene-state snapshot prompt — a dedicated pass that answers "what is true
 // right now" (locations, held objects, ongoing conditions). The model emits
 // a keyed JSON set — one entry per subject — and the script owns the diff:

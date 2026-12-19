@@ -391,10 +391,14 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
 - **Consolidation (`consolidateArc`)** — when an arc leaves `open` (resolve,
   drop-by-cap, `[arc-close]`, or `arcs/update` status change), a chronicler
   pass summarizes the arc's message span (open→close anchors, head+tail
-  truncated) into `room_arcs.summary`, then folds `origin='smart'` memories
-  created during the span under it via `memories.room_arcs_id_fk`
-  (`ON DELETE SET NULL` — deleting an arc unfolds them). Only triggered
-  memories fold; canon stays top-level. The call uses
+  truncated) into `room_arcs.summary`, then a member-selection pass
+  (`MEM_ARC_MEMBERS_PROMPT`) names which of the candidate memories fold
+  under it via `memories.room_arcs_id_fk` (`ON DELETE SET NULL` — deleting
+  an arc unfolds them). Candidates are `origin='smart'`, triggered memories
+  created since the arc opened — but a bare time window clumps unrelated
+  scenes under the first arc to close, so the model picks which candidates
+  narrate beats of THIS thread ("Members: n, m"); an unparseable reply
+  folds nothing. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
   owner-owned as usual — no profile configured = consolidation off.
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
