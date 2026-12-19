@@ -217,7 +217,7 @@ collapsed in a `<details>` block so open work stays visible.
 ## Misc
 
 <details>
-<summary>Shipped (6)</summary>
+<summary>Shipped (7)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
@@ -228,6 +228,8 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
 - [x] **Desktop app** — Avalonia server-console window wrapping the
   standalone exe *(2026-12-19)*
+- [x] **Android server app** — the phone hosts the chat over LAN;
+  Node bundled in the APK *(2026-12-19)*
 
 </details>
 

@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Version is read from the repo's package.json so the APK never drifts.
+def pkg = new groovy.json.JsonSlurper().parseText(new File(rootDir, '../package.json').text)
+def vNums = (pkg.version =~ /\d+/)[0..2].collect { it.toInteger() }
+
+android {
+    namespace 'io.github.xanthiajo.bollocks.server'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.xanthiajo.bollocks.server'
+        minSdk 26
+        targetSdk 35
+        versionCode vNums[0] * 10000 + vNums[1] * 100 + vNums[2]
+        versionName pkg.version
+        buildConfigField 'String', 'GIT_SHA', '"' + (System.getenv('GIT_SHA') ?: '') + '"'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
