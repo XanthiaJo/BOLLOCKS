@@ -51,6 +51,27 @@ their own cards and set their own characters' talkativeness.
   - [x] **unread markers + member counts** *(2026-12-12, app-badge work)*
   - [ ] **last-activity sort**
 
+- [x] **Typing indicator** — humans + AIs, live over SSE *(2026-11-21)*
+- [x] **Slash commands** — `/roll` dice + owner-only `/ruling`, resolved
+  server-side in `say`; `/` palette over the composer *(2026-11-21)*
+- [x] **Read-aloud (TTS)** button via `speechSynthesis` *(2026-11-23)*
+- [x] **Dictation (STT)** mic — whisper sidecar, transcript into composer
+  *(2026-11-23)*
+- [x] **Swipes** — regenerate a reply and keep alternates *(2026-12-12)*
+- [x] **Message edit** — for humans and AI replies *(2026-12-12)*
+- [x] **Notification affordances** — unread markers per room +
+  installed-PWA app badge *(2026-12-12)*
+- [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
+- [x] **Prompt inspector** — per-section token use scaled to the actual
+  API total, cut-from-history visibility, per-section and full-request
+  JSON *(2026-11-17)*
+- [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
+- [x] **Message history paging** — newest-page room view, scroll-back
+  fetches older pages *(2026-12-19)*
+- [ ] **Delete scope choice** — "this message" vs "this and everything
+  after" when deleting a message
+  ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
+
 ## Smart memory sections
 
 Today: smart memories are extracted each interval by a second AI, typed
@@ -118,40 +139,20 @@ memories page merges or separates chains by hand.
   on `memories` so provenance is visible
   ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
 
-## Smaller items
+## Misc
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
 - [x] **Identicon avatars** for seeded cards *(2026-11-13)*
-- [x] **Prompt inspector** — per-section token use scaled to the actual
-  API total, cut-from-history visibility, per-section and full-request
-  JSON *(2026-11-17)*
 - [x] **Update check + pull-and-update** in the version badge
   *(2026-11-17)*
-- [x] **Typing indicator** — humans + AIs, live over SSE *(2026-11-21)*
-- [x] **Slash commands** — `/roll` dice + owner-only `/ruling`, resolved
-  server-side in `say`; `/` palette over the composer *(2026-11-21)*
 - [x] **Tarball self-update** for non-checkout deploys *(2026-11-22)*
-- [x] **Read-aloud (TTS)** button via `speechSynthesis` *(2026-11-23)*
-- [x] **Dictation (STT)** mic — whisper sidecar, transcript into composer
-  *(2026-11-23)*
-- [x] **Swipes** — regenerate a reply and keep alternates *(2026-12-12)*
-- [x] **Message edit** — for humans and AI replies *(2026-12-12)*
-- [x] **Notification affordances** — unread markers per room +
-  installed-PWA app badge *(2026-12-12)*
-- [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
-- [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
 - [x] **Guided card authoring** — creation wizard + guided/raw editor
   modes: trait sliders, labeled question boxes and dialogue rows that
   compile to the same personality/mes_example fields *(2026-12-12)*
 - [x] **Places editor** — guided set-dressing tab on the world page
   *(2026-12-17)*
 - [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
-- [x] **Message history paging** — newest-page room view, scroll-back
-  fetches older pages *(2026-12-19)*
-- [ ] **Delete scope choice** — "this message" vs "this and everything
-  after" when deleting a message
-  ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
 
 ## Internals
 
