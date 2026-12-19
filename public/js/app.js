@@ -191,6 +191,12 @@ function addMsg(m, stick) {
     if (document.querySelector(`li[data-mid="${m.id}"]`)) return; // already rendered (say() appends optimistically, SSE echoes it)
     const el = $('msgs');
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const li = msgEl(m);
+    el.append(li);
+    if (stick || (stick === undefined && nearBottom)) el.scrollTop = 1e9;
+    else bumpNew();
+}
+function msgEl(m) {
     const li = document.createElement('li');
     li.dataset.mid = m.id;
     li.dataset.txt = m.text;
@@ -212,9 +218,37 @@ function addMsg(m, stick) {
         li.querySelector('.who').append(w);
     }
     fillMsg(li, m);
-    el.append(li);
-    if (stick || (stick === undefined && nearBottom)) el.scrollTop = 1e9;
-    else bumpNew();
+    return li;
+}
+// Older history — /api/room ships the newest page only; scroll to the top
+// (or the button) to pull the previous page. Scroll position is preserved
+// so the same messages stay in view.
+let hasMore = false, moreLoading = false;
+function updateMoreBtn() {
+    let b = $('morebtn');
+    if (!hasMore) { b?.remove(); return; }
+    if (!b) {
+        b = document.createElement('li');
+        b.id = 'morebtn';
+        b.innerHTML = '<button class="sec">Load earlier messages…</button>';
+        b.querySelector('button').onclick = loadOlder;
+        $('msgs').prepend(b);
+    }
+}
+async function loadOlder() {
+    if (moreLoading || !hasMore) return;
+    moreLoading = true;
+    const el = $('msgs');
+    const oldest = el.querySelector('li[data-mid]')?.dataset.mid;
+    const prevH = el.scrollHeight;
+    const r = await get(`messages?room=${room}&before=${oldest}`).catch(() => ({}));
+    const anchor = el.querySelector('li[data-mid]');
+    for (const m of r.messages || [])
+        if (!el.querySelector(`li[data-mid="${m.id}"]`)) el.insertBefore(msgEl(m), anchor);
+    hasMore = !!r.hasMore;
+    moreLoading = false;
+    updateMoreBtn();
+    el.scrollTop += el.scrollHeight - prevH;
 }
 // Fill an existing <li> from a message row — shared by addMsg and the
 // 'update' SSE event (edits + swipes re-render in place). Also closes an
@@ -278,18 +312,22 @@ async function swipeMsg(id, dir) {
 async function loadRoom() {
     typing.clear();
     renderTyping();
+    // One parallel burst: the room view (paged history), the rooms list
+    // (self-heal + chrome + sidebar — saves the triple refetch), and the
+    // member pickers' data.
+    const [r, roomsRes, { users }, { cards }] = await Promise.all([
+        get(`room?id=${room}`), get('rooms'), get('users'), get('cards'),
+    ]);
+    const rr = roomsRes.rooms;
     // Self-heal a stale room id (e.g. room 1 when only room 2 exists).
-    try {
-        const { rooms: rr } = await get('rooms');
-        if (Array.isArray(rr) && rr.length && !rr.find(x => x.id === room)) {
-            room = rr[0].id;
-            localStorage.mp_room = room;
-        }
-    } catch { }
-    const r = await get(`room?id=${room}`);
+    if (r.error) {
+        if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; return loadRoom(); }
+        return;
+    }
     newBelow = 0; $('newmsgs')?.classList.remove('on');
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
+    hasMore = !!r.hasMore; updateMoreBtn();
     mpMarkSeen(room, r.messages?.at(-1)?.id);
     $('members').innerHTML = (r.members || [])
         .map(m => `<div class="member">` +
@@ -308,10 +346,8 @@ async function loadRoom() {
     roomMembers = r.members || [];
     $('npcmenu').hidden = true;
     memberCur = new Set((r.members || []).flatMap(m => [m.cards_id_fk ? 'c' + m.cards_id_fk : null, m.users_id_fk ? 'u' + m.users_id_fk : null]).filter(Boolean));
-    const [{ users }, { cards }] = await Promise.all([get('users'), get('cards')]);
     allUsers = users || []; allCards = cards || [];
     fillAddPick();
-    document.title = `BOLLOCKS · room ${room}`;
     if (es) es.close();
     es = new EventSource(`/api/stream?room=${room}&token=${token}`);
     es.onmessage = e => {
@@ -336,23 +372,23 @@ async function loadRoom() {
     // Network drops auto-retry, but an HTTP error response leaves the source
     // CLOSED forever — reopen it or live updates silently stop until refresh.
     es.onerror = () => { if (es.readyState === EventSource.CLOSED) setTimeout(loadRoom, 3000); };
-    renderRooms();
+    renderRooms(rr);
     renderWorld();
     renderToks();
     loadPlog();
-    get('rooms').then(({ rooms }) => {
-        const r = (rooms || []).find(x => x.id === room);
-        document.title = `BOLLOCKS · ${r?.name || `room ${room}`}`;
-        $('chatname').textContent = r?.name || `room ${room}`;
-        roomIsOwner = !!r?.is_owner;
-        applyOwnerUI();
-        if (r) { $('trigsel').value = r.ai_trigger || 'manual'; $('ctxmax').value = r.max_context || 0; renderMProf(r); }
-        $('chat').style.setProperty('--bg', r?.bg ? `url(/api/roombg?id=${room})` : 'none');
-    });
+    // Room chrome (title, owner controls, bg) comes from the rooms list
+    // already fetched above — no third round trip.
+    const rmeta = (rr || []).find(x => x.id === room);
+    document.title = `BOLLOCKS · ${rmeta?.name || `room ${room}`}`;
+    $('chatname').textContent = rmeta?.name || `room ${room}`;
+    roomIsOwner = !!rmeta?.is_owner;
+    applyOwnerUI();
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); }
+    $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
-async function renderRooms() {
-    const { rooms } = await get('rooms');
+async function renderRooms(rooms) {
+    if (!rooms) ({ rooms } = await get('rooms'));
     $('rooms').innerHTML = (rooms || [])
         .map(r => `<div class="room${r.id === room ? ' on' : ''}" data-rid="${r.id}" onclick="pick(${r.id})"><span style="font-size:.85em">${(r.members||0)>2?'👥':'👤'}</span><span class="n">${r.name}</span>` +
             `${(r.members||0)>2?`<span style="font-size:.72em;color:var(--dim)">${r.members}</span>`:''}` +
@@ -624,6 +660,7 @@ async function start() {
     for (const k of Object.keys(TOOL_BTNS)) { const c = $('tool_' + k); if (c) c.checked = toolOn(k); }
     $('msgs').addEventListener('scroll', () => {
         const el = $('msgs');
+        if (el.scrollTop < 40) loadOlder();
         if (newBelow && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
             newBelow = 0;
             $('newmsgs')?.classList.remove('on');
@@ -638,11 +675,10 @@ async function start() {
             api('typing', { room, cardId: persona?.id || null }).catch(() => {});
         }
     });
-    const m = await get('me');
+    const [m, { rooms }] = await Promise.all([get('me'), get('rooms')]);
     me = m.handle || 'you';
     meId = m.id || 0;
     persona = m.persona || null;
-    const { rooms } = await get('rooms');
     if (rooms && rooms.length && !rooms.some(r => r.id === room)) {
         room = rooms[0].id;
         localStorage.mp_room = room;

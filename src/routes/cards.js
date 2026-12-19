@@ -144,13 +144,18 @@ export default {
         const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
         const c = db.prepare('SELECT avatar,name FROM cards WHERE cards_id_pk=?').get(id);
         const file = c?.avatar && path.join(DATA_DIR, c.avatar);
+        // private (cookie-authed content — browser cache only) + moderate
+        // max-age: avatars were refetched per member on every room load, a
+        // whole request class multiplied by tunnel latency. Uploads bust it
+        // via the client's &t= param; stale worst case is an hour.
+        const CC = 'private, max-age=3600';
         if (!c || !c.avatar || !fs.existsSync(file)) {
             const ch = (c?.name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '?';
             const hue = [...(c?.name || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;
-            res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+            res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': CC });
             return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><rect width="72" height="72" fill="hsl(${hue},40%,30%)"/><text x="36" y="47" font-family="system-ui" font-size="34" fill="#ddd" text-anchor="middle">${ch}</text></svg>`);
         }
-        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': CC });
         fs.createReadStream(file).pipe(res);
     },
     'POST /api/cards/update': async (req, res, u) => {

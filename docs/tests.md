@@ -78,6 +78,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `/api/stream` requires auth, returns `text/event-stream`, and flushes headers on connect
 - [x] `message` and `delete` events fan out to connected streams
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
+- [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 
 **`test/world.test.js` — lorebook**
@@ -155,7 +156,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 ## Remaining soft spots (deliberate, documented)
 
-- `GET /api/avatar` serves any card's avatar to any logged-in user (no room scoping — images aren't sensitive and `<img>` can't send headers).
+- `GET /api/avatar` serves any card's avatar to any logged-in user (no room scoping — images aren't sensitive and `<img>` can't send headers). Responses carry `Cache-Control: private, max-age=3600`; uploads bust it via the client's `&t=` param.
 - `GET /api/users` lists all handles to any logged-in user — needed by the member-invite picker; handles aren't secret.
 - World books are readable by everyone (the list is a shared resource); only *writing* into a book is owner-scoped.
 - `users.admin` is a real column now (multi-admin shipped) — the first registered user is still backfilled as admin.

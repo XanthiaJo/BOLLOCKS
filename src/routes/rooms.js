@@ -3,6 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MSG_SQL } from '../db.js';
+
+// Messages come back one page at a time — enough to fill a tall chat
+// window without shipping a room's whole history on every load.
+const MSG_PAGE = 100;
 import { send, readBody } from '../lib/util.js';
 import { roomOwnerOnly, roomMember } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
@@ -100,7 +104,13 @@ export default {
     'GET /api/room': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('id') || 1);
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk').all(roomId);
+        // Return the newest PAGE messages, not the whole log — loading a
+        // room is constant-cost; scroll-up fetches older pages via
+        // GET /api/messages?before=<id>.
+        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, MSG_PAGE).reverse();
+        const hasMore = msgs.length
+            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, msgs[0].messages_id_pk)
+            : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN c.owner_users_id_fk END users_id_fk,
@@ -109,7 +119,22 @@ export default {
             LEFT JOIN cards c ON c.cards_id_pk=rm.cards_id_fk LEFT JOIN users u ON u.users_id_pk=c.owner_users_id_fk
             LEFT JOIN cards pc ON pc.owner_users_id_fk=u.users_id_pk AND pc.is_persona=1 WHERE rm.rooms_id_fk=?`).all(u.users_id_pk, roomId);
         const lastMem = db.prepare("SELECT m.content text FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' ORDER BY m.memories_id_pk DESC LIMIT 1").get(roomId);
-        send(res, 200, { messages: msgs, members, lastMem });
+        send(res, 200, { messages: msgs, members, lastMem, hasMore });
+    },
+
+    // Older history pages — the chat window shows MSG_PAGE at a time;
+    // scrolling to the top fetches the previous page via ?before=<oldest id>.
+    'GET /api/messages': (req, res, u) => {
+        const q = new URL(req.url, 'http://x').searchParams;
+        const roomId = Number(q.get('room'));
+        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
+        const n = Math.min(Math.max(Number(q.get('n') || MSG_PAGE), 1), 200);
+        const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, n).reverse();
+        const hasMore = rows.length
+            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, rows[0].messages_id_pk)
+            : false;
+        send(res, 200, { messages: rows, hasMore });
     },
     'POST /api/room/trigger': async (req, res, u) => {
         const b = await readBody(req);
