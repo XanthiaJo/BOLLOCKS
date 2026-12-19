@@ -85,12 +85,12 @@ function editForm(m){
     roomCards.map(c=>`<option value="${c.id}"${m.cards_id_fk===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
   return `<div class="card editing">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
-    <textarea id="em_content_${m.id}" style="min-height:110px;width:100%"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
-    <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
+    <div style="display:flex;gap:6px;margin-bottom:6px;align-items:center;flex-wrap:wrap">
       ${m.type==='state'?`<input id="em_key_${m.id}" placeholder="subject — what this state is about" value="${esc(m.state_key||'')}" style="width:auto;flex:0 1 180px" title="Subject key — the diff handle the scene-state pass updates">`:''}
       <select id="em_type_${m.id}" style="width:auto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
       ${curTab==='user'?`<select id="em_scope_${m.id}" style="width:auto">${scopeOpts}</select>`:''}
     </div>
+    <textarea id="em_content_${m.id}" style="min-height:110px;width:100%"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
     <input id="em_trig_${m.id}" placeholder="trigger keywords — empty = canon (always in the prompt)" value="${esc(trigList(m.triggers))}" style="width:100%;margin-top:6px;font-size:.85em">
   </div>`;
 }
