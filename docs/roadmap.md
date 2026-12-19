@@ -217,7 +217,7 @@ collapsed in a `<details>` block so open work stays visible.
 ## Misc
 
 <details>
-<summary>Shipped (5)</summary>
+<summary>Shipped (6)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
@@ -226,6 +226,8 @@ collapsed in a `<details>` block so open work stays visible.
   *(2026-11-17)*
 - [x] **Tarball self-update** for non-checkout deploys *(2026-11-22)*
 - [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
+- [x] **Desktop app** — Avalonia server-console window wrapping the
+  standalone exe *(2026-12-19)*
 
 </details>
 

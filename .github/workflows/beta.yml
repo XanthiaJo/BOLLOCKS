@@ -185,6 +185,10 @@ jobs:
         with:
           ref: ${{ needs.tag-beta.outputs.tag }}
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
       - name: Build artifacts
         run: bash scripts/make-artifacts.sh "${{ needs.tag-beta.outputs.tag }}" dist
 

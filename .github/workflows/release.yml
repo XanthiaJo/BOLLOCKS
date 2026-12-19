@@ -176,6 +176,10 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.release_tag }}
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
       - name: Build artifacts
         run: bash scripts/make-artifacts.sh "${{ needs.plan.outputs.release_tag }}" dist
 
