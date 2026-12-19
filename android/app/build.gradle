@@ -1,10 +1,10 @@
-// Version is read from the repo's package.json so the APK never drifts.
-def pkg = new groovy.json.JsonSlurper().parseText(new File(rootDir, '../package.json').text)
-def vNums = (pkg.version =~ /\d+/)[0..2].collect { it.toInteger() }
-
 plugins {
     id 'com.android.application'
 }
+
+// Version is read from the repo's package.json so the APK never drifts.
+def pkg = new groovy.json.JsonSlurper().parseText(new File(rootDir, '../package.json').text)
+def vNums = (pkg.version =~ /\d+/)[0..2].collect { it.toInteger() }
 
 android {
     namespace 'io.github.xanthiajo.bollocks'

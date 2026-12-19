@@ -49,9 +49,9 @@ BOLLOCKS (Bots' Own Lore Logic & Open Chat Konversation System) is a multiplayer
 | `docs/memories.md` | Design doc for the memory system (kinds, ownership rules, extraction flow) |
 | `docs/tests.md` | Checklist of exactly what the test suite covers + known gaps it has surfaced |
 | `test/` | `node:test` suites run by `npm test`: `api-contract.test.js` (static frontend↔route checks), `upgrade.test.js` (migration/upgrade), one file per API domain (`auth`, `profile`, `rooms`, `access`, `cards`, `messages`, `world`, `memories`, `profiles`, `generate`, `users`, `update`), `pngcard.test.js` (card parser units), `helpers.js` (shared `boot()`/`mockLLM()`/`pub`/`asUser` harness) |
-| `.github/workflows/` | `pr-autofill.yml` (commit-list above PR body), `pr-checks.yml` (lint + `npm test`), `beta.yml`/`release.yml` (manual releases; planner vendored at `scripts/release.mjs`), `android.yml` (WebView-shell APK build + release artifact) |
+| `.github/workflows/` | `pr-autofill.yml` (commit-list above PR body), `pr-checks.yml` (lint + `npm test`), `beta.yml`/`release.yml` (manual releases; planner vendored at `scripts/release.mjs`), `android.yml` (WebView-shell APK on dev pushes/dispatch; release APKs are built by `make-artifacts.sh` — token-created releases never fire `release: published`) |
 | `android/` | WebView shell APK — a client app pointing at a configurable server URL (plain-HTTP LAN friendly). Single `Activity` + `WebView`, zero androidx deps; version read from `package.json`. See `docs/android.md` |
-| `Dockerfile` / `docker-compose.yml` | Container deploy: `node:24-alpine`, non-root user, `/app/data` volume; compose adds an opt-in whisper STT sidecar (`--profile stt`). Release workflows attach an offline docker bundle + source zip via `scripts/make-artifacts.sh` |
+| `Dockerfile` / `docker-compose.yml` | Container deploy: `node:24-alpine`, non-root user, `/app/data` volume; compose adds an opt-in whisper STT sidecar (`--profile stt`). Release workflows attach an offline docker bundle + source zip + `bollocks-<ver>.apk` via `scripts/make-artifacts.sh` |
 
 ## Request lifecycle (server.js)
 
