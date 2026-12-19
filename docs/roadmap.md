@@ -5,7 +5,7 @@ app — the page itself is the section's first checkmark row, so a planned
 page = a new section + an unchecked row. Directions, not commitments —
 reorder freely. Open items get sub-bullets for what's already landed vs
 what's still missing; bold the lead point of every row. Shipped rows sit
-collapsed in a <details> block so open work stays visible.
+collapsed in a `<details>` block so open work stays visible.
 
 ## Chat — `index.html`
 
@@ -37,7 +37,7 @@ collapsed in a <details> block so open work stays visible.
   after" when deleting a message
   ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
 
-<details>
+<details open>
 <summary>Shipped (14)</summary>
 
 - [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
@@ -70,7 +70,7 @@ collapsed in a <details> block so open work stays visible.
 - [x] **Characters page** — card list + editor, avatar upload with
   in-browser crop
 
-<details>
+<details open>
 <summary>Shipped (1)</summary>
 
 - [x] **Guided card authoring** — creation wizard + guided/raw editor
@@ -84,7 +84,7 @@ collapsed in a <details> block so open work stays visible.
 - [x] **World page** — lorebooks with book + entry pickers; the guided
   Places tab compiles set-dressing to flagged world entries
 
-<details>
+<details open>
 <summary>Shipped (1)</summary>
 
 - [x] **Places editor** — guided set-dressing tab on the world page
@@ -109,7 +109,7 @@ collapsed in a <details> block so open work stays visible.
   on `memories` so provenance is visible
   ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
 
-<details>
+<details open>
 <summary>Shipped (9)</summary>
 
 - [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
@@ -150,7 +150,7 @@ collapsed in a <details> block so open work stays visible.
   - [x] **close-out summary + folded memories** on arc close *(2026-11-22)*
   - [ ] **intermediate beats**, not just open→close
 
-<details>
+<details open>
 <summary>Shipped (1)</summary>
 
 - [x] **Arc extractions** — smart arcs folded under their extraction thread,
@@ -184,7 +184,7 @@ collapsed in a <details> block so open work stays visible.
 - [ ] **Invite/reset links** — optional; manual account creation covers the
   private-server case for now
 
-<details>
+<details open>
 <summary>Shipped (3)</summary>
 
 - [x] **Admin-gated account registration** — the admin can create and
@@ -199,7 +199,7 @@ collapsed in a <details> block so open work stays visible.
 
 ## Misc
 
-<details>
+<details open>
 <summary>Shipped (5)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
