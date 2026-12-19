@@ -180,6 +180,17 @@ carry no triggers, never fold into arcs, are excluded from the canon query
 and the global `mem_max` cap, and inject as their own `Scene:` prompt
 block (capped by `mem_state_budget`).
 
+Outside the cadence, `refreshStaleState` (in `generate.js`, before every
+reply) re-runs the pass when the snapshot is >30min stale and new
+messages exist — so post-silence replies don't read last night's scene.
+When the silence itself is long (≥45min between the newest message and
+the one before it), the pass gets a time-lapse note (`MEM_STATE_LAPSE`):
+the elapsed gap and an instruction to advance subjects to where they
+plausibly settled — characters may have moved, finished activities, or
+turned in. Characters "moving themselves" during quiet hours is therefore
+canonical state, not improvisation: every member reads the same drifted
+snapshot, so answers to "where are you?" stay consistent.
+
 **Supersede** = `memories.superseded_by_memories_id_fk` marks a smart
 memory retired by a newer one. The extraction prompt lists the room's
 current smart memories numbered; a bullet written `- [supersede N]
