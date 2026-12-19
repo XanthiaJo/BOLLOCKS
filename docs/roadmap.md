@@ -3,13 +3,23 @@
 Where BOLLOCKS is headed, roughly in order of "needed soonest" → "would be
 nice". Directions, not commitments — reorder freely. Open items get
 sub-bullets for what's already landed vs what's still missing; bold
-the lead point of every row, parents and sub-bullets alike.
+the lead point of every row, parents and sub-bullets alike. Shipped rows
+sit collapsed in a <details> block so open work stays visible.
 
 ## User management
 
 Today: a `users.admin` flag marks site admins (the first registered account
 is backfilled as admin). Admins get an **Admin** page — everyone else
 manages their own handle/email/password on the profile page.
+
+- [ ] **Roles** — beyond the admin flag if a second tier ever proves
+  useful; keep it minimal until then
+- [ ] **Invite/reset links** — optional; manual account creation covers the
+  private-server case for now
+
+
+<details>
+<summary>Shipped (3)</summary>
 
 - [x] **Admin-gated account registration** — the admin can create and
   delete users via the API *(2026-11-07)*
@@ -18,10 +28,7 @@ manages their own handle/email/password on the profile page.
   *(2026-11-17)*
 - [x] **Multi-admin flag** — promote/demote admins by checkbox; the last
   admin can't be demoted *(2026-11-17)*
-- [ ] **Roles** — beyond the admin flag if a second tier ever proves
-  useful; keep it minimal until then
-- [ ] **Invite/reset links** — optional; manual account creation covers the
-  private-server case for now
+</details>
 
 ## Chat & room settings
 
@@ -33,11 +40,6 @@ per-room unread markers. Rooms are created and renamed from the left
 sidebar. The room **owner** controls the configuration; members seat
 their own cards and set their own characters' talkativeness.
 
-- [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
-- [x] **Chat settings in the sidebar** — world link, memory profile,
-  context cap, background *(2026-11-07)*
-- [x] **Room ownership** — owner controls room config; members manage
-  their own characters' seats and talkativeness *(2026-11-16)*
 - [ ] **Room settings panel** — a proper view for the room's configuration
   instead of an ever-growing sidebar section
   - [x] **all settings exist** — in the sidebar's Options tab *(2026-11-07)*
@@ -51,6 +53,19 @@ their own cards and set their own characters' talkativeness.
   - [x] **unread markers + member counts** *(2026-12-12, app-badge work)*
   - [ ] **last-activity sort**
 
+- [ ] **Delete scope choice** — "this message" vs "this and everything
+  after" when deleting a message
+  ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
+
+
+<details>
+<summary>Shipped (14)</summary>
+
+- [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
+- [x] **Chat settings in the sidebar** — world link, memory profile,
+  context cap, background *(2026-11-07)*
+- [x] **Room ownership** — owner controls room config; members manage
+  their own characters' seats and talkativeness *(2026-11-16)*
 - [x] **Typing indicator** — humans + AIs, live over SSE *(2026-11-21)*
 - [x] **Slash commands** — `/roll` dice + owner-only `/ruling`, resolved
   server-side in `say`; `/` palette over the composer *(2026-11-21)*
@@ -68,9 +83,7 @@ their own cards and set their own characters' talkativeness.
 - [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
-- [ ] **Delete scope choice** — "this message" vs "this and everything
-  after" when deleting a message
-  ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
+</details>
 
 ## Smart memory sections
 
@@ -81,12 +94,6 @@ keyed replacement, scene drift over long silences, dormancy pruning, arc
 folding. Profiles control how/when extraction runs; drag-drop on the
 memories page merges or separates chains by hand.
 
-- [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
-- [x] **Shared + per-character permanent memories** *(2026-11-07)*
-- [x] **Edit + promote** — edit content/type/triggers/scope on any memory,
-  promote smart ↔ permanent *(2026-11-16)*
-- [x] **Extraction discipline** — one memory per interval, typed by rules
-  not defaults, grounded in member card sheets *(2026-11-16)*
 - [ ] **Organize the prompt view** — show smart memories grouped by section
   (per type and per character) so it's clear what the AI is carrying into
   each generation
@@ -98,17 +105,6 @@ memories page merges or separates chains by hand.
 - [ ] **Review flow** — glance at what extraction produced, discard noise
   - [x] **edit/promote** on any memory *(2026-11-16)*
   - [ ] **a review-focused view**
-- [x] **Dedup/merge** — retellings chain under the newest telling via an
-  IDF-weighted trigger-overlap scorer (insert-time + sweep + cap-pressure),
-  the writer's `[supersede N]` tag for true paraphrases, and manual
-  drag-link/unlink on the memories page (`user_sorted` exempts hand-arranged
-  rows) *(2026-11-22)*
-- [x] **Scene-state memories** — temporary states ("under sanction",
-  "wheel pending") that decay instead of lingering as facts — keyed JSON
-  set + scripted diff supersede *(2026-11-22)*
-- [x] **Scene drift** — a >30min-stale snapshot is re-passed before the
-  next reply, carrying a `MEM_STATE_LAPSE` drift note after ≥45min so the
-  scene advances plausibly over quiet hours *(2026-12-19)*
 - [ ] **Per-character smart scope** — extraction currently writes
   room-scoped; character-scoped smart memories are the natural next step
   ([#144](https://github.com/XanthiaJo/BOLLOCKS/issues/144) — ST-style
@@ -123,6 +119,31 @@ memories page merges or separates chains by hand.
   - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
     caps, sweep, state, pruning) *(2026-11-22)*
   - [ ] **the remainder** per #96
+- [ ] **Memory audit columns** — `updated` timestamp + `owner_users_id_fk`
+  on `memories` so provenance is visible
+  ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
+
+
+<details>
+<summary>Shipped (10)</summary>
+
+- [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
+- [x] **Shared + per-character permanent memories** *(2026-11-07)*
+- [x] **Edit + promote** — edit content/type/triggers/scope on any memory,
+  promote smart ↔ permanent *(2026-11-16)*
+- [x] **Extraction discipline** — one memory per interval, typed by rules
+  not defaults, grounded in member card sheets *(2026-11-16)*
+- [x] **Dedup/merge** — retellings chain under the newest telling via an
+  IDF-weighted trigger-overlap scorer (insert-time + sweep + cap-pressure),
+  the writer's `[supersede N]` tag for true paraphrases, and manual
+  drag-link/unlink on the memories page (`user_sorted` exempts hand-arranged
+  rows) *(2026-11-22)*
+- [x] **Scene-state memories** — temporary states ("under sanction",
+  "wheel pending") that decay instead of lingering as facts — keyed JSON
+  set + scripted diff supersede *(2026-11-22)*
+- [x] **Scene drift** — a >30min-stale snapshot is re-passed before the
+  next reply, carrying a `MEM_STATE_LAPSE` drift note after ≥45min so the
+  scene advances plausibly over quiet hours *(2026-12-19)*
 - [x] **Retraction/supersede** — `[supersede N]` extraction tags mark a
   smart memory replaced by a newer one (kept for audit, never injected)
   *(2026-11-22)*
@@ -135,11 +156,13 @@ memories page merges or separates chains by hand.
   `extractions ▸` toggle on the Stories page, `consolidateArc` summarizes the
   span and folds its smart memories on close, reopen re-anchors to the
   latest message *(2026-11-22)*
-- [ ] **Memory audit columns** — `updated` timestamp + `owner_users_id_fk`
-  on `memories` so provenance is visible
-  ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
+</details>
 
 ## Misc
+
+
+<details>
+<summary>Shipped (7)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
@@ -153,6 +176,8 @@ memories page merges or separates chains by hand.
 - [x] **Places editor** — guided set-dressing tab on the world page
   *(2026-12-17)*
 - [x] **Android WebView app** — LAN-friendly APK client *(2026-12-19)*
+
+</details>
 
 ## Internals
 
