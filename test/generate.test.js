@@ -3,6 +3,8 @@
 // ai_trigger policies that fire replies after a say.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
 import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
 
 let s;
@@ -957,5 +959,45 @@ describe('generation (mock LLM)', () => {
             assert.equal(fresh.superseded_by_memories_id_fk, null); // newest keeps its slot
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
+    });
+
+    test('stale-snapshot refresh carries the silence lapse — the scene drifts over quiet hours', async () => {
+        // Own server: the test backdates rows directly so refreshStaleState
+        // sees a >30min-old snapshot and a multi-hour silence.
+        const dir = tmp('data');
+        const srv = await boot(dir);
+        await srv.login('admin');
+        const stateBodies = [];
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? (stateBodies.push(body), '{"Wren":"drifted to the sofa"}')
+            : '- [event] A filler beat.');
+        try {
+            const profId = (await srv.post('profiles', { name: 'Drift', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await srv.post('memprofiles', { name: 'Drift', every: 1,
+                state: 1, stateEvery: 1, profileId: profId })).json.id;
+            const mroom = (await srv.post('rooms', { name: 'Drift room' })).json.id;
+            await srv.post('room/memsettings', { room: mroom, memProfile: mp });
+            const cardId = (await srv.post('cards', { name: 'Wren' })).json.id;
+            await srv.post('members', { room: mroom, cardId });
+            await srv.post('say', { room: mroom, text: 'scene one' });
+            await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
+            assert.ok(!stateBodies[0].includes('passed in silence')); // cadence passes never lapse
+            // Rewind 3h: snapshot and the last message both stale — the chat
+            // has been silent since.
+            const old = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
+            const db = new DatabaseSync(path.join(dir, 'app.db'));
+            db.prepare('UPDATE memories SET created=?').run(old);
+            db.prepare('UPDATE messages SET send_date=?').run(old);
+            db.close();
+            await srv.post('say', { room: mroom, text: 'hello again' });
+            assert.equal((await srv.post('generate', { room: mroom, card: cardId })).status, 200);
+            const lapse = stateBodies.find(b => b.includes('passed in silence'));
+            assert.ok(lapse, 'refresh pass should carry the lapse instruction');
+            assert.match(lapse, /About 3 hours passed in silence/);
+            // And the drifted position is live state, injected into replies.
+            const st = (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .filter(m => m.type === 'state' && !m.superseded_by_memories_id_fk);
+            assert.ok(st.some(m => m.content === 'Wren — drifted to the sofa'));
+        } finally { await srv.stop(); await ext.close(); }
     });
 });

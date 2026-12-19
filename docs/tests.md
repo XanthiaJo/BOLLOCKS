@@ -125,6 +125,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`); variant titles advance the open thread instead of duplicating
 - [x] Arc consolidation: resolving writes a chronicler summary, folds the span's triggered smart memories (`room_arcs_id_fk`), and the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
+- [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
+- [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
 
 **`test/users.test.js`**
 

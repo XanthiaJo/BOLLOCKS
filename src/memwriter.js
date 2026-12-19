@@ -10,7 +10,7 @@ import { llmCall, tok } from './lib/llm.js';
 import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
-    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, memProfileFor,
+    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor,
 } from './lib/memprompts.js';
 
 // Scene-state subjects that can never stay true — a snapshot of "now" is
@@ -280,6 +280,12 @@ export async function maybeSummarize(roomId) {
 // the pass now (bypassing mem_state_every). Rate-limited to one attempt
 // per window per room so a failing pass can't retry every generation.
 const STATE_STALE_MS = 30 * 60e3;
+// Silence shorter than this isn't a "time skip" — nobody needs to have moved.
+const STATE_LAPSE_MS = 45 * 60e3;
+const fmtDur = ms => {
+    const h = Math.round(ms / 36e5);
+    return h < 24 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.round(h / 24)} day${h < 36 ? '' : 's'}`;
+};
 const stateRefreshTried = new Map();
 export async function refreshStaleState(roomId) {
     const room = db.prepare('SELECT * FROM rooms WHERE rooms_id_pk=?').get(roomId);
@@ -295,8 +301,13 @@ export async function refreshStaleState(roomId) {
     if (msgAt <= stAt || Date.now() - stAt < STATE_STALE_MS) return;
     if (Date.now() - (stateRefreshTried.get(roomId) || 0) < STATE_STALE_MS) return;
     stateRefreshTried.set(roomId, Date.now());
+    // Silence length: gap between the newest message and the one before it
+    // (fall back to snapshot age if older messages were pruned). Passed to
+    // the state pass so the scene can drift plausibly over quiet hours.
+    const prev = db.prepare('SELECT send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1 OFFSET 1').get(roomId);
+    const prevAt = prev ? Date.parse(prev.send_date.replace(' ', 'T') + 'Z') : stAt;
     const conn = extractionConn(room, mem);
-    if (conn) await maybeUpdateState(roomId, mem, conn, true);
+    if (conn) await maybeUpdateState(roomId, mem, conn, true, msgAt - prevAt);
 }
 
 // Extraction passes use only the profile the room owner configured — no
@@ -308,7 +319,7 @@ function extractionConn(room, mem) {
     return (ext?.api_url && ext.users_id_fk === room.owner_users_id_fk) ? { ...ext, apiUrl: ext.api_url } : null;
 }
 
-async function maybeUpdateState(roomId, mem, conn, force = false) {
+async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
     const room = db.prepare('SELECT mem_extract_count FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const every = Math.max(1, mem.mem_state_every || 1);
     if (!force && (room.mem_extract_count || 0) % every !== 0) return;
@@ -324,11 +335,14 @@ async function maybeUpdateState(roomId, mem, conn, force = false) {
         WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
         AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk`).all(roomId);
     const prev = rows.length ? 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n') + '\n\n' : '';
+    // Long silence → the snapshot froze mid-scene; let the pass drift
+    // positions to where they'd plausibly settle over the gap.
+    const lapse = lapseMs >= STATE_LAPSE_MS ? MEM_STATE_LAPSE(fmtDur(lapseMs)) : '';
     const reqBody = {
         model: conn.model || 'local',
         messages: [
             { role: 'system', content: mem.mem_state_prompt?.trim() || MEM_STATE_PROMPT },
-            { role: 'user', content: prev + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
         ],
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
