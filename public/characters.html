@@ -2,6 +2,13 @@
 <html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Characters</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
 <style>
 #content{max-width:none;padding:0}
@@ -18,17 +25,85 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 #editor h3{margin-top:0}
 #editor input{width:100%}
 #editor .acc textarea{width:100%}
-#ed_desc{min-height:140px}
-#ed_personality{min-height:100px}
-#ed_scenario{min-height:70px}
-#ed_first,#ed_mesex{min-height:120px}
-#ed_sysp,#ed_phi{min-height:60px}
+#ed_desc{min-height:280px}
+#ed_personality{min-height:240px}
+#ed_scenario{min-height:160px}
+#ed_first,#ed_mesex{min-height:240px}
+#ed_sysp,#ed_phi{min-height:120px}
+/* guided mode — sliders, question inputs, dialogue rows */
+/* Guided/Raw is a segmented control — two equal options, not stacked
+   buttons. .on marks the mode in use. */
+.gmode{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;margin:0 0 10px}
+.gmode button{margin:0;border:0;border-radius:0;padding:4px 12px;background:var(--input);color:var(--muted)}
+.gmode button.on{background:var(--accent);color:var(--white)}
+.gslider{display:flex;gap:8px;align-items:flex-start;margin:2px 0 10px}
+.gsbody{flex:1;min-width:0}
+.gax{margin:0;padding:0 4px;background:none;border:0;color:var(--dim);font-size:1.1em;line-height:1}
+.gax:hover{color:var(--text)}
+.gaxpick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.gaxcustom{display:flex;gap:6px;width:100%}
+.gaxcustom input{flex:1;min-width:0}
+/* 1fr/auto/1fr keeps the descriptor centred regardless of label width —
+   space-between drifts when the two ends differ. */
+.gshead{display:grid;grid-template-columns:1fr auto 1fr;font-size:.82em;color:var(--dim)}
+.gshead>span:last-child{text-align:right}
+.gshead .gdesc{color:var(--text);font-style:italic}
+.grow-line{display:flex;gap:6px;align-items:center;margin:4px 0}
+.grow-line .sp{width:120px;flex:0 0 120px}
+.grow-line .tx{flex:1}
+.grow-line button,.grow-bar button,.gbreak button{flex:none;margin:0}
+.gexbox{border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin:6px 0;opacity:.65;font-size:.9em}
+.gexcap{color:var(--faint);font-style:italic}
+.grow-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+/* chip lists — one answer per chip */
+.glist{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px}
+.gchip{display:inline-flex;align-items:center;gap:4px;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:2px 4px 2px 10px;font-size:.85em}
+.gchip .gchipx{margin:0;padding:0 4px;background:none;border:0;color:var(--dim);font-size:1.1em;line-height:1}
+.gchip .gchipx:hover{color:var(--text)}
+.glist-add{flex:1;min-width:160px}
+.glist>button{margin:0}
+.gbreak{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:.85em;margin:6px 0}
+/* wizard */
+#wizard{display:none;border:1px solid var(--edge);border-radius:6px;padding:14px;background:var(--panel);margin-bottom:14px}
+.wizsteps{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px;font-size:.85em;color:var(--faint)}
+.wizsteps span{cursor:pointer}
+.wizsteps span:hover{color:var(--dim)}
+.wizsteps .on{color:var(--text);font-weight:700}
+.wizsteps .done{color:var(--dim)}
+#wizard input{width:100%}
+#wizard textarea{width:100%;min-height:90px;font-family:inherit}
+#wz_desc{min-height:180px}
+#wz_first{min-height:160px}
+.wzprev{white-space:pre-wrap;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.85em;max-height:240px;overflow:auto;margin:0}
+.wzaxes{margin:0 0 4px;font-size:.85em}
+.wzax{display:flex;justify-content:space-between;gap:10px;padding:1px 0;color:var(--dim)}
+.wzax>span:last-child{font-style:italic;color:var(--text)}
+.wzlist{margin:0 0 8px}
+.wzdlg{background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.9em}
+.wzline{padding:1px 0}
+.wzbrk{text-align:center;color:var(--faint);font-size:.85em;margin:6px 0}
+.wiznav{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.wiznav>span{display:flex;gap:8px}
+.wiznav button{margin:0}
+#refs h4{margin:14px 0 4px}
+.ref{padding:8px 0;border-top:1px solid var(--line)}
 @media (max-width:700px){ /* --mob */
   /* Big boxes are the point of the accordion layout — an open section
      should give the field nearly half the screen to write in. */
   #editor textarea{min-height:40dvh}
   #editor #ed_sysp,#editor #ed_phi{min-height:18dvh}
   main{margin:8px auto;padding:0 10px}
+  /* Guided-mode rows stack on a phone — a 120px speaker box beside a
+     text input doesn't fit, so speaker takes its own line and the
+     text shares its line with the ×. */
+  .grow-line{flex-wrap:wrap}
+  .grow-line .sp{flex:1 1 auto;min-width:0}
+  .grow-line .tx{flex:1 1 calc(100% - 44px)}
+  /* Custom-axis pair: each input gets its own full-width line. */
+  .gaxcustom{flex-wrap:wrap}
+  .gaxcustom input{flex:1 1 100%}
+  /* Chip-list add field shrinks instead of overflowing the row. */
+  .glist-add{min-width:0;flex:1 1 140px}
 }
 </style>
 </head>
@@ -64,8 +139,8 @@ textarea{min-height:90px;font-family:inherit;width:100%}
     <h4>Basics</h4>
     <label class="cap">Name</label>
     <input id="ed_name">
-    <label class="cap">Tags <small>— comma separated</small></label>
-    <input id="ed_tags">
+    <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label>
+    <input id="ed_nicks">
     <input type="hidden" id="ed_creator">
     <label class="cap">API profile <small>— uses default unless changed</small></label>
     <select id="ed_profile" style="width:100%;padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px"></select>
@@ -76,22 +151,51 @@ textarea{min-height:90px;font-family:inherit;width:100%}
     <h4>Description</h4>
     <textarea id="ed_desc"></textarea>
     <h4>Personality</h4>
-    <textarea id="ed_personality"></textarea>
+    <div class="gmode">
+      <button type="button" id="p_guided" class="on" onclick="setPMode('guided')">Guided</button>
+      <button type="button" id="p_raw" onclick="setPMode('raw')">Raw text</button>
+    </div>
+    <div id="g_personality"></div>
+    <textarea id="ed_personality" style="display:none"></textarea>
     <h4>Scenario</h4>
     <textarea id="ed_scenario"></textarea>
     <h4>First message (greeting)</h4>
     <textarea id="ed_first"></textarea>
     <h4>Example dialogue</h4>
-    <textarea id="ed_mesex"></textarea>
+    <div class="gmode">
+      <button type="button" id="m_rows" class="on" onclick="setMMode('rows')">Rows</button>
+      <button type="button" id="m_raw" onclick="setMMode('raw')">Raw text</button>
+    </div>
+    <div id="g_mesex"></div>
+    <div class="hint" id="mesex_hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>
+    <textarea id="ed_mesex" style="display:none"></textarea>
     <h4>Overrides <small>— optional</small></h4>
     <label class="cap">System prompt</label>
     <textarea id="ed_sysp"></textarea>
     <label class="cap">Post-history instructions</label>
     <textarea id="ed_phi"></textarea>
   </div>
+  <div id="wizard" data-dirty>
+    <div class="edhead"><h3 id="wztitle">New character</h3><span class="edbtns"><button class="sec" onclick="wzCancel()">Cancel</button></span></div>
+    <div class="wizsteps" id="wzsteps"></div>
+    <div id="wzbody"></div>
+    <div class="wiznav">
+      <button class="sec" id="wzback" onclick="wzStep(-1)">Back</button>
+      <span>
+        <button class="sec" onclick="wzAdvanced()">Advanced editor</button>
+        <button class="act" id="wznextbtn" onclick="wzStep(1)">Next</button>
+      </span>
+    </div>
+  </div>
+  <div id="refs" class="panel" style="display:none">
+    <h3>References <span class="hint" style="display:inline">— read-only, everywhere this character is mentioned</span></h3>
+    <div id="refs_body"></div>
+  </div>
 </main>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script src="js/cardguided.js"></script>
 <script src="js/characters.js"></script>
 </body>
 </html>

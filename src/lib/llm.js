@@ -1,0 +1,58 @@
+import { db } from '../db.js';
+
+// Persist each LLM call for later inspection — genStats only keeps the last
+// request in memory, and prod has no DB access. Newest 50 rows per room.
+// warn marks a suspect call ('empty'/'truncated'/'http …'/'parse') so a
+// no-op pass is distinguishable from a quiet one.
+export function logPrompt(roomId, cardId, kind, reqBody, text, usage, warn = null) {
+    db.prepare('INSERT INTO prompt_logs (rooms_id_fk,cards_id_fk,kind,request,response,prompt_tokens,completion_tokens,warn) VALUES (?,?,?,?,?,?,?,?)')
+        .run(roomId, cardId, kind, JSON.stringify(reqBody), text || '', usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, warn);
+    db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=? AND prompt_logs_id_pk NOT IN (SELECT prompt_logs_id_pk FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT 50)')
+        .run(roomId, roomId);
+}
+export const tok = s => Math.ceil((s || '').length / 4); // rough chars/4 estimate
+
+const extraBody = conn => { try { return JSON.parse(conn.extra_body || '{}'); } catch { return {}; } };
+
+// POST /chat/completions — one place for the connection boilerplate
+// (url normalize, bearer key, custom headers, profile extra_body params
+// like OpenRouter's reasoning/exclude_reasoning — caller fields win).
+export const llmFetch = (conn, reqBody) => fetch(`${conn.apiUrl.replace(/\/$/, '')}/chat/completions`, {
+    method: 'POST',
+    headers: {
+        'Content-Type': 'application/json',
+        ...(conn.key ? { Authorization: `Bearer ${conn.key}` } : {}),
+        ...(() => { try { return JSON.parse(conn.headers || '{}'); } catch { return {}; } })(),
+    },
+    body: JSON.stringify({ ...extraBody(conn), ...reqBody }),
+});
+
+/* One logged LLM call with a rescue retry — replaces the
+   fetch→json→text→logPrompt boilerplate each pipeline caller had. Returns
+   {ok, http, text, finish, usage}; a warn row is logged for every attempt
+   including transport/HTTP failures (silent no-ops were issue #181).
+   An empty response or finish_reason='length' usually means the model
+   burned the budget on hidden reasoning or got cut off mid-output — the
+   call gets one retry with a "be brief" nudge appended. opts.check(text)
+   returns a warn tag (e.g. 'parse') for callers whose downstream parse is
+   strict; a check failure also triggers the retry. */
+export async function llmCall(conn, reqBody, { roomId, cardId = null, kind, check = null, retryNote = 'Try again, briefly — output only the answer itself.' } = {}) {
+    const attempt = async body => {
+        const resp = await llmFetch(conn, body).catch(() => null);
+        if (!resp) return { ok: false, http: 0, text: '', finish: '', usage: null };
+        const data = resp.ok ? await resp.json().catch(() => null) : null;
+        const c = data?.choices?.[0];
+        return { ok: resp.ok, http: resp.status, text: c?.message?.content?.trim() || '', finish: c?.finish_reason || '', usage: data?.usage || null };
+    };
+    const warnOf = r => !r.ok ? `http ${r.http || 'net'}` : !r.text ? 'empty' : r.finish === 'length' ? 'truncated' : (check?.(r.text) ?? null);
+    const r = await attempt(reqBody);
+    logPrompt(roomId, cardId, kind, reqBody, r.text, r.usage, warnOf(r));
+    if (r.ok && warnOf(r)) {
+        const body2 = { ...reqBody, messages: [...reqBody.messages, { role: 'user', content: retryNote }] };
+        const r2 = await attempt(body2);
+        const w2 = warnOf(r2);
+        logPrompt(roomId, cardId, kind, body2, r2.text, r2.usage, w2);
+        if (r2.ok && r2.text && (!r.text || !w2)) return r2;
+    }
+    return r;
+}

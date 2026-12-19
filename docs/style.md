@@ -94,7 +94,14 @@ by **h4 text** — keep dynamic content out of the h4. `openDefaultTitles`
 `<div class="edhead" data-save="fn" data-cancel="fn"><h3>` — layout.js
 injects `[Cancel][Save]` wired to the named globals; call
 `initEdHeads(root)` after injecting markup dynamically. Saves are
-explicit — never `onchange` autosave.
+explicit — never `onchange` autosave. `initEdHeads` also marks the
+edhead's parent `[data-dirty]` — any `input`/`change` inside a
+`[data-dirty]` subtree arms a `beforeunload` "leave site?" guard
+(dirty forms warn on nav links, drawer picks, tab close, refresh);
+the injected buttons clear it, and removing the form from the DOM
+clears it too. Non-edhead forms opt in with `data-dirty` on their
+root + `clearDirty()` on their cancel/save path (e.g. the character
+wizard).
 
 ### `.panel` / `.settings`
 
@@ -109,9 +116,12 @@ control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
 | `initSidebar({tabs,sections,buttons,footer})` | builds the sidebar skeleton |
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
 | `setupAcc(panel,key,openDefault)` | accordionize `<h4>` sections |
-| `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks |
+| `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
+| `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
 | `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |
 | `draftFields(ids)` / `fillFields(d)` | preserve unsaved inputs across re-renders (call before/after `renderList()`) |
+| `trigList(s)` | render a trigger string (`'a,b'` → `'a, b'`); always display triggers through it |
+| `renderMprofPicker(rm, memProfiles)` | shared `#smart_mprof` follow-picker + hint (Memories/Stories) |
 | `activateProf(id)` | activate a profile row |
 | `mob()` | mobile breakpoint check |
 

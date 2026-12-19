@@ -45,6 +45,26 @@ export default [
         setupAcc: "readonly",
         draftFields: "readonly",
         fillFields: "readonly",
+        trigList: "readonly",
+        clearDirty: "readonly",
+        renderMprofPicker: "readonly",
+        // Defined in tts.js.
+        ttsAuto: "readonly",
+        // Defined in cardguided.js — guided card-authoring helpers shared
+        // by the characters editor and the creation wizard.
+        gpParse: "readonly",
+        gpCompile: "readonly",
+        gpStructured: "readonly",
+        TRAIT_AXES: "readonly",
+        traitDesc: "readonly",
+        buildPersonalityUI: "readonly",
+        gmParse: "readonly",
+        gmCompile: "readonly",
+        gmStructured: "readonly",
+        buildRowsUI: "readonly",
+        // Defined in badge.js — app-badge + sidebar unread counters.
+        mpMarkSeen: "readonly",
+        mpPaintUnread: "readonly",
       },
     },
     rules: {
@@ -54,8 +74,9 @@ export default [
     },
   },
   {
-    // layout.js defines the shared globals — allowed to declare them itself.
-    files: ["public/js/layout.js"],
+    // layout.js/tts.js/cardguided.js/badge.js define the shared globals —
+    // allowed to declare them themselves.
+    files: ["public/js/layout.js", "public/js/tts.js", "public/js/cardguided.js", "public/js/badge.js"],
     rules: {
       "no-redeclare": "off",
     },

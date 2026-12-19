@@ -2,6 +2,13 @@
 <html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Chat</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
 <style>
 #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
@@ -13,13 +20,25 @@
 .mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
 .mes .mav{width:60px;height:60px;border-radius:50%;object-fit:cover;background:var(--surface2);flex:none}
 .mes .body{flex:1;min-width:0;align-self:center}
-.mes .delm{display:none;position:absolute;right:6px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
-.mes:hover .delm{display:block}
+.mes .delm,.mes .spk{display:block;position:absolute;right:6px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
+.mes .spk{right:26px}
 .mes .delm:hover{color:var(--err-hi)}
+.mes .spk:hover{color:var(--accent)}
+#micbtn.rec{color:var(--err-hi)}
+#micbtn:disabled{opacity:.4}
+.mes .editm{display:block;position:absolute;right:46px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
+.mes .editm:hover{color:var(--text)}
+.mes .sw{display:flex;position:absolute;right:66px;top:9px;align-items:center;color:var(--dim)}
+.mes .sw button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:14px;padding:0 3px;line-height:1}
+.mes .sw button:disabled{opacity:.3;cursor:default}
+.mes .sw .swi{font-size:.72em;color:var(--dim);min-width:26px;text-align:center}
+.mes .edta{width:100%;margin-top:24px;resize:vertical;font:inherit}
+.mes .edbar{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
+.mes .edbar button{margin:0}
 .mes .who{width:60px;flex:none;text-align:center}
 .mes .n{font-weight:600;color:var(--muted);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}
 .mes .when{display:block;font-size:.62em;color:var(--dim);margin-top:2px;line-height:1.2}
-.mes .t{white-space:pre-wrap;margin-top:2px}
+.mes .t{white-space:pre-wrap;display:block;margin-top:24px}
 .mes .t i{color:var(--it)}
 .mes .t h2,.mes .t h3,.mes .t h4,.mes .t h5{margin:.3em 0}
 .mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
@@ -37,6 +56,19 @@
 #npcmenu .opt:hover{background:var(--surface2)}
 #npcmenu .opt img{width:20px;height:20px;border-radius:50%;object-fit:cover;flex:none}
 #npcmenu .note{padding:7px 10px;font-size:.85em;color:var(--dim)}
+#emojimenu{position:absolute;bottom:calc(100% + 6px);right:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;width:320px;max-height:320px;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:60;padding:6px}
+#emojimenu .ecat{font-size:.7em;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin:6px 2px 2px}
+#emojimenu .eg{display:grid;grid-template-columns:repeat(8,1fr)}
+#emojimenu .e{font-size:1.25em;text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;line-height:1.2}
+#emojimenu .e:hover{background:var(--surface2)}
+.plog{border-bottom:1px solid var(--line2);padding:5px 2px;cursor:pointer;font-size:.85em}
+.plog:hover{background:var(--surface2)}
+.plog .ph{display:flex;gap:6px;align-items:baseline}
+.plog .kind{color:var(--dim);font-size:.8em;text-transform:uppercase;letter-spacing:.03em}
+.plog .pwarn{color:var(--err);font-size:.75em}
+.plog .meta{margin-left:auto;color:var(--faint);font-size:.8em;white-space:nowrap}
+.plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.plog pre{white-space:pre-wrap;word-break:break-word;background:var(--input);border-radius:4px;padding:6px;max-height:180px;overflow:auto;font-size:.9em;margin:2px 0 6px;color:var(--desc)}
 #composer input{flex:1;margin:0}
 #composer button{width:auto;margin:0;white-space:nowrap}
 button.gen{background:var(--ok)}
@@ -52,6 +84,8 @@ button.gen{background:var(--ok)}
 .room:hover .rbtns{display:inline}
 .room .rbtns a{color:var(--dim);text-decoration:none;margin-left:6px}
 .room .rbtns a:hover{color:var(--white)}
+.room .un{display:none;flex:none;min-width:18px;padding:1px 5px;border-radius:9px;background:var(--err);color:var(--white);font-size:.72em;text-align:center;font-weight:600}
+.room .un.on{display:block}
 .member .fgen{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border:1px solid var(--ok-deep);border-radius:4px;cursor:pointer;color:var(--gen)}
 .member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
 .member .fgen:disabled{opacity:.3;cursor:default}
@@ -71,9 +105,9 @@ button.gen{background:var(--ok)}
   .mes{padding:10px 2px;gap:10px;min-height:52px}
   .mes .mav{width:44px;height:44px}
   .mes .who{width:44px}
-  .mes .delm{display:block}
   .room .rbtns{display:inline}
   #composer{padding:8px;gap:6px}
+  #emojibtn{display:none} /* OS emoji picker already lives on the touch keyboard */
   /* touch targets — the 9px slider thumb and 22px icon buttons are
      unreachable on a touchscreen */
   .member .fgen,.member .frem{width:28px;height:28px;line-height:24px;font-size:12px}
@@ -91,52 +125,31 @@ button.gen{background:var(--ok)}
   <input id="newroom" placeholder="New chat name">
   <button onclick="newRoom()">+ Chat</button>
 </aside>
-<aside id="rsidebar">
-  <h3>In this chat</h3>
-  <div id="members"></div>
-  <h3 style="margin-top:16px">AI trigger</h3>
-  <select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
-    <option value="manual">Manual only</option>
-    <option value="all">Reply to every message</option>
-    <option value="named">Only when named</option>
-    <option value="roundrobin">Round-robin</option>
-  </select>
-  <h3 style="margin-top:16px">Chat settings</h3>
-  <div class="cap">World</div>
-  <select id="worldsel" onchange="setWorld(this.value)" style="width:100%"></select>
-  <div class="cap">Smart memory</div>
-  <select id="mprofsel" onchange="setMProf(this.value)" style="width:100%"></select>
-  <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
-  <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
-  <div class="cap">Chat background</div>
-  <div style="display:flex;gap:6px">
-    <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" style="flex:1;font-size:.8em;min-width:0">
-    <button onclick="clearBg()" style="width:auto;margin:0">✕</button>
-  </div>
-  <div class="cap">Composer</div>
-  <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
-  <h3 style="margin-top:16px">Last saved memory</h3>
-  <div id="lastmem"></div>
-  <h3 style="margin-top:16px">Prompt use</h3>
-  <div id="toks"><small>generate to see</small></div>
-</aside>
+<aside id="rsidebar"></aside>
 
 <div id="content">
   <div id="chat">
     <div class="cvhead"><h2 id="chatname">Chat</h2></div>
     <ul id="msgs"></ul>
-    <button id="newmsgs" onclick="jumpLatest()">↓ new</button>
+    <button id="newmsgs" onclick="jumpLatest()">↓ New</button>
     <div id="typing"></div>
     <div id="composer">
       <div id="cmdmenu" hidden></div>
       <textarea id="in" placeholder="Type a message — / for commands" autofocus rows="1" onkeydown="inKey(event)" style="resize:none;overflow:hidden;padding:10px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:6px;flex:1;font:inherit" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"></textarea>
+      <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker">😀</button>
       <button onclick="say()">Send</button>
-      <button class="gen" onclick="npcMenu()">NPC ▸</button>
+      <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
+      <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" style="display:none">🎤</button>
+      <button id="npcbtn" class="gen" onclick="npcMenu()">NPC ▸</button>
       <div id="npcmenu" hidden></div>
+      <div id="emojimenu" hidden></div>
     </div>
   </div>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script src="js/tts.js"></script>
 <script src="js/app.js"></script>
+<script src="js/stt.js"></script>
 </body>
 </html>

@@ -20,7 +20,7 @@
     // without one (profile) keep it under the nav brand as a fallback.
     const hasSidebar = !!(document.getElementById('sidebar') || document.getElementById('rsidebar'));
     const nav = document.createElement('nav');
-    nav.innerHTML = '<span class="brand">🍒 B.O.L.L.O.C.K.S' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
+    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
             `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
@@ -35,7 +35,7 @@
         '<span class="usermenu">' +
         '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
         '<div class="userdrop" id="mpuserdrop">' +
-        '<a href="/profile.html">Profile Settings</a><hr>' +
+        '<a href="/profile.html">Profile settings</a><hr>' +
         `<a href="/api/logout" onclick="localStorage.removeItem('mp_token')">Logout</a>` +
         '</div></span>';
 
@@ -187,7 +187,7 @@ function mpUpdOpen(anchor) {
     // Am I admin? Decides whether the pull/update action is offered.
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin && mpUpdLast) { mpAdmin = true; mpUpdRender(mpUpdLast); }
+            if (d?.admin) { mpAdmin = true; if (mpUpdLast) mpUpdRender(mpUpdLast); }
         }).catch(() => {});
 }
 
@@ -299,8 +299,8 @@ function mpCloseEditor(){
   v.remove();
 }
 
-// Transient "saved" toast — pages call this after a successful write so the
-// form can stay open instead of vanishing.
+// Transient "saved" toast — every explicit save flashes this so a write is
+// always acknowledged, whether the form stays open or collapses.
 function mpFlashSaved(msg = 'Saved') {
     let t = document.getElementById('mpsaved');
     if (!t) {
@@ -312,6 +312,26 @@ function mpFlashSaved(msg = 'Saved') {
     t.classList.add('show');
     clearTimeout(t._t);
     t._t = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+/* Memory-profile picker — the "which profile does this chat follow"
+   select + hint shared by the Memories and Stories pages. Renders into
+   #smart_mprof / #smart_mprof_hint; the room owner picks from their own
+   profiles, everyone else just sees the followed name. */
+function renderMprofPicker(rm, memProfiles) {
+    const escP = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
+    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${escP(p.name)}</option>`).join('');
+    // Non-owners can't see the owner's profile list — show the followed name only.
+    const followedName = followed?.name || rm?.mem_profile_name || null;
+    const sel = document.getElementById('smart_mprof');
+    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${escP(followedName || 'Disabled')}</option>`;
+    sel.value = String(rm?.mem_profiles_id_fk ?? 0);
+    document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
+        ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
+            : memProfiles.length ? 'Smart memories are off — pick a profile to enable.' : 'No profiles yet — create one on the Memory profiles page.')
+        : (followedName ? `This chat follows "${followedName}". ` : 'Smart memories are off. ') + 'Only the room owner can change the memory profile.';
+    sel.disabled = !rm?.is_owner;
 }
 
 /* Sidebar picker row — the single place this markup is built. All settings
@@ -345,6 +365,25 @@ function initSidebar({ tabs = [], sections = [], buttons = [], footer = '' } = {
     mpVerBadge(); // innerHTML wipe removes the version badge — pin it back
 }
 
+/* Dirty-form guard — issue #168. initEdHeads marks each editor's container
+   [data-dirty] (the .edhead's parent is the form); any input/change inside
+   sets the flag, the injected Save/Cancel clears it, and removing the form
+   subtree clears it (tab switches, sidebar picks, re-rendered lists).
+   beforeunload covers nav links, drawer picks, tab close and refresh —
+   every page is a full document. Forms without an .edhead (the character
+   wizard) opt in by putting data-dirty on their root and calling
+   clearDirty() on their own cancel path. */
+let formDirty = false;
+const clearDirty = () => { formDirty = false; };
+document.addEventListener('input', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
+document.addEventListener('change', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
+new MutationObserver(muts => {
+    if (!formDirty) return;
+    for (const m of muts) for (const n of m.removedNodes)
+        if (n.nodeType === 1 && (n.matches?.('[data-dirty]') || n.querySelector?.('[data-dirty]'))) return clearDirty();
+}).observe(document.body, { childList: true, subtree: true });
+window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
+
 /* Editor form header — every editor's first child is
    <div class="edhead" data-save="fnName" data-cancel="fnName"><h3 id="…">…</h3></div>
    and this injects the shared [Cancel][Save] pair wired to those globals.
@@ -353,10 +392,11 @@ function initSidebar({ tabs = [], sections = [], buttons = [], footer = '' } = {
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
+        h.parentElement?.setAttribute('data-dirty', '1');
         const bar = document.createElement('span'); bar.className = 'edbtns';
         for (const [fn, label, cls] of [[h.dataset.cancel, 'Cancel', 'sec'], [h.dataset.save, 'Save', 'act']]) {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-            b.onclick = () => window[fn]?.(); bar.appendChild(b);
+            b.onclick = () => { window[fn]?.(); clearDirty(); }; bar.appendChild(b);
         }
         h.appendChild(bar);
     });
@@ -411,3 +451,12 @@ function draftFields(ids) {
 function fillFields(d) {
     for (const [i, v] of Object.entries(d || {})) { const el = document.getElementById(i); if (!el) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
 }
+
+/* trigList('a,b,c') -> 'a, b, c' — memory_triggers stores a bare
+   comma-joined string; always render it through this. */
+function trigList(s) { return (s || '').split(',').join(', '); }
+
+/* PWA install — registering the (no-op) service worker is what makes the
+   site installable, which is what the home-screen app badge requires.
+   The worker intercepts nothing, so deploys are never shadowed by a cache. */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });

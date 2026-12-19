@@ -26,6 +26,19 @@ describe('cards and avatars', () => {
         assert.ok(!(await s.get('cards')).json.cards.some(c => c.id === id));
     });
 
+    test('cards/update profileId is tri-state: absent keeps, null unpins', async () => {
+        const pid = (await s.post('profiles', { name: 'PinProf', apiUrl: 'http://x/v1', model: 'm' })).json.id;
+        const id = (await s.post('cards', { name: 'Pinned', profileId: pid })).json.id;
+        const pinOf = async () => (await s.get('cards')).json.cards.find(c => c.id === id)?.api_profiles_id_fk;
+        assert.equal(await pinOf(), pid);
+        assert.equal((await s.post('cards/update', { id, name: 'Pinned2' })).status, 200); // no profileId
+        assert.equal(await pinOf(), pid);
+        assert.equal((await s.post('cards/update', { id, profileId: null })).status, 200); // explicit unpin
+        assert.equal(await pinOf(), null);
+        assert.equal((await s.post('cards/delete', { id })).status, 200);
+        assert.equal((await s.post('profiles/delete', { id: pid })).status, 200);
+    });
+
     test('avatar: fallback SVG, upload restricted to the owner', async () => {
         const id = (await s.post('cards', { name: 'NoPic' })).json.id;
         const svg = await s.raw('GET', `/api/avatar?id=${id}`);
@@ -51,6 +64,20 @@ describe('cards and avatars', () => {
         assert.equal((await s.post('cards/import', { png_b64: Buffer.from('notapng').toString('base64') })).status, 400);
         for (const name of ['JsonBot', 'PngBot'])
             await s.post('cards/delete', { id: (await s.get('cards')).json.cards.find(c => c.name === name).id });
+    });
+
+    test('refs: every place a character is mentioned', async () => {
+        const wren = (await s.get('cards')).json.cards.find(c => c.name === 'Wren');
+        const r = await s.get(`cards/refs?id=${wren.id}`);
+        assert.equal(r.status, 200);
+        assert.ok(r.json.rooms.some(x => x.name === 'The House'));
+        // Content mention, trigger word, state_key, and card-scoped pin all surface.
+        assert.ok(r.json.memories.some(m => m.content.includes('Wren considers')));
+        assert.ok(r.json.memories.some(m => m.state_key === 'Wren'));
+        assert.ok(r.json.memories.some(m => m.scoped === wren.id));
+        // The seeded constant lorebook entry names her.
+        assert.ok(r.json.entries.some(e => e.constant === 1 && e.content.includes('Wren')));
+        assert.equal((await s.get('cards/refs?id=99999')).status, 404);
     });
 
     test('deleting a card with messages and scoped memories works', async () => {

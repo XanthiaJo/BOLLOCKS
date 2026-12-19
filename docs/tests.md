@@ -56,6 +56,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Non-members cannot read (`room`, `lastmem`, `genstats`), listen (`stream`), or act (`say`, `generate`, `memories`, `messages/delete`) in a room
 - [x] Memory mutations (`update`, `triggers`, `move`, `delete`) require membership in the memory's room; missing memory 404s
 - [x] Talkativeness: members set their own, owners set any, values clamped to 0–100
+- [x] `rooms/unread`: counts only messages past the client's `seen` cursor per room, skips the caller's own cards, `total` is the sum
 - [x] Room background upload/serve/remove round-trips
 
 **`test/cards.test.js`**
@@ -68,6 +69,9 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 - [x] `say` posts as the caller's persona (`kind:'say'`); messages appear in `/api/room`
 - [x] Message delete removes and broadcasts; re-delete 404s
+- [x] `messages/update` rewrites text (empty 400); sys lines 400, non-members 403
+- [x] `messages/swipe` regenerates an AI reply past the last variant (bounded history — the replaced message stays out of the prompt), flips back without a new LLM call, refuses say/sys messages and the first-variant boundary
+- [x] Editing a swiped message updates the active variant's stored text
 - [x] `/api/stream` requires auth, returns `text/event-stream`, and flushes headers on connect
 - [x] `message` and `delete` events fan out to connected streams
 
@@ -95,9 +99,11 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 - [x] `/api/generate` assembles and posts the prompt: system message, `{{char}}` macro substitution, trailing `Name:` nudge
 - [x] Leading `Name:` tag stripped from the reply; message stored as `kind:'ai'`; `genstats` recorded
+- [x] Lines the model wrote for other members (`Name:` at line-start, name or nickname) are stripped; mid-line mentions stay
 - [x] No AI member → 404; owner with no connection → 500 with a clear error
-- [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned
+- [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned — by card name or a `nicknames` alias
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse
+- [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match
 - [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires) and scans the full fetched history, not just recent lines
 - [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`)
@@ -127,15 +133,13 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - `GET /api/avatar` serves any card's avatar to any logged-in user (no room scoping — images aren't sensitive and `<img>` can't send headers).
 - `GET /api/users` lists all handles to any logged-in user — needed by the member-invite picker; handles aren't secret.
 - World books are readable by everyone (the list is a shared resource); only *writing* into a book is owner-scoped.
-- "Admin" is defined as the first registered user (`MIN(users_id_pk)`) — there is no `is_admin` column yet.
+- `users.admin` is a real column now (multi-admin shipped) — the first registered user is still backfilled as admin.
 
 ## Deliberately not covered
 
-- [ ] Real LLM output — the mock endpoint covers the request/response contract deterministically; a real-model check belongs in a manual smoke script, not CI
-- [ ] `maybeSummarize` cadence edge cases (context-threshold trigger, per-type caps, watermark retry on failure) — extraction itself is covered; the gating branches aren't
-- [ ] Browser-side behavior (401→login redirects, localStorage) — needs a DOM; asserted indirectly via contract tests
-- [ ] `scripts/` maintenance utilities (interactive, need SSH/live server)
-- [ ] Theme/CSS correctness — no visual testing infrastructure
+Tracked as [#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147): real
+LLM output, `maybeSummarize` cadence edge cases, browser-side behavior,
+`scripts/` utilities, theme/CSS correctness.
 
 ## Running
 
@@ -149,3 +153,7 @@ UPGRADE_FROM=origin/beta npm test     # pin upgrade sources
 server + session-keeping client), `mockLLM()`, `pngCardBuffer()`, `rawPath()`
 (unnormalized paths for traversal tests), `until()` (poll for async fan-out),
 `pub(s)` (unauthenticated client), `asUser(s, handle)` (run as another user).
+It also sets a throwaway `BOLLOCKS_DATA` for the test parent process itself —
+suites that import `src/` modules directly (e.g. `update.test.js`) would
+otherwise open and migrate the repo's real `data/app.db` at import time.
+An explicit `BOLLOCKS_DATA` in the environment still wins.

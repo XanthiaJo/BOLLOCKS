@@ -16,6 +16,14 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const tmp = name => fs.mkdtempSync(path.join(os.tmpdir(), `bollocks-${name}-`));
 
+// Some suites transitively import src/db.js in the test process itself
+// (update.test.js → routes/update.js → lib/util.js). Without this, that
+// import opens and migrates the repo's real data/app.db — a write against
+// the dev DB, and a locking failure on network mounts. Point the parent
+// process at a throwaway dir; spawned servers always get their own
+// BOLLOCKS_DATA via boot()'s env, and an explicit override still wins.
+process.env.BOLLOCKS_DATA ??= tmp('lib-import');
+
 const freePort = () => new Promise((resolve, reject) => {
     const srv = net.createServer().listen(0, '127.0.0.1', () => {
         const { port } = srv.address();
@@ -118,9 +126,13 @@ export async function mockLLM(reply = 'Mock reply.') {
             res.setHeader('Content-Type', 'application/json');
             if (req.method === 'GET' && req.url.endsWith('/models'))
                 return res.end(JSON.stringify({ data: [{ id: 'mock-13b' }, { id: 'mock-7b' }] }));
+            // reply may be a string, a fn(body), or either returning
+            // {content, finish_reason, usage} for finer control.
+            const r = typeof reply === 'function' ? reply(body) : reply;
+            const ch = r && typeof r === 'object' ? r : { content: r };
             res.end(JSON.stringify({
-                choices: [{ message: { role: 'assistant', content: typeof reply === 'function' ? reply(body) : reply } }],
-                usage: { prompt_tokens: 42, completion_tokens: 3 },
+                choices: [{ message: { role: 'assistant', content: ch.content || '' }, finish_reason: ch.finish_reason || 'stop' }],
+                usage: ch.usage || { prompt_tokens: 42, completion_tokens: 3 },
             }));
         });
     });

@@ -13,6 +13,7 @@ import cardsRoutes from './routes/cards.js';
 import roomsRoutes from './routes/rooms.js';
 import profilesRoutes from './routes/profiles.js';
 import chatRoutes from './routes/chat.js';
+import sttRoutes from './routes/stt.js';
 import updateRoutes from './routes/update.js';
 
 const PORT = Number(process.env.PORT || 8100);
@@ -30,6 +31,7 @@ const router = {
     ...roomsRoutes,
     ...profilesRoutes,
     ...chatRoutes,
+    ...sttRoutes,
     ...updateRoutes,
     'GET /api/version': async (req, res) => send(res, 200, { version: VERSION, sha: SHA || null }),
 };
@@ -54,7 +56,7 @@ const server = http.createServer(async (req, res) => {
             res.writeHead(302, { Location: '/login.html', 'Cache-Control': 'no-store' });
             return res.end();
         }
-        const ext = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'text/plain';
+        const ext = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }[path.extname(file)] || 'text/plain';
         // no-cache: browsers and CDN edges must revalidate every load, so
         // deploys are picked up immediately; Last-Modified keeps the
         // revalidation cheap via 304s.

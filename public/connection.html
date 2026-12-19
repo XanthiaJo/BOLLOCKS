@@ -2,6 +2,13 @@
 <html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Connection</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
 <style>
 #content{padding:0}
@@ -24,7 +31,8 @@
     <div class="row"><span class="lbl">Model</span><span class="hint">Model id to request. Click Models to list what the endpoint offers, then type to filter.</span><span style="display:flex;gap:6px;justify-self:end"><span style="position:relative"><input id="ed_model" placeholder="openrouter/free" style="width:240px" autocomplete="off"><div id="modelmenu" hidden></div></span><button onclick="fetchModels()" style="white-space:nowrap">Models ▾</button></span></div>
     <div class="row"><span class="lbl">API key</span><span class="hint">Stored server-side, never reaches other clients. Leave blank to keep the existing key.</span><input id="ed_key" type="password" placeholder="sk-…" style="width:320px"></div>
     <div class="row"><span class="lbl">Extra headers</span><span class="hint">JSON or "name: value" lines — merged into every request (e.g. OpenRouter HTTP-Referer).</span><input id="ed_headers" placeholder='{"HTTP-Referer": "https://…"}' style="width:320px"></div>
-    <h4>Chat Completion</h4>
+    <div class="row"><span class="lbl">Extra body</span><span class="hint">JSON merged into every request body (e.g. OpenRouter {"reasoning":{"exclude":true}} to stop hidden-reasoning models burning the token budget).</span><input id="ed_xbody" placeholder='{"reasoning":{"exclude":true}}' style="width:320px"></div>
+    <h4>Chat completion</h4>
     <div class="row"><span class="lbl">Context size</span><span class="hint">Prompt token cap for this model — 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
     <div class="row"><span class="lbl">Max response length</span><span class="hint">Max tokens the model may write per reply.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
     <div class="ph">
@@ -75,6 +83,7 @@
 </main>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
 <script src="js/connection.js"></script>
 </body>
 </html>
