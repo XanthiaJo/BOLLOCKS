@@ -50,6 +50,15 @@ Finally — story threads. When several numbered events are clearly beats of ONE
 - [arc-done 3, 7] Title — how it settled          (when the situation completed)
 A sequence that merely shares a subject is not a thread — do not name one.`;
 
+// Member-selection prompt for arc consolidation: at close the model is
+// shown the thread and the smart memories extracted during its span, and
+// names which ones narrate beats of THIS thread. Only the named members
+// fold — the rest stay top-level. An unfounded fold is the failure mode
+// that matters (a memory disappears under the wrong chapter headline), so
+// the instruction is deliberately strict.
+export const MEM_ARC_MEMBERS_PROMPT = `You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".
+A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.`;
+
 // Scene-state snapshot prompt — a dedicated pass that answers "what is true
 // right now" (locations, held objects, ongoing conditions). The model emits
 // a keyed JSON set — one entry per subject — and the script owns the diff:
@@ -57,6 +66,12 @@ A sequence that merely shares a subject is not a thread — do not name one.`;
 // are retracted. Unlike extracted memories it is not cumulative.
 export const MEM_STATE_PROMPT = `You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
 Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.`;
+
+// Prepended to the state pass's user message when chat resumed after a long
+// silence — the snapshot was frozen for the gap but the scene wasn't: people
+// may have plausibly moved in that time. Lives in the user turn so custom
+// mem_state_prompt overrides still get it.
+export const MEM_STATE_LAPSE = gap => `About ${gap} passed in silence after this conversation — the snapshot predates that gap, but people do not stay frozen in place. Advance subjects to where they plausibly ended up over that time: someone waiting by a door may have come back inside, settled on the bed, or drifted off; unfinished activities may have finished or been set down; a boiling kettle is off. Only change what the elapsed time would reasonably change — no new events, visitors, or drama — and carry untouched whatever would plausibly still be true.\n\n`;
 
 // Fields a memory profile can override on a room's mem_* settings.
 export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_max_fact',

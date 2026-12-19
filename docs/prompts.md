@@ -1,0 +1,201 @@
+# Default prompts
+
+Every prompt the server sends to the LLM, verbatim — what it does, when it
+fires, and how to change it. Sources live in `src/lib/memprompts.js`
+(memory passes) and `src/generate.js` (reply assembly).
+
+**Seeing what's actually sent:** the chat sidebar's Debug tab (`#plog`)
+logs every request per room — kind `reply`, `extract`, `state`, `sweep` —
+with the full request/response inline, plus a token inspector.
+
+## Chat replies — `generateReply()` in `src/generate.js`
+
+The reply system prompt isn't one template — it's assembled from named
+blocks (card fields, world info, memories, threads, scene state, chat
+history) in a cache-optimal order. `PROMPT_BLOCKS` defines the order; an
+active **Injection profile** can reorder it (`prompt_order`). Only a few
+blocks are literal prompt text; the rest are assembled from your data.
+
+| Block key | Content |
+|---|---|
+| `main` | The card's **System prompt** field, or `You are <name>.` when blank |
+| `description` | `Description:` + card description |
+| `personality` | `Personality:` + card personality |
+| `scenario` | `Scenario:` + card scenario |
+| `examples` | `Example dialogue:` + card mes_example |
+| `roster` | `Also present in the scene:` + the other room members' names/descriptions |
+| `canon` | `Canon:` + untriggered (always-on) memories |
+| `world` | `World info:` + triggered lorebook entries |
+| `memories` | `Memories:` + triggered smart/user memories |
+| `arcs` | `Open threads:` + open story arcs |
+| `scene` | `Scene (as of …):` + the current scene-state set |
+| `instructions` | The fixed "speak only as yourself" text (below) + the card's **Post-history instructions** field |
+| `history` | Position marker for the message log |
+| `time` | `It is now …` block — only when the injection profile enables **include_time** |
+
+Default instructions text (with the card's post-history instructions
+appended when set):
+
+```text
+You are <name> and ONLY <name> — an NPC in a shared roleplay. The other
+characters listed are separate people speaking for themselves; do NOT
+speak for them or imitate them. Write ONLY <name>'s next message.
+```
+
+**Overrides:** card fields (system prompt, post-history instructions,
+description/personality/scenario/mes_example), the active Injection
+profile (`prompt_order`, `include_time`), and the API connection pinned on
+the card or the active API profile.
+
+---
+
+## Memory extraction — `maybeSummarize()` in `src/memwriter.js`
+
+Fires after messages land, every `mem_every` extractions (or when the
+context threshold hits). Writes **one** smart memory per pass plus arc
+tags. Runs on the profile's **extraction connection**
+(`extraction_api_profiles_id_fk`).
+
+The system prompt is the profile's `mem_extraction_prompt` when set;
+otherwise the built-in below plus the suffixes that apply:
+
+```text
+You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
+Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
+System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
+Output exactly ONE bullet point — the single most important lasting memory from this excerpt. "- " prefix, one line, starting with exactly one type tag — pick the most specific that fits:
+- [event] — something that HAPPENED and is DONE: a self-contained action or beat, closed the moment it occurs. "Karima opened the fridge" is an event — nothing stays pending afterward.
+- [relationship] — how characters FEEL about each other or a thing. "Ellie adores teasing SirRackington" is a relationship.
+- [preference] — a like/dislike/want. "Blake hates green" is a preference.
+- [fact] — LAST RESORT: only static truths that aren't events, feelings or preferences — identity, possessions, rules, ongoing states. "SirRackington is a server rack" is a fact.
+Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration.
+Example input: "Blake: the Venice API review pile is killing me\nCreamms: I'll take half of it tomorrow"
+Example output:
+- [event] Creamms offered to take half of Blake's review pile tomorrow.
+```
+
+**Trigger suffix** (`MEM_TRIGGERS_SUFFIX`) — appended to the built-in
+prompt only, when the profile tracks triggers (`mem_triggers`):
+
+```text
+For each memory also append its trigger keywords in parentheses — the words most likely to re-evoke it, including synonyms, titles, and roles, e.g. "- [fact] The king is dead. (triggers: king, monarch, crown, throne)"
+```
+
+**Arc suffix** (`MEM_ARCS_SUFFIX`) — appended to the built-in prompt when
+the profile tracks threads (`mem_max_arcs > 0`), followed by a
+`Currently open threads: …` list when any exist:
+
+```text
+Threads: after the memory bullet, ALWAYS check the excerpt for a pending situation — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. The ONE-bullet limit applies to memories only; arc lines are additional output written after it:
+- "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
+- "- [arc] Title — the new development" when an already-open thread advances
+- "- [arc-close] Title — how it settles" when it resolves
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+Example input: "Karima: my boots have vanished and I need them for the outing.\nSirRackington: Buddy has been guarding the boot rack all morning."
+Example output:
+- [event] Karima discovered her boots are missing.
+- [arc-open] The missing boots — Karima needs them for the outing; Buddy is guarding the rack
+```
+
+**Supersede suffix** — appended to the built-in prompt when the room has
+live smart memories eligible for retirement (they're listed numbered in
+the user message as `Current memories (numbered…)`):
+
+```text
+If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.
+```
+
+A custom `mem_extraction_prompt` replaces the **whole** system prompt —
+the suffixes above only attach to the built-in.
+
+---
+
+## Scene state — `maybeUpdateState()` / `refreshStaleState()` in `src/memwriter.js`
+
+Fires every `mem_state_every` extraction runs, and inside generation when
+the snapshot is >30 min stale. Emits a keyed JSON set; the script owns
+the diff (supersede on change, tombstone on absence, occupant claims
+inverted to per-member rows). Runs on the **extraction connection**.
+
+Override via the profile's `mem_state_prompt`:
+
+```text
+You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
+Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.
+```
+
+**Lapse preamble** (`MEM_STATE_LAPSE`) — prepended to the **user**
+message (so custom `mem_state_prompt`s still get it) when the pass runs
+after ≥45 min of silence; `<gap>` is a human duration like "2 hours":
+
+```text
+About <gap> passed in silence after this conversation — the snapshot predates that gap, but people do not stay frozen in place. Advance subjects to where they plausibly ended up over that time: someone waiting by a door may have come back inside, settled on the bed, or drifted off; unfinished activities may have finished or been set down; a boiling kettle is off. Only change what the elapsed time would reasonably change — no new events, visitors, or drama — and carry untouched whatever would plausibly still be true.
+```
+
+---
+
+## Memory sweep — `maybeLlmSweep()` in `src/memwriter.js`
+
+Periodic dedupe every `mem_sweep_every` extraction runs — merges true
+duplicates the scripted trigger-overlap sweep can't see (paraphrased
+retellings), and can propose retrospective threads. Runs on the **sweep
+connection** (`sweep_api_profiles_id_fk`), falling back to extraction.
+Not currently overridable.
+
+```text
+You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
+Find entries that say the SAME thing — one event retold, one fact restated, one feeling rephrased — even in different words. For each duplicate group, write ONE merge line:
+- [supersede N] [supersede M] The single best version of that memory. (trigger, keywords)
+Each [supersede] tag retires that numbered row — your line replaces all of them at once. Keep the most complete phrasing, name the subject in a full sentence, and always add trigger keywords in parentheses so the merged memory can resurface.
+Merge ONLY true duplicates — different facts or events about the same people, places, or objects are not duplicates and stay separate. When in doubt, leave both. If nothing duplicates, reply exactly "- none".
+```
+
+**Arc suffix** (`MEM_SWEEP_ARCS_SUFFIX`) — appended when the room tracks
+threads (`mem_max_arcs > 0`); member numbers cite the listed memories:
+
+```text
+Finally — story threads. When several numbered events are clearly beats of ONE situation (an errand, a dispute, a scheme unfolding across messages), name it with its member numbers:
+- [arc-open 3, 7] Title — what is still pending   (only when the situation remains unresolved)
+- [arc-done 3, 7] Title — how it settled          (when the situation completed)
+A sequence that merely shares a subject is not a thread — do not name one.
+```
+
+---
+
+## Arc consolidation — `consolidateArc()` in `src/memwriter.js`
+
+Fires once when a thread closes (resolve/drop/API). Two sequential calls
+on the **arc connection** (`arc_api_profiles_id_fk`), falling back to the
+extraction connection; neither configured → consolidation is off.
+
+**1. Chronicler** — writes the arc's `summary` (the chapter headline)
+from the thread's message span:
+
+```text
+You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.
+```
+
+**2. Member selection** (`MEM_ARC_MEMBERS_PROMPT`) — names which
+candidate memories narrate beats of the thread; only those fold under it:
+
+```text
+You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".
+A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.
+```
+
+---
+
+## Which connection each pass uses
+
+| Pass | Memory-profile field | Fallback |
+|---|---|---|
+| Extraction | `extraction_api_profiles_id_fk` | none — unset/wrong-owner skips the pass |
+| Scene state | (the extraction connection, resolved the same way) | none |
+| Sweep | `sweep_api_profiles_id_fk` | extraction |
+| Arc consolidation | `arc_api_profiles_id_fk` | extraction |
+
+Every memory pass also requires the chosen API profile to be owned by the
+room owner — a profile owned by someone else is ignored, not used.
+
+Chat replies use the card's pinned API profile, else the owner's active
+API profile — memory profiles don't touch reply generation.

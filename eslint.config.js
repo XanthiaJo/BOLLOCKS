@@ -74,9 +74,57 @@ export default [
     },
   },
   {
+    // The chat page is split across app.js + feature files which share
+    // top-level state through script-scope globals.
+    files: ["public/js/{app,msglist,composer,debug,roomopt,emoji}.js"],
+    languageOptions: {
+      globals: {
+        // Declared in app.js — shared state + helpers.
+        $: "readonly",
+        esc: "readonly",
+        api: "readonly",
+        get: "readonly",
+        room: "writable",
+        roomIsOwner: "writable",
+        roomMembers: "writable",
+        chatTabCur: "writable",
+        meId: "writable",
+        persona: "writable",
+        loadRoom: "readonly",
+        // Declared in the chat feature files.
+        typing: "readonly",
+        renderTyping: "readonly",
+        noteTyping: "readonly",
+        cmdFilter: "readonly",
+        lastTypePing: "writable",
+        newBelow: "writable",
+        hasMore: "writable",
+        updateMoreBtn: "readonly",
+        addMsg: "readonly",
+        updMsg: "readonly",
+        loadOlder: "readonly",
+        loadPlog: "readonly",
+        renderToks: "readonly",
+        renderWorld: "readonly",
+        renderMProf: "readonly",
+      },
+    },
+  },
+  {
     // layout.js/tts.js/cardguided.js/badge.js define the shared globals —
-    // allowed to declare them themselves.
-    files: ["public/js/layout.js", "public/js/tts.js", "public/js/cardguided.js", "public/js/badge.js"],
+    // allowed to declare them themselves. The chat files likewise declare
+    // the globals in the scoped block above.
+    files: [
+      "public/js/layout.js",
+      "public/js/tts.js",
+      "public/js/cardguided.js",
+      "public/js/badge.js",
+      "public/js/app.js",
+      "public/js/msglist.js",
+      "public/js/composer.js",
+      "public/js/debug.js",
+      "public/js/roomopt.js",
+    ],
     rules: {
       "no-redeclare": "off",
     },

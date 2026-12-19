@@ -185,6 +185,10 @@ jobs:
         with:
           ref: ${{ needs.tag-beta.outputs.tag }}
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
       - name: Build artifacts
         run: bash scripts/make-artifacts.sh "${{ needs.tag-beta.outputs.tag }}" dist
 
@@ -192,7 +196,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.tag-beta.outputs.tag }}
-        run: gh release upload "$TAG" dist/*.zip --clobber
+        run: gh release upload "$TAG" dist/*.zip dist/*.apk dist/*.exe --clobber
 
   # After the pre-release exists, prepend a plain-English TL;DR to its notes.
   # Uses OpenRouter (OPENROUTER_API_KEY secret, OPENROUTER_MODEL var optional).

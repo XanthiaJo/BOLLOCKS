@@ -3,9 +3,14 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isSea } from 'node:sea';
 import { identiconPng } from './lib/identicon.js';
 
-export const DATA_DIR = path.resolve(process.env.BOLLOCKS_DATA || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'));
+// Portable-exe builds (node --build-sea) run their code inside a read-only
+// virtual filesystem — data must live on the real FS, next to the binary.
+export const DATA_DIR = path.resolve(process.env.BOLLOCKS_DATA || (isSea()
+    ? path.join(path.dirname(process.execPath), 'data')
+    : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data')));
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));

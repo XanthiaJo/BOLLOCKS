@@ -38,6 +38,17 @@ describe('memories', () => {
         assert.equal((await s.post('memories/update', { id: roomMem, triggers: '' })).status, 200);
         assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === roomMem).triggers, null);
 
+        // State memories carry an editable subject key — set/rename via
+        // update; a blank key never clobbers the existing one.
+        const stateMem = (await s.post('memories', { room, content: 'on the counter', type: 'state' })).json.id;
+        assert.equal((await s.post('memories/update', { id: stateMem, stateKey: 'blue tin' })).status, 200);
+        assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === stateMem).state_key, 'blue tin');
+        assert.equal((await s.post('memories/update', { id: stateMem, stateKey: 'shelf' })).status, 200);
+        assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === stateMem).state_key, 'shelf');
+        assert.equal((await s.post('memories/update', { id: stateMem, stateKey: '' })).status, 200);
+        assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === stateMem).state_key, 'shelf');
+        await s.post('memories/delete', { id: stateMem });
+
         // Move card-scoped memory back to room scope.
         assert.equal((await s.post('memories/move', { id: cardMem, cardId: null })).status, 200);
         assert.equal((await s.get(`memories?card=${card}&room=${room}`)).json.memories.length, 0);
