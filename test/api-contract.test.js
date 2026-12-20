@@ -98,10 +98,13 @@ function parseRouter() {
                 ...[...body.matchAll(/\bb\.([A-Za-z_$][\w$]*)/g)].map(x => x[1]),
                 ...[...body.matchAll(/\b(?:q|searchParams)\.get\(\s*['"]([^'"]+)['"]/g)].map(x => x[1]),
             ]);
-            // memArgs(b) reads the body through the MEM_VALS map — follow it.
-            if (/\bmemArgs\(\s*b\s*\)/.test(body) && src.includes('const MEM_VALS')) {
-                const vals = src.slice(src.indexOf('const MEM_VALS'), src.indexOf('const memArgs'));
-                for (const m of vals.matchAll(/\bb\.([A-Za-z_$][\w$]*)/g)) reads.add(m[1]);
+            // fooArgs(b) reads the body through a `const FOO_VALS` map
+            // (memArgs→MEM_VALS, chatArgs→CHAT_VALS) — follow it.
+            for (const hm of body.matchAll(/\b(\w+?)Args\(\s*b\s*\)/g)) {
+                const start = src.indexOf(`const ${hm[1].toUpperCase()}_VALS`);
+                const end = src.indexOf(`const ${hm[1]}`);
+                if (start < 0 || end < 0 || end < start) continue;
+                for (const m of src.slice(start, end).matchAll(/\bb\.([A-Za-z_$][\w$]*)/g)) reads.add(m[1]);
             }
             const dynamic = /\bb\[/.test(body) || /\{\s*[^}]*\}\s*=\s*b\b/.test(body);
             routes.set(`${m[1]} ${m[2]}`, { reads, dynamic });

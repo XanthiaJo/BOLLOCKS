@@ -17,6 +17,7 @@ import profilesRoutes from './routes/profiles.js';
 import chatRoutes from './routes/chat.js';
 import sttRoutes from './routes/stt.js';
 import updateRoutes from './routes/update.js';
+import { startChatSweep } from './chatsweep.js';
 
 const PORT = Number(process.env.PORT || 8100);
 migrateSchema();
@@ -85,6 +86,7 @@ server.on('error', e => {
 globalThis.mpServer = server;
 server.listen(PORT, () => {
     console.log(`[rp] listening on :${PORT}`);
+    startChatSweep(); // idle sweep — spontaneous AI speech for rooms on a chat profile (#231)
     // Standalone exe (node --build-sea): double-clicked by non-technical
     // users — explain the console window and open the browser for them.
     if (!isSea()) return;
