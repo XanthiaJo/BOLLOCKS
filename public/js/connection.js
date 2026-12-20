@@ -7,10 +7,16 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // Two profile kinds share this page: 'api' = connection profiles (endpoint,
 // model, key), 'inj' = injection profiles (prompt assembly). The tab swaps
 // which list the sidebar shows and which editor opens.
-initSidebar({
+initHead($('pagehead'),{
+  title:'Connection',
   tabs:[{id:'t_api',label:'Connection',on:true,onclick:"connTab('api')"},{id:'t_inj',label:'Injection',onclick:"connTab('inj')"}],
-  sections:[{title:'Profiles',id:'list'}],
-  buttons:[{label:'+ New profile',onclick:'newProf()'},{label:'+ New group',onclick:'newGroup()'}],
+  select:{id:'profsel',onchange:'pickProf(Number(this.value))'},
+  actions:[
+    {id:'btnact',label:'Make active',cls:'act',hidden:true,onclick:'activate(curId())'},
+    {id:'btndup',label:'Duplicate',cls:'sec',hidden:true,onclick:'dup(curId())'},
+    {id:'btndel',label:'Delete',cls:'del',hidden:true,onclick:'del(curId())'}],
+  newBtn:{label:'+ New profile',onclick:'newProf()'},
+  barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
 let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
@@ -19,67 +25,60 @@ function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 async function load(){
   $('t_api').classList.toggle('on',curTab==='api');
   $('t_inj').classList.toggle('on',curTab==='inj');
-  $('cvtitle').textContent=curTab==='inj'?'Injection':'Connection';
+  $('btn_groups').style.display=curTab==='api'?'':'none'; // groups are api-profile only
   if(curTab==='inj'){
     const r=await get('promptprofiles');injProfs=r?.profiles||[];promptBlocks=r?.promptBlocks||[];
-    $('list').innerHTML=injProfs.map(p=>rprofRow({
-      name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}`,
-      meta:p.prompt_order?'custom order':'built-in order',
-      onclick:`editInj(${p.prompt_profiles_id_pk})`,
-      btns:`${p.active?'':`<button class="act" onclick="activate(${p.prompt_profiles_id_pk})">Make active</button>`}<button class="del" onclick="del(${p.prompt_profiles_id_pk})">Delete</button>`,
-    })).join('')||'<small>No injection profiles yet.</small>';
+    fillSel('profsel',injProfs.map(p=>({id:p.prompt_profiles_id_pk,name:p.name+(p.active?' ★':'')})),curId(),'— pick a profile —');
+    syncBar(injProfs.find(p=>p.prompt_profiles_id_pk===curId()));
   } else {
     const r=await get('profiles');allProfs=r?.profiles||[];connGroups=r?.groups||[];
-    const row=p=>rprofRow({
-      name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}${p.kind==='search'?'<span class="badge">search</span>':''}`,
-      meta:`${esc(p.api_url)} · ${esc(p.model)} · ${p.has_key?'key set':'no key'}`,
-      onclick:`edit(${p.id})`,
-      btns:`${p.active||p.kind==='search'?'':`<button class="act" onclick="activate(${p.id})">Make active</button>`}<button class="sec" onclick="dup(${p.id})">Duplicate</button><button class="del" onclick="del(${p.id})">Delete</button>`,
-    });
-    // Grouped list: ungrouped profiles flat on top, named groups (from
-    // the user's stored list, plus any stray labels) as collapsible
-    // sections below — collapse state persisted per group name.
-    let collapsed={};try{collapsed=JSON.parse(localStorage.mp_conngroups||'{}')}catch{}
+    // Grouped picker: ungrouped profiles first, then one <optgroup> per
+    // stored group name (plus stray labels) in the user's group order.
     const members={};
     for(const p of allProfs)if(p.grp)(members[p.grp]??=[]).push(p);
     for(const p of allProfs)if(p.grp&&!connGroups.includes(p.grp))connGroups.push(p.grp);
-    $('list').innerHTML=
-      allProfs.filter(p=>!p.grp).map(row).join('')+
-      connGroups.map(g=>{
-        const m=members[g]||[];
-        return `<div class="grp-h${collapsed[g]?'':' open'}" data-grp="${esc(g)}"><span class="arrow">▸</span>${esc(g)}<span class="cnt">${m.length}</span>`+
-          `<span class="btns"><button class="sec" title="Rename group" onclick="event.stopPropagation();renameGroup('${esc(g).replace(/'/g,"\\'")}')">✎</button>`+
-          `<button class="del" title="Delete group (members go ungrouped)" onclick="event.stopPropagation();delGroup('${esc(g).replace(/'/g,"\\'")}')">×</button></span></div>`+
-          `<div class="grp-b" data-grp="${esc(g)}"${collapsed[g]?' hidden':''}>${m.map(row).join('')||'<small>Empty — assign profiles via the Group field.</small>'}</div>`;
-      }).join('')
-      ||'<small>No profiles yet.</small>';
-    document.querySelectorAll('.grp-h').forEach(h=>h.onclick=()=>toggleGrp(h));
+    const item=p=>({id:p.id,name:p.name+(p.active?' ★':'')+(p.kind==='search'?' (search)':''),grp:p.grp||null});
+    const items=allProfs.filter(p=>!p.grp).map(item);
+    for(const g of connGroups)for(const p of members[g]||[])items.push(item(p));
+    fillSel('profsel',items,curId(),'— pick a profile —');
+    syncBar(allProfs.find(p=>p.id===curId()));
     $('grp_dl').innerHTML=connGroups.map(g=>`<option value="${esc(g)}">`).join('');
   }
 }
-// Group header toggle — collapse state persists per group name.
-function toggleGrp(h){
-  const g=h.dataset.grp;
-  let c={};try{c=JSON.parse(localStorage.mp_conngroups||'{}')}catch{}
-  c[g]=!c[g];localStorage.mp_conngroups=JSON.stringify(c);
-  h.classList.toggle('open',!c[g]);
-  const b=document.querySelector(`.grp-b[data-grp="${CSS.escape(g)}"]`);
-  if(b)b.hidden=!!c[g];
+const curId=()=>Number($(curTab==='inj'?'inj_id':'ed_id').value)||0;
+function syncBar(p){const on=!!p;
+  $('btnact').style.display=on&&!p.active&&p.kind!=='search'?'':'none';
+  $('btndup').style.display=on&&curTab==='api'?'':'none';
+  $('btndel').style.display=on?'':'none';
 }
-// Group management — the server keeps the name list; rename moves all
-// member profiles, delete ungroups them (profiles are never deleted).
-async function newGroup(){const g=prompt('Group name:');if(g&&g.trim()){await api('profiles/groups',{op:'add',name:g.trim()});load()}}
-async function renameGroup(g){const to=prompt(`Rename group "${g}" to:`,g);if(to&&to.trim()&&to.trim()!==g){await api('profiles/groups',{op:'rename',name:g,to:to.trim()});load()}}
-async function delGroup(g){if(confirm(`Delete group "${g}"? Its members become ungrouped — no profiles are deleted.`)){await api('profiles/groups',{op:'delete',name:g});load()}}
+function pickProf(id){
+  if(!id)return newProf();
+  curTab==='inj'?editInj(id):edit(id);
+}
+// Group management — prompt-driven since the picker is a <select> now
+// (optgroups can't host buttons). The server keeps the name list; rename
+// moves member profiles, delete ungroups them (profiles are never deleted).
+async function manageGroups(){
+  const names=connGroups.join(', ')||'(none)';
+  const op=prompt(`Groups: ${names}\n\nadd / rename / delete`, 'add')?.trim().toLowerCase();
+  if(op==='add'){const g=prompt('Group name:');if(g?.trim())await api('profiles/groups',{op:'add',name:g.trim()})}
+  else if(op==='rename'||op==='delete'){
+    const g=prompt(`Group (${connGroups.join(', ')}):`);if(!g)return;
+    if(op==='rename'){const to=prompt(`Rename "${g}" to:`);if(to?.trim()&&to.trim()!==g)await api('profiles/groups',{op:'rename',name:g,to:to.trim()})}
+    else if(confirm(`Delete group "${g}"? Its members become ungrouped — no profiles are deleted.`))await api('profiles/groups',{op:'delete',name:g});
+  }
+  load();
+}
 
 function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';mpScrollTo($(id))}
 
 function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
-  document.querySelectorAll('.prof').forEach(el=>el.classList.remove('sel'));
-  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
+  localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
+  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}$('ed_tools').value=(Array.isArray(t)?t:[]).join(', ')}$('ed_kind').value=p.kind||'chat';$('ed_grp').value=p.grp||'';
   showEd('editor')}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
+  localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
   orderKeys=orderFrom(p.prompt_order);renderOrder();
   showEd('injeditor')}
@@ -116,6 +115,35 @@ function renderModelMenu(filter){
   $('modelmenu').hidden=false;
 }
 function pickModel(m){$('ed_model').value=m;$('modelmenu').hidden=true;$('ed_model').focus()}
+
+// Enable reasoning checkbox — edits the Extra body JSON in place rather
+// than existing beside it: unchecked merges {"reasoning":{"enabled":false}}
+// in, checked strips only the enabled:false it added (other reasoning keys
+// and all other extra_body fields survive). The box reads checked whenever
+// reasoning ISN'T disabled — an absent flag or enabled:true both show on;
+// only enabled:false shows off.
+function reasonRead(){try{return JSON.parse($('ed_xbody').value||'{}').reasoning?.enabled!==false}catch{return true}}
+function reasonApply(on){
+  let x={};
+  try{x=JSON.parse($('ed_xbody').value||'{}')}catch{
+    if(on)return true; // unparsable + checked — nothing to strip
+    alert('Extra body must be JSON — fix it before toggling reasoning');
+    return false;
+  }
+  if(on){
+    if(x.reasoning?.enabled===false){
+      delete x.reasoning.enabled;
+      if(!Object.keys(x.reasoning).length)delete x.reasoning;
+    }
+  }else{
+    const r=x.reasoning&&typeof x.reasoning==='object'&&!Array.isArray(x.reasoning)?x.reasoning:{};
+    x.reasoning={...r,enabled:false};
+  }
+  const s=JSON.stringify(x);$('ed_xbody').value=s==='{}'?'':s;
+  return true;
+}
+$('ed_noreason').addEventListener('change',e=>{if(!reasonApply(e.target.checked))e.target.checked=reasonRead()});
+$('ed_xbody').addEventListener('input',()=>{$('ed_noreason').checked=reasonRead()});
 async function fetchModels(){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;
   let r;
@@ -137,7 +165,8 @@ $('ed_model').addEventListener('keydown',e=>{
 });
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_ctx').value='';$('ed_maxr').value='';$('ed_tools').value='';$('ed_kind').value='chat';$('ed_grp').value='';
+  localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_tools').value='';$('ed_kind').value='chat';$('ed_grp').value='';
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus()}
@@ -175,4 +204,4 @@ async function saveProf(){
 async function activate(id){await api(curTab==='inj'?'promptprofiles/activate':'profiles/activate',{id});load()}
 async function del(id){if(confirm('Delete this profile?')){await api(curTab==='inj'?'promptprofiles/delete':'profiles/delete',{id});load()}}
 async function dup(id){await api('profiles/duplicate',{id});load()}
-load().then(newProf);
+load().then(()=>{const id=Number(localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api'])||0;if(id)curTab==='inj'?editInj(id):edit(id);if(!curId())newProf()});

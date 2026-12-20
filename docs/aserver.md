@@ -45,7 +45,7 @@ an embedded browser.
 ## Build
 
 CI (`aserver.yml`, path-filtered) fetches the runtime and assembles;
-releases ship `bollocks-<ver>-server.apk` from `make-artifacts.sh`.
+releases ship `bollocks-server-<ver>-android.apk` from `make-artifacts.sh`.
 
 ```bash
 bash scripts/make-android-server.sh   # stage assets (needs curl, ar, tar, zstd)

@@ -36,7 +36,7 @@ keystore + `signingConfigs.release` — nothing else changes.
 `.github/workflows/android.yml` builds `app-debug.apk` on every `android/`
 push to `dev` and on dispatch (Actions → artifacts).
 
-Releases attach `bollocks-<ver>.apk` through `scripts/make-artifacts.sh` —
+Releases attach `bollocks-client-<ver>-android.apk` through `scripts/make-artifacts.sh` —
 the same vendored step that produces the docker/source bundles — because
 releases created by `GITHUB_TOKEN` never fire `release: published`
 triggers, so the APK has to build inside the release pipeline itself.
