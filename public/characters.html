@@ -125,14 +125,7 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 </div>
 <div id="content">
 <main>
-  <div class="cvhead">
-    <select id="charsel" class="titlesel" onchange="pickChar(Number(this.value))"></select>
-    <span class="cvbtns">
-      <button id="charpersona" class="sec" style="display:none" onclick="togglePersona()">★</button>
-      <button class="del" id="chardel" style="display:none" onclick="delChar()">Delete</button>
-      <button class="act" onclick="openWizard()">+ New character</button>
-    </span>
-  </div>
+  <div id="pagehead"></div>
   <div id="editor">
     <div class="edhead" data-save="saveCard" data-cancel="cancelEd"><h3 id="edtitle">New character</h3></div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">

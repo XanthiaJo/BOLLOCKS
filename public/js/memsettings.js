@@ -6,7 +6,12 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-// Profile list lives in main (#plist) — no right sidebar on this page.
+initHead($('pagehead'),{
+  title:'Memory profiles',
+  select:{id:'profsel',onchange:'selectProf(Number(this.value))'},
+  actions:[{id:'mpdel',label:'Delete',cls:'del',hidden:true,onclick:'delMP(selProf)'}],
+  newBtn:{label:'+ New profile',onclick:'newMP()'},
+});
 let memProfiles=[];let defPrompt='';let defStatePrompt='';
 async function load(){
   const [{profiles},mps]=await Promise.all([get('profiles'),get('memprofiles')]);

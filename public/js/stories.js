@@ -4,8 +4,13 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let ROOM=Number(localStorage.mp_room||1);
-// Scope controls live in the page's .viewbar — no right sidebar on this page.
+let ROOM=Number(localStorage.mp_room||0);
+initHead($('pagehead'),{
+  title:'Stories',
+  newBtn:{id:'btn_new',label:'+ New thread',onclick:'newArc()'},
+  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" style="flex:1;min-width:0"></select>'
+    +'<label class="cb" style="margin:0"><input type="checkbox" id="storysw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart threads</label>',
+});
 let curTab=localStorage.mp_storytab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allArcs=[],memProfiles=[],editId=0,extId=0,roomName='';
 function tab(t){curTab=t;editId=0;localStorage.mp_storytab=t;renderList()}
@@ -52,16 +57,17 @@ async function saveNewArc(){const t=$('newarctitle').value.trim();if(!t)return;
 async function load(){
   const [{rooms},mps]=await Promise.all([get('rooms'),get('memprofiles')]);
   memProfiles=mps?.profiles||[];
-  if ((rooms||[]).length && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=rooms[0].id; localStorage.mp_room=ROOM; }
+  if (ROOM && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=0; localStorage.removeItem('mp_room'); }
   const rm=(rooms||[]).find(r=>r.id===ROOM);
   roomName=rm?.name||'Chat';
   // Smart tab: picker showing which profile this chat follows.
   renderMprofPicker(rm,memProfiles);
-  fillSel('roomsel',rooms,ROOM);
+  fillSel('roomsel',rooms,ROOM,'— pick a room —');
+  if(!ROOM){$('list').innerHTML='<small>Pick a room above to see its threads.</small>';return}
   allArcs=(await get(`arcs?room=${ROOM}`)).arcs||[];
-  $('title').textContent=`${roomName} — threads`;
+  // The room select shows the scope — the h2 stays "Stories".
   renderList();
 }
-function pickRoom(id){ROOM=Number(id);localStorage.mp_room=ROOM;editId=0;load()}
+function pickRoom(id){ROOM=Number(id);ROOM?localStorage.mp_room=ROOM:localStorage.removeItem('mp_room');editId=0;load()}
 async function pickMProf(v){await api('room/memsettings',{room:ROOM,memProfile:Number(v)||0});load()}
 load();

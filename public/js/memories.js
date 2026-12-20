@@ -3,8 +3,13 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let ROOM=Number(localStorage.mp_room||1);
-// Scope controls live in the page's .viewbar — no right sidebar on this page.
+let ROOM=Number(localStorage.mp_room||0);
+initHead($('pagehead'),{
+  title:'Memories',
+  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
+  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" style="flex:1;min-width:0"></select>'
+    +'<label class="cb" style="margin:0"><input type="checkbox" id="memsw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart memories</label>',
+});
 let cardId=0,scopeName='',curTab=localStorage.mp_memtab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allMems=[],roomCards=[],memProfiles=[],editId=0,permPickId=0,histId=0,delPickId=0,retQ='',roomName='';
 const TYPE_ORDER=['state','fact','event','relationship','preference'];
@@ -107,17 +112,18 @@ async function load(){
   const [{cards},{rooms},mps]=await Promise.all([get('cards'),get('rooms'),get('memprofiles')]);
   roomCards=cards||[];
   memProfiles=mps?.profiles||[];
-  if ((rooms||[]).length && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=rooms[0].id; localStorage.mp_room=ROOM; }
+  if (ROOM && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=0; localStorage.removeItem('mp_room'); }
   const rm=(rooms||[]).find(r=>r.id===ROOM);
   roomName=rm?.name||'Chat';
   renderMprofPicker(rm,memProfiles);
-  fillSel('roomsel',rooms,ROOM);
+  fillSel('roomsel',rooms,ROOM,'— pick a room —');
+  if(!ROOM){$('list').innerHTML='<small>Pick a room above to see its memories.</small>';return}
   if(cardId<0)cardId=0;
   allMems=(await get(`memories?card=${cardId}&room=${ROOM}`)).memories||[];
-  $('title').textContent=`${scopeName||roomName||'Memories'} — ${curTab==='smart'?'smart ':''}memories`;
+  // The room select shows the scope — the h2 stays "Memories".
   renderList();
 }
-function pickRoom(id){ROOM=Number(id);localStorage.mp_room=ROOM;cardId=0;scopeName='';load()}
+function pickRoom(id){ROOM=Number(id);ROOM?localStorage.mp_room=ROOM:localStorage.removeItem('mp_room');cardId=0;scopeName='';load()}
 async function pickMProf(v){await api('room/memsettings',{room:ROOM,memProfile:Number(v)||0});load()}
 async function dedupeMems(){
   const r=await api('memories/dedupe',{room:ROOM});

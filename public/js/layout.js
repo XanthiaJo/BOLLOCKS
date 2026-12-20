@@ -39,40 +39,33 @@
         '</div></span>';
 
     const side = document.getElementById('sidebar');
-    const rside = document.getElementById('rsidebar');
     const content = document.getElementById('content') || document.body;
-    // Collapse toggles in the nav for each sidebar that exists.
+    // Mobile: the left sidebar (chat info) is an overlay drawer — dim
+    // scrim behind, anchored just under the nav. closeDrawers() is the exit.
     const MOB = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mob')) || 700;
     const mob = () => window.innerWidth <= MOB;
-    // Mobile sidebars are overlay drawers: dim scrim behind, one open at a
-    // time, anchored just under the nav. closeDrawers() is the single exit.
     const scrim = document.createElement('div');
     scrim.className = 'mp-scrim';
     const closeDrawers = () => {
-        for (const el of [side, rside]) el?.classList.remove('open');
+        side?.classList.remove('open');
         scrim.classList.remove('on');
     };
     scrim.onclick = closeDrawers;
     const openDrawer = el => {
-        closeDrawers(); // one open, never both
         el.style.top = nav.offsetHeight + 'px';
         el.classList.add('open');
         scrim.classList.add('on');
     };
-    /* Edge swipe: drag in from the left edge opens the rooms drawer, from
-       the right edge the right panel; dragging an open drawer back to its
-       edge closes it. Edge opens ignore touches starting in text fields
-       (composer hugs the right edge); close swipes may start anywhere on
-       the open drawer. Horizontal-only — vertical scroll is untouched. */
+    /* Edge swipe: drag in from the left edge opens the sidebar; dragging it
+       back to the edge closes it. Edge opens ignore touches starting in text
+       fields. Horizontal-only — vertical scroll is untouched. */
     let tx = 0, ty = 0, swipe = null;
     document.addEventListener('touchstart', e => {
-        if (!mob()) { swipe = null; return; }
+        if (!mob() || !side) { swipe = null; return; }
         const t = e.touches[0]; tx = t.clientX; ty = t.clientY;
         const inField = !!e.target.closest('input,textarea,select');
-        if (tx <= 20 && side && !inField) swipe = 'l';
-        else if (tx >= innerWidth - 20 && rside && !rInline && !inField) swipe = 'r';
-        else if (side?.classList.contains('open') && e.target.closest('#sidebar')) swipe = 'cl';
-        else if (rside && !rInline && rside.classList.contains('open') && e.target.closest('#rsidebar')) swipe = 'cr';
+        if (tx <= 20 && !inField) swipe = 'open';
+        else if (side.classList.contains('open') && e.target.closest('#sidebar')) swipe = 'close';
         else swipe = null;
     }, { passive: true });
     document.addEventListener('touchend', e => {
@@ -80,33 +73,25 @@
         const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
         const act = swipe; swipe = null;
         if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-        if (act === 'l' && dx > 0) openDrawer(side);
-        else if (act === 'r' && dx < 0) openDrawer(rside);
-        else if ((act === 'cl' && dx < 0) || (act === 'cr' && dx > 0)) closeDrawers();
+        if (act === 'open' && dx > 0) openDrawer(side);
+        else if (act === 'close' && dx < 0) closeDrawers();
     }, { passive: true });
-    const mk = (el, side) => {
+    // The sidebar toggle lives in the page's .cvhead beside the title — the
+    // drawer opens from the header of the thing it lists. Pages without a
+    // .cvhead fall back to the nav cluster.
+    if (side) {
         const b = document.createElement('a');
         b.className = 'navtoggle';
-        b.textContent = side === 'l' ? '💬' : '⚙';
-        b.title = (side === 'l' ? 'Toggle chat list' : 'Toggle right panel');
+        b.textContent = '💬';
+        b.title = 'Toggle chat list';
         b.onclick = () => {
-            if (!mob()) { el.classList.toggle('hide'); return; }
-            if (el.classList.contains('inline')) return el.scrollIntoView({ behavior: 'smooth' });
-            if (el.classList.contains('open')) return closeDrawers();
-            openDrawer(el);
+            if (!mob()) { side.classList.toggle('hide'); return; }
+            if (side.classList.contains('open')) return closeDrawers();
+            openDrawer(side);
         };
-        return b;
-    };
-    // The left-panel toggle lives in the page's .cvhead beside the title —
-    // the drawer opens from the header of the thing it lists (💬 next to
-    // the room name), not the site chrome. Pages without a .cvhead keep it
-    // in the nav cluster; ⚙ (right panel) always trails in the nav.
-    if (side) {
-        const b = mk(side, 'l');
         const cvh = content.querySelector('.cvhead');
         if (cvh) cvh.prepend(b); else nav.querySelector('.usermenu').before(b);
     }
-    if (rside) nav.appendChild(mk(rside, 'r'));
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
     const navmenu = nav.querySelector('#mpnavmenu');
@@ -128,76 +113,9 @@
     shell.id = 'shell';
     if (side) shell.appendChild(side);
     shell.appendChild(content);
-    if (rside) shell.appendChild(rside);
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
-    /* Mobile: the right sidebar leaves the shell and sits inline at the top
-       of #content — its tab bar lands just under the nav and sections stack
-       above the page's own scrollable content, so there's no right drawer
-       at all. The ⚙ nav toggle then jump-scrolls to it. */
-    /* Sub-sub tabs: in inline mode the panel's sections collapse into a
-       second tab row (.subtabs) under the top tabs — only the picked
-       section shows, so pickers never stack. The row is rebuilt from the
-       wraps the page currently has visible (level-2 tab clicks retrigger
-       the build), so it needs no per-page knowledge of section grouping. */
-    const applySub = id => {
-        for (const s of rside.querySelectorAll(':scope > .sec')) {
-            const want = s.id === id ? '' : 'none';
-            if (s.style.display !== want) s.style.display = want;
-            s._subHidden = want === 'none'; // flag our hides so buildSub can undo them before re-reading visibility
-        }
-        for (const b of rside.querySelectorAll('.subtabs .sectab')) b.classList.toggle('on', b.dataset.sec === id);
-    };
-    const buildSub = () => {
-        if (!rside) return;
-        const secs = [...rside.querySelectorAll(':scope > .sec')];
-        const bar = rside.querySelector('.subtabs');
-        if (!rInline) {
-            bar?.remove();
-            for (const s of secs) { s.style.display = ''; s._subHidden = false; }
-            rside.querySelector('.tabs .tab.on')?.click(); // restore the page's own section visibility
-            return;
-        }
-        for (const s of secs) if (s._subHidden) { s.style.display = ''; s._subHidden = false; }
-        const vis = secs.filter(s => s.style.display !== 'none');
-        if (vis.length < 2) { bar?.remove(); return; }
-        const cur = bar?.querySelector('.sectab.on')?.dataset.sec;
-        const pick = vis.some(s => s.id === cur) ? cur : vis[0].id;
-        const html = vis.map(s => `<button class="sectab" data-sec="${s.id}">${s.querySelector('h3')?.textContent || s.id}</button>`).join('');
-        if (bar) bar.innerHTML = html;
-        else {
-            const nb = document.createElement('div');
-            nb.className = 'tabs subtabs';
-            nb.innerHTML = html;
-            const tabsEl = rside.querySelector('.tabs');
-            if (tabsEl) tabsEl.after(nb); else rside.prepend(nb);
-        }
-        applySub(pick);
-    };
-    let rInline = false;
-    const setRInline = on => {
-        if (!rside || on === rInline) return;
-        rInline = on;
-        rside.classList.toggle('inline', on);
-        if (on) content.prepend(rside); else shell.appendChild(rside);
-        buildSub();
-        closeDrawers();
-    };
-    setRInline(mob());
-    // Rebuild sub-tabs when a level-2 tab is tapped (its inline handler ran
-    // first — ours is a bubble listener on the ancestor); .sectab taps just
-    // switch the shown section.
-    rside?.addEventListener('click', e => {
-        if (e.target.closest('.tabs > .tab')) buildSub();
-        else if (e.target.closest('.sectab')) applySub(e.target.closest('.sectab').dataset.sec);
-    });
-    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', buildSub);
-    else buildSub();
-    // Picking a row (.room/.rprof, not its buttons) closes the drawer on mobile.
-    for (const el of [side, rside]) el?.addEventListener('click', e => {
-        if (mob() && e.target.closest('.room,.rprof') && !e.target.closest('.btns')) closeDrawers();
-    });
-    addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } setRInline(mob()); });
+    addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
     addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); } });
     const ubtn = document.getElementById('mpuserbtn');
     const udrop = document.getElementById('mpuserdrop');
@@ -431,8 +349,9 @@ function rprofRow({ name, meta = '', img = '', sel = false, onclick = '', btns =
         `${btns ? `<div class="btns" onclick="event.stopPropagation()">${btns}</div>` : ''}</div>`;
 }
 
-/* fillSel — the scope-picker <select> fill used by .viewbar and .titlesel
-   pickers (room/book/character selects): optional placeholder option
+/* fillSel — the scope-picker <select> fill used by the header card's
+   controls row and .hd-select headings (room/book/character selects):
+   optional placeholder option
    (value 0), then one option per {id,name} item, selId marked selected.
    Names are escaped here — pass decorated text (e.g. a ★ suffix) plain. */
 function fillSel(el, items, selId, ph) {
@@ -442,26 +361,46 @@ function fillSel(el, items, selId, ph) {
         (items || []).map(i => `<option value="${i.id}"${i.id === selId ? ' selected' : ''}>${e(i.name)}</option>`).join('');
 }
 
-/* Sidebar skeleton — the single place #rsidebar's structure exists. Pages
-   declare an empty <aside id="rsidebar"></aside> and call initSidebar({...});
-   identical layout/size everywhere, only the data differs.
-     tabs:     [{id?,label,onclick?,on?}]  optional kind bar at top —
-                                    omit when a page's mode is a single
-                                    toggle (use head:) rather than kinds
-     head:     html string rendered between the tab bar and sections
-     sections: [{id,title?,wrap?}]   h3 title + <div id> list, always wrapped
-                                    in .sec (id = wrap, else auto w_<id>) —
-                                    the unit the mobile sub-tab row toggles
-     buttons:  [{label,onclick,cls?}] full-width actions under the list
+/* initHead — the one place every page's header card is assembled. Its shape
+   is fixed and follows Stories' header, top to bottom:
+     row 1  .hd-top   page title (h2) + the page-level "+ New X" action
+     row 2  .tabs     mode/kind pills (optional)
+     row 3  .hd-bar   the dropdown (select, optional), the picked item's
+                      actions, then controls (scope selects, toggles)
+   Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
+   initHead(root,{...}).
+     title:   page title                          (every page)
+     tabs:    [{id?,label,on?,onclick}]           pill row
+     select:  {id,onchange}                       dropdown (row 3)
+     newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
+     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 3)
+     barHtml: raw html                            controls (row 3) */
+function initHead(root, { title = '', tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' style="display:none"' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    root.innerHTML = '<div class="cvhead">'
+        + `<div class="hd-top">${title ? `<h2>${title}</h2>` : ''}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
+        + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(t =>
+            `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`).join('') + '</div>' : '')
+        + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
+        + '</div>';
+}
+
+/* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
+   Members / Options / Debug panel: a tab bar, then one wrapped section per
+   panel. (The room picker lives in the header card — see initHead.)
+     tabs:     [{id?,label,onclick?,on?}]  kind bar
+     head:     html string between the tab bar and sections
+     sections: [{id,title?,wrap?}]         h3 title + <div id> list, always wrapped in .sec
+     buttons:  [{label,onclick,cls?}]      full-width actions under the list
      footer:   html string for the trailing <small> caption */
 function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head = '' } = {}) {
-    const sb = document.getElementById('rsidebar'); if (!sb) return;
-    sb.innerHTML =
+    const sb = document.getElementById('sidebar'); if (!sb) return;
+    sb.insertAdjacentHTML('beforeend',
         (tabs.length ? `<div class="tabs">${tabs.map(t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`).join('')}</div>` : '') +
         head +
         sections.map(s => `<div class="sec" id="${s.wrap || `w_${s.id}`}">${s.title ? `<h3>${s.title}</h3>` : ''}<div id="${s.id}"></div></div>`).join('') +
         buttons.map(b => `<button${b.id ? ` id="${b.id}"` : ''} class="${b.cls || 'act'}" onclick="${b.onclick}">${b.label}</button>`).join('') +
-        (footer ? `<small>${footer}</small>` : '');
+        (footer ? `<small>${footer}</small>` : ''));
 }
 
 /* Dirty-form guard — issue #168. initEdHeads marks each editor's container
