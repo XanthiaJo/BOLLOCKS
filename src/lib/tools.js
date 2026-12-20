@@ -258,7 +258,7 @@ const USE_TOOL = {
     type: 'function',
     function: {
         name: 'use_tool',
-        description: 'Run one of the available functions by name and return its result. Call with no name to list them, or {name, describe:true} for a function\'s parameter schema.',
+        description: 'Run one of the available functions by name and return its result. Omit name to list every function with its parameter schema, or use {name, describe:true} for one function\'s schema.',
         parameters: {
             type: 'object',
             properties: {
@@ -266,7 +266,6 @@ const USE_TOOL = {
                 arguments: { type: 'object', description: 'Arguments object for the function' },
                 describe: { type: 'boolean', description: 'Return the function\'s description + parameter schema instead of running it' },
             },
-            required: ['name'],
         },
     },
 };
@@ -316,11 +315,16 @@ async function runUseTool(argsJson, conn, roomId) {
     let a = {};
     try { a = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     const tn = String(a.name || '').trim();
-    // No name → the lookup: index of everything this connection can run.
+    // No name → the index: the real defs (name + description + parameter
+    // schema) for everything this connection can run.
     if (!tn) {
-        const cat = toolCatalog(conn);
-        return cat.length
-            ? `Available functions:\n${cat.map(t => `  ${t.name} — ${t.description}`).join('\n')}\nCall use_tool with {name, arguments}; unsure of a function's parameters? {name, describe:true} returns its schema first.`
+        const defs = toolDefsFor(conn).map(d => ({
+            name: d.name,
+            description: d.def.function.description,
+            parameters: d.def.function.parameters,
+        }));
+        return defs.length
+            ? `Available functions:\n${JSON.stringify(defs)}\nCall use_tool with {name, arguments} to run one.`
             : 'No functions available on this connection.';
     }
     if (tn === 'use_tool') return 'Error: name a function to run';
