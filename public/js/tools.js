@@ -87,22 +87,25 @@ function paramsRows(t){
   const props=t.parameters?.properties||{},req=t.parameters?.required||[];
   return Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''}));
 }
-const paramsHead=(t,buttons)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:10px 0 2px;flex-wrap:wrap">`+
-  `<span class="cap" style="margin:0">Parameters the model fills in</span><span>${buttons}</span></div>`;
-function paramsReadHtml(t){
-  return paramsHead(t,
-    `<button class="sec" onclick="editParams('${paramKey(t)}')">Edit</button>`+
-    (t.overridden?` <button class="sec" onclick="resetParams('${t.name}')">Reset</button>`:''))+
-    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`;
-}
+// Buttons sit to the right of the params content, top-aligned with the
+// first line — not on the section label.
+const paramsReadHtml=t=>
+  `<div class="cap">Parameters the model fills in</div>`+
+  `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px">`+
+  `<pre style="flex:1;margin:0;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+
+  `<span style="flex-shrink:0;padding-top:1px">`+
+  `<button class="sec" onclick="editParams('${paramKey(t)}')">Edit</button>`+
+  (t.overridden?` <button class="sec" onclick="resetParams('${t.name}')">Reset</button>`:'')+`</span></div>`;
 function paramsEditHtml(t){
   const locked=!!t.builtin;
-  return paramsHead(t,
-    (locked?'':`<button class="sec" onclick="addEditParam('${paramKey(t)}','${t.name}')">+ parameter</button> `)+
-    `<button class="sec" onclick="saveParams('${paramKey(t)}')">Save</button> `+
-    `<button class="sec" onclick="cancelParams()">Cancel</button>`) +
-    `<div id="pp-${paramKey(t)}">`+
-    (paramsRows(t).map(p=>tprowHtml(paramRowHtml(p,'',locked))).join('')||'<div class="hint" style="margin:2px 0 6px">None — the model calls this with no arguments.</div>')+`</div>`;
+  return `<div class="cap">Parameters the model fills in</div>`+
+    `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px">`+
+    `<div id="pp-${paramKey(t)}" style="flex:1">`+
+    (paramsRows(t).map(p=>tprowHtml(paramRowHtml(p,'',locked))).join('')||'<div class="hint" style="margin:2px 0 6px">None — the model calls this with no arguments.</div>')+`</div>`+
+    `<span style="flex-shrink:0;display:flex;flex-direction:column;gap:4px;padding-top:2px">`+
+    (locked?'':`<button class="sec" onclick="addEditParam('${paramKey(t)}','${t.name}')">+ parameter</button>`)+
+    `<button class="sec" onclick="saveParams('${paramKey(t)}')">Save</button>`+
+    `<button class="sec" onclick="cancelParams()">Cancel</button></span></div>`;
 }
 function editParams(key){editingParams=key;renderList()}
 function cancelParams(){editingParams=null;renderList()}
