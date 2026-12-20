@@ -152,6 +152,15 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Non-members and empty bodies are refused
 - [x] Unconfigured (`BOLLOCKS_STT_URL` unset): probe reports disabled, transcription 400s
 
+**`test/tools.test.js` — reply-path function tools (mock searx backend)**
+
+- [x] `toolsFor` yields defs only for known names in the profile's `tools` list (bad JSON/unknown names → none)
+- [x] `runTool` returns text for unknown tools and malformed args instead of throwing
+- [x] `parseDdgLite` pulls title/snippet/real-url (uddg redirect unwrap) from lite markup
+- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
+- [x] `kind='search'` api_profiles round-trip, can't be activated as the model, and aren't auto-activated as first profile
+- [x] `web_search` resolves the owner's stored `kind='search'` connection with no env vars set
+
 ## `test/pngcard.test.js` — card parser units
 
 - [x] `extractCardJson`: tEXt `chara`, zTXt (deflate) `chara`/`ccv3`; junk/missing/garbage chunks → `null`

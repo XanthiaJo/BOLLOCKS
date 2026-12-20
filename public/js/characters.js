@@ -53,7 +53,7 @@ async function loadProfs(){
   const {profiles}=await get('profiles');
   profs=profiles||[];
   $('ed_profile').innerHTML='<option value="">default</option>'+
-    profs.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+    profs.filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
 }
 
 function editIdx(i){edit(allCards[i])}

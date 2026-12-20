@@ -1,5 +1,6 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
+import { toolsFor, runTool } from './lib/tools.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { refreshStaleState } from './memwriter.js';
 
@@ -18,7 +19,9 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const p = card.api_profiles_id_fk
         ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(card.api_profiles_id_fk)
         : null;
-    const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
+    // A 'search'-kind connection is a tool backend, not a model — a card
+    // pinned to one falls back to its owner's active profile.
+    const conn = p && p.kind !== 'search' ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
     // `beforeId` bounds history for swipe regeneration: the reply being
@@ -319,11 +322,35 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
     };
-    const resp = await llmFetch(conn, reqBody);
-    if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
-    const data = await resp.json();
-    let text = data?.choices?.[0]?.message?.content?.trim();
+    // Tool calling: profiles that opt in (api_profiles.tools) get the
+    // registry's defs; the loop executes the model's tool_calls, feeds the
+    // results back as role:'tool' messages, and re-asks — capped so a model
+    // that keeps calling can't spin forever.
+    const tools = toolsFor(conn);
+    if (tools.length) reqBody.tools = tools;
+    const MAX_TOOL_HOPS = 3;
+    const toolLog = [];
+    let data, text = '';
+    for (let hop = 0; ; hop++) {
+        const resp = await llmFetch(conn, reqBody);
+        if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
+        data = await resp.json();
+        const msg = data?.choices?.[0]?.message;
+        const calls = msg?.tool_calls || [];
+        if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
+        reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+        for (const c of calls) {
+            const out = await runTool(c.function?.name, c.function?.arguments, conn);
+            reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
+            toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
+        }
+        logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
+    }
     if (!text) { console.log('[gen] empty — raw:', JSON.stringify(data).slice(0, 600)); throw new Error('empty AI response'); }
+    if (toolLog.length) {
+        parts['Tool calls'] = tok(toolLog.join(''));
+        texts['Tool calls'] = toolLog.join('\n\n');
+    }
     genStats[roomId] = {
         at: Date.now(), card: card.name,
         est: Object.entries(parts).filter(([k]) => !k.startsWith('(')).reduce((a, [, b]) => a + b, 0),
