@@ -163,7 +163,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
 - [x] `kind='search'` api_profiles round-trip, can't be activated as the model, and aren't auto-activated as first profile
 - [x] `web_search` resolves the owner's stored `kind='search'` connection with no env vars set
-- [x] `GET /api/tools` — registry names+descriptions, per-user search connections, env flags
+- [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 
 ## `test/pngcard.test.js` — card parser units
 
