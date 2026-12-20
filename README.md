@@ -53,7 +53,7 @@ Environment overrides:
 | `BOLLOCKS_SEED=0` | Skip seeding demo users + example content |
 | `BOLLOCKS_DEV_USER` | Auto-log every request in as that handle — dev only, never in prod |
 | `BOLLOCKS_STT_URL` | Dictation backend (OpenAI-shaped `/v1/audio/transcriptions`, e.g. a Whisper server) |
-| `BOLLOCKS_SEARX_URL` / `BOLLOCKS_TAVILY_KEY` | `web_search` tool backend — SearXNG instance or Tavily key (neither set → it scrapes lite.duckduckgo.com) |
+| `BOLLOCKS_SEARX_URL` / `BOLLOCKS_TAVILY_KEY` | `web_search` tool backend — SearXNG instance or Tavily key (search-kind connection profiles work too; nothing configured → the tool reports it plainly) |
 | `BOLLOCKS_CHATSWEEP_MS` | Spontaneous-speech sweep interval (default 60s) |
 | `BOLLOCKS_NO_OPEN` | Suppress the standalone exe's browser auto-open |
 | `GIT_SHA` | Commit hash shown in the version badge (set by docker/deploy builds) |
