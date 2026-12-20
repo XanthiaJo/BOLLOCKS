@@ -281,10 +281,14 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
   #rsidebar.open{right:0;width:min(320px,85vw)}
 
   /* settings rows stack: label + hint on their own lines, control below —
-     a label beside a 200px+ input can't fit on a phone. */
+     a label beside a 200px+ input can't fit on a phone. Checkboxes and
+     number inputs are the exception: small enough to keep their
+     right-edge column. */
   .settings .row{grid-template-columns:1fr}
   .settings .row .lbl,.settings .row .hint{grid-column:1}
   .settings .row>:last-child{grid-column:1;grid-row:auto;justify-self:start!important}
+  .settings .row>:last-child[type=checkbox],
+  .settings .row>:last-child[type=number]{grid-column:2;grid-row:1/3;justify-self:end!important}
   .settings .row input:not([type=checkbox]):not([type=number]),
   .settings .row select,.settings .row textarea{width:100%!important}
 

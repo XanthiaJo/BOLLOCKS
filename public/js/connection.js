@@ -43,7 +43,7 @@ function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('in
 
 function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   document.querySelectorAll('.prof').forEach(el=>el.classList.remove('sel'));
-  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
+  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   showEd('editor')}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
@@ -82,6 +82,35 @@ function renderModelMenu(filter){
   $('modelmenu').hidden=false;
 }
 function pickModel(m){$('ed_model').value=m;$('modelmenu').hidden=true;$('ed_model').focus()}
+
+// Enable reasoning checkbox — edits the Extra body JSON in place rather
+// than existing beside it: unchecked merges {"reasoning":{"enabled":false}}
+// in, checked strips only the enabled:false it added (other reasoning keys
+// and all other extra_body fields survive). The box reads checked whenever
+// reasoning ISN'T disabled — an absent flag or enabled:true both show on;
+// only enabled:false shows off.
+function reasonRead(){try{return JSON.parse($('ed_xbody').value||'{}').reasoning?.enabled!==false}catch{return true}}
+function reasonApply(on){
+  let x={};
+  try{x=JSON.parse($('ed_xbody').value||'{}')}catch{
+    if(on)return true; // unparsable + checked — nothing to strip
+    alert('Extra body must be JSON — fix it before toggling reasoning');
+    return false;
+  }
+  if(on){
+    if(x.reasoning?.enabled===false){
+      delete x.reasoning.enabled;
+      if(!Object.keys(x.reasoning).length)delete x.reasoning;
+    }
+  }else{
+    const r=x.reasoning&&typeof x.reasoning==='object'&&!Array.isArray(x.reasoning)?x.reasoning:{};
+    x.reasoning={...r,enabled:false};
+  }
+  const s=JSON.stringify(x);$('ed_xbody').value=s==='{}'?'':s;
+  return true;
+}
+$('ed_noreason').addEventListener('change',e=>{if(!reasonApply(e.target.checked))e.target.checked=reasonRead()});
+$('ed_xbody').addEventListener('input',()=>{$('ed_noreason').checked=reasonRead()});
 async function fetchModels(){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;
   let r;
@@ -103,7 +132,7 @@ $('ed_model').addEventListener('keydown',e=>{
 });
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_ctx').value='';$('ed_maxr').value='';
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus()}

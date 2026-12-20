@@ -108,6 +108,12 @@ wizard).
 `.panel` = bordered panel for forms/editor blocks. `.panel.settings`
 holds settings rows: `.row` (grid `1fr auto` — `.lbl` + `.hint` left,
 control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
+**Checkbox convention:** settings toggles use
+`<label class="row cbrow"><span class="lbl">Name</span><span class="hint">What it does</span><input type="checkbox"></label>`
+— heading+hint left, toggle right, whole row clickable. `label.cb`
+(checkbox-then-text inline) is only for compact toggles inside non-
+settings layouts (composer tool buttons, editor forms) where a hint
+row would crowd the layout.
 
 ## Page plumbing
 
