@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Chat profiles</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
+</head>
+<body>
+<aside id="rsidebar"></aside>
+<div id="content">
+<main>
+  <div class="cvhead"><h2>Chat profiles</h2></div>
+  <div class="panel settings" id="profpanel" style="display:none">
+    <div class="edhead" data-save="saveCProf" data-cancel="cancelCProf"><h3 id="edtitle"></h3></div>
+    <div><label class="lbl" style="display:block">Profile name</label><input id="pf_name" style="width:240px;margin:2px 0"></div>
+
+    <div class="pgroup" id="pg_spont">
+      <div class="pgt">Spontaneous speech</div>
+      <span class="hint">AI members speak up on their own after a lull — no human prompt needed (#231). A chat that follows this profile gets it; unlink the profile to switch it off.</span>
+
+      <h4>Cadence</h4>
+      <span class="hint">How long the room must be quiet before anyone may volunteer a line.</span>
+      <div class="row"><span class="lbl" title="How long a room must be quiet before it becomes eligible for a spontaneous message.">Speak up after</span><span class="hint">A quiet room waits this long before the dice roll. Default: 5 minutes.</span><span><input type="number" id="set_after_n" min="1" value="5" style="width:56px;display:inline-block"> <select id="set_after_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
+      <div class="row"><span class="lbl" title="Random extra time added to each roll so it doesn't fire like a metronome.">Random jitter</span><span class="hint">Up to this much extra time is added each time — banter shouldn't arrive on a schedule. Default: 2 minutes.</span><span><input type="number" id="set_jitter_n" min="0" value="2" style="width:56px;display:inline-block"> <select id="set_jitter_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
+
+      <h4>Guards</h4>
+      <span class="hint">What stops the AIs talking to each other forever.</span>
+      <div class="row"><span class="lbl" title="Max consecutive AI messages with no human line between them.">Max AI chain</span><span class="hint">After this many AI messages without a human word, spontaneous speech pauses until someone human speaks. Default: 3.</span><input type="number" id="set_maxchain" min="1" max="50" value="3" style="width:80px;display:inline-block"></div>
+    </div>
+
+    <div class="pgroup" id="pg_tbi">
+      <div class="pgt">To be implemented</div>
+      <span class="hint">Planned features — these controls are placeholders and don't save yet.</span>
+
+      <h4>Quiet hours</h4>
+      <div class="ph">
+        <div class="row"><span class="lbl" title="Start of the daily window where spontaneous speech is paused.">Quiet from</span><input value="23:00" disabled style="width:80px"></div>
+        <div class="row"><span class="lbl" title="End of the daily quiet window.">Quiet until</span><input value="07:00" disabled style="width:80px"></div>
+      </div>
+
+      <h4>Banter</h4>
+      <div class="ph">
+        <label class="cb"><input type="checkbox" disabled> Prefer replying to another AI's last line</label>
+        <label class="cb"><input type="checkbox" disabled> Allow topic changes when the room goes stale</label>
+      </div>
+    </div>
+
+    <button class="del" onclick="delCP(selCProf)" style="margin-top:12px">Delete profile</button>
+  </div>
+</main>
+</div>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script src="js/chatsettings.js"></script>
+<script src="js/chatprofiles.js"></script>
+</body>
+</html>

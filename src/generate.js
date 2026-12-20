@@ -12,7 +12,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId) {
+export async function generateReply(roomId, card, beforeId, nudge) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -312,7 +312,9 @@ export async function generateReply(roomId, card, beforeId) {
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
             // Final nudge — primes the model to continue as this character.
-            { role: 'user', content: `${card.name}:` },
+            // A caller-supplied nudge (e.g. the chatsweep's spontaneity
+            // aside) rides inside the same priming message.
+            { role: 'user', content: nudge ? `${nudge}\n\n${card.name}:` : `${card.name}:` },
         ],
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,

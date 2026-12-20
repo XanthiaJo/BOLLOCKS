@@ -13,6 +13,7 @@
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],
         ['Memory profiles', '/memsettings.html'],
+        ['Chat profiles', '/chatsettings.html'],
         ['Connection', '/connection.html'],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;

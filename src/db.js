@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     mem_refresh_count INTEGER DEFAULT 0,
     mem_extract_count INTEGER DEFAULT 0,
     mem_profiles_id_fk INTEGER REFERENCES mem_profiles(mem_profiles_id_pk) ON DELETE SET NULL,
+    chat_profiles_id_fk INTEGER REFERENCES chat_profiles(chat_profiles_id_pk) ON DELETE SET NULL,
     max_context INTEGER DEFAULT 0,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
@@ -191,6 +192,14 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_sweep_every INTEGER DEFAULT 5,
     sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL
 );
+CREATE TABLE IF NOT EXISTS chat_profiles (
+    chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
+    name TEXT NOT NULL,
+    chat_after INTEGER DEFAULT 300,
+    chat_jitter INTEGER DEFAULT 120,
+    chat_max_chain INTEGER DEFAULT 3
+);
 CREATE TABLE IF NOT EXISTS prompt_profiles (
     prompt_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
@@ -293,6 +302,8 @@ export function migrateSchema() {
         db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
     if (!colsOf('world_entries').includes('place'))
         db.exec('ALTER TABLE world_entries ADD COLUMN place INTEGER DEFAULT 0');
+    if (!colsOf('rooms').includes('chat_profiles_id_fk'))
+        db.exec('ALTER TABLE rooms ADD COLUMN chat_profiles_id_fk INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)');
     if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
         db.exec('PRAGMA user_version=8');
 }
