@@ -31,8 +31,6 @@ function backendsHtml(){
       `<div class="m">Tavily API key from the server environment — tried after saved backends.</div>`,'env')]:[]),
     ...(b.envSearx?[connPanel('BOLLOCKS_SEARX_URL',
       `<div class="m">SearXNG base URL from the server environment: <code>${esc(b.envSearx)}</code> — tried after saved backends.</div>`,'env')]:[]),
-    connPanel('DuckDuckGo lite',
-      `<div class="m">Zero-config fallback — always on, no key needed. Scrapes lite.duckduckgo.com when nothing else answers.</div>`,'fallback'),
   ];
   return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+panels.join('')+
     `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Optionally route it through a connection profile to borrow that profile's key + headers. Saved backends run before the env fallbacks.</div>`+
