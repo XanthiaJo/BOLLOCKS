@@ -42,6 +42,14 @@
             `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<span style="flex:1"></span>' +
+        // App shell menu — only exists when the page runs inside the
+        // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
+        (window.BOLLOCKS ? '<span class="usermenu">' +
+        '<a id="mpappbtn" class="navtoggle" title="App">⚙</a>' +
+        '<div class="userdrop" id="mpappdrop">' +
+        '<a id="mpappserver" href="#">Change server</a>' +
+        '<a id="mpappreload" href="#">Reload</a>' +
+        '</div></span>' : '') +
         '<span class="usermenu">' +
         '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
         '<div class="userdrop" id="mpuserdrop">' +
@@ -132,6 +140,14 @@
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
+    const abtn = document.getElementById('mpappbtn');
+    if (abtn) {
+        const adrop = document.getElementById('mpappdrop');
+        abtn.onclick = e => { e.stopPropagation(); adrop.classList.toggle('open'); };
+        document.addEventListener('click', e => { if (!e.target.closest('#mpappbtn')) adrop.classList.remove('open'); });
+        document.getElementById('mpappserver').onclick = e => { e.preventDefault(); window.BOLLOCKS.changeServer(); };
+        document.getElementById('mpappreload').onclick = e => { e.preventDefault(); window.BOLLOCKS.reload(); };
+    }
     // Admins get the Admin section tab on settings pages (it lives in the
     // header card's section row — appended once /api/me confirms the flag).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })

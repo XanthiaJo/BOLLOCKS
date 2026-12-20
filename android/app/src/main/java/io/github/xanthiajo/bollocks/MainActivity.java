@@ -2,7 +2,6 @@ package io.github.xanthiajo.bollocks;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -150,21 +149,16 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        // Shell options live in the site's own nav (a gear icon left of the
+        // account icon) — the page calls these via window.BOLLOCKS.
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface
+            public void changeServer() { runOnUiThread(() -> showSetup(null)); }
 
-        // Floating gear — lifted above the composer so it doesn't sit on Send.
-        Button gear = new Button(this);
-        gear.setText("⚙");
-        gear.setAlpha(0.4f);
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        gp.setMargins(0, 0, dp(10), dp(84));
-        root.addView(gear, gp);
-        gear.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setItems(new CharSequence[]{"Change server", "Reload"}, (d, i) -> {
-                    if (i == 0) showSetup(null); else web.reload();
-                })
-                .setNegativeButton("Cancel", null)
-                .show());
+            @android.webkit.JavascriptInterface
+            public void reload() { runOnUiThread(() -> web.reload()); }
+        }, "BOLLOCKS");
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
         web.loadUrl(url);
