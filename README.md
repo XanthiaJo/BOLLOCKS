@@ -58,7 +58,7 @@ Environment overrides:
 | `BOLLOCKS_NO_OPEN` | Suppress the standalone exe's browser auto-open |
 | `GIT_SHA` | Commit hash shown in the version badge (set by docker/deploy builds) |
 | `LIVE_URL` + `LIVE_TOKEN` | **Required** by `scripts/backfill-triggers.mjs` + `scripts/retag-memories.mjs` — target server's URL and a session token |
-| `BOLLOCKS_SSH` | **Required** by `scripts/pull-st-connection.mjs` — ssh host/alias with docker access to the `sillytavern` container |
+| `BOLLOCKS_SSH` / `BOLLOCKS_REMOTE_CONTAINER` / `BOLLOCKS_REMOTE_DATA` | **Required** by `scripts/pull-remote-connection.mjs` — ssh host, container name, and data dir of the remote app to pull a connection from |
 
 Dev commands: `npm test` (route + generation suites against mock LLMs), `npm run lint`.
 
