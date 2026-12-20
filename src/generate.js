@@ -338,7 +338,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
         reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
         for (const c of calls) {
-            const out = await runTool(c.function?.name, c.function?.arguments, conn);
+            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
             reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
             toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
         }

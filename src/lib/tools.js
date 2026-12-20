@@ -10,6 +10,7 @@
 //   3. BOLLOCKS_SEARX_URL env
 //   4. lite.duckduckgo.com POST scrape — zero-config default
 import { db } from '../db.js';
+import { llmCall } from './llm.js';
 
 const SEARX_URL = (process.env.BOLLOCKS_SEARX_URL || '').replace(/\/$/, '');
 const TAVILY_KEY = process.env.BOLLOCKS_TAVILY_KEY || '';
@@ -109,6 +110,21 @@ export function setParamOverrides(uid, map) {
     const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
     let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
     s.tool_params = map;
+    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+}
+
+// Per-tool processor config for built-in tools, stored in
+// users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
+// a cheap model distills the raw tool result before the calling AI sees it.
+export function toolCfg(uid) {
+    try {
+        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').tool_cfg || {};
+    } catch { return {}; }
+}
+export function setToolCfg(uid, map) {
+    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
+    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+    s.tool_cfg = map;
     db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
 }
 
@@ -235,9 +251,21 @@ async function runHttpTool(row, args) {
     if (canBody) {
         body = cfg.body ? renderTpl(String(cfg.body), args, false) : JSON.stringify(args);
     }
-    const headers = { ...(cfg.headers && typeof cfg.headers === 'object' ? cfg.headers : {}) };
+    // Optional credential routing: an api_profiles row lends its extra
+    // headers and key (as Bearer when no Authorization header is set).
+    // Explicit tool headers win over the profile's.
+    let profHeaders = {}, profKey = '';
+    if (cfg.profile_id) {
+        const prof = db.prepare('SELECT key,headers FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?')
+            .get(cfg.profile_id, row.users_id_fk);
+        try { profHeaders = JSON.parse(prof?.headers || '{}'); } catch { /* fall through */ }
+        profKey = prof?.key || '';
+    }
+    const headers = { ...profHeaders, ...(cfg.headers && typeof cfg.headers === 'object' ? cfg.headers : {}) };
     if (body != null && !Object.keys(headers).some(h => h.toLowerCase() === 'content-type'))
         headers['Content-Type'] = 'application/json';
+    if (profKey && !Object.keys(headers).some(h => h.toLowerCase() === 'authorization'))
+        headers['Authorization'] = `Bearer ${profKey}`;
     const resp = await fetch(u, { method, headers, body, signal: AbortSignal.timeout(15000) });
     const text = await resp.text();
     const out = resp.ok ? text : `HTTP ${resp.status}: ${text}`;
@@ -281,9 +309,42 @@ export function toolsFor(conn) {
     return defs;
 }
 
+// Processor config for a tool call: custom tools carry it in config
+// (proc_profile_id + proc_prompt), built-ins in users.settings.tool_cfg.
+// Both fields required — a profile without an instruction (or vice
+// versa) means no processing.
+function procFor(name, conn, custom) {
+    const c = custom
+        ? (() => { try { return JSON.parse(custom.config || '{}'); } catch { return {}; } })()
+        : toolCfg(conn?.users_id_fk)[name];
+    return c?.proc_profile_id && c?.proc_prompt
+        ? { profile_id: c.proc_profile_id, prompt: c.proc_prompt }
+        : null;
+}
+
+// Cheap-model pass over the raw tool result — the distilled text is what
+// the calling AI sees. Failures fall back to the raw output.
+async function processResult(proc, raw, conn, roomId) {
+    const prof = conn?.users_id_fk
+        ? db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(proc.profile_id, conn.users_id_fk)
+        : null;
+    if (!prof?.api_url) return null;
+    const r = await llmCall({ ...prof, apiUrl: prof.api_url }, {
+        model: prof.model || 'local',
+        messages: [
+            { role: 'system', content: 'You distill raw tool output for another AI assistant. Follow the instruction and output only the distilled result — no preamble, no commentary.' },
+            { role: 'user', content: `${proc.prompt}\n\nTool output:\n${String(raw).slice(0, 12000)}` },
+        ],
+        temperature: 0.2,
+        max_tokens: 800,
+    }, { roomId, kind: 'tool-process' }).catch(() => null);
+    return r?.ok && r.text ? r.text.slice(0, 3000) : null;
+}
+
 // Dispatcher for a model-emitted tool_call. Unknown names, bad args and
 // backend failures return text — the model reads the error and moves on.
-export async function runTool(name, argsJson, conn) {
+// roomId is optional; it only feeds the processor call's prompt log.
+export async function runTool(name, argsJson, conn, roomId = null) {
     const t = TOOLS[name];
     const custom = !t && conn?.users_id_fk
         ? db.prepare('SELECT * FROM custom_tools WHERE users_id_fk=? AND name=?').get(conn.users_id_fk, name)
@@ -291,6 +352,11 @@ export async function runTool(name, argsJson, conn) {
     if (!t && !custom) return `Unknown tool: ${name}`;
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
-    try { return String(await (t ? t.run(args, conn) : runHttpTool(custom, args))); }
+    try {
+        let out = String(await (t ? t.run(args, conn) : runHttpTool(custom, args)));
+        const proc = procFor(name, conn, custom);
+        if (proc) out = (await processResult(proc, out, conn, roomId)) || out;
+        return out;
+    }
     catch (e) { return `Error: ${e.message || e}`; }
 }

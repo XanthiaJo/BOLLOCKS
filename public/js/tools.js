@@ -64,8 +64,12 @@ async function addSearchBackend(){
 
 function toolConfigHtml(t){
   const c=t.config||{},hdrs=Object.keys(c.headers||{}).length?JSON.stringify(c.headers,null,1):'(none)';
+  const procName=c.proc_profile_id?(connProfiles.find(p=>p.id===c.proc_profile_id)?.name||('profile #'+c.proc_profile_id)):null;
+  const credName=c.profile_id?(connProfiles.find(p=>p.id===c.profile_id)?.name||('profile #'+c.profile_id)):null;
   return (c.body?`<div class="cap">Body template</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.body)}</pre>`:'')+
     `<div class="cap">Headers</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(hdrs)}</pre>`+
+    (credName?`<div class="cap">Credentials</div><div class="m" style="margin-bottom:8px">${esc(credName)}</div>`:'')+
+    (procName?`<div class="cap">Processor</div><div class="m" style="margin-bottom:8px">${esc(procName)} — ${esc(c.proc_prompt||'')}</div>`:'')+
     `<div class="hint"><code>{{param}}</code> placeholders: URL-encoded in the URL, raw in the body. Response text (≤4k chars) goes back to the model.</div>`+
     `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
 }
@@ -80,8 +84,9 @@ function toolHead(t,builtin){
 // Params render read-only; Edit swaps in rows. Built-ins lock param names
 // (run() destructures them) — only type/required/description are editable,
 // saved as a per-user override. Custom tools edit the full schema.
-let allTools=[],editingParams=null;
+let allTools=[],editingParams=null,editingProc=null;
 const paramKey=t=>t.builtin?'b:'+t.name:'c:'+t.id;
+const procKey=t=>'b:'+t.name;
 
 function paramsRows(t){
   const props=t.parameters?.properties||{},req=t.parameters?.required||[];
@@ -127,6 +132,44 @@ async function resetParams(name){
   mpFlashSaved();load();
 }
 
+// Result processing — a cheap model distills the raw tool result. Built-ins
+// store it in users.settings.tool_cfg via tools/config; custom tools carry
+// it in their config via the editor.
+const profOpts=(pid,noneLabel='none')=>`<option value="">${noneLabel}</option>`+
+  connProfiles.map(p=>`<option value="${p.id}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('');
+function procReadHtml(t){
+  const p=t.proc;
+  return `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">`+
+    `<div style="flex:1;min-width:0"><div class="cap" style="margin:0 0 2px">Result processing</div>`+
+    `<div class="m" style="margin:0;font-size:.85em">${p?`${esc(p.profile_name||'profile #'+p.profile_id)} — ${esc(p.prompt)}`:'Off — the raw response (≤4k chars) goes straight back to the model.'}</div></div>`+
+    `<span style="flex-shrink:0"><button class="sec" onclick="editProc('${procKey(t)}')">Edit</button>`+
+    (p?` <button class="sec" onclick="resetProc('${t.name}')">Reset</button>`:'')+`</span></div>`;
+}
+function procEditHtml(t){
+  const p=t.proc||{};
+  return `<div class="cap">Result processing — a cheap model distills the raw response</div>`+
+    `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px">`+
+    `<div style="flex:1;min-width:0;display:flex;gap:6px;flex-wrap:wrap">`+
+    `<select id="pc_prof" style="width:180px">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
+    `<input id="pc_prompt" placeholder="e.g. extract the temperature and conditions" value="${esc(p.prompt||'')}" style="flex:1;min-width:200px"></div>`+
+    `<span style="flex-shrink:0;display:flex;flex-direction:column;gap:4px;padding-top:2px">`+
+    `<button class="sec" onclick="saveProc('${procKey(t)}')">Save</button>`+
+    `<button class="sec" onclick="cancelProc()">Cancel</button></span></div>`;
+}
+function editProc(key){editingProc=key;renderList()}
+function cancelProc(){editingProc=null;renderList()}
+async function saveProc(key){
+  const t=allTools.find(x=>procKey(x)===key);if(!t)return;
+  const r=await api('tools/config',{tool:t.name,procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value});
+  if(r?.error)return alert(r.error);
+  editingProc=null;mpFlashSaved();load();
+}
+async function resetProc(name){
+  const r=await api('tools/config',{tool:name,procProfileId:null});
+  if(r?.error)return alert(r.error);
+  mpFlashSaved();load();
+}
+
 // Tool name is a heading; each connection/backend underneath is a black
 // .acc panel that expands to show its details.
 function renderList(){
@@ -137,6 +180,7 @@ function renderList(){
   $('toollist').innerHTML=rows.map(t=>{
     let body=toolHead(t,!!t.builtin);
     body+=editingParams===paramKey(t)?paramsEditHtml(t):paramsReadHtml(t);
+    if(t.builtin)body+=editingProc===procKey(t)?procEditHtml(t):procReadHtml(t);
     body+=ENABLE_HINT;
     if(t.builtin){
       if(t.name==='web_search')body+=backendsHtml();
@@ -190,6 +234,9 @@ function editTool(id){
   $('tp_url').value=t?.config?.url||'';
   $('tp_headers').value=t?.config?.headers?JSON.stringify(t.config.headers,null,1):'';
   $('tp_body').value=t?.config?.body||'';
+  $('tp_credprof').innerHTML=profOpts(t?.config?.profile_id,'none');
+  $('tp_procprof').innerHTML=profOpts(t?.config?.proc_profile_id,'none — raw response goes to the model');
+  $('tp_procprompt').value=t?.config?.proc_prompt||'';
   $('tp_del').style.display=t?'':'none';
   $('tp_params').innerHTML='';
   const props=t?.parameters?.properties||{};
@@ -207,6 +254,8 @@ async function saveTool(){
     name:$('tp_name').value.trim(),description:$('tp_desc').value.trim(),
     params:collectParams($('tp_params')),method:$('tp_method').value,url:$('tp_url').value.trim(),
     headers,body:$('tp_body').value,
+    profileId:$('tp_credprof').value||null,
+    procProfileId:$('tp_procprof').value||null,procPrompt:$('tp_procprompt').value,
   };
   const r=selTool>0?await api('tools/update',{id:selTool,...body}):await api('tools',body);
   if(r?.error)return alert(r.error);

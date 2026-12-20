@@ -1,7 +1,7 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride } from '../lib/tools.js';
+import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg } from '../lib/tools.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const PARAM_RE = /^[\w-]{1,64}$/;
@@ -10,8 +10,10 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 // Request body → {parameters, config} JSON for storage, or an error string.
 // params arrive as [{name,type,required,description}] — the server builds
-// the JSON schema so the stored shape is always canonical.
-function toolSpec(b) {
+// the JSON schema so the stored shape is always canonical. profileId lends
+// the call an api_profiles row's credentials; procProfileId+procPrompt
+// route the raw result through a cheap model first.
+function toolSpec(b, uid) {
     if (!NAME_RE.test(b.name || '')) return 'name must be 1-64 chars: letters, digits, _ or - (start with a letter)';
     if (TOOLS[b.name]) return `name "${b.name}" is a built-in tool`;
     if (!String(b.description || '').trim()) return 'description required';
@@ -37,9 +39,18 @@ function toolSpec(b) {
     let headers = {};
     if (b.headers && typeof b.headers === 'object')
         for (const [k, v] of Object.entries(b.headers)) headers[k] = String(v);
+    const profOk = id => !id || db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(id, uid);
+    const profileId = b.profileId ? Number(b.profileId) : null;
+    if (profileId && !profOk(profileId)) return 'unknown credentials profile';
+    const procProfileId = b.procProfileId ? Number(b.procProfileId) : null;
+    const procPrompt = String(b.procPrompt || '').trim();
+    if (procProfileId && !profOk(procProfileId)) return 'unknown processor profile';
+    if (procProfileId && !procPrompt) return 'processor profile needs an instruction';
     const config = {
         method, url: String(b.url || ''), headers,
         ...(b.body ? { body: String(b.body) } : {}),
+        ...(profileId ? { profile_id: profileId } : {}),
+        ...(procProfileId ? { proc_profile_id: procProfileId, proc_prompt: procPrompt.slice(0, 2000) } : {}),
     };
     return { parameters, config };
 }
@@ -56,11 +67,14 @@ export default {
                 profile_name: b.profile_id ? profName.get(b.profile_id, u.users_id_pk)?.name || null : null,
             }));
         const ov = paramOverrides(u.users_id_pk);
+        const tcfg = toolCfg(u.users_id_pk);
+        const pname = id => id ? profName.get(id, u.users_id_pk)?.name || null : null;
         send(res, 200, {
             tools: Object.entries(TOOLS).map(([name, t]) => ({
                 name, description: t.def?.function?.description || '',
                 parameters: withParamOverride(t.def, ov[name])?.function?.parameters || null,
                 overridden: !!ov[name],
+                proc: tcfg[name] ? { profile_id: tcfg[name].proc_profile_id, profile_name: pname(tcfg[name].proc_profile_id), prompt: tcfg[name].proc_prompt } : null,
             })),
             customTools: customToolsFor(u.users_id_pk),
             backends: {
@@ -73,7 +87,7 @@ export default {
     },
     'POST /api/tools': async (req, res, u) => {
         const b = await readBody(req);
-        const spec = toolSpec(b);
+        const spec = toolSpec(b, u.users_id_pk);
         if (typeof spec === 'string') return send(res, 400, { error: spec });
         const dup = db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, b.name);
         if (dup) return send(res, 400, { error: `you already have a tool named "${b.name}"` });
@@ -94,9 +108,10 @@ export default {
                 name: n, type: v.type, required: (p.required || []).includes(n), description: v.description || '',
             })),
             method: c.method, url: c.url, headers: c.headers, body: c.body,
+            profileId: c.profile_id, procProfileId: c.proc_profile_id, procPrompt: c.proc_prompt,
         };
         for (const [k, v] of Object.entries(fields)) if (v !== undefined) merged[k] = v;
-        const spec = toolSpec(merged);
+        const spec = toolSpec(merged, u.users_id_pk);
         if (typeof spec === 'string') return send(res, 400, { error: spec });
         const dup = db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=? AND tool_id_pk!=?').get(u.users_id_pk, merged.name, toolId);
         if (dup) return send(res, 400, { error: `you already have a tool named "${merged.name}"` });
@@ -133,6 +148,24 @@ export default {
             map[b.tool] = clean;
         }
         setParamOverrides(u.users_id_pk, map);
+        send(res, 200, { ok: true });
+    },
+    // Built-in result processing — {tool, procProfileId, procPrompt} routes
+    // the raw tool result through a cheap model first. procProfileId null
+    // disables it.
+    'POST /api/tools/config': async (req, res, u) => {
+        const b = await readBody(req);
+        if (!TOOLS[b.tool]) return send(res, 404, { error: 'unknown tool' });
+        const map = toolCfg(u.users_id_pk);
+        const pid = b.procProfileId ? Number(b.procProfileId) : null;
+        const prompt = String(b.procPrompt || '').trim();
+        if (pid) {
+            if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+                return send(res, 400, { error: 'unknown processor profile' });
+            if (!prompt) return send(res, 400, { error: 'processor instruction required' });
+            map[b.tool] = { proc_profile_id: pid, proc_prompt: prompt.slice(0, 2000) };
+        } else delete map[b.tool];
+        setToolCfg(u.users_id_pk, map);
         send(res, 200, { ok: true });
     },
     'POST /api/tools/delete': async (req, res, u) => {

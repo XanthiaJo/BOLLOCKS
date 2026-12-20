@@ -262,6 +262,20 @@ describe('custom tools', () => {
         assert.deepEqual(JSON.parse(out.body), { q: 'hi', n: 2 });
     });
 
+    test('a credentials profile lends key + headers to the tool call', async () => {
+        const profId = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,headers) VALUES (?,?,?,?,?,?)')
+            .run(uid, 'CredProf', 'http://x', 'm', 'sekret-key', '{"X-Prof":"yes"}').lastInsertRowid;
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,parameters,config) VALUES (?,?,?,?)`)
+            .run(uid, 'authed_thing', '{}', JSON.stringify({
+                method: 'GET', url: `http://127.0.0.1:${ep.address().port}/authed`, profile_id: profId,
+                headers: { 'X-Tool': 'explicit' },
+            }));
+        const out = JSON.parse(await runTool('authed_thing', '{}', { users_id_fk: uid }));
+        assert.equal(out.headers['x-prof'], 'yes');       // profile header
+        assert.equal(out.headers['x-tool'], 'explicit');  // tool header
+        assert.equal(out.headers['authorization'], 'Bearer sekret-key'); // profile key
+    });
+
     test('runTool reports unknown custom tools and bad configs', async () => {
         assert.match(await runTool('nope', '{}', { users_id_fk: uid }), /Unknown tool/);
         db.prepare(`INSERT INTO custom_tools (users_id_fk,name,parameters,config) VALUES (?,?,?,?)`)
@@ -284,11 +298,17 @@ describe('custom tool CRUD + reply loop', () => {
             });
         });
         await new Promise(r => ep.listen(0, '127.0.0.1', r));
-        llm = await mockLLM(body => JSON.parse(body).messages.some(m => m.role === 'tool')
-            ? { content: 'Kira: It is 21 degrees.' }
-            : { content: '', finish_reason: 'tool_calls', tool_calls: [
-                { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
-            ] });
+        llm = await mockLLM(body => {
+            const msgs = JSON.parse(body).messages;
+            // The result-processor pass has a tell-tale system prompt.
+            if (msgs[0]?.content?.includes('distill raw tool output'))
+                return { content: 'DISTILLED: it is warm in Paris' };
+            return msgs.some(m => m.role === 'tool')
+                ? { content: 'Kira: It is 21 degrees.' }
+                : { content: '', finish_reason: 'tool_calls', tool_calls: [
+                    { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
+                ] };
+        });
         s = await boot(tmp('customtools'));
         await s.login('admin');
     });
@@ -355,5 +375,43 @@ describe('custom tool CRUD + reply loop', () => {
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs[0].tools[0].function.name, 'get_weather');
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
+    });
+
+    test('a configured processor distills the tool result on a cheap model', async () => {
+        const cheapId = (await s.post('profiles', { name: 'Cheap', apiUrl: `${llm.url}/v1`, model: 'cheap-1b' })).json.id;
+        const id = (await s.get('tools')).json.customTools.find(t => t.name === 'get_weather').id;
+        const upd = await s.post('tools/update', { id, procProfileId: cheapId, procPrompt: 'report just the temperature' });
+        assert.equal(upd.status, 200);
+        const cfg = (await s.get('tools')).json.customTools.find(t => t.id === id).config;
+        assert.equal(cfg.proc_profile_id, cheapId);
+        assert.equal(cfg.proc_prompt, 'report just the temperature');
+        // A params-only update must not wipe the processor config.
+        await s.post('tools/update', { id, params: [{ name: 'city', type: 'string', required: true, description: 'city name' }] });
+        assert.equal((await s.get('tools')).json.customTools.find(t => t.id === id).config.proc_profile_id, cheapId);
+
+        const card = (await s.post('cards', { name: 'Kira2', profileId: (await s.get('profiles')).json.profiles.find(p => p.name === 'Wx').id })).json.id;
+        const room = (await s.post('rooms', { name: 'Processor room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Weather in Paris?' });
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        // The processor ran on the cheap profile and its output is what the
+        // calling model saw as the tool result.
+        const procReq = reqs.find(b => b.model === 'cheap-1b');
+        assert.ok(procReq, 'expected a chat/completions call on the cheap profile');
+        assert.match(procReq.messages[1].content, /"temp":21/);
+        const lastReq = reqs.at(-1);
+        assert.equal(lastReq.messages.find(m => m.role === 'tool').content, 'DISTILLED: it is warm in Paris');
+    });
+
+    test('tools/config sets and clears built-in processing', async () => {
+        const pid = (await s.post('profiles', { name: 'Cheap2', apiUrl: `${llm.url}/v1`, model: 'cheap' })).json.id;
+        assert.equal((await s.post('tools/config', { tool: 'nope', procProfileId: pid, procPrompt: 'x' })).status, 404);
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid })).status, 400); // no prompt
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: 9999, procPrompt: 'x' })).status, 400);
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid, procPrompt: 'extract facts' })).status, 200);
+        assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc.profile_name, 'Cheap2');
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: null })).status, 200);
+        assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc, null);
     });
 });
