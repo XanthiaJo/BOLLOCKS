@@ -1,15 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tools — BOLLOCKS</title>
-<link rel="stylesheet" href="/css/layout.css">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icons/icon-192.png">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Tools</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
 <div id="content">
+<main>
+  <div id="pagehead"></div>
   <div class="panel settings">
     <h3>Tool functions</h3>
     <p><small>Tools a connection profile can offer to tool-capable models — opt a connection in via its <b>Tools</b> field on the Connections tab. Only reply generation sees tools; memory extraction never does.</small></p>
@@ -21,8 +26,13 @@
     <div id="backends"></div>
     <p><small>Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key). Server envs <code>BOLLOCKS_TAVILY_KEY</code>/<code>BOLLOCKS_SEARX_URL</code> work too.</small></p>
   </div>
+</main>
 </div>
-<script src="/js/layout.js"></script>
-<script src="/js/tools.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script>
+  initHead(document.getElementById('pagehead'),{title:'Tools'});
+</script>
+<script src="js/tools.js"></script>
 </body>
 </html>
