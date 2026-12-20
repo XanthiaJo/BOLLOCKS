@@ -100,6 +100,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/profiles.test.js` — connections & memory profiles**
 
 - [x] Profile CRUD; first profile auto-activates; activate switches exclusively
+- [x] `grp` grouping label round-trips (create/update trimmed/dup copies)
+- [x] `POST /api/profiles/groups` — add/rename/delete; rename moves members (merges into an existing name), delete ungroups; freehand `grp` auto-registers; `GET /api/profiles` returns the group list
 - [x] API key is never exposed by `GET /api/profiles` (`has_key` boolean only)
 - [x] `/api/models` proxies the connection; bad URL → 502; missing URL → 400
 - [x] Memory profile CRUD; room assignment; deletion re-points rooms at another profile
