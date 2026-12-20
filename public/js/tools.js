@@ -4,28 +4,61 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-let tools=[],customTools=[],openTool=null,selTool=0;
-function toggleTool(name){openTool=openTool===name?null:name;renderTools();renderCustom()}
+let tools=[],customTools=[],backends={},openTool=null,selTool=0;
+function toggleTool(key){openTool=openTool===key?null:key;renderList()}
 
-// One expandable row per registered tool — click opens the call schema the
-// model sees plus how to switch the tool on for a connection.
-function renderTools(){
-  $('toollist').innerHTML=tools.map(t=>{
-    const open=openTool===t.name;
-    const params=Object.entries(t.parameters?.properties||{})
-      .map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
-    return `<div class="rprof" style="cursor:pointer" onclick="toggleTool('${esc(t.name)}')">`+
-      `<div class="txt"><div class="n"><code>${esc(t.name)}</code> <span class="badge">built-in</span> <small style="color:var(--faint)">${open?'▾':'▸'}</small></div>`+
+const paramsText=t=>Object.entries(t.parameters?.properties||{})
+  .map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
+
+// web_search backend chain status — nested inside its expanded detail.
+function backendsHtml(){
+  const b=backends,rows=[
+    ...(b.searchConns||[]).map(c=>`<div class="rprof"><div class="txt"><div class="n">${esc(c.name)} <span class="badge">search</span></div><div class="m">${esc(c.api_url)}${c.has_key?' · key set':' · no key'}</div></div></div>`),
+    ...(b.envTavily?[`<div class="rprof"><div class="txt"><div class="n">BOLLOCKS_TAVILY_KEY</div><div class="m">env</div></div></div>`]:[]),
+    ...(b.envSearx?[`<div class="rprof"><div class="txt"><div class="n">BOLLOCKS_SEARX_URL</div><div class="m">${esc(b.envSearx)}</div></div></div>`]:[]),
+    `<div class="rprof"><div class="txt"><div class="n">DuckDuckGo lite</div><div class="m">zero-config fallback, always on</div></div></div>`,
+  ];
+  return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+rows.join('')+
+    `<div class="hint" style="margin-top:6px">Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key).</div>`;
+}
+
+function detailHtml(t){
+  if(openTool!==t.key)return'';
+  const head=`<div class="cap">Parameters the model fills in</div>`+
+    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`;
+  const body=t.custom?head+toolConfigHtml(t):head+
+    `<div class="hint">The model calls this as a function — the server runs it and feeds the result back into the reply. `+
+    `Enable it on a connection profile's <b>Tools</b> field (Connections tab) with a tool-capable model.</div>`+
+    (t.name==='web_search'?backendsHtml():'');
+  return `<div class="panel" style="margin:-6px 0 10px;padding:10px 12px">${body}</div>`;
+}
+
+function toolConfigHtml(t){
+  const c=t.config||{},hdrs=Object.keys(c.headers||{}).length?JSON.stringify(c.headers,null,1):'(none)';
+  return `<div class="cap" style="margin-top:10px">Request</div>`+
+    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc((c.method||'GET')+' '+(c.url||''))}</pre>`+
+    (c.body?`<div class="cap">Body template</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.body)}</pre>`:'')+
+    `<div class="cap">Headers</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(hdrs)}</pre>`+
+    `<div class="hint">Runs as an HTTP request — <code>{{param}}</code> placeholders in the URL are URL-encoded, in the body raw. Response text (up to ~4k chars) goes back to the model.</div>`+
+    `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
+}
+
+// One list: built-ins first, then the user's custom tools.
+function renderList(){
+  const rows=[
+    ...tools.map(t=>({key:'b:'+t.name,name:t.name,description:t.description,parameters:t.parameters,custom:false})),
+    ...customTools.map(t=>({key:'c:'+t.id,id:t.id,name:t.name,description:t.description,parameters:t.parameters,config:t.config,custom:true})),
+  ];
+  $('toollist').innerHTML=rows.map(t=>{
+    const open=openTool===t.key;
+    return `<div class="rprof" style="cursor:pointer" onclick="toggleTool('${esc(t.key)}')">`+
+      `<div class="txt"><div class="n"><code>${esc(t.name)}</code> ${t.custom?'<span class="badge">yours</span>':'<span class="badge">built-in</span>'} <small style="color:var(--faint)">${open?'▾':'▸'}</small></div>`+
       `<div class="m">${esc(t.description)}</div></div></div>`+
-      (open?`<div class="panel" style="margin:-6px 0 10px;padding:10px 12px">`+
-        `<div class="cap">Parameters the model fills in</div>`+
-        `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(params||'(none)')}</pre>`+
-        `<div class="hint">The model calls this as a function — the server runs it and feeds the result back into the reply. `+
-        `Enable it on a connection profile's <b>Tools</b> field (Connections tab) with a tool-capable model.</div></div>`:'');
+      detailHtml(t);
   }).join('')||'<small>No tools registered.</small>';
 }
 
-// --- custom (user-defined HTTP) tools ---
+// --- custom tool editor ---
 
 const paramRows=()=>[...document.querySelectorAll('#tp_params .tprow')];
 function addParam(p={}){
@@ -46,29 +79,6 @@ function collectParams(){
     required:r.querySelector('.tp-preq').checked,
     description:r.querySelector('.tp-pdesc').value.trim(),
   })).filter(p=>p.name);
-}
-
-function toolDetail(t){
-  const c=t.config||{},props=Object.entries(t.parameters?.properties||{});
-  const params=props.map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
-  const hdrs=Object.keys(c.headers||{}).length?JSON.stringify(c.headers,null,1):'(none)';
-  return `<div class="panel" style="margin:-6px 0 10px;padding:10px 12px">`+
-    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.method||'GET')} ${esc(c.url||'')}</pre>`+
-    `<div class="cap">Parameters the model fills in</div>`+
-    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(params||'(none)')}</pre>`+
-    (c.body?`<div class="cap">Body template</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.body)}</pre>`:'')+
-    `<div class="cap">Headers</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(hdrs)}</pre>`+
-    `<div class="hint">Runs as an HTTP request — <code>{{param}}</code> placeholders in the URL are URL-encoded, in the body raw. Response text (up to ~4k chars) goes back to the model. Enable it on a connection profile's <b>Tools</b> field.</div>`+
-    `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div></div>`;
-}
-
-function renderCustom(){
-  $('customlist').innerHTML=customTools.map(t=>{
-    const open=openTool===t.name;
-    return `<div class="rprof" style="cursor:pointer" onclick="toggleTool('${esc(t.name)}')">`+
-      `<div class="txt"><div class="n"><code>${esc(t.name)}</code> <span class="badge">yours</span> <small style="color:var(--faint)">${open?'▾':'▸'}</small></div>`+
-      `<div class="m">${esc(t.description)}</div></div></div>`+(open?toolDetail(t):'');
-  }).join('')||'<small>No custom tools yet.</small>';
 }
 
 function editTool(id){
@@ -111,20 +121,13 @@ async function delTool(id){
   load();
 }
 
-// One .panel like Memories — h4 sections accordionized by setupAcc.
-// ph:false: these are read-only lists, not placeholder forms.
-setupAcc($('toolslist'), 'mp_tools_acc', ['Tool functions', 'Your tools', 'web_search backends'], { ph: false });
+// One .panel like Memories — a single h4 section; ph:false because the
+// list is read-only (no form controls → would dim as a placeholder).
+setupAcc($('toolslist'), 'mp_tools_acc', ['Tools'], { ph: false });
 
 async function load(){
   const r=await get('tools');if(!r)return;
-  const {tools:tl=[],customTools:ct=[],backends={}}=r;
-  tools=tl;customTools=ct;renderTools();renderCustom();
-  const rows=[
-    ...(backends.searchConns||[]).map(c=>[esc(c.name)+' <span class="badge">search</span>',`${esc(c.api_url)}${c.has_key?' · key set':' · no key'}`]),
-    ['DuckDuckGo lite','zero-config fallback, always on'],
-  ];
-  if(backends.envTavily)rows.splice(rows.length-1,0,['BOLLOCKS_TAVILY_KEY','env']);
-  if(backends.envSearx)rows.splice(rows.length-1,0,['BOLLOCKS_SEARX_URL',esc(backends.envSearx)]);
-  $('backends').innerHTML=rows.map(([n,m])=>`<div class="rprof"><div class="txt"><div class="n">${n}</div><div class="m">${m}</div></div></div>`).join('');
+  const {tools:tl=[],customTools:ct=[],backends:b={}}=r;
+  tools=tl;customTools=ct;backends=b;renderList();
 }
 load();
