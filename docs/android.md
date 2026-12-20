@@ -32,6 +32,19 @@ The debug APK is self-signed by the Android SDK's debug key and sideloads
 fine (`adb install`, or copy it over and tap it). For a release build, add a
 keystore + `signingConfigs.release` — nothing else changes.
 
+## Testing on Waydroid (Linux desktop)
+
+Waydroid runs the APK in a container on the host kernel — no VM, much
+lighter than an emulator. It needs a Wayland compositor, so on an X11
+session it rides inside a nested **weston** window. `scripts/waydroid.sh`
+handles bring-up: weston → `waydroid session start` → install → launch.
+One-time setup (`sudo`): install waydroid + weston from `repo.waydro.id`,
+`waydroid init`, `systemctl enable --now waydroid-container` — the script
+header has the exact commands. Grab an APK from CI (`gh workflow run
+android.yml --ref <branch>` → `gh run download … -n bollocks-apk`), then
+`scripts/waydroid.sh /path/app-debug.apk`. Skip `show-full-ui` — `waydroid
+app launch` windows just the app.
+
 ## CI
 
 `.github/workflows/android.yml` builds `app-debug.apk` on every `android/`
