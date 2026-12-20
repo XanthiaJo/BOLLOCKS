@@ -378,12 +378,13 @@ function rprofRow({ name, meta = '', img = '', sel = false, onclick = '', btns =
    `<optgroup>` (connection profiles). */
 function fillSel(el, items, selId, ph) {
     const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const opt = i => `<option value="${i.id}"${i.id === selId ? ' selected' : ''}>${e(i.name)}</option>`;
+    // Items may carry grp — consecutive same-grp runs wrap in <optgroup>;
+    // the caller pre-sorts so each group's members are contiguous.
     let html = ph ? `<option value="0">${ph}</option>` : '', grp = null;
     for (const i of items || []) {
-        if (i.grp && i.grp !== grp) { html += `<optgroup label="${e(i.grp)}">`; grp = i.grp; }
+        if (i.grp && i.grp !== grp) { if (grp) html += '</optgroup>'; html += `<optgroup label="${e(i.grp)}">`; grp = i.grp; }
         else if (!i.grp && grp) { html += '</optgroup>'; grp = null; }
-        html += opt(i);
+        html += `<option value="${i.id}"${i.id === selId ? ' selected' : ''}>${e(i.name)}</option>`;
     }
     if (grp) html += '</optgroup>';
     document.getElementById(el).innerHTML = html;

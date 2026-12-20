@@ -86,12 +86,11 @@ characters, world books).
 `sel:true` = the accent *selected* state (the one being viewed); "in
 use/active" is a `.badge`. Don't invent per-page highlight classes.
 
-`.grp-h` — collapsible section divider *inside* a `.rprof` list
-(connection page groups): `<div class="grp-h open" data-grp="…">` with
-an `.arrow`, label, `.cnt` and `.btns` (rename/delete icon buttons —
-`event.stopPropagation()` so they don't toggle), followed by a
-`.grp-b` body div (`hidden` = collapsed). Per-page wiring; no shared
-helper yet.
+Picker `<optgroup>`s — `fillSel` wraps consecutive items sharing a
+`grp` property in `<optgroup label="…">`; the caller pre-sorts items so
+each group's members are contiguous (connection page groups its API
+profiles this way — ungrouped first, then groups in the user's stored
+order).
 
 ### `.acc` — accordions
 
@@ -136,8 +135,7 @@ row would crowd the layout.
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
   (`'books'`/`'places'` — world page tab), `mp_conntab`
-  (`'api'`/`'inj'` — connection page tab), `mp_conngroups` (JSON
-  `{groupName:bool}` — collapsed connection groups), `mp_seen` (per-device read
+  (`'api'`/`'inj'` — connection page tab), `mp_seen` (per-device read
   cursor for unread counts/badges).
 - Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
   authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.

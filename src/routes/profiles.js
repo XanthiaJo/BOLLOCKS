@@ -48,6 +48,7 @@ const allGroups = uid => {
         if (!g.includes(r.grp)) g.push(r.grp);
     return g;
 };
+
 // Chat profiles: named presets of chat-behavior settings (spontaneous
 // speech first; more knobs land here as chat settings split off `rooms`).
 const CHAT_FIELDS = ['chat_after', 'chat_jitter', 'chat_max_chain'];
