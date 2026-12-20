@@ -44,7 +44,21 @@ npm install
 npm start          # http://localhost:8100
 ```
 
-Environment overrides: `PORT` for the listen port, `BOLLOCKS_DATA` for the data directory (database + avatars + backgrounds — point a local dev server at a copied prod `data/` for realistic testing), `BOLLOCKS_SEED=0` to skip seeding, `BOLLOCKS_SEARX_URL` to point the `web_search` tool at a SearXNG instance or `BOLLOCKS_TAVILY_KEY` for a Tavily API key (neither set → it scrapes lite.duckduckgo.com).
+Environment overrides:
+
+| Var | Effect |
+|---|---|
+| `PORT` | Listen port (default 8100) |
+| `BOLLOCKS_DATA` | Data directory — database + avatars + backgrounds (point a local dev server at a copied prod `data/` for realistic testing) |
+| `BOLLOCKS_SEED=0` | Skip seeding demo users + example content |
+| `BOLLOCKS_DEV_USER` | Auto-log every request in as that handle — dev only, never in prod |
+| `BOLLOCKS_STT_URL` | Dictation backend (OpenAI-shaped `/v1/audio/transcriptions`, e.g. a Whisper server) |
+| `BOLLOCKS_SEARX_URL` / `BOLLOCKS_TAVILY_KEY` | `web_search` tool backend — SearXNG instance or Tavily key (neither set → it scrapes lite.duckduckgo.com) |
+| `BOLLOCKS_CHATSWEEP_MS` | Spontaneous-speech sweep interval (default 60s) |
+| `BOLLOCKS_NO_OPEN` | Suppress the standalone exe's browser auto-open |
+| `GIT_SHA` | Commit hash shown in the version badge (set by docker/deploy builds) |
+| `LIVE_URL` + `LIVE_TOKEN` | **Required** by `scripts/backfill-triggers.mjs` + `scripts/retag-memories.mjs` — target server's URL and a session token |
+| `BOLLOCKS_SSH` | **Required** by `scripts/pull-st-connection.mjs` — ssh host/alias with docker access to the `sillytavern` container |
 
 Dev commands: `npm test` (route + generation suites against mock LLMs), `npm run lint`.
 
