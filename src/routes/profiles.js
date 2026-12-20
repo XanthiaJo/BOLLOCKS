@@ -104,31 +104,16 @@ export default {
         send(res, 200, { ok: true, groups });
     },
 
-    // Tools settings tab — the registry plus which web_search backends are
-    // configured for this user (search connections first, env fallbacks).
-    'GET /api/tools': async (req, res, u) => {
-        const searchConns = db.prepare("SELECT name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
-            .all(u.users_id_pk);
-        send(res, 200, {
-            tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '', parameters: t.def?.function?.parameters || null })),
-            backends: {
-                searchConns,
-                envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
-                envSearx: process.env.BOLLOCKS_SEARX_URL || '',
-                ddg: true,
-            },
-        });
-    },
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,kind,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
         send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });
     },
     'POST /api/profiles': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
         const first = !db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,kind,grp) VALUES (?,?,?,?,?,?,?,?,?)')
-            .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first && b.kind !== 'search' ? 1 : 0, b.stripPrefix === false ? 0 : 1, b.kind === 'search' ? 'search' : 'chat', b.grp || '').lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,grp) VALUES (?,?,?,?,?,?,?,?)')
+            .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1, b.grp || '').lastInsertRowid;
         if (b.grp) { const g = connGroups(u.users_id_pk); if (!g.includes(b.grp)) setConnGroups(u.users_id_pk, [...g, b.grp]); }
         send(res, 200, { id });
     },
@@ -136,8 +121,8 @@ export default {
         const b = await readBody(req);
         const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
         if (!p) return send(res, 404, { error: 'not found' });
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,tools,kind,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?,?)')
-            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.tools, p.kind || 'chat', p.grp || '').lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.tools, p.grp || '').lastInsertRowid;
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
@@ -154,13 +139,11 @@ export default {
         if (b.tools !== undefined) {
             let t = b.tools;
             try { t = Array.isArray(t) ? t : JSON.parse(t || '[]'); } catch { t = []; }
-            const valid = t.filter(x => typeof x === 'string' && TOOLS[x]);
+            // Registry names plus this user's custom tools.
+            const custom = new Set(db.prepare('SELECT name FROM custom_tools WHERE users_id_fk=?').all(u.users_id_pk).map(r => r.name));
+            const valid = t.filter(x => typeof x === 'string' && (TOOLS[x] || custom.has(x)));
             sets.push('tools=?');
             args.push(valid.length ? JSON.stringify(valid) : '');
-        }
-        if (b.kind !== undefined) {
-            sets.push('kind=?', 'active=CASE WHEN ?!=\'chat\' THEN 0 ELSE active END');
-            args.push(b.kind === 'search' ? 'search' : 'chat', b.kind === 'search' ? 'search' : 'chat');
         }
         if (b.grp !== undefined) {
             const grp = String(b.grp || '').trim();
@@ -175,10 +158,6 @@ export default {
     'POST /api/profiles/activate': async (req, res, u) => {
         const b = await readBody(req);
         const id = b.id || b.world_books_id_pk;
-        // A 'search' connection is a tool backend, not a model — it must
-        // never become the active generation profile.
-        const p = db.prepare('SELECT kind FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(id, u.users_id_pk);
-        if (p && p.kind !== 'chat') return send(res, 400, { error: 'search connections can\'t be the active model' });
         db.prepare('UPDATE api_profiles SET active=0 WHERE users_id_fk=?').run(u.users_id_pk);
         db.prepare('UPDATE api_profiles SET active=1 WHERE api_profiles_id_pk=? AND users_id_fk=?').run(id, u.users_id_pk);
         send(res, 200, { ok: true });

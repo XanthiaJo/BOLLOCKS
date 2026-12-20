@@ -35,7 +35,7 @@ Every page = `js/layout.js` shell + page markup:
 - Chat page: the room `select.hd-select` picker sits at the top of the left `#sidebar` (`— pick a chat —`, owner Rename/Delete + `+ New chat` beneath it), with the Members / Options / Debug panel below via `initSidebar({tabs, head, sections, buttons, footer})` (a tab bar, then one `.sec` per panel). The header stays a plain room-name `h2` — chat is the one page whose picker scopes the whole view rather than filtering a list. There is no right sidebar and no ⚙ toggle anywhere — the chat keeps its full width for messages. Unread counts can't be chips inside `<option>`s, so `mpPaintUnread` appends a `(n)` suffix to each room option's label (`sel._names` holds the undecorated names).
 - **Every page opens with one header card** built by `initHead(root,{title,tabs?,select?,newBtn?,actions?,barHtml?})`, top to bottom, the same on every page (Stories is the reference): the page `title` `h2` with the page-level `+ New X` `.cvbtns` action; then the `.tab` pill row (if any); then row 3 `.hd-bar` — the dropdown (`select.hd-select`, normal weight, if any), the picked item's `actions` (Delete, Make active, ★…), then `barHtml` controls (scope selects, toggles). Empty rows collapse. Pages declare an empty `<div id="pagehead">` and never hand-write header markup. Every dropdown defaults to its `— pick … —` placeholder (value `0`) — nothing auto-selects the first item. The picked id persists in localStorage (`mp_room`, `mp_worldbook`, `mp_memprof`, `mp_char`, `mp_prof_api`, `mp_prof_inj`) so a refresh restores it; choosing the placeholder clears it.
 - **Scope pickers** (which chat/book/character/profile a page is viewing — Memories/Stories room select, World's book select, Characters' card select, Connection/Memsettings profile selects) are a `<select>` filled by `fillSel()`, not an `.rprof` list; pickers filter the page's content, lists are for browsing. A picker that selects the thing being edited can stand in for the `cvhead` title itself — `select.hd-select` (World's book, Characters' card, Connection/Memsettings profile) — so the name isn't written twice; the picked item's actions live in that cvhead's `.cvbtns` (book Delete, character ★ Persona/Delete, profile Make active/Duplicate/Delete — shown only for a selected item, and owned/per-kind as applicable). `★` in an option name = "the live one" (persona, active profile). A single on/off mode switch (Manual/Smart) is a `label.cb` in the header's controls row (`barHtml`); named modes (Connection/Injection, Books/Places) are `.tab` pills on the header's top row. Items may carry `grp` — `fillSel` wraps consecutive same-`grp` runs in `<optgroup>`s (connection profiles).
-- Content: `initHead` header card → `#list` of `.card` or `.rprof` rows → optional `+ New X` `.panel` with `.edhead`.
+- Content: `initHead` header card → **one `.panel` per content area** (the "blue panel" — Memories is the reference) → inside it, `<h4>` sections accordionized by `setupAcc` → optional `+ New X` `.panel.settings` with `.edhead` for the editor form. Don't split a page's sections across multiple `.panel`s — sections within the panel are the accordions. Read-only list sections pass `{ph:false}` so they aren't dimmed as placeholders.
 - Sidebar toggle: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster.
 
 ## Component anatomy
@@ -98,7 +98,10 @@ order).
 following siblings into `.acc` sections (`.acc-h` header, `.arrow`,
 `.acc-b` body). Open state persists in `localStorage[storageKey]` keyed
 by *h4 text* — keep dynamic content out of the h4. `openDefaultTitles`
-= open on first visit; omitted = all collapsed.
+= open on first visit; omitted = all collapsed. Pass
+`{ph:false}` for read-only sections (lists, not forms) — by default a
+section with no enabled input/select/textarea is tagged `.acc-ph` and
+dimmed as a placeholder.
 
 ### `.edhead` — editor headers
 
@@ -154,7 +157,7 @@ row would crowd the layout.
 | `initHead(root,{title,tabs,select,newBtn,actions,barHtml})` | builds the header `.cvhead` card in its fixed order — title + `+ New`, tabs, dropdown + picked-item actions + controls |
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
 | `fillSel(elId,items,selId,ph?)` | fill a scope-picker `<select>` — optional `value=0` placeholder, `{id,name}` options, `selId` marked |
-| `setupAcc(panel,key,openDefault)` | accordionize `<h4>` sections |
+| `setupAcc(panel,key,openDefault,{ph})` | accordionize `<h4>` sections; `{ph:false}` skips placeholder-dimming for read-only sections |
 | `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
 | `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |

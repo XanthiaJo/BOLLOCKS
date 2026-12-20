@@ -15,23 +15,48 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel settings">
-    <h3>Tool functions</h3>
-    <p><small>Tools a connection profile can offer to tool-capable models — opt a connection in via its <b>Tools</b> field on the Connections tab. Only reply generation sees tools; memory extraction never does.</small></p>
-    <div id="toollist"></div>
+  <div class="panel settings" id="toolpanel" style="display:none">
+    <div class="edhead" data-save="saveTool" data-cancel="cancelTool"><h3 id="tedtitle"></h3></div>
+    <div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" style="width:220px" placeholder="get_weather"></div>
+    <div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" style="width:100%" placeholder="Get the current weather for a city"></div>
+    <div>
+      <div class="lbl">Parameters</div>
+      <span class="hint">Arguments the model fills in. Use <code>{{name}}</code> in the URL/body to place them.</span>
+      <div id="tp_params"></div>
+      <button class="sec" onclick="addParam()" style="margin-top:4px">+ parameter</button>
+    </div>
+    <div class="row"><span class="lbl">Method</span><select id="tp_method" style="width:110px"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+    <div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded. e.g. <code>https://api.example.com/weather?q={{city}}</code></span><input id="tp_url" style="width:100%" placeholder="https://api.example.com/endpoint?x={{param}}"></div>
+    <div>
+      <div class="lbl">Headers <small>(optional, JSON object)</small></div>
+      <textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' style="min-height:44px;font-family:monospace;font-size:.85em"></textarea>
+    </div>
+    <div>
+      <div class="lbl">Body template <small>(optional)</small></div>
+      <span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>
+      <textarea id="tp_body" placeholder='{"city":"{{city}}"}' style="min-height:56px;font-family:monospace;font-size:.85em"></textarea>
+    </div>
+    <div class="row"><span class="lbl">Credentials profile</span><span class="hint">Optional — the request borrows this profile's key (sent as <code>Authorization: Bearer</code> unless you set one in Headers) and its extra headers.</span><select id="tp_credprof" style="width:100%"></select></div>
+    <div>
+      <div class="lbl">Result processor <small>(optional)</small></div>
+      <span class="hint">A cheap model distills the raw response before the calling AI sees it — pick a profile; the instruction below is optional (blank uses a default).</span>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+        <select id="tp_procprof" style="width:100%"></select>
+        <input id="tp_procprompt" placeholder="instruction — blank uses the default" style="width:100%">
+      </div>
+    </div>
+    <button class="del" onclick="delTool()" id="tp_del" style="margin-top:12px">Delete tool</button>
   </div>
-  <div class="panel settings">
-    <h3>web_search backends</h3>
-    <p><small>Tried in order on each call — the first that returns results wins.</small></p>
-    <div id="backends"></div>
-    <p><small>Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key). Server envs <code>BOLLOCKS_TAVILY_KEY</code>/<code>BOLLOCKS_SEARX_URL</code> work too.</small></p>
+  <div class="panel" id="toolslist">
+    <h4>Tools</h4>
+    <div id="toollist"></div>
   </div>
 </main>
 </div>
 <script src="js/layout.js"></script>
 <script src="js/badge.js"></script>
 <script>
-  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs()});
+  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),newBtn:{label:'+ New tool',onclick:'editTool(-1)'}});
 </script>
 <script src="js/tools.js"></script>
 </body>

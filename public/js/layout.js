@@ -473,7 +473,7 @@ initEdHeads();
    next h4) into an .acc collapsible section; open sections persist under
    `key` in localStorage, or default to `openDefault` titles on first use.
    setupAcc(document.getElementById('profpanel'), 'mp_mem_acc') */
-function setupAcc(panel, key, openDefault = []) {
+function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
     if (!panel) return;
     const escAcc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const stored = localStorage[key];
@@ -498,7 +498,8 @@ function setupAcc(panel, key, openDefault = []) {
         if (body.firstElementChild?.classList.contains('hint')) title.append(body.firstElementChild);
         // Sections where every control is disabled are placeholders — tag
         // the wrap so they can be dimmed (they live in the tbi panel).
-        if (!body.querySelector('input:not([disabled]),select:not([disabled]),textarea:not([disabled])'))
+        // ph:false opts out for read-only sections (lists, not forms).
+        if (ph && !body.querySelector('input:not([disabled]),select:not([disabled]),textarea:not([disabled])'))
             wrap.classList.add('acc-ph');
         h.remove();
         if (openSet.has(header.dataset.acc)) { header.classList.add('open'); body.classList.add('open'); }

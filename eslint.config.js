@@ -36,6 +36,7 @@ export default [
         ...globals.browser,
         // Defined in layout.js, used across page scripts.
         mpFlashSaved: "readonly",
+        mpSettingsTabs: "readonly",
         mpOpenEditor: "readonly",
         mpScrollTo: "readonly",
         mpCloseEditor: "readonly",

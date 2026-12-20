@@ -256,6 +256,11 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .acc-b{padding:8px 10px;display:none}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
+.acc-h.acc-static{cursor:default}
+/* Tools page — tool names are headings; connections under them are .acc panels */
+#toollist .toolh{color:var(--text);margin:18px 0 4px;font-size:.9em}
+#toollist .toolh:first-child{margin-top:0}
+.acc-t .toolurl{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:400}
 
 /* Nav link strip — transparent wrapper on desktop (display:contents keeps
    nav's gap applying to the links); on mobile it hides and the ☰ menu's
