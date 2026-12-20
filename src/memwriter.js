@@ -6,7 +6,7 @@
 import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
-import { llmCall, tok } from './lib/llm.js';
+import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
@@ -35,16 +35,39 @@ const STATE_ON_RE = /\b(?:seats?|seating|supports?|carries|carrying|cradles?|bea
  * Smart memories: ask the model to distill an excerpt into bullet facts,
  * stored as shared room memories. Runs after every N messages per room.
  */
+// Skip diagnostics: a configured room that doesn't extract used to fail
+// silently — the Debug tab's prompt log now gets one 'mem-skip' row per
+// reason-change so "why no extraction" is answerable from the UI. The map
+// dedupes (maybeSummarize runs after every AI reply) and clears once a
+// pass actually reaches the LLM.
+const lastSkip = new Map(); // roomId -> reason
+const skip = (roomId, reason) => {
+    if (lastSkip.get(roomId) === reason) return;
+    lastSkip.set(roomId, reason);
+    logPrompt(roomId, null, 'mem-skip', { skipped: reason }, `extraction skipped — ${reason}`, null, reason);
+};
+
 export async function maybeSummarize(roomId) {
     const room = db.prepare('SELECT *, rooms_id_pk AS id FROM rooms WHERE rooms_id_pk=?').get(roomId);
     // Smart memories run when the room follows a memory profile — the picker
     // is the on/off switch (mem_profiles.auto_mem is deprecated; the
-    // owner-owned extraction profile check below still gates).
+    // owner-owned extraction profile check below still gates). No profile
+    // = feature off, not a fault — stays out of the log.
     if (!room?.mem_profiles_id_fk) return;
     const mem = memProfileFor(room);
     // Read-only profiles: injection still reads stored memories, but the
     // memory-writer never mutates them.
-    if (mem.mem_readonly) return;
+    if (mem.mem_readonly) { skip(roomId, 'memory profile is read-only'); return; }
+    // Memory extraction uses only the profile the room owner configured —
+    // no fallback. Unset, missing, or owned by someone else: skip.
+    const conn = extractionConn(room, mem);
+    if (!conn) {
+        skip(roomId, mem.extraction_api_profiles_id_fk
+            ? 'extraction profile missing or not owned by the room owner'
+            : 'no extraction profile picked on the memory profile');
+        if (mem.mem_activity) console.log(`[mem] activity: extraction skipped for room ${roomId} (no owner-configured extraction profile)`);
+        return;
+    }
     const lastId = db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
     const interval = mem.mem_every || 10;
     const threshold = mem.mem_context_threshold || 80;
@@ -55,14 +78,11 @@ export async function maybeSummarize(roomId) {
     const contextPct = maxCtx > 0 ? (sinceTokens / maxCtx) * 100 : 0;
     const intervalMet = lastId - room.mem_last_messages_id_fk >= interval;
     const thresholdMet = contextPct >= threshold;
-    if (!intervalMet && !thresholdMet) return;
-    // Memory extraction uses only the profile the room owner configured —
-    // no fallback. Unset, missing, or owned by someone else: skip.
-    const conn = extractionConn(room, mem);
-    if (!conn) {
-        if (mem.mem_activity) console.log(`[mem] activity: extraction skipped for room ${roomId} (no owner-configured extraction profile)`);
+    if (!intervalMet && !thresholdMet) {
+        skip(roomId, `waiting for extraction — ${lastId - room.mem_last_messages_id_fk}/${interval} messages, context ${Math.round(contextPct)}%/${threshold}%`);
         return;
     }
+    lastSkip.delete(roomId);
     const excerpt = db.prepare(
         MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? ORDER BY m.messages_id_pk LIMIT 30')
         .all(roomId, room.mem_last_messages_id_fk);
