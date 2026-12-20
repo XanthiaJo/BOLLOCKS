@@ -1074,3 +1074,45 @@ describe('generation (mock LLM)', () => {
         } finally { await srv.stop(); await ext.close(); }
     });
 });
+
+describe('spontaneous chat sweep (#231)', () => {
+    let srv, mllm;
+    before(async () => {
+        mllm = await mockLLM('Kira: Speaking up on my own!');
+        srv = await boot(tmp('sweep'), { BOLLOCKS_CHATSWEEP_MS: '300' });
+        await srv.login('admin');
+        await srv.post('profiles', { name: 'Mock', apiUrl: `${mllm.url}/v1`, model: 'mock-7b' });
+    });
+    after(async () => { await srv.stop(); await mllm.close(); });
+
+    test('a linked, quiet room fires an unprompted AI reply — capped by max_chain', async () => {
+        const prof = (await srv.post('chatprofiles', { name: 'Chatty', after: 1, jitter: 0, maxChain: 2 })).json.id;
+        const room = (await srv.post('rooms', { name: 'Sweep room' })).json.id;
+        const card = (await srv.post('cards', { name: 'Kira' })).json.id;
+        await srv.post('members', { room, cardId: card });
+        await srv.post('members/talkativeness', { room, cardId: card, value: 100 });
+        await srv.post('room/chatsettings', { room, chatProfile: prof });
+        await srv.post('say', { room, text: 'quiet start' });
+
+        const aiCount = async () =>
+            (await srv.get(`messages?room=${room}`)).json.messages.filter(m => m.kind === 'ai').length;
+        await until(async () => (await aiCount()) >= 1 ? true : null, 'first spontaneous reply');
+        // Second fires too (chain 2 allowed) — then the cap holds forever.
+        await until(async () => (await aiCount()) >= 2 ? true : null, 'second spontaneous reply');
+        await new Promise(r => setTimeout(r, 2500));
+        assert.equal(await aiCount(), 2, 'max_chain caps the monologue at 2');
+        // The spontaneity nudge rode the last prompt.
+        const last = mllm.requests.map(r => JSON.parse(r.body)).at(-1);
+        assert.match(last.messages.at(-1).content, /speak up/);
+    });
+
+    test('rooms with no chat profile never fire', async () => {
+        const room = (await srv.post('rooms', { name: 'Silent room' })).json.id;
+        const card = (await srv.post('cards', { name: 'Kira2' })).json.id;
+        await srv.post('members', { room, cardId: card });
+        await srv.post('say', { room, text: 'nobody home' });
+        await new Promise(r => setTimeout(r, 1200));
+        const msgs = (await srv.get(`messages?room=${room}`)).json.messages;
+        assert.ok(!msgs.some(m => m.kind === 'ai'), 'unlinked room stayed silent');
+    });
+});
