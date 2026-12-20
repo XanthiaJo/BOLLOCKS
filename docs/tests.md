@@ -100,6 +100,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/profiles.test.js` — connections & memory profiles**
 
 - [x] Profile CRUD; first profile auto-activates; activate switches exclusively
+- [x] `grp` grouping label round-trips (create/update trimmed/dup copies)
+- [x] `POST /api/profiles/groups` — add/rename/delete; rename moves members (merges into an existing name), delete ungroups; freehand `grp` auto-registers; `GET /api/profiles` returns the group list
 - [x] API key is never exposed by `GET /api/profiles` (`has_key` boolean only)
 - [x] `/api/models` proxies the connection; bad URL → 502; missing URL → 400
 - [x] Memory profile CRUD; room assignment; deletion re-points rooms at another profile
@@ -117,6 +119,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
 - [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
+- [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change
 - [x] Scene-state: rows inject as a `Scene (as of …)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
 - [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
 - [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first
@@ -151,6 +154,16 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `POST` forwards audio as multipart to `/v1/audio/transcriptions` and corrects member names in the transcript
 - [x] Non-members and empty bodies are refused
 - [x] Unconfigured (`BOLLOCKS_STT_URL` unset): probe reports disabled, transcription 400s
+
+**`test/tools.test.js` — reply-path function tools (mock searx backend)**
+
+- [x] `toolsFor` yields defs only for known names in the profile's `tools` list (bad JSON/unknown names → none)
+- [x] `runTool` returns text for unknown tools and malformed args instead of throwing
+- [x] `parseDdgLite` pulls title/snippet/real-url (uddg redirect unwrap) from lite markup
+- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
+- [x] `kind='search'` api_profiles round-trip, can't be activated as the model, and aren't auto-activated as first profile
+- [x] `web_search` resolves the owner's stored `kind='search'` connection with no env vars set
+- [x] `GET /api/tools` — registry names+descriptions, per-user search connections, env flags
 
 ## `test/pngcard.test.js` — card parser units
 

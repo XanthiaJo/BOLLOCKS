@@ -523,6 +523,23 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('extraction skips land in prompt_logs as mem-skip rows', async () => {
+        // Memory profile with no extraction connection — the pass can't run,
+        // and the Debug log should say why instead of staying silent.
+        const mp = (await s.post('memprofiles', { name: 'NoConn', auto: true, every: 1 })).json.id;
+        const mroom = (await s.post('rooms', { name: 'Skip room' })).json.id;
+        await s.post('room/memsettings', { room: mroom, memProfile: mp });
+        await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+        const logs = await until(async () => {
+            const l = (await s.get(`promptlog?room=${mroom}`)).json.logs;
+            return l?.some(x => x.kind === 'mem-skip') ? l : null;
+        }, 'mem-skip row');
+        const skip = logs.find(x => x.kind === 'mem-skip');
+        assert.match(skip.warn, /no extraction profile/);
+        assert.equal(skip.cards_id_fk, null);
+        await s.post('rooms/delete', { id: mroom });
+    });
+
     test('api_profiles.extra_body merges into every LLM request body', async () => {
         const ext = await mockLLM('- [fact] xbody fact. (triggers: xbody)');
         try {

@@ -15,11 +15,13 @@ after(async () => { await s.stop(); await llm.close(); });
 
 describe('api and memory profiles', () => {
     test('profile CRUD; first is auto-active; key never leaves the API', async () => {
-        const p1 = (await s.post('profiles', { name: 'Mock', apiUrl: `${llm.url}/v1`, model: 'mock-7b', key: 'secret' })).json.id;
+        const p1 = (await s.post('profiles', { name: 'Mock', apiUrl: `${llm.url}/v1`, model: 'mock-7b', key: 'secret', grp: 'Local' })).json.id;
         const p2 = (await s.post('profiles', { name: 'Second', apiUrl: 'http://127.0.0.1:9/v1', model: 'm' })).json.id;
         let profiles = (await s.get('profiles')).json.profiles;
         assert.equal(profiles.find(p => p.id === p1).active, 1);
         assert.equal(profiles.find(p => p.id === p2).active, 0);
+        assert.equal(profiles.find(p => p.id === p1).grp, 'Local');
+        assert.equal(profiles.find(p => p.id === p2).grp, '');
         assert.ok(profiles.every(p => !('key' in p) && p.has_key !== undefined), 'api key must not be exposed');
 
         assert.equal((await s.post('profiles/activate', { id: p2 })).status, 200);
@@ -27,7 +29,8 @@ describe('api and memory profiles', () => {
         assert.deepEqual(profiles.map(p => [p.id, p.active]), [[p1, 0], [p2, 1]]);
         assert.equal((await s.post('profiles/activate', { id: p1 })).status, 200);
 
-        assert.equal((await s.post('profiles/update', { id: p2, name: 'Second2', apiUrl: 'http://x/v1', model: 'y' })).status, 200);
+        assert.equal((await s.post('profiles/update', { id: p2, name: 'Second2', apiUrl: 'http://x/v1', model: 'y', grp: '  Remote ' })).status, 200);
+        assert.equal((await s.get('profiles')).json.profiles.find(p => p.id === p2).grp, 'Remote');
         assert.equal((await s.post('profiles/delete', { id: p2 })).status, 200);
 
         const dup = await s.post('profiles/duplicate', { id: p1 });
@@ -35,6 +38,7 @@ describe('api and memory profiles', () => {
         const copy = (await s.get('profiles')).json.profiles.find(p => p.id === dup.json.id);
         assert.equal(copy.name, 'Mock (copy)');
         assert.equal(copy.model, 'mock-7b');
+        assert.equal(copy.grp, 'Local');   // group copied
         assert.equal(copy.active, 0);      // clones never steal the active flag
         assert.equal(copy.has_key, 1);     // key copied server-side
         assert.equal((await s.post('profiles/duplicate', { id: p1 + 9999 })).status, 404);
@@ -47,6 +51,33 @@ describe('api and memory profiles', () => {
         assert.deepEqual(r.json.models, ['mock-13b', 'mock-7b']);
         assert.equal((await s.post('models', {})).status, 400);
         assert.equal((await s.post('models', { apiUrl: 'http://127.0.0.1:9/v1' })).status, 502);
+    });
+
+    test('connection groups: add/rename/delete cascade onto members', async () => {
+        // grp assigned freehand registers the group automatically.
+        const p = (await s.post('profiles', { name: 'G1', apiUrl: 'http://x/v1', grp: 'Alpha' })).json.id;
+        let r = await s.get('profiles');
+        // 'Local'/'Remote' auto-registered by the CRUD test above.
+        assert.deepEqual(r.json.groups, ['Local', 'Remote', 'Alpha']);
+        assert.equal((await s.post('profiles/groups', { op: 'add', name: 'Empty' })).status, 200);
+        assert.deepEqual((await s.get('profiles')).json.groups, ['Local', 'Remote', 'Alpha', 'Empty']);
+
+        // Rename moves every member and keeps list position; merging
+        // into an existing name collapses the two into one.
+        assert.equal((await s.post('profiles/groups', { op: 'rename', name: 'Alpha', to: 'Local' })).status, 200);
+        r = await s.get('profiles');
+        assert.deepEqual(r.json.groups, ['Local', 'Remote', 'Empty']);
+        assert.equal(r.json.profiles.find(q => q.id === p).grp, 'Local');
+        assert.equal((await s.post('profiles/groups', { op: 'rename', name: 'Nope', to: 'X' })).status, 400);
+
+        // Delete ungroups members; profiles survive.
+        assert.equal((await s.post('profiles/groups', { op: 'delete', name: 'Local' })).status, 200);
+        r = await s.get('profiles');
+        assert.deepEqual(r.json.groups, ['Remote', 'Empty']);
+        assert.equal(r.json.profiles.find(q => q.id === p).grp, '');
+        assert.equal((await s.post('profiles/groups', { op: 'nonsense', name: 'X' })).status, 400);
+        assert.equal((await s.post('profiles/delete', { id: p })).status, 200);
+        await s.post('profiles/groups', { op: 'delete', name: 'Empty' });
     });
 
     test('memprofile CRUD and room assignment', async () => {
