@@ -165,6 +165,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
 - [x] `web_search` resolves the owner's stored search backend with no env vars set
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
+- [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `toolsFor` merges custom-tool defs for opted-in names (per-user, registry wins on collision)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)

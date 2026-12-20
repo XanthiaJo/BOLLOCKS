@@ -95,6 +95,43 @@ export function setSearchBackends(uid, list) {
     db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
 }
 
+// Per-user parameter overrides for built-in tools, stored in
+// users.settings.tool_params as {toolName: [{name,type,required,description}]}.
+// Names are locked — run() destructures them — so overrides only retune
+// type/required/description. Same settings-JSON pattern as search_backends.
+export function paramOverrides(uid) {
+    try {
+        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').tool_params || {};
+    } catch { return {}; }
+}
+export function setParamOverrides(uid, map) {
+    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
+    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+    s.tool_params = map;
+    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+}
+
+const OVR_TYPES = ['string', 'number', 'integer', 'boolean'];
+// Merge a stored override onto a built-in def's parameter schema. Params the
+// override doesn't mention keep their base type/required; names not in the
+// base schema are ignored (they'd be dead args anyway).
+export function withParamOverride(def, params) {
+    if (!Array.isArray(params) || !params.length || !def?.function) return def;
+    const base = def.function.parameters || {};
+    const ov = new Map(params.map(p => [p?.name, p]));
+    const properties = {}, required = [];
+    for (const [n, b] of Object.entries(base.properties || {})) {
+        const o = ov.get(n), prop = { ...b };
+        if (o) {
+            if (OVR_TYPES.includes(o.type)) prop.type = o.type;
+            if (o.description) prop.description = String(o.description); else delete prop.description;
+            if (o.required) required.push(n);
+        } else if ((base.required || []).includes(n)) required.push(n);
+        properties[n] = prop;
+    }
+    return { type: 'function', function: { ...def.function, parameters: { type: 'object', properties, required } } };
+}
+
 // The connection owner's search backends → backend fns.
 function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
@@ -224,9 +261,10 @@ export function toolsFor(conn) {
     if (conn?.users_id_fk)
         for (const r of db.prepare('SELECT name,description,parameters FROM custom_tools WHERE users_id_fk=?').all(conn.users_id_fk))
             custom.set(r.name, r);
+    const ov = conn?.users_id_fk ? paramOverrides(conn.users_id_fk) : {};
     const defs = [];
     for (const n of names) {
-        if (TOOLS[n]) defs.push(TOOLS[n].def);
+        if (TOOLS[n]) defs.push(withParamOverride(TOOLS[n].def, ov[n]));
         else if (custom.has(n)) defs.push(customDef(custom.get(n)));
     }
     return defs;

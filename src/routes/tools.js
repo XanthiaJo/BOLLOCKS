@@ -1,7 +1,7 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor, searchBackends, setSearchBackends } from '../lib/tools.js';
+import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride } from '../lib/tools.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const PARAM_RE = /^[\w-]{1,64}$/;
@@ -50,8 +50,13 @@ export default {
     'GET /api/tools': async (req, res, u) => {
         const searchConns = searchBackends(u.users_id_pk)
             .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key }));
+        const ov = paramOverrides(u.users_id_pk);
         send(res, 200, {
-            tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '', parameters: t.def?.function?.parameters || null })),
+            tools: Object.entries(TOOLS).map(([name, t]) => ({
+                name, description: t.def?.function?.description || '',
+                parameters: withParamOverride(t.def, ov[name])?.function?.parameters || null,
+                overridden: !!ov[name],
+            })),
             customTools: customToolsFor(u.users_id_pk),
             backends: {
                 searchConns,
@@ -73,7 +78,8 @@ export default {
     },
     'POST /api/tools/update': async (req, res, u) => {
         const b = await readBody(req);
-        const row = db.prepare('SELECT * FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
+        const { id: toolId, ...fields } = b;
+        const row = db.prepare('SELECT * FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').get(toolId, u.users_id_pk);
         if (!row) return send(res, 404, { error: 'not found' });
         // Merge over the stored spec so partial payloads keep their fields.
         const p = JSON.parse(row.parameters || '{}'), c = JSON.parse(row.config || '{}');
@@ -84,13 +90,44 @@ export default {
             })),
             method: c.method, url: c.url, headers: c.headers, body: c.body,
         };
-        for (const [k, v] of Object.entries(b)) if (v !== undefined && k !== 'id') merged[k] = v;
+        for (const [k, v] of Object.entries(fields)) if (v !== undefined) merged[k] = v;
         const spec = toolSpec(merged);
         if (typeof spec === 'string') return send(res, 400, { error: spec });
-        const dup = db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=? AND tool_id_pk!=?').get(u.users_id_pk, merged.name, b.id);
+        const dup = db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=? AND tool_id_pk!=?').get(u.users_id_pk, merged.name, toolId);
         if (dup) return send(res, 400, { error: `you already have a tool named "${merged.name}"` });
         db.prepare('UPDATE custom_tools SET name=?,description=?,parameters=?,config=? WHERE tool_id_pk=?')
-            .run(merged.name, String(merged.description).trim(), JSON.stringify(spec.parameters), JSON.stringify(spec.config), b.id);
+            .run(merged.name, String(merged.description).trim(), JSON.stringify(spec.parameters), JSON.stringify(spec.config), toolId);
+        send(res, 200, { ok: true });
+    },
+    // Built-in parameter overrides — retune type/required/description per
+    // user (names are locked: run() destructures them). {tool, params} saves,
+    // {tool, reset:true} restores the registry schema.
+    'POST /api/tools/params': async (req, res, u) => {
+        const b = await readBody(req);
+        const t = TOOLS[b.tool];
+        if (!t) return send(res, 404, { error: 'unknown tool' });
+        const map = paramOverrides(u.users_id_pk);
+        if (b.reset) {
+            delete map[b.tool];
+        } else {
+            const base = t.def.function.parameters?.properties || {};
+            if (!Array.isArray(b.params)) return send(res, 400, { error: 'params must be an array' });
+            const seen = new Set(), clean = [];
+            for (const p of b.params) {
+                const n = String(p?.name || '').trim();
+                if (!base[n]) return send(res, 400, { error: `unknown parameter: ${n || '(blank)'}` });
+                if (seen.has(n)) return send(res, 400, { error: `duplicate parameter: ${n}` });
+                seen.add(n);
+                clean.push({
+                    name: n,
+                    type: PARAM_TYPES.includes(p?.type) ? p.type : 'string',
+                    required: !!p?.required,
+                    description: String(p?.description || '').slice(0, 300),
+                });
+            }
+            map[b.tool] = clean;
+        }
+        setParamOverrides(u.users_id_pk, map);
         send(res, 200, { ok: true });
     },
     'POST /api/tools/delete': async (req, res, u) => {

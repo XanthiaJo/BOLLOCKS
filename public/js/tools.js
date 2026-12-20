@@ -66,28 +66,46 @@ function toolHead(t,builtin){
     `<div class="m" style="margin-bottom:6px">${esc(t.description)}</div>`;
 }
 
-// Built-in schemas are code-fixed — shown read-only.
-function builtInParams(t){
-  return `<div class="cap">Parameters the model fills in</div>`+
-    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+ENABLE_HINT;
-}
+// Params render read-only; Edit swaps in rows. Built-ins lock param names
+// (run() destructures them) — only type/required/description are editable,
+// saved as a per-user override. Custom tools edit the full schema.
+let allTools=[],editingParams=null;
+const paramKey=t=>t.builtin?'b:'+t.name:'c:'+t.id;
 
-// Custom tools get their parameter schema editable inline.
-function toolParamsHtml(t){
+function paramsRows(t){
   const props=t.parameters?.properties||{},req=t.parameters?.required||[];
-  const rows=Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''}));
+  return Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''}));
+}
+function paramsReadHtml(t){
   return `<div class="cap">Parameters the model fills in</div>`+
-    `<div id="tlp-${t.id}">`+(rows.length?rows.map(p=>tprowHtml(paramRowHtml(p,t.name))).join(''):'<div class="hint" style="margin:2px 0 6px">None — the model calls this with no arguments.</div>')+`</div>`+
-    `<div style="margin-top:4px"><button class="sec" onclick="addInlineParam(${t.id},'${t.name}')">+ parameter</button> `+
-    `<button class="sec" onclick="saveToolParams(${t.id})">Save parameters</button></div>`+ENABLE_HINT;
+    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+
+    `<div style="margin-top:4px"><button class="sec" onclick="editParams('${paramKey(t)}')">Edit</button>`+
+    (t.overridden?` <button class="sec" onclick="resetParams('${t.name}')">Reset</button>`:'')+`</div>`;
 }
-
-function addInlineParam(id,def){
-  document.getElementById('tlp-'+id)?.insertAdjacentHTML('beforeend',tprowHtml(paramRowHtml({name:def})));
+function paramsEditHtml(t){
+  const locked=!!t.builtin;
+  return `<div class="cap">Parameters the model fills in</div><div id="pp-${paramKey(t)}">`+
+    (paramsRows(t).map(p=>tprowHtml(paramRowHtml(p,'',locked))).join('')||'<div class="hint" style="margin:2px 0 6px">None — the model calls this with no arguments.</div>')+`</div>`+
+    `<div style="margin-top:4px">`+
+    (locked?'':`<button class="sec" onclick="addEditParam('${paramKey(t)}','${t.name}')">+ parameter</button> `)+
+    `<button class="sec" onclick="saveParams('${paramKey(t)}')">Save</button> `+
+    `<button class="sec" onclick="cancelParams()">Cancel</button></div>`;
 }
-async function saveToolParams(id){
-  const box=document.getElementById('tlp-'+id);if(!box)return;
-  const r=await api('tools/update',{id,params:collectParams(box)});
+function editParams(key){editingParams=key;renderList()}
+function cancelParams(){editingParams=null;renderList()}
+function addEditParam(key,def){
+  document.getElementById('pp-'+key)?.insertAdjacentHTML('beforeend',tprowHtml(paramRowHtml({name:def})));
+}
+async function saveParams(key){
+  const t=allTools.find(x=>paramKey(x)===key),box=document.getElementById('pp-'+key);
+  if(!t||!box)return;
+  const params=collectParams(box);
+  const r=t.builtin?await api('tools/params',{tool:t.name,params}):await api('tools/update',{id:t.id,params});
+  if(r?.error)return alert(r.error);
+  editingParams=null;mpFlashSaved();load();
+}
+async function resetParams(name){
+  const r=await api('tools/params',{tool:name,reset:true});
   if(r?.error)return alert(r.error);
   mpFlashSaved();load();
 }
@@ -95,17 +113,19 @@ async function saveToolParams(id){
 // Tool name is a heading; each connection/backend underneath is a black
 // .acc panel that expands to show its details.
 function renderList(){
-  const rows=[
-    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true})),
+  const rows=allTools=[
+    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden})),
     ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id})),
   ];
   $('toollist').innerHTML=rows.map(t=>{
-    let body;
+    let body=toolHead(t,!!t.builtin);
+    body+=editingParams===paramKey(t)?paramsEditHtml(t):paramsReadHtml(t);
+    body+=ENABLE_HINT;
     if(t.builtin){
-      body=toolHead(t,true)+builtInParams(t)+(t.name==='web_search'?backendsHtml():'');
+      if(t.name==='web_search')body+=backendsHtml();
     }else{
       const c=t.config||{},endpoint=`${c.method||'GET'} ${c.url||'(no URL)'}`;
-      body=toolHead(t,false)+toolParamsHtml(t)+connPanel(`<span class="toolurl">${esc(endpoint)}</span>`,toolConfigHtml(t),'endpoint');
+      body+=connPanel(`<span class="toolurl">${esc(endpoint)}</span>`,toolConfigHtml(t),'endpoint');
     }
     return body;
   }).join('')||'<small>No tools registered.</small>';
@@ -120,12 +140,15 @@ function renderList(){
 const paramRows=()=>[...document.querySelectorAll('#tp_params .tprow')];
 // New parameter rows default their name to the tool's name.
 const toolName=()=>$('tp_name').value.trim();
-function paramRowHtml(p={},defName=''){
-  return `<input class="tp-pname" placeholder="param" value="${esc(p.name||defName)}" style="width:130px">`+
+function paramRowHtml(p={},defName='',locked=false){
+  const nameCell=locked
+    ?`<input class="tp-pname" value="${esc(p.name)}" disabled title="built-in parameter names are fixed" style="width:130px;opacity:.55">`
+    :`<input class="tp-pname" placeholder="param" value="${esc(p.name||defName)}" style="width:130px">`;
+  return nameCell+
     `<select class="tp-ptype" style="width:90px">${['string','number','integer','boolean'].map(t=>`<option${t===(p.type||'string')?' selected':''}>${t}</option>`).join('')}</select>`+
     `<label class="cb" style="white-space:nowrap"><input type="checkbox" class="tp-preq"${p.required?' checked':''}> req</label>`+
     `<input class="tp-pdesc" placeholder="description" value="${esc(p.description||'')}" style="flex:1">`+
-    `<button class="del" onclick="this.closest('.tprow').remove()" style="padding:2px 8px">✕</button>`;
+    (locked?'':`<button class="del" onclick="this.closest('.tprow').remove()" style="padding:2px 8px">✕</button>`);
 }
 const tprowHtml=(inner)=>`<div class="tprow" style="display:flex;gap:6px;align-items:center;margin:4px 0">${inner}</div>`;
 function addParam(p={}){

@@ -5,7 +5,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot, tmp, mockLLM, asUser } from './helpers.js';
-import { toolsFor, runTool, parseDdgLite } from '../src/lib/tools.js';
+import { toolsFor, runTool, parseDdgLite, setParamOverrides } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
 describe('tool registry', () => {
@@ -29,6 +29,18 @@ describe('tool registry', () => {
         const tz = await runTool('get_time', '{"timezone":"Europe/London"}');
         assert.match(tz, /\(Europe\/London\)/);
         assert.match(await runTool('get_time', '{"timezone":"Not/AZone"}'), /unknown timezone/);
+    });
+
+    test('built-in param overrides retune the schema the model sees', () => {
+        const uid = createUser('ovr_tester', 'pw');
+        const base = toolsFor({ tools: '["web_search"]', users_id_fk: uid })[0];
+        assert.equal(base.function.parameters.properties.query.description, 'The search query');
+        setParamOverrides(uid, { web_search: [{ name: 'query', type: 'string', required: false, description: 'words to look up' }] });
+        const ovr = toolsFor({ tools: '["web_search"]', users_id_fk: uid })[0];
+        assert.equal(ovr.function.parameters.properties.query.description, 'words to look up');
+        assert.deepEqual(ovr.function.parameters.required, []);
+        // The registry def is untouched for everyone else.
+        assert.equal(toolsFor({ tools: '["web_search"]' })[0].function.parameters.properties.query.description, 'The search query');
     });
 
     test('parseDdgLite extracts title, snippet and real url from lite markup', () => {
@@ -159,6 +171,22 @@ describe('search backends (users.settings)', () => {
         assert.equal(r.json.backends.ddg, true); // zero-config fallback always listed
         assert.equal(r.json.backends.envTavily, false);
         assert.equal(r.json.backends.envSearx, '');
+    });
+
+    test('tools/params saves and resets built-in overrides', async () => {
+        assert.equal((await s.post('tools/params', { tool: 'nope', params: [] })).status, 404);
+        assert.equal((await s.post('tools/params', { tool: 'web_search', params: [{ name: 'bogus' }] })).status, 400);
+        assert.equal((await s.post('tools/params', { tool: 'web_search', params: [
+            { name: 'query', type: 'string', required: false, description: 'words to look up' },
+        ] })).status, 200);
+        let r = await s.get('tools');
+        const ws = r.json.tools.find(t => t.name === 'web_search');
+        assert.equal(ws.parameters.properties.query.description, 'words to look up');
+        assert.equal(ws.overridden, true);
+        assert.equal((await s.post('tools/params', { tool: 'web_search', reset: true })).status, 200);
+        r = await s.get('tools');
+        assert.equal(r.json.tools.find(t => t.name === 'web_search').parameters.properties.query.description, 'The search query');
+        assert.equal(r.json.tools.find(t => t.name === 'web_search').overridden, false);
     });
 });
 
