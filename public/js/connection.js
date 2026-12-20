@@ -9,6 +9,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // which list the sidebar shows and which editor opens.
 initHead($('pagehead'),{
   title:'Connection',
+  nav:mpSettingsTabs(),
   tabs:[{id:'t_api',label:'Connection',on:true,onclick:"connTab('api')"},{id:'t_inj',label:'Injection',onclick:"connTab('inj')"}],
   select:{id:'profsel',onchange:'pickProf(Number(this.value))'},
   actions:[
