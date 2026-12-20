@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings — BOLLOCKS</title>
+<link rel="stylesheet" href="/css/layout.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+</head>
+<body>
+<div id="content">
+  <div class="panel settings">
+    <h3>Settings</h3>
+    <p><small>Pick a section — the tabs above stay with you between settings pages.</small></p>
+    <div id="links"></div>
+  </div>
+</div>
+<script src="/js/layout.js"></script>
+<script>
+  // The same sections the subnav shows — rendered here as an index page.
+  const LINKS=[
+    ['/connection.html','Connections','API connection profiles — endpoints, models, keys, tools, sidebar groups'],
+    ['/memsettings.html','Memory profiles','Extraction cadence, budgets, prompts and model picks for smart memory'],
+    ['/tools.html','Tools','Function tools offered to models + web_search backend chain'],
+  ];
+  document.getElementById('links').innerHTML=LINKS.map(([h,n,d])=>
+    `<a class="rprof" href="${h}"><div class="txt"><div class="n">${n}</div><div class="m">${d}</div></div></a>`).join('');
+</script>
+</body>
+</html>

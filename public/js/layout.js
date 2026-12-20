@@ -12,11 +12,12 @@
         ['World', '/world.html'],
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],
-        ['Settings', '/connection.html'],
+        ['Settings', '/settings.html'],
     ];
     // Settings subtabs — every page here renders a .subnav strip under the
     // nav; 'Admin' is appended for admins only once /api/me answers.
     const SETTINGS = [
+        ['Overview', '/settings.html'],
         ['Connections', '/connection.html'],
         ['Memory profiles', '/memsettings.html'],
         ['Tools', '/tools.html'],
