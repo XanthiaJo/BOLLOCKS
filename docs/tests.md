@@ -16,6 +16,7 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] `PRAGMA integrity_check` + `foreign_key_check` clean; no FKs pointing at renamed/missing columns
 - [x] Upgrading a populated DB from `origin/dev` (and beta/master when bootable) loses zero rows
 - [x] Migrations are idempotent — second boot changes neither schema nor row counts
+- [x] `MIGRATIONS` registry: step names are unique lowercase slugs, list stays under `MIGRATION_CAP`, and every step is logged in `schema_migrations` after boot
 - [x] Post-upgrade data (rooms, memory links) is still reachable through the API
 
 ## Functional API suites — behavior end-to-end

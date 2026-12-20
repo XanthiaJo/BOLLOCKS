@@ -238,3 +238,25 @@ erDiagram
 - **world_entries** — lore entries (`content`, `constant`, `enabled`, `ord`, `comment`)
 - **world_entry_keys** — trigger keywords (`word`, `kind` primary|secondary)
 - **book_entries** — junction: which entries live in which books
+- **schema_migrations** — upgrade ledger: one row per `MIGRATIONS` step the DB has applied (`name`, `applied_at`)
+
+## Migrations
+
+Schema evolution lives in `MIGRATIONS` in `db.js` — a named-step chain
+applied once each, in order, at boot (`migrateSchema`), with each applied
+step logged in `schema_migrations`. A DB from any era therefore walks
+every step between its last boot and now — inspect the table to see
+exactly which upgrades ran.
+
+Rules for adding changes:
+
+- **Append-only** — new steps go at the end of `MIGRATIONS` as
+  `['kebab-slug-name', () => {...}]`. Never reorder, rename, or edit an
+  existing step: a DB that logged the old name would drift.
+- **Idempotent** — use the `addCol(table, col, decl)` helper or
+  existence guards. A crash mid-step re-runs it cleanly next boot.
+- **Cap** — `MIGRATION_CAP` (30) bounds the list; `upgrade.test.js`
+  enforces it. When crossed, squash: fold the oldest non-baseline steps
+  into a NEW `v<x.y>-baseline` entry placed after the previous baseline
+  and delete the folded entries. Never merge into a baseline name a DB
+  may already have logged — its folded steps would be skipped there.

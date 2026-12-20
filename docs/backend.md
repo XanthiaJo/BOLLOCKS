@@ -34,7 +34,7 @@ Core tables:
 - `chat_profiles` — named chat-behavior presets a room follows (`chat_*` columns; `chat_after`/`chat_jitter`/`chat_max_chain` drive the spontaneous-speech sweep in `chatsweep.js` — a linked room goes quiet for `chat_after` seconds (+≤`chat_jitter` random), one AI member wins a talkativeness-weighted roll and replies through the normal path with a spontaneity nudge; `chat_max_chain` trailing AI lines pauses it until a human speaks).
 - `prompt_profiles` — per-user injection/prompt-assembly presets (`active` flag applies to all of the user's generations; `prompt_order` JSON array of `PROMPT_BLOCKS` keys, NULL = built-in cache-optimal order; `include_time` injects a current-time/last-message-age block below `history`).
 
-**Schema changes** go in `migrateSchema()` in `db.js` AND in the top `CREATE TABLE` block: the CREATE block is the baseline for fresh installs, while guarded `ALTER TABLE ... ADD COLUMN` (checked via `PRAGMA table_info`) or table rebuilds bring existing DBs forward; one-time data fixes are gated by `PRAGMA user_version` bumps. Never add a column in only one of the two places.
+**Schema changes** go in `MIGRATIONS` in `db.js` AND in the top `CREATE TABLE` block: the CREATE block is the baseline for fresh installs, while a named, append-only, idempotent step (`['kebab-name', () => addCol(...)]`) brings existing DBs forward — each applied step logs to `schema_migrations` so a DB from any era walks the whole chain. The list is bounded by `MIGRATION_CAP`; when it fills, squash the oldest steps into a NEW `v<x.y>-baseline` entry (never into one already logged). See `docs/database.md` §Migrations. Never add a column in only one of the two places.
 
 ## Generation pipeline (generate.js + memwriter.js)
 
