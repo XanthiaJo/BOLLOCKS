@@ -26,8 +26,8 @@
 
       <h4>Cadence</h4>
       <span class="hint">How long the room must be quiet before anyone may volunteer a line.</span>
-      <div class="row"><span class="lbl" title="Seconds of silence before a room becomes eligible for a spontaneous message.">Speak up after (seconds)</span><span class="hint">A quiet room waits this long before the dice roll. Default: 300 (5 minutes).</span><input type="number" id="set_after" min="15" max="86400" value="300" style="width:80px;display:inline-block"></div>
-      <div class="row"><span class="lbl" title="Random extra seconds added to each roll so it doesn't fire like a metronome.">Random jitter (seconds)</span><span class="hint">Up to this many extra seconds are added each time — banter shouldn't arrive on a schedule. Default: 120.</span><input type="number" id="set_jitter" min="0" max="3600" value="120" style="width:80px;display:inline-block"></div>
+      <div class="row"><span class="lbl" title="How long a room must be quiet before it becomes eligible for a spontaneous message.">Speak up after</span><span class="hint">A quiet room waits this long before the dice roll. Default: 5 minutes.</span><span><input type="number" id="set_after_n" min="1" value="5" style="width:56px;display:inline-block"> <select id="set_after_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
+      <div class="row"><span class="lbl" title="Random extra time added to each roll so it doesn't fire like a metronome.">Random jitter</span><span class="hint">Up to this much extra time is added each time — banter shouldn't arrive on a schedule. Default: 2 minutes.</span><span><input type="number" id="set_jitter_n" min="0" value="2" style="width:56px;display:inline-block"> <select id="set_jitter_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
 
       <h4>Guards</h4>
       <span class="hint">What stops the AIs talking to each other forever.</span>
