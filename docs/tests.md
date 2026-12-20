@@ -166,7 +166,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
-- [x] custom tools join the `use_tool` index per-user (describe exposes their schema; other users' tools invisible)
+- [x] custom tools join the `use_tool` index per-user (no-name list + describe expose their schema; other users' tools invisible)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`

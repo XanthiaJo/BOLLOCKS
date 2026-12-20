@@ -29,7 +29,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `memories` | `Memories:` + triggered smart/user memories |
 | `arcs` | `Open threads:` + open story arcs |
 | `scene` | `Scene (as of …):` + the current scene-state set |
-| `tool_use` | `Functions — run them through the use_tool tool:` + the connection's enabled tools (`name — description` index + describe hint) — only when the picked connection has tools enabled |
+| `tool_use` | `When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them…` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `instructions` | The fixed "speak only as yourself" text (below) + the card's **Post-history instructions** field |
 | `history` | Position marker for the message log |
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |

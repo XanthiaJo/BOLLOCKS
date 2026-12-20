@@ -9,7 +9,7 @@ import { toolsFor, runTool, toolCatalog, setParamOverrides } from '../src/lib/to
 import { db, createUser } from '../src/db.js';
 
 describe('tool registry', () => {
-    test('toolsFor collapses opted-in tools into the use_tool catalog def', () => {
+    test('toolsFor collapses opted-in tools into the use_tool catalog def', async () => {
         assert.equal(toolsFor({ tools: '' }).length, 0);
         assert.equal(toolsFor({ tools: 'nope' }).length, 0);
         assert.equal(toolsFor({ tools: '["nope"]' }).length, 0);
@@ -17,10 +17,14 @@ describe('tool registry', () => {
         assert.equal(defs.length, 1);
         assert.equal(defs[0].function.name, 'use_tool');
         assert.match(defs[0].function.description, /describe:true/);
-        // The index lives in the tool_use prompt block instead.
+        // The index is lazy: the prompt block is a pointer, use_tool lists.
         const cat = toolCatalog({ tools: '["web_search","get_time","nope"]' });
         assert.deepEqual(cat.map(t => t.name), ['web_search', 'get_time']);
         assert.match(cat[0].description, /Search the web/);
+        const list = await runTool('use_tool', '{}', { tools: '["web_search","get_time","nope"]' });
+        assert.match(list, /web_search — Search the web/);
+        assert.match(list, /get_time — /);
+        assert.doesNotMatch(list, /nope/);
     });
 
     test('runTool reports unknown tools and bad args instead of throwing', async () => {
@@ -106,8 +110,9 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs.length, 2);
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        // The Functions prompt block carries the index.
-        assert.match(reqs[0].messages[0].content, /web_search — Search the web/);
+        // The Functions prompt block is a pointer — the index stays lazy.
+        assert.match(reqs[0].messages[0].content, /outside your scope/);
+        assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
         assert.equal(toolMsg.tool_call_id, 'call_1');
         assert.match(toolMsg.content, /Earl Grey — A black tea flavoured with bergamot\./);
@@ -351,7 +356,8 @@ describe('custom tool CRUD + reply loop', () => {
         assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        assert.match(reqs[0].messages[0].content, /get_weather — Get the weather/);
+        assert.match(reqs[0].messages[0].content, /outside your scope/);
+        assert.doesNotMatch(reqs[0].messages[0].content, /get_weather — Get the weather/);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
 

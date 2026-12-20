@@ -191,14 +191,11 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         memories: memText,
         arcs: arcText,
         scene: sceneText,
-        // Enabled tools → the 'Functions' block indexes them for use_tool.
-        // Empty catalog → null → the block drops out of the prompt.
-        tool_use: (() => {
-            const cat = toolCatalog(conn);
-            return cat.length && 'Functions — run them through the use_tool tool:\n' +
-                cat.map(t => `  ${t.name} — ${t.description}`).join('\n') +
-                '\nCall use_tool with {name, arguments}; unsure of a function\'s parameters? {name, describe:true} returns its schema first.';
-        })(),
+        // Enabled tools → a one-line pointer; the index stays out of the
+        // prompt and use_tool answers "what's available" on demand.
+        // No tools → null → the block drops out of the prompt.
+        tool_use: toolCatalog(conn).length &&
+            'When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them, then {name, arguments} to run one.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +

@@ -258,7 +258,7 @@ const USE_TOOL = {
     type: 'function',
     function: {
         name: 'use_tool',
-        description: 'Run one of the available functions by name and return its result — the Functions section of this prompt lists them and how to call them (describe:true returns a function\'s parameter schema).',
+        description: 'Run one of the available functions by name and return its result. Call with no name to list them, or {name, describe:true} for a function\'s parameter schema.',
         parameters: {
             type: 'object',
             properties: {
@@ -316,7 +316,14 @@ async function runUseTool(argsJson, conn, roomId) {
     let a = {};
     try { a = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     const tn = String(a.name || '').trim();
-    if (!tn || tn === 'use_tool') return 'Error: name a function to run';
+    // No name → the lookup: index of everything this connection can run.
+    if (!tn) {
+        const cat = toolCatalog(conn);
+        return cat.length
+            ? `Available functions:\n${cat.map(t => `  ${t.name} — ${t.description}`).join('\n')}\nCall use_tool with {name, arguments}; unsure of a function's parameters? {name, describe:true} returns its schema first.`
+            : 'No functions available on this connection.';
+    }
+    if (tn === 'use_tool') return 'Error: name a function to run';
     const inner = toolDefsFor(conn).find(d => d.name === tn);
     if (!inner) return `Unknown tool: ${tn}. Available: ${toolDefsFor(conn).map(d => d.name).join(', ') || '(none)'}`;
     if (a.describe)
