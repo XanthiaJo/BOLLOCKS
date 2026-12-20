@@ -34,6 +34,7 @@ Every page = `js/layout.js` shell + page markup:
 - Top nav injected by layout.js (links, version badge `.mp-ver`, user menu).
 - Sidebar: `<aside id="rsidebar"></aside>` + `initSidebar({tabs, sections, buttons, footer})`. Tabs are `.tab` buttons (Manual/Smart etc.); sections get an `<h3>` + a list; picker rows are built by `rprofRow()` — never hand-write row HTML.
 - Content: `.cvhead` (title + action buttons) → `#list` of `.card` rows → optional `+ New X` `.panel` with `.edhead`.
+- Sidebar toggles: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster; `⚙` (`#rsidebar`) always trails in the nav.
 
 ## Component anatomy
 

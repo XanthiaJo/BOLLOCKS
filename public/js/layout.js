@@ -71,9 +71,15 @@
         };
         return b;
     };
-    // Panel toggles sit with the trailing icons: 💬 before the user menu,
-    // ⚙ after it — the left side stays ☰+brand on every page.
-    if (side) nav.querySelector('.usermenu').before(mk(side, 'l'));
+    // The left-panel toggle lives in the page's .cvhead beside the title —
+    // the drawer opens from the header of the thing it lists (💬 next to
+    // the room name), not the site chrome. Pages without a .cvhead keep it
+    // in the nav cluster; ⚙ (right panel) always trails in the nav.
+    if (side) {
+        const b = mk(side, 'l');
+        const cvh = content.querySelector('.cvhead');
+        if (cvh) cvh.prepend(b); else nav.querySelector('.usermenu').before(b);
+    }
     if (rside) nav.appendChild(mk(rside, 'r'));
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
