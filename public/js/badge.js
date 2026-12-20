@@ -4,7 +4,8 @@
 // (mp_seen) — app.js calls mpMarkSeen() for the room it's showing. This file
 // polls /api/rooms/unread with that map, pushes the total to the app icon via
 // navigator.setAppBadge (installed PWAs only; a no-op elsewhere), and paints
-// count chips onto any .room[data-rid] rows the page happens to render.
+// count chips onto any .room[data-rid] rows the page happens to render —
+// plus "(n)" suffixes on #roomsel's options (chat room picker).
 const mpSeen = (() => { try { return JSON.parse(localStorage.mp_seen || '{}'); } catch { return {}; } })();
 let mpUnread = {}, mpBadgeTimer = null;
 
@@ -23,6 +24,14 @@ function mpPaintUnread() {
         const n = mpUnread[el.dataset.rid] || 0, s = el.querySelector('.un');
         if (s) { s.textContent = n > 99 ? '99+' : n || ''; s.classList.toggle('on', n > 0); }
     });
+    // Chat room picker — <option> can't hold a chip, so unread rides in the
+    // label as "(n)". _names is set by renderRooms (decorated label per id).
+    const rsel = document.getElementById('roomsel');
+    if (rsel?._names) for (const o of rsel.options) {
+        if (o.value === '0') continue;
+        const n = mpUnread[o.value] || 0;
+        o.textContent = rsel._names[o.value] + (n ? ` (${n > 99 ? '99+' : n})` : '');
+    }
 }
 
 async function mpBadgeRefresh() {

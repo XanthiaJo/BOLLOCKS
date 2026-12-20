@@ -73,20 +73,8 @@
 #composer input{flex:1;margin:0}
 #composer button{width:auto;margin:0;white-space:nowrap}
 button.gen{background:var(--ok)}
-.room{padding:7px 8px;border-radius:5px;cursor:pointer;margin-bottom:3px}
-.room:hover{background:var(--surface2)}
-.room.on{background:var(--accent)}
-.room .n{font-weight:600}
 .member{padding:4px 8px;font-size:.9em;color:var(--desc);display:flex;align-items:center;gap:6px}
 .mav{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--surface2);flex:none}
-.room{display:flex;align-items:center;gap:6px}
-.room .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.room .rbtns{display:none;flex:none;font-size:.8em}
-.room:hover .rbtns{display:inline}
-.room .rbtns a{color:var(--dim);text-decoration:none;margin-left:6px}
-.room .rbtns a:hover{color:var(--white)}
-.room .un{display:none;flex:none;min-width:18px;padding:1px 5px;border-radius:9px;background:var(--err);color:var(--white);font-size:.72em;text-align:center;font-weight:600}
-.room .un.on{display:block}
 .member .fgen{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border:1px solid var(--ok-deep);border-radius:4px;cursor:pointer;color:var(--gen)}
 .member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
 .member .fgen:disabled{opacity:.3;cursor:default}
@@ -99,20 +87,27 @@ button.gen{background:var(--ok)}
 .member input.talk::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ok);border:none;cursor:pointer}
 .member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
 .member .tv{font-size:.7em;color:var(--dim);width:30px;text-align:right;flex:none}
-#sidebar input{width:100%}
-#sidebar button:not(.fgen){width:100%}
+#sidebar input:not([type=checkbox]):not([type=radio]):not([type=range]){width:100%}
+#sidebar .member input{width:auto}
+#sidebar button:not(.fgen):not(.frem){width:100%}
+#sidebar .hd-select{width:100%;flex:none}
+#roomacts{display:flex;gap:6px;margin-top:6px}
+#roomacts button{flex:1;margin:0;padding:4px 6px;font-size:.8em}
 @media (max-width:700px){ /* keep in sync with --mob in layout.css */
   #msgs{padding:8px 10px}
   .mes{padding:10px 2px;gap:10px;min-height:52px}
   .mes .mav{width:44px;height:44px}
   .mes .who{width:44px}
-  .room .rbtns{display:inline}
   #composer{padding:8px;gap:6px}
   #emojibtn{display:none} /* OS emoji picker already lives on the touch keyboard */
   /* touch targets — the 9px slider thumb and 22px icon buttons are
      unreachable on a touchscreen */
   .member .fgen,.member .frem{width:28px;height:28px;line-height:24px;font-size:12px}
-  .member input.talk{height:20px;background:transparent}
+  /* talkativeness slider + % drop to their own line — avatar/name/✕ stay
+     on the first. basis leaves room for .tv (30px) + gap (6px). */
+  .member{flex-wrap:wrap}
+  .member input.talk{order:5;flex:1 0 calc(100% - 40px);height:20px;background:transparent}
+  .member .tv{order:6}
   .member input.talk::-webkit-slider-runnable-track{height:4px;background:var(--track);border-radius:2px}
   .member input.talk::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
   .member input.talk::-moz-range-thumb{width:16px;height:16px}
@@ -121,12 +116,10 @@ button.gen{background:var(--ok)}
 </head>
 <body>
 <aside id="sidebar">
-  <h3>Chats</h3>
-  <div id="rooms"></div>
-  <input id="newroom" placeholder="New chat name">
-  <button onclick="newRoom()">+ Chat</button>
+  <select id="roomsel" class="hd-select" onchange="roomSel(this)"></select>
+  <div id="roomacts" style="display:none"><button onclick="renameRoom(room)">Rename</button><button class="del" onclick="delRoom(room)">Delete</button></div>
+  <button onclick="newRoom()">+ New chat</button>
 </aside>
-<aside id="rsidebar"></aside>
 
 <div id="content">
   <div id="chat">

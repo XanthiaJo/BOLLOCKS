@@ -31,9 +31,12 @@ palette — update both if colors change.
 
 Every page = `js/layout.js` shell + page markup:
 
-- Top nav injected by layout.js (links, version badge `.mp-ver`, user menu).
-- Sidebar: `<aside id="rsidebar"></aside>` + `initSidebar({tabs, sections, buttons, footer})`. Tabs are `.tab` buttons (Manual/Smart etc.); sections get an `<h3>` + a list; picker rows are built by `rprofRow()` — never hand-write row HTML.
-- Content: `.cvhead` (title + action buttons) → `#list` of `.card` rows → optional `+ New X` `.panel` with `.edhead`.
+- Top nav injected by layout.js (links, version badge `.ver` right of the brand name — opens the update-check popover — user menu).
+- Chat page: the room `select.hd-select` picker sits at the top of the left `#sidebar` (`— pick a chat —`, owner Rename/Delete + `+ New chat` beneath it), with the Members / Options / Debug panel below via `initSidebar({tabs, head, sections, buttons, footer})` (a tab bar, then one `.sec` per panel). The header stays a plain room-name `h2` — chat is the one page whose picker scopes the whole view rather than filtering a list. There is no right sidebar and no ⚙ toggle anywhere — the chat keeps its full width for messages. Unread counts can't be chips inside `<option>`s, so `mpPaintUnread` appends a `(n)` suffix to each room option's label (`sel._names` holds the undecorated names).
+- **Every page opens with one header card** built by `initHead(root,{title,tabs?,select?,newBtn?,actions?,barHtml?})`, top to bottom, the same on every page (Stories is the reference): the page `title` `h2` with the page-level `+ New X` `.cvbtns` action; then the `.tab` pill row (if any); then row 3 `.hd-bar` — the dropdown (`select.hd-select`, normal weight, if any), the picked item's `actions` (Delete, Make active, ★…), then `barHtml` controls (scope selects, toggles). Empty rows collapse. Pages declare an empty `<div id="pagehead">` and never hand-write header markup. Every dropdown defaults to its `— pick … —` placeholder (value `0`) — nothing auto-selects the first item. The picked id persists in localStorage (`mp_room`, `mp_worldbook`, `mp_memprof`, `mp_char`, `mp_prof_api`, `mp_prof_inj`) so a refresh restores it; choosing the placeholder clears it.
+- **Scope pickers** (which chat/book/character/profile a page is viewing — Memories/Stories room select, World's book select, Characters' card select, Connection/Memsettings profile selects) are a `<select>` filled by `fillSel()`, not an `.rprof` list; pickers filter the page's content, lists are for browsing. A picker that selects the thing being edited can stand in for the `cvhead` title itself — `select.hd-select` (World's book, Characters' card, Connection/Memsettings profile) — so the name isn't written twice; the picked item's actions live in that cvhead's `.cvbtns` (book Delete, character ★ Persona/Delete, profile Make active/Duplicate/Delete — shown only for a selected item, and owned/per-kind as applicable). `★` in an option name = "the live one" (persona, active profile). A single on/off mode switch (Manual/Smart) is a `label.cb` in the header's controls row (`barHtml`); named modes (Connection/Injection, Books/Places) are `.tab` pills on the header's top row.
+- Content: `initHead` header card → `#list` of `.card` or `.rprof` rows → optional `+ New X` `.panel` with `.edhead`.
+- Sidebar toggle: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster.
 
 ## Component anatomy
 
@@ -75,9 +78,11 @@ options (see `delPickId`/`permPickId`/`editId`/`histId` in
   headers, counts live in a `.hint` span so the `<h4>` text (the
   persistence key) stays stable
 
-### `.rprof` — sidebar picker rows
+### `.rprof` — browse/action list rows
 
-`rprofRow({name, meta, img, sel, onclick, btns})` builds the row.
+`rprofRow({name, meta, img, sel, onclick, btns})` builds the row — used in
+the chat sidebar and in `.panel` lists on settings pages (profiles,
+characters, world books).
 `sel:true` = the accent *selected* state (the one being viewed); "in
 use/active" is a `.badge`. Don't invent per-page highlight classes.
 
@@ -108,6 +113,12 @@ wizard).
 `.panel` = bordered panel for forms/editor blocks. `.panel.settings`
 holds settings rows: `.row` (grid `1fr auto` — `.lbl` + `.hint` left,
 control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
+**Checkbox convention:** settings toggles use
+`<label class="row cbrow"><span class="lbl">Name</span><span class="hint">What it does</span><input type="checkbox"></label>`
+— heading+hint left, toggle right, whole row clickable. `label.cb`
+(checkbox-then-text inline) is only for compact toggles inside non-
+settings layouts (composer tool buttons, editor forms) where a hint
+row would crowd the layout.
 
 ## Page plumbing
 
@@ -132,8 +143,10 @@ control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
 
 | Helper | Use |
 |---|---|
-| `initSidebar({tabs,sections,buttons,footer})` | builds the sidebar skeleton |
+| `initSidebar({tabs,head,sections,buttons,footer})` | builds the sidebar skeleton (chat page) |
+| `initHead(root,{title,tabs,select,newBtn,actions,barHtml})` | builds the header `.cvhead` card in its fixed order — title + `+ New`, tabs, dropdown + picked-item actions + controls |
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
+| `fillSel(elId,items,selId,ph?)` | fill a scope-picker `<select>` — optional `value=0` placeholder, `{id,name}` options, `selId` marked |
 | `setupAcc(panel,key,openDefault)` | accordionize `<h4>` sections |
 | `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
@@ -166,7 +179,10 @@ direct DOM show/hide so focus isn't lost.
 
 ## Mobile
 
-`--mob` = 700px. Below it sidebars become overlay drawers (`.open` +
-`.mp-scrim`); hover-only affordances need `display` fallbacks in the media
-query. Every page needs the viewport meta tag or media queries never
-fire.
+`--mob` = 700px. Below it the left `#sidebar` is an overlay drawer
+(`.open` + `.mp-scrim`, toggle or left-edge swipe in — 20px edge zone,
+60px drag, horizontal-dominant — swipe back to the edge, scrim tap, or
+Esc to close; edge opens ignore touches starting in form fields). The
+the chat info panel is part of that same drawer — there is no separate right panel. Hover-only affordances need `display` fallbacks in the
+media query. Every page needs the viewport meta tag or media queries
+never fire.
