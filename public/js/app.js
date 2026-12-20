@@ -122,19 +122,22 @@ async function loadRoom() {
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
     mpMarkSeen(room, r.messages?.at(-1)?.id);
-    $('members').innerHTML = (r.members || [])
-        .map(m => `<div class="member">` +
-            `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.style.display='none'">` +
-            (m.kind === 'ai' && m.cards_id_fk
-                ? `<span class="mname">${m.card_name}</span>` +
-                  `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +
-                  `<span class="tv">${m.talkativeness ?? 50}%</span>` +
-                  `<button class="frem" title="Remove" onclick="remMember(${m.cards_id_fk},null,this)">✕</button>`
-                : `<span>${m.card_name || m.persona_name || m.handle || '?'} <small>${m.kind}</small></span>` +
-                  `<button class="frem" title="Remove" onclick="remMember(null,${m.users_id_fk},this)">✕</button>`) +
-            `</div>`)
-        .join('') + `<div class="member" style="margin-top:6px"><select id="addpick" style="flex:1;font-size:.85em"></select>` +
-            `<button class="fgen" title="Add" onclick="addMember()">+</button></div>`;
+    // Members split into AI / People groups — headers only when both exist.
+    const memRow = m => `<div class="member">` +
+        `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.style.display='none'">` +
+        (m.kind === 'ai' && m.cards_id_fk
+            ? `<span class="mname">${m.card_name}</span>` +
+              `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +
+              `<span class="tv">${m.talkativeness ?? 50}%</span>` +
+              `<button class="frem" title="Remove" onclick="remMember(${m.cards_id_fk},null,this)">✕</button>`
+            : `<span>${m.card_name || m.persona_name || m.handle || '?'} <small>${m.kind}</small></span>` +
+              `<button class="frem" title="Remove" onclick="remMember(null,${m.users_id_fk},this)">✕</button>`) +
+        `</div>`;
+    const mems = r.members || [], ais = mems.filter(m => m.kind === 'ai'), people = mems.filter(m => m.kind !== 'ai');
+    const grp = (label, list) => (ais.length && people.length ? `<div class="cap">${label}</div>` : '') + list.map(memRow).join('');
+    $('members').innerHTML = grp('AI', ais) + grp('People', people) +
+        `<div class="member" style="margin-top:6px"><select id="addpick" style="flex:1;font-size:.85em"></select>` +
+        `<button class="fgen" title="Add" onclick="addMember()">+</button></div>`;
     renderLastMem(r.lastMem);
     roomMembers = r.members || [];
     $('npcmenu').hidden = true;
