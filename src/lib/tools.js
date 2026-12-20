@@ -272,8 +272,7 @@ export function toolsFor(conn) {
 
 // Processor config for a tool call: custom tools carry it in config
 // (proc_profile_id + proc_prompt), built-ins in users.settings.tool_cfg.
-// Both fields required — a profile without an instruction (or vice
-// versa) means no processing.
+// Only the profile is required — a blank prompt falls back to PROC_DEFAULT.
 function procFor(name, conn, custom) {
     const c = custom
         ? (() => { try { return JSON.parse(custom.config || '{}'); } catch { return {}; } })()

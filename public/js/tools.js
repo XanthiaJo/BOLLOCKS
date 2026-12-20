@@ -72,7 +72,7 @@ function toolConfigHtml(t){
   return (c.body?`<div class="cap">Body template</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.body)}</pre>`:'')+
     `<div class="cap">Headers</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(hdrs)}</pre>`+
     (credName?`<div class="cap">Credentials</div><div class="m" style="margin-bottom:8px">${esc(credName)}</div>`:'')+
-    (procName?`<div class="cap">Processor</div><div class="m" style="margin-bottom:8px">${esc(procName)} — ${esc(c.proc_prompt||'')}</div>`:'')+
+    (procName?`<div class="cap">Processor</div><div class="m" style="margin-bottom:8px">${esc(procName)} — ${esc(c.proc_prompt||'default instruction')}</div>`:'')+
     `<div class="hint"><code>{{param}}</code> placeholders: URL-encoded in the URL, raw in the body. Response text (≤4k chars) goes back to the model.</div>`+
     `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
 }
@@ -144,7 +144,7 @@ function procReadHtml(t){
   const p=t.proc;
   return `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">`+
     `<div style="flex:1;min-width:0"><div class="cap" style="margin:0 0 2px">Result processing</div>`+
-    `<div class="m" style="margin:0;font-size:.85em">${p?`${esc(p.profile_name||'profile #'+p.profile_id)} — ${esc(p.prompt)}`:'Off — the raw response (≤4k chars) goes straight back to the model.'}</div></div>`+
+    `<div class="m" style="margin:0;font-size:.85em">${p?`${esc(p.profile_name||'profile #'+p.profile_id)} — ${p.prompt?esc(p.prompt):'<i>default instruction</i>'}`:'Off — the raw response (≤4k chars) goes straight back to the model.'}</div></div>`+
     `<span style="flex-shrink:0"><button class="sec" onclick="editProc('${procKey(t)}')">Edit</button>`+
     (p?` <button class="sec" onclick="resetProc('${t.name}')">Reset</button>`:'')+`</span></div>`;
 }
