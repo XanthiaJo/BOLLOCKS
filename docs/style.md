@@ -100,6 +100,13 @@ following siblings into `.acc` sections (`.acc-h` header, `.arrow`,
 by *h4 text* — keep dynamic content out of the h4. `openDefaultTitles`
 = open on first visit; omitted = all collapsed.
 
+`setupPanelAcc(panels, key)` is the whole-panel variant: a `.panel`'s
+first `<h3>` becomes the collapsible header (`.acc-h`/`.acc-b`, arrow,
+same visuals). Open state persists per panel under
+`localStorage[key:title-slug]`; defaults open. Used by the Tools page's
+three content panels — skip panels that manage their own visibility
+(e.g. `#toolpanel`).
+
 ### `.edhead` — editor headers
 
 `<div class="edhead" data-save="fn" data-cancel="fn"><h3>` — layout.js
@@ -155,6 +162,7 @@ row would crowd the layout.
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
 | `fillSel(elId,items,selId,ph?)` | fill a scope-picker `<select>` — optional `value=0` placeholder, `{id,name}` options, `selId` marked |
 | `setupAcc(panel,key,openDefault)` | accordionize `<h4>` sections |
+| `setupPanelAcc(panels,key)` | accordionize whole `.panel`s via their `<h3>` (defaults open) |
 | `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
 | `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |
