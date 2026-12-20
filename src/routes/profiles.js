@@ -110,7 +110,7 @@ export default {
         const searchConns = db.prepare("SELECT name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
             .all(u.users_id_pk);
         send(res, 200, {
-            tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '' })),
+            tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '', parameters: t.def?.function?.parameters || null })),
             backends: {
                 searchConns,
                 envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
