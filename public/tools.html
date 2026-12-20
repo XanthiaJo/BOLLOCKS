@@ -36,7 +36,6 @@
       <span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>
       <textarea id="tp_body" placeholder='{"city":"{{city}}"}' style="min-height:56px;font-family:monospace;font-size:.85em"></textarea>
     </div>
-    <div class="row"><span class="lbl">Credentials profile</span><span class="hint">Optional — the request borrows this profile's key (sent as <code>Authorization: Bearer</code> unless you set one in Headers) and its extra headers.</span><select id="tp_credprof" style="width:100%"></select></div>
     <div>
       <div class="lbl">Result processor <small>(optional)</small></div>
       <span class="hint">A cheap model distills the raw response before the calling AI sees it — pick a profile; the instruction below is optional (blank uses a default).</span>

@@ -22,10 +22,6 @@ function backendsHtml(){
     ...(b.searchConns||[]).map(c=>connPanel(esc(c.name),
       `<div class="cap">Endpoint</div><div class="m" style="margin-bottom:6px">${esc(c.url)}</div>`+
       `<div class="cap">Key</div><div class="m" style="margin-bottom:10px">${c.has_key?'set':'none'}</div>`+
-      `<div class="cap">Credentials — route through a connection profile</div>`+
-      `<div class="m" style="margin-bottom:10px"><select onchange="setBackendProfile(${c.id},this.value)" style="max-width:100%">`+
-      `<option value="">none — the key field above / no auth</option>`+
-      connProfiles.map(p=>`<option value="${p.id}"${c.profile_id===p.id?' selected':''}>${esc(p.name)}</option>`).join('')+`</select></div>`+
       `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button>`,'search')),
     ...(b.envTavily?[connPanel('BOLLOCKS_TAVILY_KEY',
       `<div class="m">Tavily API key from the server environment — tried after saved backends.</div>`,'env')]:[]),
@@ -33,14 +29,12 @@ function backendsHtml(){
       `<div class="m">SearXNG base URL from the server environment: <code>${esc(b.envSearx)}</code> — tried after saved backends.</div>`,'env')]:[]),
   ];
   return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+panels.join('')+
-    `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Optionally route it through a connection profile to borrow that profile's key + headers. Saved backends run before the env fallbacks.</div>`+
+    `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Saved backends run before the env fallbacks.</div>`+
     `<div style="margin-top:6px"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
     `<div id="sb_form" style="display:none;gap:6px;margin-top:6px;flex-wrap:wrap">`+
     `<input id="sb_name" placeholder="name (optional)" style="width:130px">`+
     `<input id="sb_url" placeholder="API URL" style="flex:1;min-width:180px">`+
     `<input id="sb_key" placeholder="key (optional)" style="width:140px">`+
-    `<select id="sb_prof" title="Route through a connection profile's key + headers" style="width:150px">`+
-    `<option value="">no profile</option>`+connProfiles.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+`</select>`+
     `<button onclick="addSearchBackend()">Add</button>`+
     `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div>`;
 }
@@ -52,26 +46,19 @@ async function delSearchConn(i){
 function toggleBackendForm(){
   const f=$('sb_form');if(f)f.style.display=f.style.display==='none'?'flex':'none';
 }
-async function setBackendProfile(i,v){
-  const r=await api('tools/backend/update',{index:i,profileId:v||null});
-  if(r?.error)return alert(r.error);
-  mpFlashSaved();load();
-}
 async function addSearchBackend(){
   const url=$('sb_url').value.trim();if(!url)return alert('API URL required');
-  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim(),profileId:$('sb_prof').value||null});
+  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim()});
   if(r?.error)return alert(r.error);
-  $('sb_name').value=$('sb_url').value=$('sb_key').value='';$('sb_prof').value='';
+  $('sb_name').value=$('sb_url').value=$('sb_key').value='';
   mpFlashSaved();load();
 }
 
 function toolConfigHtml(t){
   const c=t.config||{},hdrs=Object.keys(c.headers||{}).length?JSON.stringify(c.headers,null,1):'(none)';
   const procName=c.proc_profile_id?(connProfiles.find(p=>p.id===c.proc_profile_id)?.name||('profile #'+c.proc_profile_id)):null;
-  const credName=c.profile_id?(connProfiles.find(p=>p.id===c.profile_id)?.name||('profile #'+c.profile_id)):null;
   return (c.body?`<div class="cap">Body template</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.body)}</pre>`:'')+
     `<div class="cap">Headers</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(hdrs)}</pre>`+
-    (credName?`<div class="cap">Credentials</div><div class="m" style="margin-bottom:8px">${esc(credName)}</div>`:'')+
     (procName?`<div class="cap">Processor</div><div class="m" style="margin-bottom:8px">${esc(procName)} — ${esc(c.proc_prompt||'default instruction')}</div>`:'')+
     `<div class="hint"><code>{{param}}</code> placeholders: URL-encoded in the URL, raw in the body. Response text (≤4k chars) goes back to the model.</div>`+
     `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
@@ -237,7 +224,6 @@ function editTool(id){
   $('tp_url').value=t?.config?.url||'';
   $('tp_headers').value=t?.config?.headers?JSON.stringify(t.config.headers,null,1):'';
   $('tp_body').value=t?.config?.body||'';
-  $('tp_credprof').innerHTML=profOpts(t?.config?.profile_id,'none');
   $('tp_procprof').innerHTML=profOpts(t?.config?.proc_profile_id,'none — raw response goes to the model');
   $('tp_procprompt').value=t?.config?.proc_prompt||'';
   $('tp_del').style.display=t?'':'none';
@@ -257,7 +243,6 @@ async function saveTool(){
     name:$('tp_name').value.trim(),description:$('tp_desc').value.trim(),
     params:collectParams($('tp_params')),method:$('tp_method').value,url:$('tp_url').value.trim(),
     headers,body:$('tp_body').value,
-    profileId:$('tp_credprof').value||null,
     procProfileId:$('tp_procprof').value||null,procPrompt:$('tp_procprompt').value,
   };
   const r=selTool>0?await api('tools/update',{id:selTool,...body}):await api('tools',body);

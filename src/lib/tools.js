@@ -15,12 +15,11 @@ const SEARX_URL = (process.env.BOLLOCKS_SEARX_URL || '').replace(/\/$/, '');
 const TAVILY_KEY = process.env.BOLLOCKS_TAVILY_KEY || '';
 const MAX_RESULTS = 5;
 
-// Tavily — keyed search API built for agents. extraHeaders carries a
-// routed connection profile's headers (auth etc.).
-async function tavily(query, key = TAVILY_KEY, extraHeaders = {}) {
+// Tavily — keyed search API built for agents.
+async function tavily(query, key = TAVILY_KEY) {
     const r = await fetch('https://api.tavily.com/search', {
         method: 'POST',
-        headers: { ...extraHeaders, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: key, query, max_results: MAX_RESULTS }),
         signal: AbortSignal.timeout(10000),
     });
@@ -30,9 +29,9 @@ async function tavily(query, key = TAVILY_KEY, extraHeaders = {}) {
 }
 
 // SearXNG instance at `base` — needs formats:[json] in its settings.yml.
-async function searx(query, base = SEARX_URL, extraHeaders = {}) {
+async function searx(query, base = SEARX_URL) {
     const r = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`,
-        { headers: extraHeaders, signal: AbortSignal.timeout(10000) });
+        { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`searxng ${r.status}`);
     const d = await r.json();
     return (d.results || []).slice(0, MAX_RESULTS)
@@ -111,23 +110,13 @@ export function withParamOverride(def, params) {
     return { type: 'function', function: { ...def.function, parameters: { type: 'object', properties, required } } };
 }
 
-// The connection owner's search backends → backend fns. A backend may
-// route through an api_profiles row (profile_id): the profile's key and
-// extra headers are used for the request — the backend's own key field
-// still wins for the Tavily api_key when both are set.
+// The connection owner's search backends → backend fns.
 function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
-    const profStmt = db.prepare('SELECT key,headers FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
-    return searchBackends(conn.users_id_fk).map(p => {
-        let prof = null;
-        if (p.profile_id) { try { prof = profStmt.get(p.profile_id, conn.users_id_fk); } catch { /* fall through */ } }
-        let headers = {};
-        try { headers = JSON.parse(prof?.headers || '{}'); } catch { /* fall through */ }
-        const key = p.key || prof?.key || '';
-        return /tavily\.com/i.test(p.url || '')
-            ? q => tavily(q, key, headers)
-            : q => searx(q, p.url, headers);
-    });
+    return searchBackends(conn.users_id_fk).map(p =>
+        /tavily\.com/i.test(p.url || '')
+            ? q => tavily(q, p.key || '')
+            : q => searx(q, p.url));
 }
 
 const webSearchBackends = conn => [
@@ -212,21 +201,9 @@ async function runHttpTool(row, args) {
     if (canBody) {
         body = cfg.body ? renderTpl(String(cfg.body), args, false) : JSON.stringify(args);
     }
-    // Optional credential routing: an api_profiles row lends its extra
-    // headers and key (as Bearer when no Authorization header is set).
-    // Explicit tool headers win over the profile's.
-    let profHeaders = {}, profKey = '';
-    if (cfg.profile_id) {
-        const prof = db.prepare('SELECT key,headers FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?')
-            .get(cfg.profile_id, row.users_id_fk);
-        try { profHeaders = JSON.parse(prof?.headers || '{}'); } catch { /* fall through */ }
-        profKey = prof?.key || '';
-    }
-    const headers = { ...profHeaders, ...(cfg.headers && typeof cfg.headers === 'object' ? cfg.headers : {}) };
+    const headers = cfg.headers && typeof cfg.headers === 'object' ? { ...cfg.headers } : {};
     if (body != null && !Object.keys(headers).some(h => h.toLowerCase() === 'content-type'))
         headers['Content-Type'] = 'application/json';
-    if (profKey && !Object.keys(headers).some(h => h.toLowerCase() === 'authorization'))
-        headers['Authorization'] = `Bearer ${profKey}`;
     const resp = await fetch(u, { method, headers, body, signal: AbortSignal.timeout(15000) });
     const text = await resp.text();
     const out = resp.ok ? text : `HTTP ${resp.status}: ${text}`;
