@@ -5,7 +5,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot, tmp, mockLLM } from './helpers.js';
-import { toolsFor, runTool, parseDdgLite } from '../src/lib/tools.js';
+import { toolsFor, runTool } from '../src/lib/tools.js';
 
 describe('tool registry', () => {
     test('toolsFor returns defs only for known, opted-in names', () => {
@@ -22,17 +22,9 @@ describe('tool registry', () => {
         assert.match(await runTool('web_search', '{bad'), /malformed/);
     });
 
-    test('parseDdgLite extracts title, snippet and real url from lite markup', () => {
-        const html = `
-          <td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=abc" class='result-link'>Result <b>One</b></a></td>
-          <td class='result-snippet'>The first <b>snippet</b> &amp; more.</td>
-          <td><a rel="nofollow" href="https://direct.example/b" class="result-link">Result Two</a></td>
-          <td class='result-snippet'>Second snippet.</td>`;
-        const rows = parseDdgLite(html);
-        assert.equal(rows.length, 2);
-        assert.equal(rows[0], 'Result One — The first snippet & more. (https://example.com/a)');
-        assert.equal(rows[1], 'Result Two — Second snippet. (https://direct.example/b)');
-        assert.equal(parseDdgLite('<html>nothing</html>').length, 0);
+    test('web_search with no backend configured says so — no scrape fallback', async () => {
+        const out = await runTool('web_search', '{"query":"tea"}', { users_id_fk: -1 });
+        assert.match(out, /no search backend configured/);
     });
 });
 
@@ -141,7 +133,7 @@ describe('search-kind api_profiles', () => {
         // The two 'House searx' connections created above show as backends.
         assert.equal(r.json.backends.searchConns.length, 2);
         assert.ok(r.json.backends.searchConns.every(c => c.api_url));
-        assert.equal(r.json.backends.ddg, true); // zero-config fallback always listed
+        assert.equal(r.json.backends.ddg, undefined); // no zero-config fallback
         assert.equal(r.json.backends.envTavily, false);
         assert.equal(r.json.backends.envSearx, '');
     });

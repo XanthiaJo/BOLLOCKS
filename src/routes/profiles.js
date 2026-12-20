@@ -115,7 +115,6 @@ export default {
                 searchConns,
                 envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
                 envSearx: process.env.BOLLOCKS_SEARX_URL || '',
-                ddg: true,
             },
         });
     },
