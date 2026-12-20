@@ -48,6 +48,15 @@ const allGroups = uid => {
         if (!g.includes(r.grp)) g.push(r.grp);
     return g;
 };
+// Chat profiles: named presets of chat-behavior settings (spontaneous
+// speech first; more knobs land here as chat settings split off `rooms`).
+const CHAT_FIELDS = ['chat_after', 'chat_jitter', 'chat_max_chain'];
+const CHAT_VALS = {
+    chat_after: b => b.after ?? 300,
+    chat_jitter: b => b.jitter ?? 120,
+    chat_max_chain: b => b.maxChain ?? 3,
+};
+const chatArgs = b => CHAT_FIELDS.map(f => CHAT_VALS[f](b));
 
 export default {
     'POST /api/models': async (req, res, u) => {
@@ -214,6 +223,38 @@ export default {
         // legacy link) falls back to none rather than blocking the delete.
         db.prepare('UPDATE rooms SET mem_profiles_id_fk=NULL WHERE mem_profiles_id_fk=?').run(b.id);
         db.prepare('DELETE FROM mem_profiles WHERE mem_profiles_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
+        send(res, 200, { ok: true });
+    },
+    // Chat profiles: named presets of chat behavior (spontaneous speech
+    // cadence + chain cap today — the sweep that reads them is #231).
+    'GET /api/chatprofiles': async (req, res, u) => {
+        const profiles = db.prepare('SELECT * FROM chat_profiles WHERE users_id_fk=? ORDER BY chat_profiles_id_pk').all(u.users_id_pk);
+        send(res, 200, { profiles });
+    },
+    'POST /api/chatprofiles': async (req, res, u) => {
+        const b = await readBody(req);
+        if (!b.name) return send(res, 400, { error: 'name required' });
+        const id = db.prepare(`INSERT INTO chat_profiles (users_id_fk,name,${CHAT_FIELDS.join(',')})
+            VALUES (?,?${',?'.repeat(CHAT_FIELDS.length)})`)
+            .run(u.users_id_pk, b.name, ...chatArgs(b)).lastInsertRowid;
+        send(res, 200, { id });
+    },
+    'POST /api/chatprofiles/update': async (req, res, u) => {
+        const b = await readBody(req);
+        db.prepare(`UPDATE chat_profiles SET name=COALESCE(NULLIF(?,''),name),
+            ${CHAT_FIELDS.map(f => f + '=?').join(',')}
+            WHERE chat_profiles_id_pk=? AND users_id_fk=?`)
+            .run(String(b.name ?? '').trim(), ...chatArgs(b), b.id, u.users_id_pk);
+        send(res, 200, { ok: true });
+    },
+    'POST /api/chatprofiles/delete': async (req, res, u) => {
+        const b = await readBody(req);
+        // Same repoint-then-clear as mem profiles: owner's rooms move to
+        // another of their profiles, strays fall back to none.
+        db.prepare(`UPDATE rooms SET chat_profiles_id_fk=(SELECT chat_profiles_id_pk FROM chat_profiles WHERE chat_profiles_id_pk<>? AND users_id_fk=? ORDER BY chat_profiles_id_pk LIMIT 1)
+            WHERE chat_profiles_id_fk=? AND owner_users_id_fk=?`).run(b.id, u.users_id_pk, b.id, u.users_id_pk);
+        db.prepare('UPDATE rooms SET chat_profiles_id_fk=NULL WHERE chat_profiles_id_fk=?').run(b.id);
+        db.prepare('DELETE FROM chat_profiles WHERE chat_profiles_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     // Injection profiles: named prompt-assembly presets (section order today,

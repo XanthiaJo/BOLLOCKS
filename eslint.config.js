@@ -107,6 +107,7 @@ export default [
         renderToks: "readonly",
         renderWorld: "readonly",
         renderMProf: "readonly",
+        renderCProf: "readonly",
       },
     },
   },

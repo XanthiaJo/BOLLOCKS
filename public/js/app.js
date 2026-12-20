@@ -1,6 +1,6 @@
 let token = localStorage.mp_token || '';
 let me = '';
-let room = Number(localStorage.mp_room || 1);
+let room = Number(localStorage.mp_room || 0);
 let es = null;
 let roomIsOwner = false;
 let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
@@ -15,7 +15,7 @@ const api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 const get = p => api(p, null, 'GET');
 
-// Right sidebar — shared skeleton with Members / Options / Debug tabs.
+// Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
 // markup lives here and is injected so ids ($('trigsel') etc.) resolve
 // before start() → loadRoom() reads them.
@@ -45,6 +45,8 @@ $('optbox').innerHTML = `
     <select id="worldsel" onchange="setWorld(this.value)" style="width:100%"></select>
     <div class="cap">Smart memory</div>
     <select id="mprofsel" onchange="setMProf(this.value)" style="width:100%"></select>
+    <div class="cap">Chat profile</div>
+    <select id="cprofsel" onchange="setCProf(this.value)" style="width:100%"></select>
     <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
     <div class="cap">Chat background</div>
@@ -65,7 +67,7 @@ const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 
 let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;
-    document.querySelectorAll('#rsidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
+    document.querySelectorAll('#sidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
     CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.style.display = CHAT_TAB_WRAPS[i].includes(id) ? '' : 'none'; });
     localStorage.mp_chatTab = i;
     if (i === 2) loadPlog();
@@ -96,6 +98,15 @@ applyComposerTools();
 async function loadRoom() {
     typing.clear();
     renderTyping();
+    // No chat picked — the header select is the way in; keep the sidebar's
+    // chat-info tabs rendered but leave the message area empty.
+    if (!room) {
+        const { rooms } = await get('rooms');
+        renderRooms(rooms);
+        $('msgs').innerHTML = '<li class="mes sys"><div class="who"></div><div class="body"><span class="t">Pick a chat above to start.</span></div></li>';
+        document.title = 'BOLLOCKS · Chat';
+        return;
+    }
     // One parallel burst: the room view (paged history), the rooms list
     // (self-heal + chrome + sidebar — saves the triple refetch), and the
     // member pickers' data.
@@ -113,19 +124,22 @@ async function loadRoom() {
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
     mpMarkSeen(room, r.messages?.at(-1)?.id);
-    $('members').innerHTML = (r.members || [])
-        .map(m => `<div class="member">` +
-            `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.style.display='none'">` +
-            (m.kind === 'ai' && m.cards_id_fk
-                ? `<span class="mname">${m.card_name}</span>` +
-                  `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +
-                  `<span class="tv">${m.talkativeness ?? 50}%</span>` +
-                  `<button class="frem" title="Remove" onclick="remMember(${m.cards_id_fk},null,this)">✕</button>`
-                : `<span>${m.card_name || m.persona_name || m.handle || '?'} <small>${m.kind}</small></span>` +
-                  `<button class="frem" title="Remove" onclick="remMember(null,${m.users_id_fk},this)">✕</button>`) +
-            `</div>`)
-        .join('') + `<div class="member" style="margin-top:6px"><select id="addpick" style="flex:1;font-size:.85em"></select>` +
-            `<button class="fgen" title="Add" onclick="addMember()">+</button></div>`;
+    // Members split into AI / People groups — headers only when both exist.
+    const memRow = m => `<div class="member">` +
+        `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.style.display='none'">` +
+        (m.kind === 'ai' && m.cards_id_fk
+            ? `<span class="mname">${m.card_name}</span>` +
+              `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +
+              `<span class="tv">${m.talkativeness ?? 50}%</span>` +
+              `<button class="frem" title="Remove" onclick="remMember(${m.cards_id_fk},null,this)">✕</button>`
+            : `<span>${m.card_name || m.persona_name || m.handle || '?'} <small>${m.kind}</small></span>` +
+              `<button class="frem" title="Remove" onclick="remMember(null,${m.users_id_fk},this)">✕</button>`) +
+        `</div>`;
+    const mems = r.members || [], ais = mems.filter(m => m.kind === 'ai'), people = mems.filter(m => m.kind !== 'ai');
+    const grp = (label, list) => (ais.length && people.length ? `<div class="cap">${label}</div>` : '') + list.map(memRow).join('');
+    $('members').innerHTML = grp('AI', ais) + grp('People', people) +
+        `<div class="member" style="margin-top:6px"><select id="addpick" style="flex:1;font-size:.85em"></select>` +
+        `<button class="fgen" title="Add" onclick="addMember()">+</button></div>`;
     renderLastMem(r.lastMem);
     roomMembers = r.members || [];
     $('npcmenu').hidden = true;
@@ -167,23 +181,27 @@ async function loadRoom() {
     $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
-    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); }
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); renderCProf(rmeta); }
     $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
 async function renderRooms(rooms) {
     if (!rooms) ({ rooms } = await get('rooms'));
-    $('rooms').innerHTML = (rooms || [])
-        .map(r => `<div class="room${r.id === room ? ' on' : ''}" data-rid="${r.id}" onclick="pick(${r.id})"><span style="font-size:.85em">${(r.members||0)>2?'👥':'👤'}</span><span class="n">${r.name}</span>` +
-            `${(r.members||0)>2?`<span style="font-size:.72em;color:var(--dim)">${r.members}</span>`:''}` +
-            `<span class="un"></span>` +
-            (r.is_owner ? `<span class="rbtns"><a href="#" title="Rename" onclick="event.stopPropagation();renameRoom(${r.id});return false">✎</a>` +
-            `<a href="#" title="Delete" onclick="event.stopPropagation();delRoom(${r.id});return false" style="color:var(--err)">✕</a></span>` : '') + `</div>`)
-        .join('');
+    const sel = $('roomsel');
+    const items = (rooms || []).map(r => ({ id: r.id, name: `${(r.members || 0) > 2 ? '👥' : '👤'} ${r.name}` }));
+    // _names feeds mpPaintUnread — option labels get a "(n)" unread suffix.
+    sel._names = Object.fromEntries(items.map(i => [i.id, i.name]));
+    fillSel('roomsel', items, room, '— pick a chat —');
+    const meta = (rooms || []).find(r => r.id === room);
+    const acts = $('roomacts'); if (acts) acts.style.display = meta?.is_owner ? 'flex' : 'none';
     mpPaintUnread();
 }
+function roomSel(s) {
+    const id = Number(s.value);
+    if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
+}
 function applyOwnerUI() {
-    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'ctxmax', 'bgfile']) {
+    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'bgfile']) {
         const el = $(id); if (el) el.disabled = !roomIsOwner;
     }
     document.querySelectorAll('#members .talk').forEach(el => el.disabled = !(roomIsOwner || el.dataset.mine === '1'));
@@ -213,7 +231,7 @@ async function renameRoom(id) {
 async function delRoom(id) {
     if (!confirm('Delete this chat and all its messages?')) return;
     await api('rooms/delete', { id });
-    if (room === id) { room = 1; localStorage.mp_room = 1; }
+    if (room === id) { room = 0; localStorage.mp_room = 0; }
     loadRoom();
 }
 
@@ -231,10 +249,9 @@ async function remMember(cardId, userId, btn) {
     loadRoom();
 }
 async function newRoom() {
-    const name = $('newroom').value.trim();
-    if (!name) return;
-    $('newroom').value = '';
-    const r = await api('rooms', { name });
+    const name = prompt('New chat name:');
+    if (!name?.trim()) return;
+    const r = await api('rooms', { name: name.trim() });
     if (r.id) pick(r.id);
 }
 
@@ -269,7 +286,9 @@ async function start() {
     me = m.handle || 'you';
     meId = m.id || 0;
     persona = m.persona || null;
-    if (rooms && rooms.length && !rooms.some(r => r.id === room)) {
+    // A saved id that no longer exists falls back to the first room; no
+    // saved id at all stays on the pick-a-chat placeholder.
+    if (room && rooms && rooms.length && !rooms.some(r => r.id === room)) {
         room = rooms[0].id;
         localStorage.mp_room = room;
     }

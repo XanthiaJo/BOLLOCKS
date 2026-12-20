@@ -19,9 +19,9 @@ textarea{min-height:220px;font-family:inherit}
 </style>
 </head>
 <body>
-<aside id="rsidebar"></aside>
 <div id="content">
 <main>
+  <div id="pagehead"></div>
   <div class="panel" id="bookPanel" style="display:none">
     <div class="edhead" data-save="saveBook" data-cancel="cancelBook"><h3 id="booktitle">New book</h3></div>
     <input id="book_name" placeholder="Book name">
@@ -33,21 +33,10 @@ textarea{min-height:220px;font-family:inherit}
     <input type="file" id="imp" accept=".json" style="display:none" onchange="importBook(this)">
   </div>
   <div id="bookView" style="display:none">
-    <div class="cvhead">
-      <h2 id="bname"></h2>
-      <span class="cvbtns">
-        <button class="sec" onclick="renameBook()">Rename book</button>
-        <button class="act" onclick="newEntry()">+ New entry</button>
-      </span>
-    </div>
     <div class="panel" id="editor" style="display:none"></div>
     <div class="panel" id="elist"></div>
   </div>
   <div id="placesView" style="display:none">
-    <div class="cvhead">
-      <h2>Places</h2>
-      <span class="cvbtns"><button class="act" onclick="newPlace()">+ New place</button></span>
-    </div>
     <div class="panel" id="placeEditor" style="display:none"></div>
     <div class="panel" id="plist"></div>
   </div>
@@ -65,12 +54,26 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 let books=[],rooms=[],allEntries=[],places=[],me='';
 let selBook=Number(new URLSearchParams(location.search).get('id')||localStorage.mp_worldbook||0),selEntry=0,selPlace=0;
 function setSelBook(id){selBook=id;localStorage.mp_worldbook=id}
-initSidebar({
-  tabs:[{id:'tabBooks',label:'Books',on:true,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',onclick:'showPlaces()'}],
-  sections:[{title:'Books',id:'rbooks',wrap:'wbooks'},{title:'Places',id:'rplaces',wrap:'wplaces'}],
-  buttons:[{label:'+ New book',id:'btnNewBook',onclick:'newBookPanel()'},{label:'+ New place',id:'btnNewPlace',onclick:'newPlace()',cls:'act'}],
-  footer:'Entries reach the AI when their keywords appear in chat. Places are guided entries for things that don\'t move — each item becomes a keyword. Link a book to a room in chat settings.'
-});
+/* One header card for the whole page (initHead) — rebuilt for whichever tab
+   is showing. Books: the picked book is the heading select; Places: static title. */
+function renderHead(){
+  const inPlaces=localStorage.mp_worldtab==='places';
+  const b=books.find(x=>x.id===selBook);
+  const mine=!!b&&(!b.owner||b.owner===me);
+  const tabs=[{id:'tabBooks',label:'Books',on:!inPlaces,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',on:inPlaces,onclick:'showPlaces()'}];
+  if(inPlaces)return initHead($('pagehead'),{tabs,title:'Lorebooks',newBtn:{id:'btnNewPlace',label:'+ New place',onclick:'newPlace()'}});
+  initHead($('pagehead'),{
+    tabs,
+    title:'Lorebooks',
+    select:{id:'booksel',onchange:'pickBook(Number(this.value))'},
+    actions:[
+      {id:'viewdel',label:'Delete',cls:'del',hidden:!mine,onclick:'delBook(selBook)'},
+      {id:'btnRename',label:'Rename book',cls:'sec',hidden:!selBook,onclick:'renameBook()'},
+      {id:'btnNewEntry',label:'+ New entry',cls:'act',hidden:!selBook,onclick:'newEntry()'}],
+    newBtn:{id:'btnNewBook',label:'+ New book',onclick:'newBookPanel()'},
+  });
+  fillSel('booksel',books,selBook,'— pick a book —');
+}
 
 async function load(){
   const [{books:bb,rooms:rr},who,{places:pp}]=await Promise.all([get('world/books'),get('me'),get('world/places')]);
@@ -78,20 +81,11 @@ async function load(){
   if(selPlace&&!places.some(p=>p.id===selPlace))selPlace=0;
   renderPlaces();
   if(selBook&&!books.some(b=>b.id===selBook))setSelBook(0);
+  renderHead();
   const {entries}=selBook?await get('world?book='+selBook):{entries:[]};
   allEntries=entries||[];
   if(selEntry&&!allEntries.some(e=>e.id===selEntry))selEntry=0;
-  $('rbooks').innerHTML=books.map(b=>{
-    const usedIn=rooms.filter(r=>r.world_books_id_fk===b.id).map(r=>r.name);
-    const mine=!b.owner||b.owner===me;
-    return rprofRow({name:esc(b.name),
-      meta:`${b.cnt||0} entries · ${esc(b.owner||'shared')}${usedIn.length?' · in: '+esc(usedIn.join(', ')):''}`,
-      sel:b.id===selBook,onclick:`pickBook(${b.id})`,
-      btns:mine?`<button class="del" onclick="delBook(${b.id})">Delete</button>`:''});
-  }).join('')||'<small>No books yet — create one with "+ New book" or import an ST export.</small>';
   if(!selBook)return;
-  const b=books.find(x=>x.id===selBook);
-  $('bname').textContent=b?.name||('Book #'+selBook);
   const draft=$('ed_id')&&$('ed_id').closest('#elist')?draftFields(ED_FIELDS):null;
   $('elist').innerHTML=allEntries.map((e,i)=>{
     if(e.id===selEntry)return `<div class="card editing">${entryForm()}</div>`;
@@ -115,9 +109,8 @@ async function load(){
 }
 
 function showPanel(p){$('bookPanel').style.display=p==='book'?'block':'none';$('bookView').style.display=p==='view'?'block':'none'}
-function tabOn(id){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id))}
-function showBooks(){localStorage.mp_worldtab='books';tabOn('tabBooks');$('wbooks').style.display='';$('wplaces').style.display='none';$('btnNewBook').style.display='';$('btnNewPlace').style.display='none';$('placesView').style.display='none';showPanel(selBook?'view':'book')}
-function showPlaces(){localStorage.mp_worldtab='places';tabOn('tabPlaces');$('wbooks').style.display='none';$('wplaces').style.display='';$('btnNewBook').style.display='none';$('btnNewPlace').style.display='';$('bookPanel').style.display='none';$('bookView').style.display='none';$('placesView').style.display='block';load()}
+function showBooks(){localStorage.mp_worldtab='books';$('placesView').style.display='none';renderHead();showPanel(selBook?'view':'book')}
+function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').style.display='none';$('bookView').style.display='none';$('placesView').style.display='block';load()}
 
 /* books */
 function fillBook(b){
@@ -127,9 +120,9 @@ function fillBook(b){
   $('book_del').style.display=b?'':'none';
   $('book_impbtn').style.display=b?'none':'';
 }
-function pickBook(id){setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').style.display='none';showPanel('view');load()}
+function pickBook(id){if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').style.display='none';showPanel('view');load()}
 function renameBook(){fillBook(books.find(b=>b.id===selBook));showPanel('book')}
-function newBookPanel(){setSelBook(0);fillBook(null);showPanel('book');$('book_name').focus()}
+function newBookPanel(){setSelBook(0);$('booksel').value=0;fillBook(null);showPanel('book');$('book_name').focus()}
 function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null)}
 async function saveBook(){
   const name=$('book_name').value.trim();if(!name)return;
@@ -220,12 +213,6 @@ function fillPlace(p){
   $('pl_items').oninput=updatePlacePreview;
 }
 function renderPlaces(){
-  $('rplaces').innerHTML=places.map(p=>{
-    const items=placeItems(p);
-    return rprofRow({name:esc(p.comment||'Place #'+p.id),
-      meta:`${items.length} item${items.length===1?'':'s'} · ${esc(p.book_name||'')}`,
-      sel:p.id===selPlace,onclick:`pickPlace(${p.id})`});
-  }).join('')||'<small>No places yet — "+ New place" for things that don\'t move.</small>';
   $('plist').innerHTML=places.map(p=>{
     if(p.id===selPlace)return `<div class="card editing">${placeForm()}</div>`;
     const items=placeItems(p);

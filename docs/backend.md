@@ -21,7 +21,7 @@ Canonical column naming: `<table>_<col>_pk` for primary keys, `<referenced_table
 Core tables:
 
 - `users` / `sessions` — accounts; `sessions.sessions_token_pk` is the bearer/cookie token.
-- `rooms` — chats; carries `ai_trigger` (manual/all/named/roundrobin), `bg`, `max_context`, `mem_profiles_id_fk`, `owner_users_id_fk`, `mem_last_messages_id_fk`, `mem_refresh_count`.
+- `rooms` — chats; carries `ai_trigger` (manual/all/named/roundrobin), `bg`, `max_context`, `mem_profiles_id_fk`, `chat_profiles_id_fk`, `owner_users_id_fk`, `mem_last_messages_id_fk`, `mem_refresh_count`.
 - `cards` — character sheets (ST v2 field parity); `is_persona=1` marks a user's human persona; `owner_users_id_fk` owns it; `api_profiles_id_fk` may pin a generation profile. `nicknames` (JSON array) are real aliases — they match the `named` ai_trigger, the `Name:`-line reply strips, and the trigger-scan haystack; `tags` are inert ST import/export metadata only.
 - `room_members` — junction joining cards into rooms; holds per-room `talkativeness`. Humans sit in rooms via their persona card.
 - `messages` — chat log per room (`cards_id_fk` NULL = system line); use `MSG_SQL` for the standard SELECT (adds `id`, `name`, `kind` ∈ say/ai/sys). `swipes` JSON array + `swipe_idx` hold ST-style alternative replies; `text` is always the active variant.
@@ -31,6 +31,7 @@ Core tables:
 - `prompt_logs` — per-room LLM request/response log (`kind` ∈ reply/reply-tool/extract/state/sweep; `warn` ∈ NULL/empty/truncated/parse/`http N` marks suspect passes; newest 50 per room) surfaced via `GET /api/promptlog` and browsable in the chat sidebar's Debug tab (`#plog` rows toggle inline request/response detail).
 - `api_profiles` — per-user OpenAI-compatible connections (`active` flag, `headers` JSON, `context_size`, `max_response`, `strip_prefix`, `key`, `extra_body` JSON merged into every request body — e.g. `{"reasoning":{"enabled":false}}` to stop reasoning models burning the token budget on hidden thinking; `reasoning.exclude` only hides the reasoning *field* and does not stop the spend).
 - `mem_profiles` — named memory-setting presets a room follows (`mem_*` columns; see `MEM_PROFILE_FIELDS` in `lib/memprompts.js`).
+- `chat_profiles` — named chat-behavior presets a room follows (`chat_*` columns; `chat_after`/`chat_jitter`/`chat_max_chain` drive the spontaneous-speech sweep in `chatsweep.js` — a linked room goes quiet for `chat_after` seconds (+≤`chat_jitter` random), one AI member wins a talkativeness-weighted roll and replies through the normal path with a spontaneity nudge; `chat_max_chain` trailing AI lines pauses it until a human speaks).
 - `prompt_profiles` — per-user injection/prompt-assembly presets (`active` flag applies to all of the user's generations; `prompt_order` JSON array of `PROMPT_BLOCKS` keys, NULL = built-in cache-optimal order; `include_time` injects a current-time/last-message-age block below `history`).
 
 **Schema changes** go in `migrateSchema()` in `db.js` AND in the top `CREATE TABLE` block: the CREATE block is the baseline for fresh installs, while guarded `ALTER TABLE ... ADD COLUMN` (checked via `PRAGMA table_info`) or table rebuilds bring existing DBs forward; one-time data fixes are gated by `PRAGMA user_version` bumps. Never add a column in only one of the two places.
