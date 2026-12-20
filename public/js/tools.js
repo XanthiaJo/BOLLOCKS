@@ -93,11 +93,13 @@ function renderList(){
 // --- custom tool editor ---
 
 const paramRows=()=>[...document.querySelectorAll('#tp_params .tprow')];
+// New parameter rows default their name to the tool's name.
+const toolName=()=>$('tp_name').value.trim();
 function addParam(p={}){
   const row=document.createElement('div');row.className='tprow';
   row.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';
   row.innerHTML=
-    `<input class="tp-pname" placeholder="param" value="${esc(p.name||'')}" style="width:130px">`+
+    `<input class="tp-pname" placeholder="param" value="${esc(p.name||toolName())}" style="width:130px">`+
     `<select class="tp-ptype" style="width:90px">${['string','number','integer','boolean'].map(t=>`<option${t===(p.type||'string')?' selected':''}>${t}</option>`).join('')}</select>`+
     `<label class="cb" style="white-space:nowrap"><input type="checkbox" class="tp-preq"${p.required?' checked':''}> req</label>`+
     `<input class="tp-pdesc" placeholder="description" value="${esc(p.description||'')}" style="flex:1">`+
@@ -152,6 +154,9 @@ async function delTool(id){
   if(selTool===id){$('toolpanel').style.display='none';selTool=0}
   load();
 }
+
+// Typing the tool name fills any still-empty parameter names.
+$('tp_name').addEventListener('input',()=>{for(const r of paramRows()){const i=r.querySelector('.tp-pname');if(i&&!i.value)i.value=toolName()}});
 
 async function load(){
   const r=await get('tools');if(!r)return;
