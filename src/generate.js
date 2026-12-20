@@ -19,9 +19,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const p = card.api_profiles_id_fk
         ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(card.api_profiles_id_fk)
         : null;
-    // A 'search'-kind connection is a tool backend, not a model — a card
-    // pinned to one falls back to its owner's active profile.
-    const conn = p && p.kind !== 'search' ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
+    const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
     // `beforeId` bounds history for swipe regeneration: the reply being

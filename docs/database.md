@@ -216,9 +216,9 @@ erDiagram
 ```
 ## Table guide
 
-- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag)
+- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key}` web_search backends, managed via `POST /api/tools/backend` + `backend/delete` on the Tools page)
 - **sessions** — bearer tokens (`sessions_token_pk`)
-- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `tools` — JSON array of tool names the reply path may offer, e.g. `["web_search"]`; `kind` ∈ `chat`/`search` — 'search' connections are tool backends, not models: api_url `tavily.com` → keyed Tavily API, else a SearXNG base url; `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles)
+- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `tools` — JSON array of tool names the reply path may offer, e.g. `["web_search"]`; `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)

@@ -1,7 +1,7 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor } from '../lib/tools.js';
+import { TOOLS, customToolsFor, searchBackends, setSearchBackends } from '../lib/tools.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const PARAM_RE = /^[\w-]{1,64}$/;
@@ -48,8 +48,8 @@ export default {
     // Tools settings tab — built-in registry, the user's custom tools, and
     // which web_search backends are configured (search conns, env fallbacks).
     'GET /api/tools': async (req, res, u) => {
-        const searchConns = db.prepare("SELECT api_profiles_id_pk AS id,name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
-            .all(u.users_id_pk);
+        const searchConns = searchBackends(u.users_id_pk)
+            .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key }));
         send(res, 200, {
             tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '', parameters: t.def?.function?.parameters || null })),
             customTools: customToolsFor(u.users_id_pk),
@@ -96,6 +96,26 @@ export default {
     'POST /api/tools/delete': async (req, res, u) => {
         const b = await readBody(req);
         db.prepare('DELETE FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
+        send(res, 200, { ok: true });
+    },
+    // web_search backends — users.settings.search_backends [{name,url,key}].
+    'POST /api/tools/backend': async (req, res, u) => {
+        const b = await readBody(req);
+        const url = String(b.apiUrl || b.url || '').trim();
+        let U;
+        try { U = new URL(url); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
+        if (U.protocol !== 'http:' && U.protocol !== 'https:') return send(res, 400, { error: 'apiUrl must be http(s)' });
+        const list = searchBackends(u.users_id_pk);
+        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || '') });
+        setSearchBackends(u.users_id_pk, list);
+        send(res, 200, { ok: true });
+    },
+    'POST /api/tools/backend/delete': async (req, res, u) => {
+        const b = await readBody(req);
+        const list = searchBackends(u.users_id_pk);
+        if (!Number.isInteger(b.index) || b.index < 0 || b.index >= list.length) return send(res, 404, { error: 'not found' });
+        list.splice(b.index, 1);
+        setSearchBackends(u.users_id_pk, list);
         send(res, 200, { ok: true });
     },
 };

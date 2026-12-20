@@ -3,8 +3,9 @@
 // extraction/state/sweep calls never see tools.
 //
 // web_search backends, first hit wins on error/empty:
-//   1. the connection owner's 'search'-kind api_profiles (api_url decides
-//      shape: *.tavily.com → keyed API; anything else → SearXNG base url)
+//   1. the connection owner's search_backends (users.settings — managed
+//      on the Tools page; api_url decides shape: *.tavily.com → keyed
+//      API, anything else → SearXNG base url)
 //   2. BOLLOCKS_TAVILY_KEY env
 //   3. BOLLOCKS_SEARX_URL env
 //   4. lite.duckduckgo.com POST scrape — zero-config default
@@ -78,16 +79,29 @@ async function ddgLite(query) {
     return parseDdgLite(await r.text());
 }
 
-// The connection owner's 'search'-kind api_profiles → backend fns.
-// api_url decides the shape: tavily.com → keyed API (key column), else a
+// Search backends live in users.settings.search_backends — an ordered
+// [{name,url,key}] list managed on the Tools page (same pattern as
+// conn_groups). url decides the shape: tavily.com → keyed API, else a
 // SearXNG base url.
+export function searchBackends(uid) {
+    try {
+        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends || [];
+    } catch { return []; }
+}
+export function setSearchBackends(uid, list) {
+    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
+    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+    s.search_backends = list;
+    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+}
+
+// The connection owner's search backends → backend fns.
 function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
-    return db.prepare("SELECT api_url,key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
-        .all(conn.users_id_fk)
-        .map(p => /tavily\.com/i.test(p.api_url)
+    return searchBackends(conn.users_id_fk)
+        .map(p => /tavily\.com/i.test(p.url || '')
             ? q => tavily(q, p.key)
-            : q => searx(q, p.api_url));
+            : q => searx(q, p.url));
 }
 
 const webSearchBackends = conn => [

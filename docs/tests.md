@@ -161,8 +161,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `parseDdgLite` pulls title/snippet/real-url (uddg redirect unwrap) from lite markup
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
-- [x] `kind='search'` api_profiles round-trip, can't be activated as the model, and aren't auto-activated as first profile
-- [x] `web_search` resolves the owner's stored `kind='search'` connection with no env vars set
+- [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
+- [x] `web_search` resolves the owner's stored search backend with no env vars set
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `toolsFor` merges custom-tool defs for opted-in names (per-user, registry wins on collision)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text

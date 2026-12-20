@@ -94,7 +94,7 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
     });
 });
 
-describe('search-kind api_profiles', () => {
+describe('search backends (users.settings)', () => {
     let s, llm, searx;
     before(async () => {
         searx = http.createServer((req, res) => {
@@ -115,18 +115,25 @@ describe('search-kind api_profiles', () => {
     });
     after(async () => { await s.stop(); await llm.close(); searx.close(); });
 
-    test('kind=search round-trips and is kept out of the active-model slot', async () => {
-        const id = (await s.post('profiles', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}`, kind: 'search' })).json.id;
-        const prof = (await s.get('profiles')).json.profiles.find(p => p.id === id);
-        assert.equal(prof.kind, 'search');
-        // First profile normally auto-activates — a search conn must not.
-        assert.equal(prof.active, 0);
-        const act = await s.post('profiles/activate', { id });
-        assert.equal(act.status, 400);
+    test('backend add/delete round-trips through users.settings', async () => {
+        const bad = await s.post('tools/backend', { apiUrl: 'ftp://x' });
+        assert.equal(bad.status, 400);
+        assert.equal((await s.post('tools/backend', { apiUrl: `http://127.0.0.1:${searx.address().port}` })).status, 200);
+        let r = await s.get('tools');
+        assert.equal(r.json.backends.searchConns.length, 1);
+        assert.equal(r.json.backends.searchConns[0].url, `http://127.0.0.1:${searx.address().port}`);
+        assert.equal(r.json.backends.searchConns[0].name, `127.0.0.1:${searx.address().port}`); // hostname fallback
+        // Index-addressed delete.
+        assert.equal((await s.post('tools/backend/delete', { index: 5 })).status, 404);
+        assert.equal((await s.post('tools/backend/delete', { index: 0 })).status, 200);
+        r = await s.get('tools');
+        assert.equal(r.json.backends.searchConns.length, 0);
+        // And it's not an api_profile — nothing appears in the profiles list.
+        assert.ok(!(await s.get('profiles')).json.profiles.some(p => p.api_url.includes('searx')));
     });
 
-    test('web_search uses the stored search connection, no env needed', async () => {
-        const searxId = (await s.post('profiles', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}`, kind: 'search' })).json.id;
+    test('web_search uses the stored search backend, no env needed', async () => {
+        await s.post('tools/backend', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}` });
         const profId = (await s.post('profiles', { name: 'Tools', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
         await s.post('profiles/update', { id: profId, name: 'Tools', apiUrl: `${llm.url}/v1`, model: 'mock-7b', tools: ['web_search'] });
         const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
@@ -139,7 +146,6 @@ describe('search-kind api_profiles', () => {
         assert.equal(r.json.text, 'Answered via the stored connection.');
         const toolMsg = llm.requests.map(r => JSON.parse(r.body)).flatMap(b => b.messages).find(m => m.role === 'tool');
         assert.match(toolMsg.content, /From the in-app connection/);
-        assert.ok(searxId > 0);
     });
 
     test('GET /api/tools lists the registry and the user’s backends', async () => {
@@ -147,9 +153,9 @@ describe('search-kind api_profiles', () => {
         assert.equal(r.status, 200);
         assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time']);
         assert.ok(r.json.tools[0].description.length > 10);
-        // The two 'House searx' connections created above show as backends.
-        assert.equal(r.json.backends.searchConns.length, 2);
-        assert.ok(r.json.backends.searchConns.every(c => c.api_url));
+        // The backend added above shows as a search connection.
+        assert.equal(r.json.backends.searchConns.length, 1);
+        assert.ok(r.json.backends.searchConns.every(c => c.url));
         assert.equal(r.json.backends.ddg, true); // zero-config fallback always listed
         assert.equal(r.json.backends.envTavily, false);
         assert.equal(r.json.backends.envSearx, '');
