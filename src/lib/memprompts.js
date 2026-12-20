@@ -92,6 +92,8 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
 export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
+    { key: 'tool_use', label: 'Functions',
+        example: 'When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them, then {name, arguments} to run one.' },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',
@@ -112,8 +114,6 @@ export const PROMPT_BLOCKS = [
         example: 'Open threads:\n- The stolen map — Aria suspects the harbor guild took it' },
     { key: 'scene', label: 'Scene state',
         example: 'Scene (as of 2024-06-01 12:00):\n- Aria holds the stolen map.\n- The common room fire has burned low.' },
-    { key: 'tool_use', label: 'Functions',
-        example: 'When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them, then {name, arguments} to run one.' },
     { key: 'instructions', label: 'Instructions',
         example: "You are Aria and ONLY Aria — an NPC in a shared roleplay. The other characters listed are separate people speaking for themselves; do NOT speak for them or imitate them. Write ONLY Aria's next message." },
     { key: 'history', label: 'Chat history',
