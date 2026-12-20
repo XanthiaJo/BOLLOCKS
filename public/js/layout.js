@@ -98,8 +98,16 @@
     document.addEventListener('click', e => {
         if (!e.target.closest('.mp-navmenu,.mp-menutgl')) navmenu.classList.remove('open');
     });
+    const shell = document.createElement('div');
+    shell.id = 'shell';
+    if (side) shell.appendChild(side);
+    shell.appendChild(content);
+    if (rside) shell.appendChild(rside);
+    document.body.prepend(nav, shell);
+    document.body.appendChild(scrim);
     // Settings subtabs — a .subnav strip under the nav on every settings
-    // page; the Admin tab joins once /api/me confirms the flag.
+    // page (must be inserted after nav joins the DOM); the Admin tab
+    // joins once /api/me confirms the flag.
     let subnav = null;
     if (settingsHere) {
         subnav = document.createElement('div');
@@ -109,13 +117,6 @@
             '<span id="mpsubadmin"></span>';
         nav.after(subnav);
     }
-    const shell = document.createElement('div');
-    shell.id = 'shell';
-    if (side) shell.appendChild(side);
-    shell.appendChild(content);
-    if (rside) shell.appendChild(rside);
-    document.body.prepend(nav, shell);
-    document.body.appendChild(scrim);
     // Picking a row (.room/.rprof, not its buttons) closes the drawer on mobile.
     for (const el of [side, rside]) el?.addEventListener('click', e => {
         if (mob() && e.target.closest('.room,.rprof') && !e.target.closest('.btns')) closeDrawers();
