@@ -31,7 +31,7 @@ function backendsHtml(){
       `<div class="m">Zero-config fallback — always on, no key needed. Scrapes lite.duckduckgo.com when nothing else answers.</div>`,'fallback'),
   ];
   return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+panels.join('')+
-    `<div class="hint" style="margin-top:8px">Add a backend — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Stored on this page, tried before the env fallbacks.</div>`+
+    `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Saved backends run before the env fallbacks.</div>`+
     `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">`+
     `<input id="sb_name" placeholder="name (optional)" style="width:130px">`+
     `<input id="sb_url" placeholder="API URL" style="flex:1;min-width:180px">`+
@@ -55,7 +55,7 @@ function toolConfigHtml(t){
   const c=t.config||{},hdrs=Object.keys(c.headers||{}).length?JSON.stringify(c.headers,null,1):'(none)';
   return (c.body?`<div class="cap">Body template</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(c.body)}</pre>`:'')+
     `<div class="cap">Headers</div><pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(hdrs)}</pre>`+
-    `<div class="hint">Runs as an HTTP request — <code>{{param}}</code> placeholders in the URL are URL-encoded, in the body raw. Response text (up to ~4k chars) goes back to the model.</div>`+
+    `<div class="hint"><code>{{param}}</code> placeholders: URL-encoded in the URL, raw in the body. Response text (≤4k chars) goes back to the model.</div>`+
     `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
 }
 
@@ -64,8 +64,7 @@ function toolHead(t,builtin){
     `<div class="m" style="margin-bottom:6px">${esc(t.description)}</div>`+
     `<div class="cap">Parameters the model fills in</div>`+
     `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+
-    `<div class="hint">The model calls this as a function — the server runs it and feeds the result back into the reply. `+
-    `Enable it on a connection profile's <b>Tools</b> field (Connections tab) with a tool-capable model.</div>`;
+    `<div class="hint">The model calls this as a function; the server runs it and feeds the result back into the reply.</div>`;
 }
 
 // Tool name is a heading; each connection/backend underneath is a black
