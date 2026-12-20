@@ -246,15 +246,19 @@ function toolDefsFor(conn) {
     return defs;
 }
 
-// Catalog mode: the model sees ONE function — use_tool — whose description
-// indexes every enabled tool (name — description). It fetches a tool's
-// parameter schema on demand via describe:true instead of carrying every
-// schema in-context on every request.
+// Catalog mode: the model sees ONE function — use_tool. The enabled
+// tools are indexed in the 'tool_use' prompt block (see generate.js);
+// describe:true fetches a tool's parameter schema on demand.
+// The enabled tools as {name, description} pairs for that block.
+export function toolCatalog(conn) {
+    return toolDefsFor(conn).map(d => ({ name: d.name, description: d.def.function.description }));
+}
+
 const USE_TOOL = {
     type: 'function',
     function: {
         name: 'use_tool',
-        description: '', // built per-connection by toolsFor
+        description: 'Run one of the available functions by name and return its result — the Functions section of this prompt lists them and how to call them (describe:true returns a function\'s parameter schema).',
         parameters: {
             type: 'object',
             properties: {
@@ -267,21 +271,11 @@ const USE_TOOL = {
     },
 };
 
-const useToolDef = defs => {
-    const index = defs.map(d => `  ${d.name} — ${d.def.function.description}`).join('\n');
-    const d = JSON.parse(JSON.stringify(USE_TOOL));
-    d.function.description =
-        'Run one of the available functions by name and return its result. ' +
-        'Call with describe:true and a name first if you are unsure of a function\'s parameters.\nAvailable functions:\n' + index;
-    return d;
-};
-
 // Defs a connection opts into: its tools column (JSON array of names)
 // intersected with the registry + the owner's custom tools — collapsed
-// into the single use_tool catalog def.
+// into the single use_tool def. Empty → no tools offered.
 export function toolsFor(conn) {
-    const defs = toolDefsFor(conn);
-    return defs.length ? [useToolDef(defs)] : [];
+    return toolDefsFor(conn).length ? [JSON.parse(JSON.stringify(USE_TOOL))] : [];
 }
 
 // Processor config for a tool call: custom tools carry it in config

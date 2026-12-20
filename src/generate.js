@@ -1,6 +1,6 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
-import { toolsFor, runTool } from './lib/tools.js';
+import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { refreshStaleState } from './memwriter.js';
 
@@ -191,6 +191,14 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         memories: memText,
         arcs: arcText,
         scene: sceneText,
+        // Enabled tools → the 'Functions' block indexes them for use_tool.
+        // Empty catalog → null → the block drops out of the prompt.
+        tool_use: (() => {
+            const cat = toolCatalog(conn);
+            return cat.length && 'Functions — run them through the use_tool tool:\n' +
+                cat.map(t => `  ${t.name} — ${t.description}`).join('\n') +
+                '\nCall use_tool with {name, arguments}; unsure of a function\'s parameters? {name, describe:true} returns its schema first.';
+        })(),
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +
@@ -256,6 +264,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     parts['Open Threads'] = tok(arcText);
     parts.Scene = tok(sceneText);
     parts['Current Time'] = tok(timeText);
+    parts.Functions = tok(blocks.tool_use);
 
     // Section texts for the chat sidebar's click-to-view prompt inspector.
     const texts = {
@@ -272,6 +281,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         'Open Threads': arcText,
         'Scene': sceneText,
         'Current Time': timeText,
+        'Functions': blocks.tool_use,
         'Chat History': history.map(m => `${m.name}: ${m.text}`).join('\n'),
     };
 

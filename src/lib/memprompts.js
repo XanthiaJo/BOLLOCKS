@@ -112,6 +112,8 @@ export const PROMPT_BLOCKS = [
         example: 'Open threads:\n- The stolen map — Aria suspects the harbor guild took it' },
     { key: 'scene', label: 'Scene state',
         example: 'Scene (as of 2024-06-01 12:00):\n- Aria holds the stolen map.\n- The common room fire has burned low.' },
+    { key: 'tool_use', label: 'Functions',
+        example: 'Functions — run them through the use_tool tool:\n  web_search — Search the web for current information…\n  get_time — Get the current date and time…\nCall use_tool with {name, arguments}; unsure of parameters? {name, describe:true} returns the schema.' },
     { key: 'instructions', label: 'Instructions',
         example: "You are Aria and ONLY Aria — an NPC in a shared roleplay. The other characters listed are separate people speaking for themselves; do NOT speak for them or imitate them. Write ONLY Aria's next message." },
     { key: 'history', label: 'Chat history',

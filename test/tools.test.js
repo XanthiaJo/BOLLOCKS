@@ -5,7 +5,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot, tmp, mockLLM, asUser } from './helpers.js';
-import { toolsFor, runTool, setParamOverrides } from '../src/lib/tools.js';
+import { toolsFor, runTool, toolCatalog, setParamOverrides } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
 describe('tool registry', () => {
@@ -16,9 +16,11 @@ describe('tool registry', () => {
         const defs = toolsFor({ tools: '["web_search","get_time","nope"]' });
         assert.equal(defs.length, 1);
         assert.equal(defs[0].function.name, 'use_tool');
-        assert.match(defs[0].function.description, /web_search — Search the web/);
-        assert.match(defs[0].function.description, /get_time — Get the current/);
-        assert.doesNotMatch(defs[0].function.description, /nope/);
+        assert.match(defs[0].function.description, /describe:true/);
+        // The index lives in the tool_use prompt block instead.
+        const cat = toolCatalog({ tools: '["web_search","get_time","nope"]' });
+        assert.deepEqual(cat.map(t => t.name), ['web_search', 'get_time']);
+        assert.match(cat[0].description, /Search the web/);
     });
 
     test('runTool reports unknown tools and bad args instead of throwing', async () => {
@@ -104,7 +106,8 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs.length, 2);
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        assert.match(reqs[0].tools[0].function.description, /web_search — Search the web/);
+        // The Functions prompt block carries the index.
+        assert.match(reqs[0].messages[0].content, /web_search — Search the web/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
         assert.equal(toolMsg.tool_call_id, 'call_1');
         assert.match(toolMsg.content, /Earl Grey — A black tea flavoured with bergamot\./);
@@ -223,11 +226,12 @@ describe('custom tools', () => {
     });
     after(() => ep.close());
 
-    test('toolsFor merges custom tools into the use_tool index', () => {
-        const defs = toolsFor({ tools: '["web_search","get_thing","nope"]', users_id_fk: uid });
+    test('custom tools join the tool catalog per-user', () => {
+        const conn = { tools: '["web_search","get_thing","nope"]', users_id_fk: uid };
+        const defs = toolsFor(conn);
         assert.equal(defs.length, 1);
         assert.equal(defs[0].function.name, 'use_tool');
-        assert.match(defs[0].function.description, /get_thing — Fetch a thing by id/);
+        assert.match(toolCatalog(conn).map(t => t.name).join(','), /get_thing/);
         // Another user's tools are invisible.
         assert.equal(toolsFor({ tools: '["get_thing"]', users_id_fk: uid + 999 }).length, 0);
         // The custom schema is visible via describe.
@@ -347,7 +351,7 @@ describe('custom tool CRUD + reply loop', () => {
         assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        assert.match(reqs[0].tools[0].function.description, /get_weather — Get the weather/);
+        assert.match(reqs[0].messages[0].content, /get_weather — Get the weather/);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
 
