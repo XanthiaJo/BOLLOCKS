@@ -2,16 +2,16 @@
 // tagged [fact] by a lazy extractor). Asks the LLM for the correct type per
 // memory and writes it via memories/update.
 //
-// Usage: LIVE_TOKEN=<token> node scripts/retag-memories.mjs [roomId] [fromType]
+// Usage: LIVE_URL=http://<host>:8100 LIVE_TOKEN=<token> node scripts/retag-memories.mjs [roomId] [fromType]
 //   roomId defaults to all rooms the token can see; fromType defaults to 'fact'.
 
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const LIVE = process.env.LIVE_URL || 'http://192.168.0.92:8100';
+const LIVE = process.env.LIVE_URL;
 const TOKEN = process.env.LIVE_TOKEN;
-if (!TOKEN) { console.error('LIVE_TOKEN required'); process.exit(1); }
+if (!LIVE || !TOKEN) { console.error('LIVE_URL and LIVE_TOKEN required'); process.exit(1); }
 const onlyRoom = process.argv[2] ? Number(process.argv[2]) : null;
 const fromType = process.argv[3] || 'fact';
 

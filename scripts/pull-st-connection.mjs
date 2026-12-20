@@ -1,14 +1,16 @@
 // Pulls the ST host's OpenRouter connection into every rp-server user's
-// settings. Run: node scripts/pull-st-connection.mjs [st-user]
+// settings. Run:
+//   BOLLOCKS_SSH=<ssh host/alias> node scripts/pull-st-connection.mjs [st-user]
 // Reads the files straight out of the sillytavern container over ssh —
-// BOLLOCKS_SSH overrides the host alias (default 'bollocks').
+// the host must accept your key and have docker access to `sillytavern`.
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ST_USER = process.argv[2] || 'creamms';
-const SSH = process.env.BOLLOCKS_SSH || 'bollocks';
+const SSH = process.env.BOLLOCKS_SSH;
+if (!SSH) { console.error('BOLLOCKS_SSH=<ssh host> required'); process.exit(1); }
 const stRead = f =>
     execFileSync('ssh', ['-o', 'BatchMode=yes', SSH,
         `docker exec sillytavern cat /home/node/app/data/${ST_USER}/${f}`],
