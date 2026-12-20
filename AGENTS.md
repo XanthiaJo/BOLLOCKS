@@ -75,7 +75,7 @@ in `docs/` — read the row matching your task, not everything:
 | `android/` | WebView shell APK — a client app pointing at a configurable server URL (plain-HTTP LAN friendly). Single `Activity` + `WebView`, zero androidx deps; version read from `package.json`. See `docs/android.md` |
 | `android-server/` | Server-host APK — the phone runs the whole server (Termux-bundled Node in assets, foreground service + wake lock, console UI). Sibling of the client APK. See `docs/aserver.md` |
 | `desktop/` | Avalonia server-console app — spawns the SEA binary hidden (`bollocks-server` beside it), shows status + log, Open-in-browser/Restart buttons. MVVM (`CommunityToolkit.Mvvm`); `Models/ServerProcess.cs` owns the child. See `docs/desktop.md` |
-| `Dockerfile` / `docker-compose.yml` | Container deploy: `node:24-alpine`, non-root user, `/app/data` volume; compose adds an opt-in whisper STT sidecar (`--profile stt`). Release workflows attach an offline docker bundle + source zip + `bollocks-<ver>-windows-x64.exe` + `bollocks-<ver>.apk` via `scripts/make-artifacts.sh` |
+| `Dockerfile` / `docker-compose.yml` | Container deploy: `node:24-alpine`, non-root user, `/app/data` volume; compose adds an opt-in whisper STT sidecar (`--profile stt`). Release workflows attach `bollocks-server-<ver>-*` assets (docker bundle, source zip, `-<platform>-console` bare binaries, `-<platform>-desktop.zip` app) + `bollocks-client-<ver>-android.apk` via `scripts/make-artifacts.sh` |
 
 ## Frontend conventions
 
