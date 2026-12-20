@@ -17,18 +17,27 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('mouseup',()=>drag=null);document.addEventListener('touchend',()=>drag=null);
 });
 
-initSidebar({tabs:[{label:'Characters',on:true,onclick:'openWizard()'}],sections:[{title:'Characters',id:'list'}],buttons:[{label:'+ New character',onclick:'openWizard()'}]});
+// Character list lives in main (#list) — no right sidebar on this page.
 let me='',allCards=[];
 async function load(){
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
   me=who.handle;allCards=cards||[];
-  $('list').innerHTML=allCards.map((c,i)=>rprofRow({
-      img:`<img src="/api/avatar?id=${c.id}" onerror="this.style.visibility='hidden'">`,
-      name:esc(c.name),meta:`#${c.id} · ${esc(c.owner||'?')}${profName(c)}`,onclick:`editIdx(${i})`,
-      btns:`${c.owner===me?`<button class="${c.is_persona?'act':'sec'}" onclick="api('persona',{cardId:${c.is_persona?'null':c.id}}).then(load)">★${c.is_persona?' Persona':''}</button>`:''}` +
-        `${c.owner===me?`<button class="del" onclick="del(${c.id})">Delete</button>`:''}`,
-    })).join('');
+  fillSel('charsel',allCards.map(c=>({id:c.id,name:c.name+(c.is_persona?' ★':'')})),selCardId(),'— pick a character —');
+  syncCharBar(allCards.find(c=>c.id===selCardId()));
 }
+const selCardId=()=>Number($('ed_id').value)||0;
+function syncCharBar(c){
+  const mine=c&&c.owner===me;
+  $('charpersona').style.display=mine?'':'none';$('chardel').style.display=mine?'':'none';
+  if(mine){$('charpersona').className=c.is_persona?'act':'sec';$('charpersona').textContent=c.is_persona?'★ Persona':'★';}
+}
+function pickChar(id){
+  if(!id)return openWizard();
+  const i=allCards.findIndex(c=>c.id===id);if(i<0)return;
+  editIdx(i);
+}
+function togglePersona(){const c=allCards.find(x=>x.id===selCardId());if(c)api('persona',{cardId:c.is_persona?'null':c.id}).then(load)}
+function delChar(){const id=selCardId();if(id)del(id)}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let profs=[];
 const profName=c=>c.api_profiles_id_fk?(' · '+(profs.find(p=>p.id===c.api_profiles_id_fk)?.name||'custom api')):'';
@@ -111,6 +120,7 @@ function edit(c){
   document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
   // Mode toggles stay live on read-only views — switching views is safe.
   if(!mine)['p_guided','p_raw','m_rows','m_raw'].forEach(i=>$(i).disabled=false);
+  $('charsel').value=c.id;syncCharBar(c);
   mpOpenEditor('inline')}
 let cropImg=null,cropX=0,cropY=0,cropSize=0,cropScale=1;
 function pickAvatar(inp){
@@ -147,7 +157,7 @@ function cropConfirm(){
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';initGuided()}
+function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;syncCharBar(null);initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
 function newCard(){edRO=false;clearEd();$('wizard').style.display='none';document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
 

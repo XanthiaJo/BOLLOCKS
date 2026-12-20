@@ -7,11 +7,8 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // Two profile kinds share this page: 'api' = connection profiles (endpoint,
 // model, key), 'inj' = injection profiles (prompt assembly). The tab swaps
 // which list the sidebar shows and which editor opens.
-initSidebar({
-  tabs:[{id:'t_api',label:'Connection',on:true,onclick:"connTab('api')"},{id:'t_inj',label:'Injection',onclick:"connTab('inj')"}],
-  sections:[{title:'Profiles',id:'list'}],
-  buttons:[{label:'+ New profile',onclick:'newProf()'}],
-});
+// Tab pills live in the page's .viewbar, profile list in main (#list) —
+// no right sidebar on this page.
 let curTab=localStorage.mp_conntab||'api';
 let allProfs=[],injProfs=[],promptBlocks=[],orderKeys=[];
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}

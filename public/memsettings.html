@@ -12,10 +12,15 @@
 <link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
-<aside id="rsidebar"></aside>
 <div id="content">
 <main>
-  <div class="cvhead"><h2>Memory profiles</h2></div>
+  <div class="cvhead">
+    <select id="profsel" class="titlesel" onchange="selectProf(Number(this.value))"></select>
+    <span class="cvbtns">
+      <button class="del" id="mpdel" onclick="delMP(selProf)" style="display:none">Delete</button>
+      <button class="act" onclick="newMP()">+ New profile</button>
+    </span>
+  </div>
   <div class="panel settings" id="profpanel" style="display:none">
     <div class="edhead" data-save="saveProf" data-cancel="cancelProf"><h3 id="edtitle"></h3></div>
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
