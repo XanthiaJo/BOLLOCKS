@@ -17,6 +17,9 @@ async function setTrig(mode) {
 async function setCtx(v) {
     await api('room/settings', { room, maxContext: Math.max(0, Number(v) || 0) });
 }
+async function setToolMsgs(on) {
+    await api('room/settings', { room, toolMsgs: on ? 1 : 0 });
+}
 async function renderMProf(r) {
     const sel = $('mprofsel'); if (!sel) return;
     // Owners pick from their own profiles; members only see the followed name.

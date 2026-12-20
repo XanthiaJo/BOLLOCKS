@@ -161,7 +161,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `toolsFor` collapses opted-in tools into the single `use_tool` catalog def (bad JSON/unknown names → none); `use_tool` describe/required-param validation covered
 - [x] `runTool` returns text for unknown tools and malformed args instead of throwing
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
-- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
+- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; `rooms.tool_msgs` posts the result as a sys message (`POST /api/room/settings` `toolMsgs`)
 - [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
 - [x] `web_search` resolves the owner's stored search backend with no env vars set
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags

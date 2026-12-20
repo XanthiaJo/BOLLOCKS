@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     mem_profiles_id_fk INTEGER REFERENCES mem_profiles(mem_profiles_id_pk) ON DELETE SET NULL,
     chat_profiles_id_fk INTEGER REFERENCES chat_profiles(chat_profiles_id_pk) ON DELETE SET NULL,
     max_context INTEGER DEFAULT 0,
+    tool_msgs INTEGER DEFAULT 0,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE TABLE IF NOT EXISTS room_members (
@@ -369,6 +370,7 @@ export const MIGRATIONS = [
     ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
     ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
+    ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
 ];
 
 export function migrateSchema() {
