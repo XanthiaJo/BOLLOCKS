@@ -196,7 +196,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         // prompt and use_tool answers "what's available" on demand.
         // No tools → null → the block drops out of the prompt.
         tool_use: toolCatalog(conn).length &&
-            'When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them, then {name, arguments} to run one.',
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +

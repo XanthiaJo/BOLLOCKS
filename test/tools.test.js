@@ -22,8 +22,10 @@ describe('tool registry', () => {
         assert.deepEqual(cat.map(t => t.name), ['web_search', 'get_time']);
         assert.match(cat[0].description, /Search the web/);
         const list = await runTool('use_tool', '{}', { tools: '["web_search","get_time","nope"]' });
-        assert.match(list, /web_search — Search the web/);
-        assert.match(list, /get_time — /);
+        const listed = JSON.parse(list.slice(list.indexOf('['), list.lastIndexOf(']') + 1));
+        assert.deepEqual(listed.map(d => d.name), ['web_search', 'get_time']);
+        assert.match(listed[0].description, /Search the web/);
+        assert.ok(listed[0].parameters.required.includes('query'));
         assert.doesNotMatch(list, /nope/);
     });
 
