@@ -177,7 +177,7 @@ async function resetProc(name){
 // .acc panel that expands to show its details.
 function renderList(){
   const rows=allTools=[
-    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden})),
+    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden,proc:t.proc})),
     ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id})),
   ];
   $('toollist').innerHTML=rows.map(t=>{
