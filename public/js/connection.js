@@ -9,6 +9,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // which list the sidebar shows and which editor opens.
 initHead($('pagehead'),{
   title:'Connection',
+  nav:mpSettingsTabs(),
   tabs:[{id:'t_api',label:'Connection',on:true,onclick:"connTab('api')"},{id:'t_inj',label:'Injection',onclick:"connTab('inj')"}],
   select:{id:'profsel',onchange:'pickProf(Number(this.value))'},
   actions:[
@@ -19,7 +20,10 @@ initHead($('pagehead'),{
   barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolNames=[];
+// Tool-name suggestions for the Tools field — registry + the user's custom tools.
+get('tools').then(r=>{toolNames=[...(r?.tools||[]),...(r?.customTools||[])].map(t=>t.name);
+  $('tool_dl').innerHTML=toolNames.map(n=>`<option value="${esc(n)}">`).join('')}).catch(()=>{});
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){
@@ -37,7 +41,7 @@ async function load(){
     const members={};
     for(const p of allProfs)if(p.grp)(members[p.grp]??=[]).push(p);
     for(const p of allProfs)if(p.grp&&!connGroups.includes(p.grp))connGroups.push(p.grp);
-    const item=p=>({id:p.id,name:p.name+(p.active?' ★':'')+(p.kind==='search'?' (search)':''),grp:p.grp||null});
+    const item=p=>({id:p.id,name:p.name+(p.active?' ★':''),grp:p.grp||null});
     const items=allProfs.filter(p=>!p.grp).map(item);
     for(const g of connGroups)for(const p of members[g]||[])items.push(item(p));
     fillSel('profsel',items,curId(),'— pick a profile —');
@@ -47,7 +51,7 @@ async function load(){
 }
 const curId=()=>Number($(curTab==='inj'?'inj_id':'ed_id').value)||0;
 function syncBar(p){const on=!!p;
-  $('btnact').style.display=on&&!p.active&&p.kind!=='search'?'':'none';
+  $('btnact').style.display=on&&!p.active?'':'none';
   $('btndup').style.display=on&&curTab==='api'?'':'none';
   $('btndel').style.display=on?'':'none';
 }
@@ -75,7 +79,7 @@ function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('in
 function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
-  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}$('ed_tools').value=(Array.isArray(t)?t:[]).join(', ')}$('ed_kind').value=p.kind||'chat';$('ed_grp').value=p.grp||'';
+  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}$('ed_tools').value=(Array.isArray(t)?t:[]).join(', ')}$('ed_grp').value=p.grp||'';
   showEd('editor')}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
@@ -166,7 +170,7 @@ $('ed_model').addEventListener('keydown',e=>{
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
   localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_tools').value='';$('ed_kind').value='chat';$('ed_grp').value='';
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_tools').value='';$('ed_grp').value='';
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus()}
@@ -184,7 +188,7 @@ async function saveProf(){
   }
   const id=$('ed_id').value;
   const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
-    tools:$('ed_tools').value.split(',').map(s=>s.trim()).filter(Boolean),kind:$('ed_kind').value,grp:$('ed_grp').value.trim()};
+    tools:$('ed_tools').value.split(',').map(s=>s.trim()).filter(Boolean),grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers!=='{}'){
     try{JSON.parse(b.headers)}

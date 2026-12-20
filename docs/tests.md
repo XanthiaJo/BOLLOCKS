@@ -160,11 +160,17 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 - [x] `toolsFor` yields defs only for known names in the profile's `tools` list (bad JSON/unknown names → none)
 - [x] `runTool` returns text for unknown tools and malformed args instead of throwing
-- [x] `parseDdgLite` pulls title/snippet/real-url (uddg redirect unwrap) from lite markup
+- [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
-- [x] `kind='search'` api_profiles round-trip, can't be activated as the model, and aren't auto-activated as first profile
-- [x] `web_search` resolves the owner's stored `kind='search'` connection with no env vars set
-- [x] `GET /api/tools` — registry names+descriptions, per-user search connections, env flags
+- [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
+- [x] `web_search` resolves the owner's stored search backend with no env vars set
+- [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
+- [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
+- [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
+- [x] `toolsFor` merges custom-tool defs for opted-in names (per-user, registry wins on collision)
+- [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
+- [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
+- [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
 
 ## `test/pngcard.test.js` — card parser units
 

@@ -202,7 +202,7 @@ erDiagram
         int prompt_logs_id_pk PK
         int rooms_id_fk FK
         int cards_id_fk FK "null = extraction"
-        string kind "reply|extract|state|sweep"
+        string kind "reply|reply-tool|tool-process|extract|state|sweep"
         string request
         string response
         int prompt_tokens
@@ -216,9 +216,9 @@ erDiagram
 ```
 ## Table guide
 
-- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag)
+- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt}}` — built-in result processing on a cheap model; `POST /api/tools/config`)
 - **sessions** — bearer tokens (`sessions_token_pk`)
-- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `tools` — JSON array of tool names the reply path may offer, e.g. `["web_search"]`; `kind` ∈ `chat`/`search` — 'search' connections are tool backends, not models: api_url `tavily.com` → keyed Tavily API, else a SearXNG base url; `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles)
+- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `tools` — JSON array of tool names the reply path may offer, e.g. `["web_search"]`; `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
@@ -231,7 +231,8 @@ erDiagram
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers. `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
-- **prompt_logs** — newest 50 LLM calls per room (`kind` reply|reply-tool|extract|state|sweep|mem-skip, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
+- **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
+- **prompt_logs** — newest 50 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|state|sweep|mem-skip, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms
 - **world_entries** — lore entries (`content`, `constant`, `enabled`, `ord`, `comment`)

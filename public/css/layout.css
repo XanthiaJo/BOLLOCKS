@@ -79,11 +79,6 @@ nav .brand .ver:hover{color:var(--muted)}
 nav a{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:5px;font-size:.95em}
 nav a:hover{background:var(--surface2);color:var(--text)}
 nav a.on{background:var(--accent);color:var(--white)}
-/* .subnav — settings-page section tabs under the main nav */
-.subnav{display:flex;gap:4px;align-items:center;padding:4px 16px;background:var(--surface);border-bottom:1px solid var(--line);flex:none}
-.subnav a{color:var(--muted);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:.85em}
-.subnav a:hover{background:var(--surface2);color:var(--text)}
-.subnav a.on{background:var(--accent);color:var(--white)}
 #shell{flex:1;display:flex;min-height:0}
 #content{flex:1;min-width:0;display:flex;flex-direction:column}
 #sidebar{width:300px;flex:none}
@@ -218,7 +213,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 
 /* tab switcher */
 .tabs{display:flex;gap:6px;margin:8px 0}
-.tab{background:var(--input);border:1px solid var(--line2);color:var(--muted);padding:5px 14px;border-radius:4px;cursor:pointer;width:auto;font-size:.85em}
+.tab{background:var(--input);border:1px solid var(--line2);color:var(--muted);padding:5px 14px;border-radius:4px;cursor:pointer;width:auto;font-size:.85em;text-decoration:none}
 .tab.on{background:var(--accent);color:var(--white);border-color:var(--accent)}
 
 /* small type tag chips (memory types etc.) */
@@ -261,6 +256,11 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .acc-b{padding:8px 10px;display:none}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
+.acc-h.acc-static{cursor:default}
+/* Tools page — tool names are headings; connections under them are .acc panels */
+#toollist .toolh{color:var(--text);margin:18px 0 4px;font-size:.9em}
+#toollist .toolh:first-child{margin-top:0}
+.acc-t .toolurl{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:400}
 
 /* Nav link strip — transparent wrapper on desktop (display:contents keeps
    nav's gap applying to the links); on mobile it hides and the ☰ menu's

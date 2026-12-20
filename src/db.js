@@ -155,7 +155,6 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     max_response INTEGER DEFAULT 2048,
     extra_body TEXT DEFAULT '',
     tools TEXT DEFAULT '',
-    kind TEXT DEFAULT 'chat',
     grp TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
@@ -210,6 +209,15 @@ CREATE TABLE IF NOT EXISTS prompt_profiles (
     prompt_order TEXT,
     active INTEGER DEFAULT 0,
     include_time INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS custom_tools (
+    tool_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    parameters TEXT NOT NULL DEFAULT '{}',
+    config TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(users_id_fk, name)
 );
 CREATE TABLE IF NOT EXISTS prompt_logs (
     prompt_logs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -332,7 +340,31 @@ export const MIGRATIONS = [
     ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
     ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
     ['apiprofile-tools', () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")],
-    ['apiprofile-kind', () => addCol('api_profiles', 'kind', "TEXT DEFAULT 'chat'")],
+    // api_profiles.kind is gone — 'search' rows were web_search backends.
+    // Port them into users.settings.search_backends, free the references,
+    // then drop the column. DBs that never had the column skip cleanly.
+    ['search-backends-port', () => {
+        if (!colsOf('api_profiles').includes('kind')) return;
+        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+        for (const r of searchRows) {
+            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+            list.push({ name: r.name, url: r.api_url, key: r.key });
+            s.search_backends = list;
+            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+        }
+        if (searchRows.length) {
+            const ids = searchRows.map(r => r.api_profiles_id_pk);
+            const q = ids.map(() => '?').join(',');
+            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+        }
+        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+    }],
     ['apiprofile-grp', () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")],
     ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],

@@ -4,8 +4,9 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { boot, tmp, mockLLM } from './helpers.js';
-import { toolsFor, runTool, parseDdgLite } from '../src/lib/tools.js';
+import { boot, tmp, mockLLM, asUser } from './helpers.js';
+import { toolsFor, runTool, setParamOverrides } from '../src/lib/tools.js';
+import { db, createUser } from '../src/db.js';
 
 describe('tool registry', () => {
     test('toolsFor returns defs only for known, opted-in names', () => {
@@ -22,18 +23,26 @@ describe('tool registry', () => {
         assert.match(await runTool('web_search', '{bad'), /malformed/);
     });
 
-    test('parseDdgLite extracts title, snippet and real url from lite markup', () => {
-        const html = `
-          <td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=abc" class='result-link'>Result <b>One</b></a></td>
-          <td class='result-snippet'>The first <b>snippet</b> &amp; more.</td>
-          <td><a rel="nofollow" href="https://direct.example/b" class="result-link">Result Two</a></td>
-          <td class='result-snippet'>Second snippet.</td>`;
-        const rows = parseDdgLite(html);
-        assert.equal(rows.length, 2);
-        assert.equal(rows[0], 'Result One — The first snippet & more. (https://example.com/a)');
-        assert.equal(rows[1], 'Result Two — Second snippet. (https://direct.example/b)');
-        assert.equal(parseDdgLite('<html>nothing</html>').length, 0);
+    test('get_time returns UTC and honours a timezone arg', async () => {
+        const utc = await runTool('get_time', '{}');
+        assert.match(utc, /Current time \(UTC\): \d{4}-\d{2}-\d{2}T/);
+        const tz = await runTool('get_time', '{"timezone":"Europe/London"}');
+        assert.match(tz, /\(Europe\/London\)/);
+        assert.match(await runTool('get_time', '{"timezone":"Not/AZone"}'), /unknown timezone/);
     });
+
+    test('built-in param overrides retune the schema the model sees', () => {
+        const uid = createUser('ovr_tester', 'pw');
+        const base = toolsFor({ tools: '["web_search"]', users_id_fk: uid })[0];
+        assert.equal(base.function.parameters.properties.query.description, 'The search query');
+        setParamOverrides(uid, { web_search: [{ name: 'query', type: 'string', required: false, description: 'words to look up' }] });
+        const ovr = toolsFor({ tools: '["web_search"]', users_id_fk: uid })[0];
+        assert.equal(ovr.function.parameters.properties.query.description, 'words to look up');
+        assert.deepEqual(ovr.function.parameters.required, []);
+        // The registry def is untouched for everyone else.
+        assert.equal(toolsFor({ tools: '["web_search"]' })[0].function.parameters.properties.query.description, 'The search query');
+    });
+
 });
 
 describe('reply tool loop (mock LLM + mock searx)', () => {
@@ -85,7 +94,7 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
     });
 });
 
-describe('search-kind api_profiles', () => {
+describe('search backends (users.settings)', () => {
     let s, llm, searx;
     before(async () => {
         searx = http.createServer((req, res) => {
@@ -106,18 +115,25 @@ describe('search-kind api_profiles', () => {
     });
     after(async () => { await s.stop(); await llm.close(); searx.close(); });
 
-    test('kind=search round-trips and is kept out of the active-model slot', async () => {
-        const id = (await s.post('profiles', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}`, kind: 'search' })).json.id;
-        const prof = (await s.get('profiles')).json.profiles.find(p => p.id === id);
-        assert.equal(prof.kind, 'search');
-        // First profile normally auto-activates — a search conn must not.
-        assert.equal(prof.active, 0);
-        const act = await s.post('profiles/activate', { id });
-        assert.equal(act.status, 400);
+    test('backend add/delete round-trips through users.settings', async () => {
+        const bad = await s.post('tools/backend', { apiUrl: 'ftp://x' });
+        assert.equal(bad.status, 400);
+        assert.equal((await s.post('tools/backend', { apiUrl: `http://127.0.0.1:${searx.address().port}` })).status, 200);
+        let r = await s.get('tools');
+        assert.equal(r.json.backends.searchConns.length, 1);
+        assert.equal(r.json.backends.searchConns[0].url, `http://127.0.0.1:${searx.address().port}`);
+        assert.equal(r.json.backends.searchConns[0].name, `127.0.0.1:${searx.address().port}`); // hostname fallback
+        // Index-addressed delete.
+        assert.equal((await s.post('tools/backend/delete', { index: 5 })).status, 404);
+        assert.equal((await s.post('tools/backend/delete', { index: 0 })).status, 200);
+        r = await s.get('tools');
+        assert.equal(r.json.backends.searchConns.length, 0);
+        // And it's not an api_profile — nothing appears in the profiles list.
+        assert.ok(!(await s.get('profiles')).json.profiles.some(p => p.api_url.includes('searx')));
     });
 
-    test('web_search uses the stored search connection, no env needed', async () => {
-        const searxId = (await s.post('profiles', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}`, kind: 'search' })).json.id;
+    test('web_search uses the stored search backend, no env needed', async () => {
+        await s.post('tools/backend', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}` });
         const profId = (await s.post('profiles', { name: 'Tools', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
         await s.post('profiles/update', { id: profId, name: 'Tools', apiUrl: `${llm.url}/v1`, model: 'mock-7b', tools: ['web_search'] });
         const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
@@ -130,19 +146,223 @@ describe('search-kind api_profiles', () => {
         assert.equal(r.json.text, 'Answered via the stored connection.');
         const toolMsg = llm.requests.map(r => JSON.parse(r.body)).flatMap(b => b.messages).find(m => m.role === 'tool');
         assert.match(toolMsg.content, /From the in-app connection/);
-        assert.ok(searxId > 0);
     });
 
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time']);
         assert.ok(r.json.tools[0].description.length > 10);
-        // The two 'House searx' connections created above show as backends.
-        assert.equal(r.json.backends.searchConns.length, 2);
-        assert.ok(r.json.backends.searchConns.every(c => c.api_url));
-        assert.equal(r.json.backends.ddg, true); // zero-config fallback always listed
+        // The backend added above shows as a search connection.
+        assert.equal(r.json.backends.searchConns.length, 1);
+        assert.ok(r.json.backends.searchConns.every(c => c.url));
         assert.equal(r.json.backends.envTavily, false);
         assert.equal(r.json.backends.envSearx, '');
+    });
+
+    test('tools/params saves and resets built-in overrides', async () => {
+        assert.equal((await s.post('tools/params', { tool: 'nope', params: [] })).status, 404);
+        assert.equal((await s.post('tools/params', { tool: 'web_search', params: [{ name: 'bogus' }] })).status, 400);
+        assert.equal((await s.post('tools/params', { tool: 'web_search', params: [
+            { name: 'query', type: 'string', required: false, description: 'words to look up' },
+        ] })).status, 200);
+        let r = await s.get('tools');
+        const ws = r.json.tools.find(t => t.name === 'web_search');
+        assert.equal(ws.parameters.properties.query.description, 'words to look up');
+        assert.equal(ws.overridden, true);
+        assert.equal((await s.post('tools/params', { tool: 'web_search', reset: true })).status, 200);
+        r = await s.get('tools');
+        assert.equal(r.json.tools.find(t => t.name === 'web_search').parameters.properties.query.description, 'The search query');
+        assert.equal(r.json.tools.find(t => t.name === 'web_search').overridden, false);
+    });
+
+});
+
+describe('custom tools', () => {
+    // Echo endpoint: reports method, path, query, headers and body back as
+    // JSON so tests can assert exactly what runHttpTool sent.
+    let ep, uid;
+    before(async () => {
+        ep = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', d => { body += d; });
+            req.on('end', () => {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ method: req.method, url: req.url, headers: req.headers, body }));
+            });
+        });
+        await new Promise(r => ep.listen(0, '127.0.0.1', r));
+        uid = createUser('tooluser', 'pw');
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,description,parameters,config) VALUES (?,?,?,?,?)`)
+            .run(uid, 'get_thing', 'Fetch a thing by id',
+                JSON.stringify({ type: 'object', properties: { id: { type: 'string', description: 'the id' } }, required: ['id'] }),
+                JSON.stringify({ method: 'GET', url: `http://127.0.0.1:${ep.address().port}/thing?id={{id}}`, headers: { 'X-Test': 'yes' } }));
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,description,parameters,config) VALUES (?,?,?,?,?)`)
+            .run(uid, 'post_thing', 'Post args', '{}',
+                JSON.stringify({ method: 'POST', url: `http://127.0.0.1:${ep.address().port}/submit` }));
+    });
+    after(() => ep.close());
+
+    test('toolsFor merges custom defs for opted-in names', () => {
+        const defs = toolsFor({ tools: '["web_search","get_thing","nope"]', users_id_fk: uid });
+        assert.deepEqual(defs.map(d => d.function.name), ['web_search', 'get_thing']);
+        assert.equal(defs[1].function.parameters.properties.id.type, 'string');
+        // Another user's tools are invisible.
+        assert.equal(toolsFor({ tools: '["get_thing"]', users_id_fk: uid + 999 }).length, 0);
+    });
+
+    test('runTool executes the custom HTTP call with templating', async () => {
+        const out = JSON.parse(await runTool('get_thing', '{"id":"a b&c"}', { users_id_fk: uid }));
+        assert.equal(out.method, 'GET');
+        assert.equal(out.url, '/thing?id=a%20b%26c'); // url-encoded
+        assert.equal(out.headers['x-test'], 'yes');
+    });
+
+    test('runTool sends args as JSON body on POST with no template', async () => {
+        const out = JSON.parse(await runTool('post_thing', '{"q":"hi","n":2}', { users_id_fk: uid }));
+        assert.equal(out.method, 'POST');
+        assert.equal(out.headers['content-type'], 'application/json');
+        assert.deepEqual(JSON.parse(out.body), { q: 'hi', n: 2 });
+    });
+
+    test('runTool reports unknown custom tools and bad configs', async () => {
+        assert.match(await runTool('nope', '{}', { users_id_fk: uid }), /Unknown tool/);
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,parameters,config) VALUES (?,?,?,?)`)
+            .run(uid, 'bad_url', '{}', JSON.stringify({ method: 'GET', url: 'notaurl' }));
+        assert.match(await runTool('bad_url', '{}', { users_id_fk: uid }), /Error: bad url/);
+    });
+});
+
+describe('custom tool CRUD + reply loop', () => {
+    let s, llm, ep;
+    const seen = [];
+    before(async () => {
+        ep = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', d => { body += d; });
+            req.on('end', () => {
+                seen.push({ method: req.method, url: req.url, body });
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ temp: 21 }));
+            });
+        });
+        await new Promise(r => ep.listen(0, '127.0.0.1', r));
+        llm = await mockLLM(body => {
+            const msgs = JSON.parse(body).messages;
+            // The result-processor pass has a tell-tale system prompt.
+            if (msgs[0]?.content?.includes('distill raw tool output'))
+                return { content: 'DISTILLED: it is warm in Paris' };
+            return msgs.some(m => m.role === 'tool')
+                ? { content: 'Kira: It is 21 degrees.' }
+                : { content: '', finish_reason: 'tool_calls', tool_calls: [
+                    { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
+                ] };
+        });
+        s = await boot(tmp('customtools'));
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); ep.close(); });
+
+    const spec = () => ({
+        name: 'get_weather', description: 'Get the weather for a city',
+        params: [{ name: 'city', type: 'string', required: true, description: 'city name' }],
+        method: 'GET', url: `http://127.0.0.1:${ep.address().port}/weather?city={{city}}`,
+    });
+
+    test('create validates and lists the tool', async () => {
+        assert.match((await s.post('tools', { ...spec(), name: 'web_search' })).json.error, /built-in/);
+        assert.ok((await s.post('tools', { ...spec(), name: 'bad name!' })).json.error);
+        assert.ok((await s.post('tools', { ...spec(), url: 'ftp://x' })).json.error);
+        assert.ok((await s.post('tools', { ...spec(), description: '' })).json.error);
+
+        const r = await s.post('tools', spec());
+        assert.equal(r.status, 200);
+        assert.ok(r.json.id > 0);
+        assert.match((await s.post('tools', spec())).json.error, /already have a tool/);
+
+        const list = (await s.get('tools')).json;
+        const mine = list.customTools.find(t => t.name === 'get_weather');
+        assert.equal(mine.description, 'Get the weather for a city');
+        assert.equal(mine.parameters.properties.city.type, 'string');
+        assert.deepEqual(mine.parameters.required, ['city']);
+        assert.equal(mine.config.url, spec().url);
+    });
+
+    test('update and delete round-trip', async () => {
+        const id = (await s.get('tools')).json.customTools.find(t => t.name === 'get_weather').id;
+        const r = await s.post('tools/update', { id, description: 'Weather, updated' });
+        assert.equal(r.status, 200);
+        let t = (await s.get('tools')).json.customTools.find(x => x.id === id);
+        assert.equal(t.description, 'Weather, updated');
+        assert.equal(t.parameters.properties.city.type, 'string'); // params preserved
+        assert.equal(t.config.method, 'GET'); // config preserved
+        await s.post('tools/delete', { id });
+        assert.ok(!(await s.get('tools')).json.customTools.some(x => x.id === id));
+    });
+
+    test('custom tools are per-user', async () => {
+        await s.post('tools', spec());
+        const asBob = await asUser(s, 'bob')(async () => (await s.get('tools')).json.customTools);
+        assert.ok(!asBob.some(t => t.name === 'get_weather'));
+        const upd = await asUser(s, 'bob')(async () => s.post('tools/update', { id: 1, description: 'hijack' }));
+        assert.equal(upd.status, 404);
+    });
+
+    test('a reply can call the custom tool end-to-end', async () => {
+        // Recreate (deleted above), wire it to a profile, generate.
+        await s.post('tools', spec());
+        const profId = (await s.post('profiles', { name: 'Wx', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('profiles/update', { id: profId, name: 'Wx', apiUrl: `${llm.url}/v1`, model: 'mock-7b', tools: ['get_weather'] });
+        const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Wx room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Weather in Paris?' });
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'It is 21 degrees.');
+        assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
+        const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        assert.equal(reqs[0].tools[0].function.name, 'get_weather');
+        assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
+    });
+
+    test('a configured processor distills the tool result on a cheap model', async () => {
+        const cheapId = (await s.post('profiles', { name: 'Cheap', apiUrl: `${llm.url}/v1`, model: 'cheap-1b' })).json.id;
+        const id = (await s.get('tools')).json.customTools.find(t => t.name === 'get_weather').id;
+        const upd = await s.post('tools/update', { id, procProfileId: cheapId, procPrompt: 'report just the temperature' });
+        assert.equal(upd.status, 200);
+        const cfg = (await s.get('tools')).json.customTools.find(t => t.id === id).config;
+        assert.equal(cfg.proc_profile_id, cheapId);
+        assert.equal(cfg.proc_prompt, 'report just the temperature');
+        // A params-only update must not wipe the processor config.
+        await s.post('tools/update', { id, params: [{ name: 'city', type: 'string', required: true, description: 'city name' }] });
+        assert.equal((await s.get('tools')).json.customTools.find(t => t.id === id).config.proc_profile_id, cheapId);
+
+        const card = (await s.post('cards', { name: 'Kira2', profileId: (await s.get('profiles')).json.profiles.find(p => p.name === 'Wx').id })).json.id;
+        const room = (await s.post('rooms', { name: 'Processor room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Weather in Paris?' });
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        // The processor ran on the cheap profile and its output is what the
+        // calling model saw as the tool result.
+        const procReq = reqs.find(b => b.model === 'cheap-1b');
+        assert.ok(procReq, 'expected a chat/completions call on the cheap profile');
+        assert.match(procReq.messages[1].content, /"temp":21/);
+        const lastReq = reqs.at(-1);
+        assert.equal(lastReq.messages.find(m => m.role === 'tool').content, 'DISTILLED: it is warm in Paris');
+    });
+
+    test('tools/config sets and clears built-in processing', async () => {
+        const pid = (await s.post('profiles', { name: 'Cheap2', apiUrl: `${llm.url}/v1`, model: 'cheap' })).json.id;
+        assert.equal((await s.post('tools/config', { tool: 'nope', procProfileId: pid, procPrompt: 'x' })).status, 404);
+        // No prompt → stored blank; procFor falls back to PROC_DEFAULT at run time.
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid })).status, 200);
+        assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc.prompt, '');
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: 9999, procPrompt: 'x' })).status, 400);
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid, procPrompt: 'extract facts' })).status, 200);
+        assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc.profile_name, 'Cheap2');
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: null })).status, 200);
+        assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc, null);
     });
 });
