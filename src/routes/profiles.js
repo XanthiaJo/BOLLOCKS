@@ -93,6 +93,22 @@ export default {
         setConnGroups(u.users_id_pk, groups);
         send(res, 200, { ok: true, groups });
     },
+
+    // Tools settings tab — the registry plus which web_search backends are
+    // configured for this user (search connections first, env fallbacks).
+    'GET /api/tools': async (req, res, u) => {
+        const searchConns = db.prepare("SELECT name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
+            .all(u.users_id_pk);
+        send(res, 200, {
+            tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '' })),
+            backends: {
+                searchConns,
+                envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
+                envSearx: process.env.BOLLOCKS_SEARX_URL || '',
+                ddg: true,
+            },
+        });
+    },
     'GET /api/profiles': async (req, res, u) => {
         const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,kind,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
         send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });

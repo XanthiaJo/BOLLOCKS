@@ -12,10 +12,17 @@
         ['World', '/world.html'],
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],
+        ['Settings', '/connection.html'],
+    ];
+    // Settings subtabs — every page here renders a .subnav strip under the
+    // nav; 'Admin' is appended for admins only once /api/me answers.
+    const SETTINGS = [
+        ['Connections', '/connection.html'],
         ['Memory profiles', '/memsettings.html'],
-        ['Connection', '/connection.html'],
+        ['Tools', '/tools.html'],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
+    const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
     // The version badge lives at the bottom of the page's sidebar; pages
     // without one (profile) keep it under the nav brand as a fallback.
     const hasSidebar = !!(document.getElementById('sidebar') || document.getElementById('rsidebar'));
@@ -23,13 +30,11 @@
     nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-        '<span id="mpadminlink"></span>' +
+            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<div class="mp-navmenu" id="mpnavmenu">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-        '<span id="mpadminlinkm"></span>' +
+            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<span style="flex:1"></span>' +
         '<span class="usermenu">' +
@@ -64,7 +69,7 @@
             const open = !el.classList.contains('open');
             closeDrawers(); // one open, never both
             if (open) {
-                el.style.top = nav.offsetHeight + 'px';
+                el.style.top = (nav.offsetHeight + (subnav?.offsetHeight || 0)) + 'px';
                 el.classList.add('open');
                 scrim.classList.add('on');
             }
@@ -92,6 +97,17 @@
     document.addEventListener('click', e => {
         if (!e.target.closest('.mp-navmenu,.mp-menutgl')) navmenu.classList.remove('open');
     });
+    // Settings subtabs — a .subnav strip under the nav on every settings
+    // page; the Admin tab joins once /api/me confirms the flag.
+    let subnav = null;
+    if (settingsHere) {
+        subnav = document.createElement('div');
+        subnav.className = 'subnav';
+        subnav.innerHTML = SETTINGS.map(([label, href]) =>
+            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
+            '<span id="mpsubadmin"></span>';
+        nav.after(subnav);
+    }
     const shell = document.createElement('div');
     shell.id = 'shell';
     if (side) shell.appendChild(side);
@@ -109,11 +125,12 @@
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
-    // Admin gets an extra nav link once we know who's logged in.
+    // Admins get the Admin settings subtab (Admin lives under Settings —
+    // no top-level nav slot anymore).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin) for (const slot of ['mpadminlink', 'mpadminlinkm'])
-                document.getElementById(slot)?.insertAdjacentHTML('beforebegin',
+            if (d?.admin)
+                document.getElementById('mpsubadmin')?.insertAdjacentHTML('beforebegin',
                     `<a href="/admin.html"${here === '/admin.html' ? ' class="on"' : ''}>Admin</a>`);
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {

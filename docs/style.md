@@ -32,6 +32,11 @@ palette — update both if colors change.
 Every page = `js/layout.js` shell + page markup:
 
 - Top nav injected by layout.js (links, version badge `.mp-ver`, user menu).
+  Settings pages (connections, memory profiles, tools, admin) are grouped
+  under one **Settings** nav entry — those pages also get a `.subnav`
+  strip under the nav listing the section tabs (`SETTINGS` in layout.js;
+  Admin is appended for `me.admin`). Add a settings page by appending a
+  `SETTINGS` row and creating the page — no nav edits needed.
 - Sidebar: `<aside id="rsidebar"></aside>` + `initSidebar({tabs, sections, buttons, footer})`. Tabs are `.tab` buttons (Manual/Smart etc.); sections get an `<h3>` + a list; picker rows are built by `rprofRow()` — never hand-write row HTML.
 - Content: `.cvhead` (title + action buttons) → `#list` of `.card` rows → optional `+ New X` `.panel` with `.edhead`.
 

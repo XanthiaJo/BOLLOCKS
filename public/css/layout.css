@@ -78,6 +78,11 @@ nav .brand .ver{font-size:.68em;font-weight:400;color:var(--faint);letter-spacin
 nav a{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:5px;font-size:.95em}
 nav a:hover{background:var(--surface2);color:var(--text)}
 nav a.on{background:var(--accent);color:var(--white)}
+/* .subnav — settings-page section tabs under the main nav */
+.subnav{display:flex;gap:4px;align-items:center;padding:4px 16px;background:var(--surface);border-bottom:1px solid var(--line);flex:none}
+.subnav a{color:var(--muted);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:.85em}
+.subnav a:hover{background:var(--surface2);color:var(--text)}
+.subnav a.on{background:var(--accent);color:var(--white)}
 #shell{flex:1;display:flex;min-height:0}
 #content{flex:1;min-width:0;display:flex;flex-direction:column}
 #sidebar{width:220px;flex:none}
