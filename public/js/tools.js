@@ -4,7 +4,7 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-let tools=[],customTools=[],backends={},selTool=0;
+let tools=[],customTools=[],backends={},connProfiles=[],selTool=0;
 
 const paramsText=t=>Object.entries(t.parameters?.properties||{})
   .map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
@@ -22,6 +22,10 @@ function backendsHtml(){
     ...(b.searchConns||[]).map(c=>connPanel(esc(c.name),
       `<div class="cap">Endpoint</div><div class="m" style="margin-bottom:6px">${esc(c.url)}</div>`+
       `<div class="cap">Key</div><div class="m" style="margin-bottom:10px">${c.has_key?'set':'none'}</div>`+
+      `<div class="cap">Credentials — route through a connection profile</div>`+
+      `<div class="m" style="margin-bottom:10px"><select onchange="setBackendProfile(${c.id},this.value)" style="max-width:100%">`+
+      `<option value="">none — the key field above / no auth</option>`+
+      connProfiles.map(p=>`<option value="${p.id}"${c.profile_id===p.id?' selected':''}>${esc(p.name)}</option>`).join('')+`</select></div>`+
       `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button>`,'search')),
     ...(b.envTavily?[connPanel('BOLLOCKS_TAVILY_KEY',
       `<div class="m">Tavily API key from the server environment — tried after saved backends.</div>`,'env')]:[]),
@@ -31,11 +35,13 @@ function backendsHtml(){
       `<div class="m">Zero-config fallback — always on, no key needed. Scrapes lite.duckduckgo.com when nothing else answers.</div>`,'fallback'),
   ];
   return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+panels.join('')+
-    `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Saved backends run before the env fallbacks.</div>`+
+    `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Optionally route it through a connection profile to borrow that profile's key + headers. Saved backends run before the env fallbacks.</div>`+
     `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">`+
     `<input id="sb_name" placeholder="name (optional)" style="width:130px">`+
     `<input id="sb_url" placeholder="API URL" style="flex:1;min-width:180px">`+
     `<input id="sb_key" placeholder="key (optional)" style="width:140px">`+
+    `<select id="sb_prof" title="Route through a connection profile's key + headers" style="width:150px">`+
+    `<option value="">no profile</option>`+connProfiles.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+`</select>`+
     `<button onclick="addSearchBackend()">Add</button></div>`;
 }
 
@@ -43,11 +49,16 @@ async function delSearchConn(i){
   if(!confirm('Remove this search backend?'))return;
   await api('tools/backend/delete',{index:i});load();
 }
+async function setBackendProfile(i,v){
+  const r=await api('tools/backend/update',{index:i,profileId:v||null});
+  if(r?.error)return alert(r.error);
+  mpFlashSaved();load();
+}
 async function addSearchBackend(){
   const url=$('sb_url').value.trim();if(!url)return alert('API URL required');
-  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim()});
+  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim(),profileId:$('sb_prof').value||null});
   if(r?.error)return alert(r.error);
-  $('sb_name').value=$('sb_url').value=$('sb_key').value='';
+  $('sb_name').value=$('sb_url').value=$('sb_key').value='';$('sb_prof').value='';
   mpFlashSaved();load();
 }
 
@@ -209,8 +220,11 @@ async function delTool(id){
 $('tp_name').addEventListener('input',()=>{for(const r of paramRows()){const i=r.querySelector('.tp-pname');if(i&&!i.value)i.value=toolName()}});
 
 async function load(){
-  const r=await get('tools');if(!r)return;
+  const [r,pr]=await Promise.all([get('tools'),get('profiles')]);
+  if(!r)return;
   const {tools:tl=[],customTools:ct=[],backends:b={}}=r;
-  tools=tl;customTools=ct;backends=b;renderList();
+  tools=tl;customTools=ct;backends=b;
+  connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
+  renderList();
 }
 load();

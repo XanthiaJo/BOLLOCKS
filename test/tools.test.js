@@ -107,9 +107,11 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
 });
 
 describe('search backends (users.settings)', () => {
-    let s, llm, searx;
+    let s, llm, searx, lastHeaders;
     before(async () => {
+        lastHeaders = {};
         searx = http.createServer((req, res) => {
+            lastHeaders = req.headers;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ results: [
                 { title: 'From the in-app connection', content: 'A stored search profile answered this.', url: 'https://searx.example/x' },
@@ -187,6 +189,29 @@ describe('search backends (users.settings)', () => {
         r = await s.get('tools');
         assert.equal(r.json.tools.find(t => t.name === 'web_search').parameters.properties.query.description, 'The search query');
         assert.equal(r.json.tools.find(t => t.name === 'web_search').overridden, false);
+    });
+
+    test('a backend can route credentials through a connection profile', async () => {
+        // 'House searx' (index 0) was added by the earlier test.
+        const profId = (await s.post('profiles', { name: 'Searx auth', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('profiles/update', { id: profId, name: 'Searx auth', apiUrl: `${llm.url}/v1`, model: 'mock-7b', headers: '{"X-Auth":"sekret"}' });
+        assert.equal((await s.post('tools/backend/update', { index: 0, profileId: 'bogus' })).status, 400);
+        assert.equal((await s.post('tools/backend/update', { index: 0, profileId: profId })).status, 200);
+        const r = await s.get('tools');
+        assert.equal(r.json.backends.searchConns[0].profile_name, 'Searx auth');
+        // Clearing the assignment restores direct requests.
+        assert.equal((await s.post('tools/backend/update', { index: 0, profileId: null })).status, 200);
+        assert.equal((await s.get('tools')).json.backends.searchConns[0].profile_id, null);
+        // Re-assign and prove the profile's headers reach the searx request.
+        await s.post('tools/backend/update', { index: 0, profileId: profId });
+        const genProf = (await s.post('profiles', { name: 'Tools2', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('profiles/update', { id: genProf, name: 'Tools2', apiUrl: `${llm.url}/v1`, model: 'mock-7b', tools: ['web_search'] });
+        const card = (await s.post('cards', { name: 'Kira2', profileId: genProf })).json.id;
+        const room = (await s.post('rooms', { name: 'Routed backend room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Search again' });
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        assert.equal(lastHeaders['x-auth'], 'sekret');
     });
 });
 

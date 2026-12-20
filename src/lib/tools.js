@@ -28,11 +28,12 @@ const realUrl = u => {
     catch { return u; }
 };
 
-// Tavily — keyed search API built for agents.
-async function tavily(query, key = TAVILY_KEY) {
+// Tavily — keyed search API built for agents. extraHeaders carries a
+// routed connection profile's headers (auth etc.).
+async function tavily(query, key = TAVILY_KEY, extraHeaders = {}) {
     const r = await fetch('https://api.tavily.com/search', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...extraHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: key, query, max_results: MAX_RESULTS }),
         signal: AbortSignal.timeout(10000),
     });
@@ -42,9 +43,9 @@ async function tavily(query, key = TAVILY_KEY) {
 }
 
 // SearXNG instance at `base` — needs formats:[json] in its settings.yml.
-async function searx(query, base = SEARX_URL) {
+async function searx(query, base = SEARX_URL, extraHeaders = {}) {
     const r = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`,
-        { signal: AbortSignal.timeout(10000) });
+        { headers: extraHeaders, signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`searxng ${r.status}`);
     const d = await r.json();
     return (d.results || []).slice(0, MAX_RESULTS)
@@ -132,13 +133,23 @@ export function withParamOverride(def, params) {
     return { type: 'function', function: { ...def.function, parameters: { type: 'object', properties, required } } };
 }
 
-// The connection owner's search backends → backend fns.
+// The connection owner's search backends → backend fns. A backend may
+// route through an api_profiles row (profile_id): the profile's key and
+// extra headers are used for the request — the backend's own key field
+// still wins for the Tavily api_key when both are set.
 function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
-    return searchBackends(conn.users_id_fk)
-        .map(p => /tavily\.com/i.test(p.url || '')
-            ? q => tavily(q, p.key)
-            : q => searx(q, p.url));
+    const profStmt = db.prepare('SELECT key,headers FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
+    return searchBackends(conn.users_id_fk).map(p => {
+        let prof = null;
+        if (p.profile_id) { try { prof = profStmt.get(p.profile_id, conn.users_id_fk); } catch { /* fall through */ } }
+        let headers = {};
+        try { headers = JSON.parse(prof?.headers || '{}'); } catch { /* fall through */ }
+        const key = p.key || prof?.key || '';
+        return /tavily\.com/i.test(p.url || '')
+            ? q => tavily(q, key, headers)
+            : q => searx(q, p.url, headers);
+    });
 }
 
 const webSearchBackends = conn => [

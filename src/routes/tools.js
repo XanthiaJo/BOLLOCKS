@@ -48,8 +48,13 @@ export default {
     // Tools settings tab — built-in registry, the user's custom tools, and
     // which web_search backends are configured (search conns, env fallbacks).
     'GET /api/tools': async (req, res, u) => {
+        const profName = db.prepare('SELECT name FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
         const searchConns = searchBackends(u.users_id_pk)
-            .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key }));
+            .map((b, i) => ({
+                id: i, name: b.name, url: b.url, has_key: !!b.key,
+                profile_id: b.profile_id || null,
+                profile_name: b.profile_id ? profName.get(b.profile_id, u.users_id_pk)?.name || null : null,
+            }));
         const ov = paramOverrides(u.users_id_pk);
         send(res, 200, {
             tools: Object.entries(TOOLS).map(([name, t]) => ({
@@ -142,8 +147,31 @@ export default {
         let U;
         try { U = new URL(url); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
         if (U.protocol !== 'http:' && U.protocol !== 'https:') return send(res, 400, { error: 'apiUrl must be http(s)' });
+        // Optional connection profile to route credentials through.
+        let profile_id = null;
+        if (b.profileId != null && b.profileId !== '') {
+            profile_id = Number(b.profileId);
+            if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(profile_id, u.users_id_pk))
+                return send(res, 400, { error: 'unknown connection profile' });
+        }
         const list = searchBackends(u.users_id_pk);
-        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || '') });
+        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || ''), profile_id });
+        setSearchBackends(u.users_id_pk, list);
+        send(res, 200, { ok: true });
+    },
+    // Re-assign (or clear) a backend's connection profile. profileId null/''
+    // removes the assignment.
+    'POST /api/tools/backend/update': async (req, res, u) => {
+        const b = await readBody(req);
+        const list = searchBackends(u.users_id_pk);
+        if (!Number.isInteger(b.index) || b.index < 0 || b.index >= list.length) return send(res, 404, { error: 'not found' });
+        if (b.profileId == null || b.profileId === '') list[b.index].profile_id = null;
+        else {
+            const pid = Number(b.profileId);
+            if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+                return send(res, 400, { error: 'unknown connection profile' });
+            list[b.index].profile_id = pid;
+        }
         setSearchBackends(u.users_id_pk, list);
         send(res, 200, { ok: true });
     },
