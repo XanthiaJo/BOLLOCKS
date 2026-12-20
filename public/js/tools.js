@@ -4,8 +4,7 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-let tools=[],customTools=[],backends={},openTool=null,selTool=0;
-function toggleTool(key){openTool=openTool===key?null:key;renderList()}
+let tools=[],customTools=[],backends={},selTool=0;
 
 const paramsText=t=>Object.entries(t.parameters?.properties||{})
   .map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
@@ -22,15 +21,13 @@ function backendsHtml(){
     `<div class="hint" style="margin-top:6px">Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key).</div>`;
 }
 
-function detailHtml(t){
-  if(openTool!==t.key)return'';
-  const head=`<div class="cap">Parameters the model fills in</div>`+
-    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`;
-  const body=t.custom?head+toolConfigHtml(t):head+
+function builtInBody(t){
+  return `<div class="m" style="margin-bottom:6px">${esc(t.description)}</div>`+
+    `<div class="cap">Parameters the model fills in</div>`+
+    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+
     `<div class="hint">The model calls this as a function — the server runs it and feeds the result back into the reply. `+
     `Enable it on a connection profile's <b>Tools</b> field (Connections tab) with a tool-capable model.</div>`+
     (t.name==='web_search'?backendsHtml():'');
-  return `<div class="panel" style="margin:-6px 0 10px;padding:10px 12px">${body}</div>`;
 }
 
 function toolConfigHtml(t){
@@ -43,19 +40,24 @@ function toolConfigHtml(t){
     `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
 }
 
-// One list: built-ins first, then the user's custom tools.
+function customBody(t){
+  return `<div class="m" style="margin-bottom:6px">${esc(t.description)}</div>`+
+    `<div class="cap">Parameters the model fills in</div>`+
+    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+
+    toolConfigHtml(t);
+}
+
+// Each tool is its own always-open .acc container — no click-to-expand.
 function renderList(){
   const rows=[
-    ...tools.map(t=>({key:'b:'+t.name,name:t.name,description:t.description,parameters:t.parameters,custom:false})),
-    ...customTools.map(t=>({key:'c:'+t.id,id:t.id,name:t.name,description:t.description,parameters:t.parameters,config:t.config,custom:true})),
+    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true})),
+    ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id})),
   ];
-  $('toollist').innerHTML=rows.map(t=>{
-    const open=openTool===t.key;
-    return `<div class="rprof" style="cursor:pointer" onclick="toggleTool('${esc(t.key)}')">`+
-      `<div class="txt"><div class="n"><code>${esc(t.name)}</code> ${t.custom?'<span class="badge">yours</span>':'<span class="badge">built-in</span>'} <small style="color:var(--faint)">${open?'▾':'▸'}</small></div>`+
-      `<div class="m">${esc(t.description)}</div></div></div>`+
-      detailHtml(t);
-  }).join('')||'<small>No tools registered.</small>';
+  $('toollist').innerHTML=rows.map(t=>
+    `<div class="acc"><div class="acc-h acc-static"><div class="acc-t"><code>${esc(t.name)}</code> `+
+    `${t.builtin?'<span class="badge">built-in</span>':'<span class="badge">yours</span>'}</div></div>`+
+    `<div class="acc-b open">${t.builtin?builtInBody(t):customBody(t)}</div></div>`
+  ).join('')||'<small>No tools registered.</small>';
 }
 
 // --- custom tool editor ---
@@ -120,10 +122,6 @@ async function delTool(id){
   if(selTool===id){$('toolpanel').style.display='none';selTool=0}
   load();
 }
-
-// One .panel like Memories — a single h4 section; ph:false because the
-// list is read-only (no form controls → would dim as a placeholder).
-setupAcc($('toolslist'), 'mp_tools_acc', ['Tools'], { ph: false });
 
 async function load(){
   const r=await get('tools');if(!r)return;
