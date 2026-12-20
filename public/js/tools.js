@@ -36,18 +36,23 @@ function backendsHtml(){
   ];
   return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+panels.join('')+
     `<div class="hint" style="margin-top:8px">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Optionally route it through a connection profile to borrow that profile's key + headers. Saved backends run before the env fallbacks.</div>`+
-    `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">`+
+    `<div style="margin-top:6px"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
+    `<div id="sb_form" style="display:none;gap:6px;margin-top:6px;flex-wrap:wrap">`+
     `<input id="sb_name" placeholder="name (optional)" style="width:130px">`+
     `<input id="sb_url" placeholder="API URL" style="flex:1;min-width:180px">`+
     `<input id="sb_key" placeholder="key (optional)" style="width:140px">`+
     `<select id="sb_prof" title="Route through a connection profile's key + headers" style="width:150px">`+
     `<option value="">no profile</option>`+connProfiles.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+`</select>`+
-    `<button onclick="addSearchBackend()">Add</button></div>`;
+    `<button onclick="addSearchBackend()">Add</button>`+
+    `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div>`;
 }
 
 async function delSearchConn(i){
   if(!confirm('Remove this search backend?'))return;
   await api('tools/backend/delete',{index:i});load();
+}
+function toggleBackendForm(){
+  const f=$('sb_form');if(f)f.style.display=f.style.display==='none'?'flex':'none';
 }
 async function setBackendProfile(i,v){
   const r=await api('tools/backend/update',{index:i,profileId:v||null});
