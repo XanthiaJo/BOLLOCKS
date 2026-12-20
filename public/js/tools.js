@@ -111,6 +111,9 @@ async function delTool(id){
   load();
 }
 
+// The three content panels collapse via the shared whole-panel accordion.
+setupPanelAcc(document.querySelectorAll('main .panel.settings:not(#toolpanel)'));
+
 async function load(){
   const r=await get('tools');if(!r)return;
   const {tools:tl=[],customTools:ct=[],backends={}}=r;

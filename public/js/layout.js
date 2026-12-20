@@ -506,6 +506,32 @@ function setupAcc(panel, key, openDefault = []) {
     }
 }
 
+/* Whole-panel accordion — a .panel's first <h3> becomes the collapsible
+   header (same .acc-h/.acc-b visuals as setupAcc); open state persists in
+   localStorage under `key` + the title slug. Defaults open.
+   setupPanelAcc(document.querySelectorAll('.panel.settings')) */
+function setupPanelAcc(panels, key = 'mp_panel_acc') {
+    for (const panel of panels) {
+        const h = panel.querySelector(':scope > h3');
+        if (!h) continue;
+        const k = `${key}:${h.textContent.trim().toLowerCase().replace(/\W+/g, '_')}`;
+        const open = localStorage[k] !== '0';
+        const body = document.createElement('div'); body.className = 'acc-b' + (open ? ' open' : '');
+        while (h.nextSibling) body.appendChild(h.nextSibling);
+        panel.appendChild(body);
+        h.classList.add('acc-h'); if (open) h.classList.add('open');
+        const t = document.createElement('div'); t.className = 'acc-t'; t.textContent = h.textContent;
+        h.textContent = ''; h.append(t);
+        const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '▸';
+        h.append(arrow);
+        h.onclick = () => {
+            const o = body.classList.toggle('open');
+            h.classList.toggle('open', o);
+            localStorage[k] = o ? '1' : '0';
+        };
+    }
+}
+
 /* In-place edit helpers — preserve unsaved input across a list re-render:
    const d = draftFields(['a','b']); list.innerHTML = …; fillFields(d);
    Keyed by element id; checkboxes round-trip via .checked. */

@@ -256,6 +256,10 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .acc-b{padding:8px 10px;display:none}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
+/* whole-panel accordion (setupPanelAcc) — the h3 header bar sits inside
+   the panel's padding; keep it from looking cramped against the edges */
+.panel>.acc-h{margin:0 0 10px;padding:7px 10px}
+.panel>.acc-h .arrow{margin-left:auto}
 
 /* Nav link strip — transparent wrapper on desktop (display:contents keeps
    nav's gap applying to the links); on mobile it hides and the ☰ menu's
