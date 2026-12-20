@@ -40,7 +40,7 @@
 
     const side = document.getElementById('sidebar');
     const content = document.getElementById('content') || document.body;
-    // Mobile: the left sidebar (rooms + chat info) is an overlay drawer — dim
+    // Mobile: the left sidebar (chat info) is an overlay drawer — dim
     // scrim behind, anchored just under the nav. closeDrawers() is the exit.
     const MOB = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mob')) || 700;
     const mob = () => window.innerWidth <= MOB;
@@ -115,10 +115,6 @@
     shell.appendChild(content);
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
-    // Picking a room closes the drawer on mobile (buttons inside the row excluded).
-    side?.addEventListener('click', e => {
-        if (mob() && e.target.closest('.room') && !e.target.closest('.btns')) closeDrawers();
-    });
     addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
     addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); } });
     const ubtn = document.getElementById('mpuserbtn');
@@ -389,9 +385,9 @@ function initHead(root, { title = '', tabs = [], select = null, actions = [], ne
         + '</div>';
 }
 
-/* Chat info skeleton — the chat page's left sidebar (#sidebar) keeps the room
-   list on top; this appends the Members / Options / Debug panel beneath it:
-   a tab bar, then one wrapped section per panel.
+/* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
+   Members / Options / Debug panel: a tab bar, then one wrapped section per
+   panel. (The room picker lives in the header card — see initHead.)
      tabs:     [{id?,label,onclick?,on?}]  kind bar
      head:     html string between the tab bar and sections
      sections: [{id,title?,wrap?}]         h3 title + <div id> list, always wrapped in .sec

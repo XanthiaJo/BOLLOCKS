@@ -73,20 +73,8 @@
 #composer input{flex:1;margin:0}
 #composer button{width:auto;margin:0;white-space:nowrap}
 button.gen{background:var(--ok)}
-.room{padding:7px 8px;border-radius:5px;cursor:pointer;margin-bottom:3px}
-.room:hover{background:var(--surface2)}
-.room.on{background:var(--accent)}
-.room .n{font-weight:600}
 .member{padding:4px 8px;font-size:.9em;color:var(--desc);display:flex;align-items:center;gap:6px}
 .mav{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--surface2);flex:none}
-.room{display:flex;align-items:center;gap:6px}
-.room .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.room .rbtns{display:none;flex:none;font-size:.8em}
-.room:hover .rbtns{display:inline}
-.room .rbtns a{color:var(--dim);text-decoration:none;margin-left:6px}
-.room .rbtns a:hover{color:var(--white)}
-.room .un{display:none;flex:none;min-width:18px;padding:1px 5px;border-radius:9px;background:var(--err);color:var(--white);font-size:.72em;text-align:center;font-weight:600}
-.room .un.on{display:block}
 .member .fgen{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border:1px solid var(--ok-deep);border-radius:4px;cursor:pointer;color:var(--gen)}
 .member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
 .member .fgen:disabled{opacity:.3;cursor:default}
@@ -108,7 +96,6 @@ button.gen{background:var(--ok)}
   .mes{padding:10px 2px;gap:10px;min-height:52px}
   .mes .mav{width:44px;height:44px}
   .mes .who{width:44px}
-  .room .rbtns{display:inline}
   #composer{padding:8px;gap:6px}
   #emojibtn{display:none} /* OS emoji picker already lives on the touch keyboard */
   /* touch targets — the 9px slider thumb and 22px icon buttons are
@@ -122,16 +109,11 @@ button.gen{background:var(--ok)}
 </style>
 </head>
 <body>
-<aside id="sidebar">
-  <h3>Chats</h3>
-  <div id="rooms"></div>
-  <input id="newroom" placeholder="New chat name">
-  <button onclick="newRoom()">+ Chat</button>
-</aside>
+<aside id="sidebar"></aside>
 
 <div id="content">
   <div id="chat">
-    <div class="cvhead"><h2 id="chatname">Chat</h2></div>
+    <div id="pagehead"></div>
     <ul id="msgs"></ul>
     <button id="newmsgs" onclick="jumpLatest()">↓ New</button>
     <div id="typing"></div>

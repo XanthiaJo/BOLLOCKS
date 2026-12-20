@@ -1,6 +1,6 @@
 let token = localStorage.mp_token || '';
 let me = '';
-let room = Number(localStorage.mp_room || 1);
+let room = Number(localStorage.mp_room || 0);
 let es = null;
 let roomIsOwner = false;
 let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
@@ -32,6 +32,17 @@ initSidebar({
         { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
+    ],
+});
+// Header card — same initHead shape as the settings pages: title + New on
+// top, the room picker + owner actions in the dropdown row.
+initHead($('pagehead'), {
+    title: 'Chat',
+    select: { id: 'roomsel', onchange: 'roomSel(this)' },
+    newBtn: { label: '+ New chat', onclick: 'newRoom()' },
+    actions: [
+        { id: 'btn_renroom', label: 'Rename', hidden: true, onclick: 'renameRoom(room)' },
+        { id: 'btn_delroom', label: 'Delete', cls: 'del', hidden: true, onclick: 'delRoom(room)' },
     ],
 });
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
@@ -96,6 +107,15 @@ applyComposerTools();
 async function loadRoom() {
     typing.clear();
     renderTyping();
+    // No chat picked — the header select is the way in; keep the sidebar's
+    // chat-info tabs rendered but leave the message area empty.
+    if (!room) {
+        const { rooms } = await get('rooms');
+        renderRooms(rooms);
+        $('msgs').innerHTML = '<li class="mes sys"><div class="who"></div><div class="body"><span class="t">Pick a chat above to start.</span></div></li>';
+        document.title = 'BOLLOCKS · Chat';
+        return;
+    }
     // One parallel burst: the room view (paged history), the rooms list
     // (self-heal + chrome + sidebar — saves the triple refetch), and the
     // member pickers' data.
@@ -164,7 +184,6 @@ async function loadRoom() {
     // already fetched above — no third round trip.
     const rmeta = (rr || []).find(x => x.id === room);
     document.title = `BOLLOCKS · ${rmeta?.name || `room ${room}`}`;
-    $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
     if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); }
@@ -173,14 +192,20 @@ async function loadRoom() {
 
 async function renderRooms(rooms) {
     if (!rooms) ({ rooms } = await get('rooms'));
-    $('rooms').innerHTML = (rooms || [])
-        .map(r => `<div class="room${r.id === room ? ' on' : ''}" data-rid="${r.id}" onclick="pick(${r.id})"><span style="font-size:.85em">${(r.members||0)>2?'👥':'👤'}</span><span class="n">${r.name}</span>` +
-            `${(r.members||0)>2?`<span style="font-size:.72em;color:var(--dim)">${r.members}</span>`:''}` +
-            `<span class="un"></span>` +
-            (r.is_owner ? `<span class="rbtns"><a href="#" title="Rename" onclick="event.stopPropagation();renameRoom(${r.id});return false">✎</a>` +
-            `<a href="#" title="Delete" onclick="event.stopPropagation();delRoom(${r.id});return false" style="color:var(--err)">✕</a></span>` : '') + `</div>`)
-        .join('');
+    const sel = $('roomsel');
+    const items = (rooms || []).map(r => ({ id: r.id, name: `${(r.members || 0) > 2 ? '👥' : '👤'} ${r.name}` }));
+    // _names feeds mpPaintUnread — option labels get a "(n)" unread suffix.
+    sel._names = Object.fromEntries(items.map(i => [i.id, i.name]));
+    fillSel('roomsel', items, room, '— pick a chat —');
+    const meta = (rooms || []).find(r => r.id === room);
+    for (const id of ['btn_renroom', 'btn_delroom']) {
+        const b = $(id); if (b) b.style.display = meta?.is_owner ? '' : 'none';
+    }
     mpPaintUnread();
+}
+function roomSel(s) {
+    const id = Number(s.value);
+    if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
 }
 function applyOwnerUI() {
     for (const id of ['trigsel', 'worldsel', 'mprofsel', 'ctxmax', 'bgfile']) {
@@ -213,7 +238,7 @@ async function renameRoom(id) {
 async function delRoom(id) {
     if (!confirm('Delete this chat and all its messages?')) return;
     await api('rooms/delete', { id });
-    if (room === id) { room = 1; localStorage.mp_room = 1; }
+    if (room === id) { room = 0; localStorage.mp_room = 0; }
     loadRoom();
 }
 
@@ -231,10 +256,9 @@ async function remMember(cardId, userId, btn) {
     loadRoom();
 }
 async function newRoom() {
-    const name = $('newroom').value.trim();
-    if (!name) return;
-    $('newroom').value = '';
-    const r = await api('rooms', { name });
+    const name = prompt('New chat name:');
+    if (!name?.trim()) return;
+    const r = await api('rooms', { name: name.trim() });
     if (r.id) pick(r.id);
 }
 
@@ -269,7 +293,9 @@ async function start() {
     me = m.handle || 'you';
     meId = m.id || 0;
     persona = m.persona || null;
-    if (rooms && rooms.length && !rooms.some(r => r.id === room)) {
+    // A saved id that no longer exists falls back to the first room; no
+    // saved id at all stays on the pick-a-chat placeholder.
+    if (room && rooms && rooms.length && !rooms.some(r => r.id === room)) {
         room = rooms[0].id;
         localStorage.mp_room = room;
     }
