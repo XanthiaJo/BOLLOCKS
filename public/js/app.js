@@ -15,7 +15,7 @@ const api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 const get = p => api(p, null, 'GET');
 
-// Right sidebar — shared skeleton with Members / Options / Debug tabs.
+// Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
 // markup lives here and is injected so ids ($('trigsel') etc.) resolve
 // before start() → loadRoom() reads them.
@@ -65,7 +65,7 @@ const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 
 let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;
-    document.querySelectorAll('#rsidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
+    document.querySelectorAll('#sidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
     CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.style.display = CHAT_TAB_WRAPS[i].includes(id) ? '' : 'none'; });
     localStorage.mp_chatTab = i;
     if (i === 2) loadPlog();

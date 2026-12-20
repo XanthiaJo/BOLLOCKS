@@ -100,7 +100,9 @@ button.gen{background:var(--ok)}
 .member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
 .member .tv{font-size:.7em;color:var(--dim);width:30px;text-align:right;flex:none}
 #sidebar input{width:100%}
+#sidebar .member input{width:auto}
 #sidebar button:not(.fgen){width:100%}
+#sidebar .member button{width:auto}
 @media (max-width:700px){ /* keep in sync with --mob in layout.css */
   #msgs{padding:8px 10px}
   .mes{padding:10px 2px;gap:10px;min-height:52px}
@@ -126,7 +128,6 @@ button.gen{background:var(--ok)}
   <input id="newroom" placeholder="New chat name">
   <button onclick="newRoom()">+ Chat</button>
 </aside>
-<aside id="rsidebar"></aside>
 
 <div id="content">
   <div id="chat">
