@@ -34,6 +34,7 @@ Every page = `js/layout.js` shell + page markup:
 - Top nav injected by layout.js (links, version badge `.mp-ver`, user menu).
 - Sidebar: `<aside id="rsidebar"></aside>` + `initSidebar({tabs, sections, buttons, footer})`. Tabs are `.tab` buttons (Manual/Smart etc.); sections get an `<h3>` + a list; picker rows are built by `rprofRow()` — never hand-write row HTML.
 - Content: `.cvhead` (title + action buttons) → `#list` of `.card` rows → optional `+ New X` `.panel` with `.edhead`.
+- Sidebar toggles: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster; `⚙` (`#rsidebar`) always trails in the nav.
 
 ## Component anatomy
 
@@ -108,6 +109,12 @@ wizard).
 `.panel` = bordered panel for forms/editor blocks. `.panel.settings`
 holds settings rows: `.row` (grid `1fr auto` — `.lbl` + `.hint` left,
 control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
+**Checkbox convention:** settings toggles use
+`<label class="row cbrow"><span class="lbl">Name</span><span class="hint">What it does</span><input type="checkbox"></label>`
+— heading+hint left, toggle right, whole row clickable. `label.cb`
+(checkbox-then-text inline) is only for compact toggles inside non-
+settings layouts (composer tool buttons, editor forms) where a hint
+row would crowd the layout.
 
 ## Page plumbing
 
