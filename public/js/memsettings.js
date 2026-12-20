@@ -8,6 +8,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 initHead($('pagehead'),{
   title:'Memory profiles',
+  nav:mpSettingsTabs(),
   select:{id:'profsel',onchange:'selectProf(Number(this.value))'},
   actions:[{id:'mpdel',label:'Delete',cls:'del',hidden:true,onclick:'delMP(selProf)'}],
   newBtn:{label:'+ New profile',onclick:'newMP()'},

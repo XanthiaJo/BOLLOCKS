@@ -4,6 +4,11 @@ const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let me={},users=[],editId=0;
+initHead($('pagehead'),{
+  title:'User management',
+  nav:mpSettingsTabs(),
+  newBtn:{id:'btn_new',label:'+ New user',onclick:'newUser()'},
+});
 
 function row(u){
     if(editId===u.id) return `<div class="rprof" style="display:block">

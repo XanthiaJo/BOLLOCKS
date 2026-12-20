@@ -14,7 +14,7 @@
 <body>
 <div id="content">
 <main>
-  <div class="cvhead"><h2>Chat profiles</h2></div>
+  <div id="pagehead"></div>
   <div class="panel settings" id="profpanel" style="display:none">
     <div class="edhead" data-save="saveCProf" data-cancel="cancelCProf"><h3 id="edtitle"></h3></div>
     <div><label class="lbl" style="display:block">Profile name</label><input id="pf_name" style="width:240px;margin:2px 0"></div>
@@ -49,8 +49,6 @@
         <label class="cb"><input type="checkbox" disabled> Allow topic changes when the room goes stale</label>
       </div>
     </div>
-
-    <button class="del" onclick="delCP(selCProf)" style="margin-top:12px">Delete profile</button>
   </div>
 </main>
 </div>
