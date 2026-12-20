@@ -276,6 +276,29 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('extraction hard-drops a keyless memory — smart memories are never canon', async () => {
+        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Extract', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Ext', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Mem room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const wren = (await s.post('cards', { name: 'Wren', description: 'Wren is a kettle-bodied robot.' })).json.id;
+            await s.post('members', { room: mroom, cardId: wren });
+            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            // The built-in prompt now demands trigger keywords outright…
+            const sys = JSON.parse(ext.requests.at(-1).body).messages[0].content;
+            assert.match(sys, /\(triggers:/);
+            // …and the keyless bullet above lands nothing — no memory, no canon.
+            await new Promise(r => setTimeout(r, 500));
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.ok(!mems?.length, 'keyless extraction stored nothing');
+            await s.post('rooms/delete', { id: mroom });
+            await s.post('cards/delete', { id: wren });
+        } finally { await ext.close(); }
+    });
+
     test('untriggered memories are canon — always injected, in their own block', async () => {
         const mem = (await s.post('memories', { room, content: 'CANON TRUTH', type: 'fact' })).json.id;
         const trig = (await s.post('memories', { room, content: 'TRIGGERED FACT', type: 'fact', triggers: 'nevermatches' })).json.id;
@@ -396,7 +419,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('extraction parses [arc*] tags and keeps typed memory tags', async () => {
-        const ext = await mockLLM('- [event] Wren offered tea.\n- [arc-open] The tea debt — Wren owes a service.\n- [arc] The tea debt — Wren promised biscuits too.');
+        const ext = await mockLLM('- [event] Wren offered tea. (triggers: tea)\n- [arc-open] The tea debt — Wren owes a service.\n- [arc] The tea debt — Wren promised biscuits too.');
         try {
             const profId = (await s.post('profiles', { name: 'ExtractArc', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'ExtArc', auto: true, every: 1, profileId: profId })).json.id;
@@ -435,7 +458,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('extraction stores only one memory per run even when the model returns several', async () => {
-        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin.\n- [event] Wren offered tea.\n- [preference] Wren prefers black tea.');
+        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: biscuits, tin)\n- [event] Wren offered tea.\n- [preference] Wren prefers black tea.');
         try {
             const profId = (await s.post('profiles', { name: 'Extract1', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Ext1', auto: true, every: 1, profileId: profId })).json.id;
@@ -457,7 +480,7 @@ describe('generation (mock LLM)', () => {
         let n = 0;
         const ext = await mockLLM(() => ++n === 1
             ? { content: '', finish_reason: 'length' }
-            : '- [fact] retried fact lands.');
+            : '- [fact] retried fact lands. (triggers: retried)');
         try {
             const profId = (await s.post('profiles', { name: 'Retry', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Retry', auto: true, every: 1, profileId: profId })).json.id;
@@ -518,7 +541,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('api_profiles.extra_body merges into every LLM request body', async () => {
-        const ext = await mockLLM('- [fact] xbody fact.');
+        const ext = await mockLLM('- [fact] xbody fact. (triggers: xbody)');
         try {
             const profId = (await s.post('profiles', { name: 'XBody', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             await s.post('profiles/update', { id: profId, name: 'XBody', apiUrl: `${ext.url}/v1`, model: 'mock-7b', extraBody: '{"reasoning":{"exclude":true}}' });
@@ -553,7 +576,7 @@ describe('generation (mock LLM)', () => {
             ? (++stateCalls === 1
                 ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning","time":"10:09 AM"}'
                 : '{"Wren":"by the door","blue tin":"on the counter"}')
-            : '- [fact] Wren keeps biscuits in the blue tin.');
+            : '- [fact] Wren keeps biscuits in the blue tin. (triggers: biscuits)');
         try {
             const profId = (await s.post('profiles', { name: 'State', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'State', auto: true, every: 1,
@@ -602,7 +625,7 @@ describe('generation (mock LLM)', () => {
         // beanbag"). The prompt bans the form; the writer drops it.
         const ext = await mockLLM(body => body.includes('keyed set')
             ? '{"admin":"on the beanbag","beanbag":"has admin on it","the hat":"on admin\'s head","blue tin":"on the counter"}'
-            : '- [event] A filler beat.');
+            : '- [event] A filler beat. (triggers: filler)');
         try {
             const profId = (await s.post('profiles', { name: 'Occ', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Occ', every: 1,
@@ -642,7 +665,7 @@ describe('generation (mock LLM)', () => {
                 // duvet row forward verbatim. Her own key wins the conflict
                 // and the stale container row still drops.
                 : '{"admin":"in the kitchen","duvet":"covering admin and the hat","blue tin":"on the counter"}')
-            : '- [event] A filler beat.');
+            : '- [event] A filler beat. (triggers: filler)');
         try {
             const profId = (await s.post('profiles', { name: 'Inv', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Inv', every: 1,
@@ -686,7 +709,7 @@ describe('generation (mock LLM)', () => {
             ? (++stateCalls === 1
                 ? '{"Buddy\'s ear":"upright, tracking the door","blue tin":"on the counter"}'
                 : '{"Buddy":"by the door","blue tin":"on the counter"}')
-            : '- [event] A filler beat.');
+            : '- [event] A filler beat. (triggers: filler)');
         try {
             const profId = (await s.post('profiles', { name: 'Fuzzy', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Fuzzy', every: 1,
@@ -719,7 +742,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('extraction [supersede N] retires the older smart memory', async () => {
-        const ext = await mockLLM('- [supersede 1][fact] The blue tin is now empty.');
+        const ext = await mockLLM('- [supersede 1][fact] The blue tin is now empty. (triggers: tin)');
         try {
             const profId = (await s.post('profiles', { name: 'Sup', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Sup', auto: true, every: 1, profileId: profId })).json.id;
@@ -977,7 +1000,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('context threshold alone triggers extraction when the interval is unmet', async () => {
-        const ext = await mockLLM('- [fact] threshold fact.');
+        const ext = await mockLLM('- [fact] threshold fact. (triggers: threshold)');
         try {
             const profId = (await s.post('profiles', { name: 'Thr', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             // Interval 100 can never be met here — only the % of max_context
@@ -1004,7 +1027,7 @@ describe('generation (mock LLM)', () => {
 
     test('a failed pass does not advance the watermark — the next pass re-reads the span', async () => {
         let n = 0;
-        const ext = await mockLLM(() => ++n <= 2 ? { content: '' } : '- [fact] span fact lands.');
+        const ext = await mockLLM(() => ++n <= 2 ? { content: '' } : '- [fact] span fact lands. (triggers: span)');
         try {
             const profId = (await s.post('profiles', { name: 'WM', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'WM', every: 1, profileId: profId })).json.id;
@@ -1060,7 +1083,7 @@ describe('generation (mock LLM)', () => {
         const stateBodies = [];
         const ext = await mockLLM(body => body.includes('keyed set')
             ? (stateBodies.push(body), '{"Wren":"drifted to the sofa"}')
-            : '- [event] A filler beat.');
+            : '- [event] A filler beat. (triggers: filler)');
         try {
             const profId = (await srv.post('profiles', { name: 'Drift', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await srv.post('memprofiles', { name: 'Drift', every: 1,

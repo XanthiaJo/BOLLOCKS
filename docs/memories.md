@@ -370,8 +370,10 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
 
 - **Canon = no trigger keywords.** A memory with an empty trigger list is
   always injected; adding keywords makes it contextual. There is no flag —
-  clearing the triggers field in either page's editor is how you promote a
-  memory (works for both `origin='user'` and `origin='smart'`).
+  clearing the triggers field in the editor is how you promote a memory.
+  Canon is a **manual-only** feature: the writer refuses any `origin='smart'`
+  line that arrives without keywords (extraction and the LLM sweep both
+  hard-drop keyless bullets — a smart memory can never be canon).
 - `generateReply` injects canon under the `canon` PROMPT_BLOCKS key (default
   position: after `roster`, before `world` — very stable, cache-friendly).
   Bypasses the `mem_refresh` counter; capped by `mem_canon_budget`.

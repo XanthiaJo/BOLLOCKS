@@ -65,6 +65,8 @@ export default [
         // Defined in badge.js — app-badge + sidebar unread counters.
         mpMarkSeen: "readonly",
         mpPaintUnread: "readonly",
+        initHead: "readonly",
+        fillSel: "readonly",
       },
     },
     rules: {
