@@ -3,8 +3,7 @@
 // them fire only when relevant recent chat mentions a keyword.
 //
 // Usage:
-//   LIVE_TOKEN=<session token> node scripts/backfill-triggers.mjs [roomId]
-//   LIVE_URL=http://192.168.0.92:8100 LIVE_TOKEN=... node scripts/backfill-triggers.mjs
+//   LIVE_URL=http://<host>:8100 LIVE_TOKEN=<session token> node scripts/backfill-triggers.mjs [roomId]
 //
 // The LLM call uses the local dev DB's first active api_profiles row
 // (any working OpenAI-compatible endpoint will do).
@@ -13,9 +12,9 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const LIVE = process.env.LIVE_URL || 'http://192.168.0.92:8100';
+const LIVE = process.env.LIVE_URL;
 const TOKEN = process.env.LIVE_TOKEN;
-if (!TOKEN) { console.error('LIVE_TOKEN required'); process.exit(1); }
+if (!LIVE || !TOKEN) { console.error('LIVE_URL and LIVE_TOKEN required'); process.exit(1); }
 const onlyRoom = process.argv[2] ? Number(process.argv[2]) : null;
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
