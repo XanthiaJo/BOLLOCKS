@@ -1,27 +1,35 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Settings — BOLLOCKS</title>
-<link rel="stylesheet" href="/css/layout.css">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icons/icon-192.png">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Settings</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
 <div id="content">
+<main>
+  <div id="pagehead"></div>
   <div class="panel settings">
-    <h3>Settings</h3>
     <p><small>Pick a section — the tabs above stay with you between settings pages.</small></p>
     <div id="links"></div>
   </div>
+</main>
 </div>
-<script src="/js/layout.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
 <script>
+  initHead(document.getElementById('pagehead'),{title:'Settings'});
   // The same sections the subnav shows — rendered here as an index page.
   const LINKS=[
-    ['/connection.html','Connections','API connection profiles — endpoints, models, keys, tools, sidebar groups'],
+    ['/connection.html','Connections','API connection profiles — endpoints, models, keys, tools, groups'],
     ['/memsettings.html','Memory profiles','Extraction cadence, budgets, prompts and model picks for smart memory'],
+    ['/chatsettings.html','Chat profiles','Spontaneous-speech and other chat-behavior presets'],
     ['/tools.html','Tools','Function tools offered to models + web_search backend chain'],
   ];
   document.getElementById('links').innerHTML=LINKS.map(([h,n,d])=>
