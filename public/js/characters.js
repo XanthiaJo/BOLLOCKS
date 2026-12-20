@@ -17,11 +17,19 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('mouseup',()=>drag=null);document.addEventListener('touchend',()=>drag=null);
 });
 
-// Character list lives in main (#list) — no right sidebar on this page.
+initHead($('pagehead'),{
+  title:'Characters',
+  select:{id:'charsel',onchange:'pickChar(Number(this.value))'},
+  actions:[
+    {id:'charpersona',label:'★',cls:'sec',hidden:true,onclick:'togglePersona()'},
+    {id:'chardel',label:'Delete',cls:'del',hidden:true,onclick:'delChar()'}],
+  newBtn:{label:'+ New character',onclick:'openWizard()'},
+});
 let me='',allCards=[];
 async function load(){
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
   me=who.handle;allCards=cards||[];
+  if(!selCardId()){const c=allCards.find(x=>x.id===Number(localStorage.mp_char));if(c)edit(c);else localStorage.mp_char=0}
   fillSel('charsel',allCards.map(c=>({id:c.id,name:c.name+(c.is_persona?' ★':'')})),selCardId(),'— pick a character —');
   syncCharBar(allCards.find(c=>c.id===selCardId()));
 }
@@ -108,6 +116,7 @@ function initGuided(){
   setMMode(gmStructured($('ed_mesex').value)?'rows':'raw',true);
 }
 function edit(c){
+  localStorage.mp_char=c.id;
   loadRefs(c.id);
   const mine=c.owner===me;
   edRO=!mine;
@@ -157,7 +166,7 @@ function cropConfirm(){
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;syncCharBar(null);initGuided()}
+function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;localStorage.mp_char=0;syncCharBar(null);initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
 function newCard(){edRO=false;clearEd();$('wizard').style.display='none';document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
 
@@ -316,5 +325,5 @@ async function wzFinish(){
   mpFlashSaved('Character created');load();
 }
 setupAcc(document.getElementById('editor'), 'mp_card_acc', ['Basics', 'Description']);
-Promise.all([load(),loadProfs()]).then(openWizard);
+Promise.all([load(),loadProfs()]).then(()=>{if(!selCardId())openWizard()});
 

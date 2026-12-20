@@ -431,8 +431,9 @@ function rprofRow({ name, meta = '', img = '', sel = false, onclick = '', btns =
         `${btns ? `<div class="btns" onclick="event.stopPropagation()">${btns}</div>` : ''}</div>`;
 }
 
-/* fillSel — the scope-picker <select> fill used by .viewbar and .titlesel
-   pickers (room/book/character selects): optional placeholder option
+/* fillSel — the scope-picker <select> fill used by the header card's
+   controls row and .hd-select headings (room/book/character selects):
+   optional placeholder option
    (value 0), then one option per {id,name} item, selId marked selected.
    Names are escaped here — pass decorated text (e.g. a ★ suffix) plain. */
 function fillSel(el, items, selId, ph) {
@@ -440,6 +441,30 @@ function fillSel(el, items, selId, ph) {
     document.getElementById(el).innerHTML =
         (ph ? `<option value="0">${ph}</option>` : '') +
         (items || []).map(i => `<option value="${i.id}"${i.id === selId ? ' selected' : ''}>${e(i.name)}</option>`).join('');
+}
+
+/* initHead — the one place every page's header card is assembled. Its shape
+   is fixed and follows Stories' header, top to bottom:
+     row 1  .hd-top   page title (h2) + the page-level "+ New X" action
+     row 2  .tabs     mode/kind pills (optional)
+     row 3  .hd-bar   the dropdown (select, optional), the picked item's
+                      actions, then controls (scope selects, toggles)
+   Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
+   initHead(root,{...}).
+     title:   page title                          (every page)
+     tabs:    [{id?,label,on?,onclick}]           pill row
+     select:  {id,onchange}                       dropdown (row 3)
+     newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
+     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 3)
+     barHtml: raw html                            controls (row 3) */
+function initHead(root, { title = '', tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' style="display:none"' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    root.innerHTML = '<div class="cvhead">'
+        + `<div class="hd-top">${title ? `<h2>${title}</h2>` : ''}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
+        + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(t =>
+            `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`).join('') + '</div>' : '')
+        + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
+        + '</div>';
 }
 
 /* Sidebar skeleton — the single place #rsidebar's structure exists. Pages

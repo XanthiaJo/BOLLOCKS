@@ -14,14 +14,7 @@
 <body>
 <div id="content">
 <main>
-  <div class="cvhead">
-    <h2 id="title">Memories</h2>
-    <span class="cvbtns"><button class="act" id="btn_new" onclick="newMem()">+ New memory</button></span>
-  </div>
-  <div class="viewbar">
-    <select id="roomsel" onchange="pickRoom(this.value)" style="flex:1;min-width:0"></select>
-    <label class="cb" style="margin:0"><input type="checkbox" id="memsw" onchange="tab(this.checked?'smart':'user')"> Smart memories</label>
-  </div>
+  <div id="pagehead"></div>
   <div class="panel" id="newbox" style="display:none">
     <div class="edhead" data-save="saveNew" data-cancel="cancelNew"><h3>New memory</h3></div>
     <textarea id="newmem" placeholder="e.g. Fig hates the colour green" style="min-height:110px;width:100%"></textarea>

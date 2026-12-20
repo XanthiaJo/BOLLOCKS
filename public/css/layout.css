@@ -162,15 +162,15 @@ small{color:var(--dim)}
 .card .keys{color:var(--ai);font-size:.85em;font-weight:600;margin-top:2px}
 /* content header — page/scope title left, contextual actions right */
 .cvhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:12px 14px}
-/* control strip under the cvhead — scope selects + mode toggles that used
-   to live in the right sidebar */
-.viewbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
-.viewbar .tabs{margin:0;flex:none}
-/* a scope <select> standing in for the cvhead title — it IS the heading
-   (e.g. world's book picker), so the name isn't written twice */
-.titlesel{flex:1;min-width:9em;font-size:1.05em;font-weight:600}
 .cvhead h2{margin:0;flex:1} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right */
 .cvhead .cvbtns{display:flex;gap:6px}
+/* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
+.cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
+.cvhead>.hd-top:empty{display:none}
+.cvhead>.hd-tabs{flex:1 0 100%;margin:8px 0 0}
+.cvhead>.hd-bar{flex:1 0 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.cvhead>.hd-bar:empty{display:none}
+.cvhead .hd-select{flex:1;min-width:0;font-weight:normal}
 .cvhead button{margin:0}
 .panel{border:1px solid var(--edge);border-radius:6px;padding:14px;margin-bottom:18px;background:var(--panel)}
 .panel h3{margin-top:0}
