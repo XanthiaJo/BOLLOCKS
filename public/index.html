@@ -104,7 +104,11 @@ button.gen{background:var(--ok)}
   /* touch targets — the 9px slider thumb and 22px icon buttons are
      unreachable on a touchscreen */
   .member .fgen,.member .frem{width:28px;height:28px;line-height:24px;font-size:12px}
-  .member input.talk{height:20px;background:transparent}
+  /* talkativeness slider + % drop to their own line — avatar/name/✕ stay
+     on the first. basis leaves room for .tv (30px) + gap (6px). */
+  .member{flex-wrap:wrap}
+  .member input.talk{order:5;flex:1 0 calc(100% - 40px);height:20px;background:transparent}
+  .member .tv{order:6}
   .member input.talk::-webkit-slider-runnable-track{height:4px;background:var(--track);border-radius:2px}
   .member input.talk::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
   .member input.talk::-moz-range-thumb{width:16px;height:16px}
