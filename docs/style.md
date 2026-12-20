@@ -31,10 +31,12 @@ palette — update both if colors change.
 
 Every page = `js/layout.js` shell + page markup:
 
-- Top nav injected by layout.js (links, version badge `.mp-ver`, user menu).
-- Sidebar: `<aside id="rsidebar"></aside>` + `initSidebar({tabs, sections, buttons, footer})`. Tabs are `.tab` buttons (Manual/Smart etc.); sections get an `<h3>` + a list; picker rows are built by `rprofRow()` — never hand-write row HTML.
-- Content: `.cvhead` (title + action buttons) → `#list` of `.card` rows → optional `+ New X` `.panel` with `.edhead`.
-- Sidebar toggles: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster; `⚙` (`#rsidebar`) always trails in the nav.
+- Top nav injected by layout.js (links, version badge `.ver` right of the brand name — opens the update-check popover — user menu).
+- Sidebar (chat page only): `<aside id="rsidebar"></aside>` + `initSidebar({tabs, head, sections, buttons, footer})`. Tabs are `.tab` buttons (Members/Options/Debug); each section is an `<h3>` + list inside a `.sec` wrap (id = `wrap` or auto `w_<id>`). On mobile-inline the visible sections collapse into a `.subtabs` row of `.sectab` buttons under the top tabs — only the picked section shows.
+- **Settings pages have no sidebar** — the right bar is gone everywhere else. Its former contents relocate into `main`: scope/mode controls go in a `.viewbar` strip directly under `.cvhead`; browse/action lists (profiles, characters, books) become a `.panel` of `.rprof` rows in main, above the editor. `+ New X` lives in `.cvbtns`.
+- **Scope pickers** (which chat/book/character a page is viewing — Memories/Stories room select, World's book select, Characters' card select) are a `<select>` filled by `fillSel()`, not an `.rprof` list; pickers filter the page's content, lists are for browsing. A picker that selects the thing being edited can stand in for the `cvhead` title itself — `select.titlesel` (World's book, Characters' card) — so the name isn't written twice; the picked item's actions live in that cvhead's `.cvbtns` (book Delete, character ★ Persona/Delete — shown only for a selected, owned item). A single on/off mode switch (Manual/Smart) is a `label.cb` in the `.viewbar`; named modes (Connection/Injection, Books/Places) are `.tab` pills in the `.viewbar`.
+- Content: `.cvhead` (title + action buttons) → optional `.viewbar` → `#list` of `.card` or `.rprof` rows → optional `+ New X` `.panel` with `.edhead`.
+- Sidebar toggles: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster; `⚙` (`#rsidebar`) always trails in the nav — only the chat page has it.
 
 ## Component anatomy
 
@@ -76,9 +78,11 @@ options (see `delPickId`/`permPickId`/`editId`/`histId` in
   headers, counts live in a `.hint` span so the `<h4>` text (the
   persistence key) stays stable
 
-### `.rprof` — sidebar picker rows
+### `.rprof` — browse/action list rows
 
-`rprofRow({name, meta, img, sel, onclick, btns})` builds the row.
+`rprofRow({name, meta, img, sel, onclick, btns})` builds the row — used in
+the chat sidebar and in `.panel` lists on settings pages (profiles,
+characters, world books).
 `sel:true` = the accent *selected* state (the one being viewed); "in
 use/active" is a `.badge`. Don't invent per-page highlight classes.
 
@@ -139,8 +143,9 @@ row would crowd the layout.
 
 | Helper | Use |
 |---|---|
-| `initSidebar({tabs,sections,buttons,footer})` | builds the sidebar skeleton |
+| `initSidebar({tabs,head,sections,buttons,footer})` | builds the sidebar skeleton |
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
+| `fillSel(elId,items,selId,ph?)` | fill a scope-picker `<select>` — optional `value=0` placeholder, `{id,name}` options, `selId` marked |
 | `setupAcc(panel,key,openDefault)` | accordionize `<h4>` sections |
 | `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
@@ -173,7 +178,16 @@ direct DOM show/hide so focus isn't lost.
 
 ## Mobile
 
-`--mob` = 700px. Below it sidebars become overlay drawers (`.open` +
-`.mp-scrim`); hover-only affordances need `display` fallbacks in the media
-query. Every page needs the viewport meta tag or media queries never
-fire.
+`--mob` = 700px. Below it the left `#sidebar` is an overlay drawer
+(`.open` + `.mp-scrim`, toggle or left-edge swipe in — 20px edge zone,
+60px drag, horizontal-dominant — swipe back to the edge, scrim tap, or
+Esc to close; edge opens ignore touches starting in form fields). The
+right `#rsidebar` is NOT a drawer: layout.js relocates it into the top of
+`#content` (`.inline`) — tab bar under the nav, sections above the page's
+own scrolling content, height-capped at 55dvh — and its `⚙` nav toggle
+becomes a jump-scroll to it. Inside the inline panel, visible `.sec`
+sections collapse to a `.subtabs` second-level tab row (`.sectab`
+buttons) — only the picked section shows; the row rebuilds when the page
+toggles sections. Hover-only affordances need `display` fallbacks in the
+media query. Every page needs the viewport meta tag or media queries
+never fire.

@@ -5,17 +5,12 @@ const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let ROOM=Number(localStorage.mp_room||1);
-initSidebar({
-  tabs:[{id:'t_manual',label:'Manual',on:true,onclick:"tab('user')"},{id:'t_smart',label:'Smart',onclick:"tab('smart')"}],
-  sections:[{title:'Chats',id:'rchat'}],
-  footer:'Manual threads are ones you opened. Smart threads are opened, advanced, and closed by the memory-writer.',
-});
+// Scope controls live in the page's .viewbar — no right sidebar on this page.
 let curTab=localStorage.mp_storytab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allArcs=[],memProfiles=[],editId=0,extId=0,roomName='';
 function tab(t){curTab=t;editId=0;localStorage.mp_storytab=t;renderList()}
 function renderList(){
-  $('t_manual').classList.toggle('on',curTab==='user');
-  $('t_smart').classList.toggle('on',curTab==='smart');
+  $('storysw').checked=curTab==='smart';
   $('smartbar').style.display=curTab==='smart'?'block':'none';
   $('btn_new').style.display=curTab==='user'?'':'none';
   if(curTab!=='user')$('newarcbox').style.display='none';
@@ -62,13 +57,11 @@ async function load(){
   roomName=rm?.name||'Chat';
   // Smart tab: picker showing which profile this chat follows.
   renderMprofPicker(rm,memProfiles);
-  $('rchat').innerHTML=(rooms||[]).map(r=>
-    rprofRow({name:esc(r.name),meta:'story threads',sel:r.id===ROOM,onclick:`pickRoom(${r.id})`})
-    ).join('')||'<small>No chats yet.</small>';
+  fillSel('roomsel',rooms,ROOM);
   allArcs=(await get(`arcs?room=${ROOM}`)).arcs||[];
   $('title').textContent=`${roomName} — threads`;
   renderList();
 }
-function pickRoom(id){ROOM=id;localStorage.mp_room=ROOM;editId=0;load()}
+function pickRoom(id){ROOM=Number(id);localStorage.mp_room=ROOM;editId=0;load()}
 async function pickMProf(v){await api('room/memsettings',{room:ROOM,memProfile:Number(v)||0});load()}
 load();

@@ -19,10 +19,11 @@
 </style>
 </head>
 <body>
-<aside id="rsidebar"></aside>
 <div id="content">
 <main>
-  <div class="cvhead"><h2 id="cvtitle">Connection</h2></div>
+  <div class="cvhead"><h2 id="cvtitle">Connection</h2><span class="cvbtns"><button class="act" onclick="newProf()">+ New profile</button></span></div>
+  <div class="viewbar"><div class="tabs"><button class="tab on" id="t_api" onclick="connTab('api')">Connection</button><button class="tab" id="t_inj" onclick="connTab('inj')">Injection</button></div></div>
+  <div class="panel" id="list"></div>
   <div id="editor" class="panel settings" style="display:none">
     <div class="edhead" data-save="saveProf" data-cancel="cancelEd"><h3 id="edtitle">New profile</h3></div>
     <input type="hidden" id="ed_id">
