@@ -153,7 +153,8 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     context_size INTEGER DEFAULT 0,
     max_response INTEGER DEFAULT 2048,
     extra_body TEXT DEFAULT '',
-    tools TEXT DEFAULT ''
+    tools TEXT DEFAULT '',
+    kind TEXT DEFAULT 'chat'
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -292,6 +293,8 @@ export function migrateSchema() {
         db.exec("ALTER TABLE api_profiles ADD COLUMN extra_body TEXT DEFAULT ''");
     if (!colsOf('api_profiles').includes('tools'))
         db.exec("ALTER TABLE api_profiles ADD COLUMN tools TEXT DEFAULT ''");
+    if (!colsOf('api_profiles').includes('kind'))
+        db.exec("ALTER TABLE api_profiles ADD COLUMN kind TEXT DEFAULT 'chat'");
     if (!colsOf('cards').includes('nicknames'))
         db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
     if (!colsOf('world_entries').includes('place'))

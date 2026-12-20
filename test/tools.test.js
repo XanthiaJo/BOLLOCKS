@@ -84,3 +84,52 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.ok(logs.some(l => l.kind === 'reply-tool'));
     });
 });
+
+describe('search-kind api_profiles', () => {
+    let s, llm, searx;
+    before(async () => {
+        searx = http.createServer((req, res) => {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ results: [
+                { title: 'From the in-app connection', content: 'A stored search profile answered this.', url: 'https://searx.example/x' },
+            ] }));
+        });
+        await new Promise(r => searx.listen(0, '127.0.0.1', r));
+        llm = await mockLLM(body => JSON.parse(body).messages.some(m => m.role === 'tool')
+            ? { content: 'Kira: Answered via the stored connection.' }
+            : { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"anything"}' } },
+            ] });
+        // NO BOLLOCKS_SEARX_URL — the only backend is the in-app profile.
+        s = await boot(tmp('searchconn'));
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); searx.close(); });
+
+    test('kind=search round-trips and is kept out of the active-model slot', async () => {
+        const id = (await s.post('profiles', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}`, kind: 'search' })).json.id;
+        const prof = (await s.get('profiles')).json.profiles.find(p => p.id === id);
+        assert.equal(prof.kind, 'search');
+        // First profile normally auto-activates — a search conn must not.
+        assert.equal(prof.active, 0);
+        const act = await s.post('profiles/activate', { id });
+        assert.equal(act.status, 400);
+    });
+
+    test('web_search uses the stored search connection, no env needed', async () => {
+        const searxId = (await s.post('profiles', { name: 'House searx', apiUrl: `http://127.0.0.1:${searx.address().port}`, kind: 'search' })).json.id;
+        const profId = (await s.post('profiles', { name: 'Tools', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('profiles/update', { id: profId, name: 'Tools', apiUrl: `${llm.url}/v1`, model: 'mock-7b', tools: ['web_search'] });
+        const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Search conn room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Look something up' });
+
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'Answered via the stored connection.');
+        const toolMsg = llm.requests.map(r => JSON.parse(r.body)).flatMap(b => b.messages).find(m => m.role === 'tool');
+        assert.match(toolMsg.content, /From the in-app connection/);
+        assert.ok(searxId > 0);
+    });
+});

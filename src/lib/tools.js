@@ -2,8 +2,13 @@
 // A connection opts in via api_profiles.tools (JSON array of names) —
 // extraction/state/sweep calls never see tools.
 //
-// web_search hits BOLLOCKS_SEARX_URL (a SearXNG instance's /search?format=json)
-// when set, else scrapes lite.duckduckgo.com — no key, no extra infra.
+// web_search backends, first hit wins on error/empty:
+//   1. the connection owner's 'search'-kind api_profiles (api_url decides
+//      shape: *.tavily.com → keyed API; anything else → SearXNG base url)
+//   2. BOLLOCKS_TAVILY_KEY env
+//   3. BOLLOCKS_SEARX_URL env
+//   4. lite.duckduckgo.com POST scrape — zero-config default
+import { db } from '../db.js';
 
 const SEARX_URL = (process.env.BOLLOCKS_SEARX_URL || '').replace(/\/$/, '');
 const TAVILY_KEY = process.env.BOLLOCKS_TAVILY_KEY || '';
@@ -22,12 +27,12 @@ const realUrl = u => {
     catch { return u; }
 };
 
-// Tavily — keyed search API built for agents (BOLLOCKS_TAVILY_KEY).
-async function tavily(query) {
+// Tavily — keyed search API built for agents.
+async function tavily(query, key = TAVILY_KEY) {
     const r = await fetch('https://api.tavily.com/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: TAVILY_KEY, query, max_results: MAX_RESULTS }),
+        body: JSON.stringify({ api_key: key, query, max_results: MAX_RESULTS }),
         signal: AbortSignal.timeout(10000),
     });
     if (!r.ok) throw new Error(`tavily ${r.status}`);
@@ -35,8 +40,9 @@ async function tavily(query) {
     return (d.results || []).map(x => `${x.title} — ${x.content || ''} (${x.url})`);
 }
 
-async function searx(query) {
-    const r = await fetch(`${SEARX_URL}/search?q=${encodeURIComponent(query)}&format=json`,
+// SearXNG instance at `base` — needs formats:[json] in its settings.yml.
+async function searx(query, base = SEARX_URL) {
+    const r = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`,
         { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`searxng ${r.status}`);
     const d = await r.json();
@@ -72,6 +78,25 @@ async function ddgLite(query) {
     return parseDdgLite(await r.text());
 }
 
+// The connection owner's 'search'-kind api_profiles → backend fns.
+// api_url decides the shape: tavily.com → keyed API (key column), else a
+// SearXNG base url.
+function searchConns(conn) {
+    if (!conn?.users_id_fk) return [];
+    return db.prepare("SELECT api_url,key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
+        .all(conn.users_id_fk)
+        .map(p => /tavily\.com/i.test(p.api_url)
+            ? q => tavily(q, p.key)
+            : q => searx(q, p.api_url));
+}
+
+const webSearchBackends = conn => [
+    ...searchConns(conn),
+    TAVILY_KEY && tavily,
+    SEARX_URL && searx,
+    ddgLite,
+].filter(Boolean);
+
 export const TOOLS = {
     web_search: {
         def: {
@@ -86,17 +111,9 @@ export const TOOLS = {
                 },
             },
         },
-        run: async ({ query = '' } = {}) => {
+        run: async ({ query = '' } = {}, conn) => {
             if (!query.trim()) return 'Error: empty query';
-            // Backend chain, most→least reliable: Tavily (keyed API),
-            // SearXNG (self-hosted metasearch), DDG-lite scrape (no config).
-            // Each falls through on error or an empty result set.
-            const backends = [
-                TAVILY_KEY && tavily,
-                SEARX_URL && searx,
-                ddgLite,
-            ].filter(Boolean);
-            for (const b of backends) {
+            for (const b of webSearchBackends(conn)) {
                 try {
                     const rows = await b(query);
                     if (rows.length) return rows.join('\n');
@@ -118,11 +135,11 @@ export function toolsFor(conn) {
 
 // Dispatcher for a model-emitted tool_call. Unknown names, bad args and
 // backend failures return text — the model reads the error and moves on.
-export async function runTool(name, argsJson) {
+export async function runTool(name, argsJson, conn) {
     const t = TOOLS[name];
     if (!t) return `Unknown tool: ${name}`;
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
-    try { return String(await t.run(args)); }
+    try { return String(await t.run(args, conn)); }
     catch (e) { return `Error: ${e.message || e}`; }
 }
