@@ -231,6 +231,7 @@ erDiagram
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
+- **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars). Read/fetch only — no app state changes
 - **prompt_logs** — newest 50 LLM calls per room (`kind` reply|extract|state|sweep, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms

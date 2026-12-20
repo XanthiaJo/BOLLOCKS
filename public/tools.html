@@ -21,6 +21,35 @@
     <div id="toollist"></div>
   </div>
   <div class="panel settings">
+    <h3>Your tools</h3>
+    <p><small>Custom HTTP tools you define here — the model calls them like functions; the server runs the request and feeds the response text back into the reply. Enable per-connection via the <b>Tools</b> field on Connections. These are read/fetch only: the request goes to the URL you set, nothing in the app changes.</small></p>
+    <div id="customlist"></div>
+    <button class="sec" onclick="editTool(-1)" style="margin-top:8px">+ New tool</button>
+  </div>
+  <div class="panel settings" id="toolpanel" style="display:none">
+    <div class="edhead" data-save="saveTool" data-cancel="cancelTool"><h3 id="tedtitle"></h3></div>
+    <div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" style="width:220px" placeholder="get_weather"></div>
+    <div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" style="width:100%" placeholder="Get the current weather for a city"></div>
+    <div>
+      <div class="lbl">Parameters</div>
+      <span class="hint">Arguments the model fills in. Use <code>{{name}}</code> in the URL/body to place them.</span>
+      <div id="tp_params"></div>
+      <button class="sec" onclick="addParam()" style="margin-top:4px">+ parameter</button>
+    </div>
+    <div class="row"><span class="lbl">Method</span><select id="tp_method" style="width:110px"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+    <div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded. e.g. <code>https://api.example.com/weather?q={{city}}</code></span><input id="tp_url" style="width:100%" placeholder="https://api.example.com/endpoint?x={{param}}"></div>
+    <div>
+      <div class="lbl">Headers <small>(optional, JSON object)</small></div>
+      <textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' style="min-height:44px;font-family:monospace;font-size:.85em"></textarea>
+    </div>
+    <div>
+      <div class="lbl">Body template <small>(optional)</small></div>
+      <span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>
+      <textarea id="tp_body" placeholder='{"city":"{{city}}"}' style="min-height:56px;font-family:monospace;font-size:.85em"></textarea>
+    </div>
+    <button class="del" onclick="delTool()" id="tp_del" style="margin-top:12px">Delete tool</button>
+  </div>
+  <div class="panel settings">
     <h3>web_search backends</h3>
     <p><small>Tried in order on each call — the first that returns results wins.</small></p>
     <div id="backends"></div>

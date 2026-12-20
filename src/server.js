@@ -17,6 +17,7 @@ import profilesRoutes from './routes/profiles.js';
 import chatRoutes from './routes/chat.js';
 import sttRoutes from './routes/stt.js';
 import updateRoutes from './routes/update.js';
+import toolsRoutes from './routes/tools.js';
 import { startChatSweep } from './chatsweep.js';
 
 const PORT = Number(process.env.PORT || 8100);
@@ -36,6 +37,7 @@ const router = {
     ...chatRoutes,
     ...sttRoutes,
     ...updateRoutes,
+    ...toolsRoutes,
     'GET /api/version': async (req, res) => send(res, 200, { version: VERSION, sha: SHA || null }),
 };
 

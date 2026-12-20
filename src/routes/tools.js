@@ -1,0 +1,101 @@
+// Tool routes: registry + the user's custom HTTP tools (custom_tools).
+import { db } from '../db.js';
+import { send, readBody } from '../lib/util.js';
+import { TOOLS, customToolsFor } from '../lib/tools.js';
+
+const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+const PARAM_RE = /^[\w-]{1,64}$/;
+const PARAM_TYPES = ['string', 'number', 'integer', 'boolean'];
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+// Request body → {parameters, config} JSON for storage, or an error string.
+// params arrive as [{name,type,required,description}] — the server builds
+// the JSON schema so the stored shape is always canonical.
+function toolSpec(b) {
+    if (!NAME_RE.test(b.name || '')) return 'name must be 1-64 chars: letters, digits, _ or - (start with a letter)';
+    if (TOOLS[b.name]) return `name "${b.name}" is a built-in tool`;
+    if (!String(b.description || '').trim()) return 'description required';
+    const params = Array.isArray(b.params) ? b.params : [];
+    const properties = {}, required = [];
+    for (const p of params) {
+        const n = String(p?.name || '').trim();
+        if (!PARAM_RE.test(n)) return `bad parameter name: ${p?.name}`;
+        if (properties[n]) return `duplicate parameter: ${n}`;
+        const type = PARAM_TYPES.includes(p?.type) ? p.type : 'string';
+        properties[n] = { type, ...(p?.description ? { description: String(p.description) } : {}) };
+        if (p?.required) required.push(n);
+    }
+    const parameters = { type: 'object', properties, ...(required.length ? { required } : {}) };
+
+    const method = String(b.method || 'GET').toUpperCase();
+    if (!METHODS.includes(method)) return `method must be one of ${METHODS.join('/')}`;
+    // Templates make the url unparseable — blank {{…}} holes, then validate.
+    const urlProbe = String(b.url || '').replace(/\{\{[^}]*\}\}/g, 'x');
+    let u;
+    try { u = new URL(urlProbe); } catch { return 'url must be a valid http(s) URL'; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'url must be http(s)';
+    let headers = {};
+    if (b.headers && typeof b.headers === 'object')
+        for (const [k, v] of Object.entries(b.headers)) headers[k] = String(v);
+    const config = {
+        method, url: String(b.url || ''), headers,
+        ...(b.body ? { body: String(b.body) } : {}),
+    };
+    return { parameters, config };
+}
+
+export default {
+    // Tools settings tab — built-in registry, the user's custom tools, and
+    // which web_search backends are configured (search conns, env fallbacks).
+    'GET /api/tools': async (req, res, u) => {
+        const searchConns = db.prepare("SELECT name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
+            .all(u.users_id_pk);
+        send(res, 200, {
+            tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '', parameters: t.def?.function?.parameters || null })),
+            customTools: customToolsFor(u.users_id_pk),
+            backends: {
+                searchConns,
+                envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
+                envSearx: process.env.BOLLOCKS_SEARX_URL || '',
+                ddg: true,
+            },
+        });
+    },
+    'POST /api/tools': async (req, res, u) => {
+        const b = await readBody(req);
+        const spec = toolSpec(b);
+        if (typeof spec === 'string') return send(res, 400, { error: spec });
+        const dup = db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, b.name);
+        if (dup) return send(res, 400, { error: `you already have a tool named "${b.name}"` });
+        const id = db.prepare('INSERT INTO custom_tools (users_id_fk,name,description,parameters,config) VALUES (?,?,?,?,?)')
+            .run(u.users_id_pk, b.name, String(b.description).trim(), JSON.stringify(spec.parameters), JSON.stringify(spec.config)).lastInsertRowid;
+        send(res, 200, { id });
+    },
+    'POST /api/tools/update': async (req, res, u) => {
+        const b = await readBody(req);
+        const row = db.prepare('SELECT * FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
+        if (!row) return send(res, 404, { error: 'not found' });
+        // Merge over the stored spec so partial payloads keep their fields.
+        const p = JSON.parse(row.parameters || '{}'), c = JSON.parse(row.config || '{}');
+        const merged = {
+            name: row.name, description: row.description,
+            params: Object.entries(p.properties || {}).map(([n, v]) => ({
+                name: n, type: v.type, required: (p.required || []).includes(n), description: v.description || '',
+            })),
+            method: c.method, url: c.url, headers: c.headers, body: c.body,
+        };
+        for (const [k, v] of Object.entries(b)) if (v !== undefined && k !== 'id') merged[k] = v;
+        const spec = toolSpec(merged);
+        if (typeof spec === 'string') return send(res, 400, { error: spec });
+        const dup = db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=? AND tool_id_pk!=?').get(u.users_id_pk, merged.name, b.id);
+        if (dup) return send(res, 400, { error: `you already have a tool named "${merged.name}"` });
+        db.prepare('UPDATE custom_tools SET name=?,description=?,parameters=?,config=? WHERE tool_id_pk=?')
+            .run(merged.name, String(merged.description).trim(), JSON.stringify(spec.parameters), JSON.stringify(spec.config), b.id);
+        send(res, 200, { ok: true });
+    },
+    'POST /api/tools/delete': async (req, res, u) => {
+        const b = await readBody(req);
+        db.prepare('DELETE FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
+        send(res, 200, { ok: true });
+    },
+};

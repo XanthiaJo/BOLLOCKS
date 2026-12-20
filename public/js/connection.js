@@ -20,7 +20,10 @@ initHead($('pagehead'),{
   barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolNames=[];
+// Tool-name suggestions for the Tools field — registry + the user's custom tools.
+get('tools').then(r=>{toolNames=[...(r?.tools||[]),...(r?.customTools||[])].map(t=>t.name);
+  $('tool_dl').innerHTML=toolNames.map(n=>`<option value="${esc(n)}">`).join('')}).catch(()=>{});
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){

@@ -211,6 +211,15 @@ CREATE TABLE IF NOT EXISTS prompt_profiles (
     active INTEGER DEFAULT 0,
     include_time INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS custom_tools (
+    tool_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    parameters TEXT NOT NULL DEFAULT '{}',
+    config TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(users_id_fk, name)
+);
 CREATE TABLE IF NOT EXISTS prompt_logs (
     prompt_logs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk),

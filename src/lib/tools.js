@@ -124,22 +124,89 @@ export const TOOLS = {
     },
 };
 
+// User-defined tools live in custom_tools (one row per user+name). The
+// config column is {method,url,headers,body} — `{{param}}` placeholders in
+// the url are URL-encoded on substitution, in the body raw. A write method
+// with no body template gets the args as a JSON body.
+const MAX_TOOL_OUT = 4000;
+const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+const renderTpl = (s, args, encode) => s.replace(/\{\{\s*([\w-]+)\s*\}\}/g, (m, k) => {
+    const v = args[k];
+    if (v == null) return '';
+    const str = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    return encode ? encodeURIComponent(str) : str;
+});
+
+async function runHttpTool(row, args) {
+    let cfg = {};
+    try { cfg = JSON.parse(row.config || '{}'); } catch { /* validated on save */ }
+    const method = String(cfg.method || 'GET').toUpperCase();
+    if (!HTTP_METHODS.includes(method)) throw new Error(`bad method: ${cfg.method}`);
+    let u;
+    try { u = new URL(renderTpl(String(cfg.url || ''), args, true)); }
+    catch { throw new Error('bad url'); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('url must be http(s)');
+    const canBody = method !== 'GET' && method !== 'DELETE';
+    let body = null;
+    if (canBody) {
+        body = cfg.body ? renderTpl(String(cfg.body), args, false) : JSON.stringify(args);
+    }
+    const headers = { ...(cfg.headers && typeof cfg.headers === 'object' ? cfg.headers : {}) };
+    if (body != null && !Object.keys(headers).some(h => h.toLowerCase() === 'content-type'))
+        headers['Content-Type'] = 'application/json';
+    const resp = await fetch(u, { method, headers, body, signal: AbortSignal.timeout(15000) });
+    const text = await resp.text();
+    const out = resp.ok ? text : `HTTP ${resp.status}: ${text}`;
+    return out.length > MAX_TOOL_OUT ? `${out.slice(0, MAX_TOOL_OUT)}\n…(truncated)` : out;
+}
+
+// All custom_tools rows owned by a user — for the tools settings page.
+export function customToolsFor(userId) {
+    if (!userId) return [];
+    return db.prepare('SELECT tool_id_pk AS id,name,description,parameters,config FROM custom_tools WHERE users_id_fk=? ORDER BY tool_id_pk')
+        .all(userId)
+        .map(r => ({ ...r, parameters: JSON.parse(r.parameters || '{}'), config: JSON.parse(r.config || '{}') }));
+}
+
+const customDef = row => ({
+    type: 'function',
+    function: {
+        name: row.name,
+        description: row.description,
+        parameters: (() => { try { return JSON.parse(row.parameters || '{}'); } catch { return {}; } })(),
+    },
+});
+
 // Defs a connection opts into: its tools column (JSON array of names)
-// intersected with the registry. Missing column / bad JSON → no tools.
+// intersected with the registry + the owner's custom tools. Missing column
+// / bad JSON → no tools.
 export function toolsFor(conn) {
     let names = [];
     try { names = JSON.parse(conn?.tools || '[]'); } catch { return []; }
     if (!Array.isArray(names)) return [];
-    return names.filter(n => TOOLS[n]).map(n => TOOLS[n].def);
+    const custom = new Map();
+    if (conn?.users_id_fk)
+        for (const r of db.prepare('SELECT name,description,parameters FROM custom_tools WHERE users_id_fk=?').all(conn.users_id_fk))
+            custom.set(r.name, r);
+    const defs = [];
+    for (const n of names) {
+        if (TOOLS[n]) defs.push(TOOLS[n].def);
+        else if (custom.has(n)) defs.push(customDef(custom.get(n)));
+    }
+    return defs;
 }
 
 // Dispatcher for a model-emitted tool_call. Unknown names, bad args and
 // backend failures return text — the model reads the error and moves on.
 export async function runTool(name, argsJson, conn) {
     const t = TOOLS[name];
-    if (!t) return `Unknown tool: ${name}`;
+    const custom = !t && conn?.users_id_fk
+        ? db.prepare('SELECT * FROM custom_tools WHERE users_id_fk=? AND name=?').get(conn.users_id_fk, name)
+        : null;
+    if (!t && !custom) return `Unknown tool: ${name}`;
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
-    try { return String(await t.run(args, conn)); }
+    try { return String(await (t ? t.run(args, conn) : runHttpTool(custom, args))); }
     catch (e) { return `Error: ${e.message || e}`; }
 }

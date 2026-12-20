@@ -163,6 +163,10 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `kind='search'` api_profiles round-trip, can't be activated as the model, and aren't auto-activated as first profile
 - [x] `web_search` resolves the owner's stored `kind='search'` connection with no env vars set
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
+- [x] `toolsFor` merges custom-tool defs for opted-in names (per-user, registry wins on collision)
+- [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
+- [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
+- [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
 
 ## `test/pngcard.test.js` — card parser units
 

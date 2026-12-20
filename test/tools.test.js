@@ -4,8 +4,9 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { boot, tmp, mockLLM } from './helpers.js';
+import { boot, tmp, mockLLM, asUser } from './helpers.js';
 import { toolsFor, runTool, parseDdgLite } from '../src/lib/tools.js';
+import { db, createUser } from '../src/db.js';
 
 describe('tool registry', () => {
     test('toolsFor returns defs only for known, opted-in names', () => {
@@ -144,5 +145,148 @@ describe('search-kind api_profiles', () => {
         assert.equal(r.json.backends.ddg, true); // zero-config fallback always listed
         assert.equal(r.json.backends.envTavily, false);
         assert.equal(r.json.backends.envSearx, '');
+    });
+});
+
+describe('custom tools', () => {
+    // Echo endpoint: reports method, path, query, headers and body back as
+    // JSON so tests can assert exactly what runHttpTool sent.
+    let ep, uid;
+    before(async () => {
+        ep = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', d => { body += d; });
+            req.on('end', () => {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ method: req.method, url: req.url, headers: req.headers, body }));
+            });
+        });
+        await new Promise(r => ep.listen(0, '127.0.0.1', r));
+        uid = createUser('tooluser', 'pw');
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,description,parameters,config) VALUES (?,?,?,?,?)`)
+            .run(uid, 'get_thing', 'Fetch a thing by id',
+                JSON.stringify({ type: 'object', properties: { id: { type: 'string', description: 'the id' } }, required: ['id'] }),
+                JSON.stringify({ method: 'GET', url: `http://127.0.0.1:${ep.address().port}/thing?id={{id}}`, headers: { 'X-Test': 'yes' } }));
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,description,parameters,config) VALUES (?,?,?,?,?)`)
+            .run(uid, 'post_thing', 'Post args', '{}',
+                JSON.stringify({ method: 'POST', url: `http://127.0.0.1:${ep.address().port}/submit` }));
+    });
+    after(() => ep.close());
+
+    test('toolsFor merges custom defs for opted-in names', () => {
+        const defs = toolsFor({ tools: '["web_search","get_thing","nope"]', users_id_fk: uid });
+        assert.deepEqual(defs.map(d => d.function.name), ['web_search', 'get_thing']);
+        assert.equal(defs[1].function.parameters.properties.id.type, 'string');
+        // Another user's tools are invisible.
+        assert.equal(toolsFor({ tools: '["get_thing"]', users_id_fk: uid + 999 }).length, 0);
+    });
+
+    test('runTool executes the custom HTTP call with templating', async () => {
+        const out = JSON.parse(await runTool('get_thing', '{"id":"a b&c"}', { users_id_fk: uid }));
+        assert.equal(out.method, 'GET');
+        assert.equal(out.url, '/thing?id=a%20b%26c'); // url-encoded
+        assert.equal(out.headers['x-test'], 'yes');
+    });
+
+    test('runTool sends args as JSON body on POST with no template', async () => {
+        const out = JSON.parse(await runTool('post_thing', '{"q":"hi","n":2}', { users_id_fk: uid }));
+        assert.equal(out.method, 'POST');
+        assert.equal(out.headers['content-type'], 'application/json');
+        assert.deepEqual(JSON.parse(out.body), { q: 'hi', n: 2 });
+    });
+
+    test('runTool reports unknown custom tools and bad configs', async () => {
+        assert.match(await runTool('nope', '{}', { users_id_fk: uid }), /Unknown tool/);
+        db.prepare(`INSERT INTO custom_tools (users_id_fk,name,parameters,config) VALUES (?,?,?,?)`)
+            .run(uid, 'bad_url', '{}', JSON.stringify({ method: 'GET', url: 'notaurl' }));
+        assert.match(await runTool('bad_url', '{}', { users_id_fk: uid }), /Error: bad url/);
+    });
+});
+
+describe('custom tool CRUD + reply loop', () => {
+    let s, llm, ep;
+    const seen = [];
+    before(async () => {
+        ep = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', d => { body += d; });
+            req.on('end', () => {
+                seen.push({ method: req.method, url: req.url, body });
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ temp: 21 }));
+            });
+        });
+        await new Promise(r => ep.listen(0, '127.0.0.1', r));
+        llm = await mockLLM(body => JSON.parse(body).messages.some(m => m.role === 'tool')
+            ? { content: 'Kira: It is 21 degrees.' }
+            : { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
+            ] });
+        s = await boot(tmp('customtools'));
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); ep.close(); });
+
+    const spec = () => ({
+        name: 'get_weather', description: 'Get the weather for a city',
+        params: [{ name: 'city', type: 'string', required: true, description: 'city name' }],
+        method: 'GET', url: `http://127.0.0.1:${ep.address().port}/weather?city={{city}}`,
+    });
+
+    test('create validates and lists the tool', async () => {
+        assert.match((await s.post('tools', { ...spec(), name: 'web_search' })).json.error, /built-in/);
+        assert.ok((await s.post('tools', { ...spec(), name: 'bad name!' })).json.error);
+        assert.ok((await s.post('tools', { ...spec(), url: 'ftp://x' })).json.error);
+        assert.ok((await s.post('tools', { ...spec(), description: '' })).json.error);
+
+        const r = await s.post('tools', spec());
+        assert.equal(r.status, 200);
+        assert.ok(r.json.id > 0);
+        assert.match((await s.post('tools', spec())).json.error, /already have a tool/);
+
+        const list = (await s.get('tools')).json;
+        const mine = list.customTools.find(t => t.name === 'get_weather');
+        assert.equal(mine.description, 'Get the weather for a city');
+        assert.equal(mine.parameters.properties.city.type, 'string');
+        assert.deepEqual(mine.parameters.required, ['city']);
+        assert.equal(mine.config.url, spec().url);
+    });
+
+    test('update and delete round-trip', async () => {
+        const id = (await s.get('tools')).json.customTools.find(t => t.name === 'get_weather').id;
+        const r = await s.post('tools/update', { id, description: 'Weather, updated' });
+        assert.equal(r.status, 200);
+        let t = (await s.get('tools')).json.customTools.find(x => x.id === id);
+        assert.equal(t.description, 'Weather, updated');
+        assert.equal(t.parameters.properties.city.type, 'string'); // params preserved
+        assert.equal(t.config.method, 'GET'); // config preserved
+        await s.post('tools/delete', { id });
+        assert.ok(!(await s.get('tools')).json.customTools.some(x => x.id === id));
+    });
+
+    test('custom tools are per-user', async () => {
+        await s.post('tools', spec());
+        const asBob = await asUser(s, 'bob')(async () => (await s.get('tools')).json.customTools);
+        assert.ok(!asBob.some(t => t.name === 'get_weather'));
+        const upd = await asUser(s, 'bob')(async () => s.post('tools/update', { id: 1, description: 'hijack' }));
+        assert.equal(upd.status, 404);
+    });
+
+    test('a reply can call the custom tool end-to-end', async () => {
+        // Recreate (deleted above), wire it to a profile, generate.
+        await s.post('tools', spec());
+        const profId = (await s.post('profiles', { name: 'Wx', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('profiles/update', { id: profId, name: 'Wx', apiUrl: `${llm.url}/v1`, model: 'mock-7b', tools: ['get_weather'] });
+        const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Wx room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Weather in Paris?' });
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'It is 21 degrees.');
+        assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
+        const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        assert.equal(reqs[0].tools[0].function.name, 'get_weather');
+        assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
 });
