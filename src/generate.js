@@ -2,6 +2,7 @@ import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
+import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
@@ -333,6 +334,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
+    // rooms.tool_msgs: post each tool result into the room as a system
+    // message (lands before the AI reply, like /roll output does).
+    const showTools = tools.length
+        && db.prepare('SELECT tool_msgs FROM rooms WHERE rooms_id_pk=?').get(roomId)?.tool_msgs;
     const MAX_TOOL_HOPS = 3;
     const toolLog = [];
     let data, text = '';
@@ -348,6 +353,15 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
             reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
             toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
+            if (showTools) {
+                // The model calls the umbrella `use_tool` def — the real
+                // tool name is inside its arguments.
+                let tname = c.function?.name;
+                if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
+                const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,?)')
+                    .run(roomId, `${tname} → ${out}`);
+                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+            }
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }
