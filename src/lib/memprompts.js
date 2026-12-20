@@ -92,6 +92,8 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
 export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
+    { key: 'tool_use', label: 'Functions',
+        example: 'When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them, then {name, arguments} to run one.' },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',

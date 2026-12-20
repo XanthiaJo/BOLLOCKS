@@ -114,7 +114,7 @@ describe('generation (mock LLM)', () => {
 
     test('profile prompt_order reorders the system prompt', async () => {
         const mps = (await s.get('promptprofiles')).json;
-        assert.equal(mps.promptBlocks.length, 14);
+        assert.equal(mps.promptBlocks.length, 15);
         const prof = mps.profiles[0];
         // 'history' stays last so the reversed sections still land in system.
         const rev = mps.promptBlocks.map(b => b.key).filter(k => k !== 'history').reverse().concat('history');
@@ -1098,7 +1098,7 @@ describe('generation (mock LLM)', () => {
             // Rewind 3h: snapshot and the last message both stale — the chat
             // has been silent since.
             const old = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
-            const db = new DatabaseSync(path.join(dir, 'app.db'));
+            const db = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
             db.prepare('UPDATE memories SET created=?').run(old);
             db.prepare('UPDATE messages SET send_date=?').run(old);
             db.close();

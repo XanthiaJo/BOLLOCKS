@@ -227,10 +227,9 @@ const customDef = row => ({
     },
 });
 
-// Defs a connection opts into: its tools column (JSON array of names)
-// intersected with the registry + the owner's custom tools. Missing column
-// / bad JSON → no tools.
-export function toolsFor(conn) {
+// Resolve a connection's opted-in tool names to [{name, def}] — registry
+// defs (with param overrides) plus the owner's custom tools.
+function toolDefsFor(conn) {
     let names = [];
     try { names = JSON.parse(conn?.tools || '[]'); } catch { return []; }
     if (!Array.isArray(names)) return [];
@@ -241,10 +240,42 @@ export function toolsFor(conn) {
     const ov = conn?.users_id_fk ? paramOverrides(conn.users_id_fk) : {};
     const defs = [];
     for (const n of names) {
-        if (TOOLS[n]) defs.push(withParamOverride(TOOLS[n].def, ov[n]));
-        else if (custom.has(n)) defs.push(customDef(custom.get(n)));
+        if (TOOLS[n]) defs.push({ name: n, def: withParamOverride(TOOLS[n].def, ov[n]) });
+        else if (custom.has(n)) defs.push({ name: n, def: customDef(custom.get(n)) });
     }
     return defs;
+}
+
+// Catalog mode: the model sees ONE function — use_tool. The enabled
+// tools are indexed in the 'tool_use' prompt block (see generate.js);
+// describe:true fetches a tool's parameter schema on demand.
+// The enabled tools as {name, description} pairs for that block.
+export function toolCatalog(conn) {
+    return toolDefsFor(conn).map(d => ({ name: d.name, description: d.def.function.description }));
+}
+
+const USE_TOOL = {
+    type: 'function',
+    function: {
+        name: 'use_tool',
+        description: 'Run one of the available functions by name and return its result. Call with no name to list them, or {name, describe:true} for a function\'s parameter schema.',
+        parameters: {
+            type: 'object',
+            properties: {
+                name: { type: 'string', description: 'Name of the function to run' },
+                arguments: { type: 'object', description: 'Arguments object for the function' },
+                describe: { type: 'boolean', description: 'Return the function\'s description + parameter schema instead of running it' },
+            },
+            required: ['name'],
+        },
+    },
+};
+
+// Defs a connection opts into: its tools column (JSON array of names)
+// intersected with the registry + the owner's custom tools — collapsed
+// into the single use_tool def. Empty → no tools offered.
+export function toolsFor(conn) {
+    return toolDefsFor(conn).length ? [JSON.parse(JSON.stringify(USE_TOOL))] : [];
 }
 
 // Processor config for a tool call: custom tools carry it in config
@@ -278,10 +309,41 @@ async function processResult(proc, raw, conn, roomId) {
     return r?.ok && r.text ? r.text.slice(0, 3000) : null;
 }
 
+// use_tool — the catalog entry point. {name, describe:true} returns the
+// function's schema; {name, arguments} validates required params then
+// delegates to runTool so the inner tool's processor still applies.
+async function runUseTool(argsJson, conn, roomId) {
+    let a = {};
+    try { a = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
+    const tn = String(a.name || '').trim();
+    // No name → the lookup: index of everything this connection can run.
+    if (!tn) {
+        const cat = toolCatalog(conn);
+        return cat.length
+            ? `Available functions:\n${cat.map(t => `  ${t.name} — ${t.description}`).join('\n')}\nCall use_tool with {name, arguments}; unsure of a function's parameters? {name, describe:true} returns its schema first.`
+            : 'No functions available on this connection.';
+    }
+    if (tn === 'use_tool') return 'Error: name a function to run';
+    const inner = toolDefsFor(conn).find(d => d.name === tn);
+    if (!inner) return `Unknown tool: ${tn}. Available: ${toolDefsFor(conn).map(d => d.name).join(', ') || '(none)'}`;
+    if (a.describe)
+        return JSON.stringify({ name: tn, description: inner.def.function.description, parameters: inner.def.function.parameters });
+    let iargs = a.arguments;
+    if (typeof iargs === 'string') {
+        try { iargs = JSON.parse(iargs); } catch { return 'Error: arguments must be a JSON object'; }
+    }
+    if (iargs != null && (typeof iargs !== 'object' || Array.isArray(iargs))) return 'Error: arguments must be a JSON object';
+    const missing = (inner.def.function.parameters?.required || []).filter(r => !(iargs && r in iargs));
+    if (missing.length)
+        return `Error: missing required parameter(s): ${missing.join(', ')} — call use_tool with describe:true for ${tn}'s schema`;
+    return runTool(tn, JSON.stringify(iargs || {}), conn, roomId);
+}
+
 // Dispatcher for a model-emitted tool_call. Unknown names, bad args and
 // backend failures return text — the model reads the error and moves on.
 // roomId is optional; it only feeds the processor call's prompt log.
 export async function runTool(name, argsJson, conn, roomId = null) {
+    if (name === 'use_tool') return runUseTool(argsJson, conn, roomId);
     const t = TOOLS[name];
     const custom = !t && conn?.users_id_fk
         ? db.prepare('SELECT * FROM custom_tools WHERE users_id_fk=? AND name=?').get(conn.users_id_fk, name)

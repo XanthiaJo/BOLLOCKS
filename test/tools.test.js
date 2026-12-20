@@ -5,22 +5,44 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot, tmp, mockLLM, asUser } from './helpers.js';
-import { toolsFor, runTool, setParamOverrides } from '../src/lib/tools.js';
+import { toolsFor, runTool, toolCatalog, setParamOverrides } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
 describe('tool registry', () => {
-    test('toolsFor returns defs only for known, opted-in names', () => {
+    test('toolsFor collapses opted-in tools into the use_tool catalog def', async () => {
         assert.equal(toolsFor({ tools: '' }).length, 0);
         assert.equal(toolsFor({ tools: 'nope' }).length, 0);
         assert.equal(toolsFor({ tools: '["nope"]' }).length, 0);
-        const defs = toolsFor({ tools: '["web_search","nope"]' });
+        const defs = toolsFor({ tools: '["web_search","get_time","nope"]' });
         assert.equal(defs.length, 1);
-        assert.equal(defs[0].function.name, 'web_search');
+        assert.equal(defs[0].function.name, 'use_tool');
+        assert.match(defs[0].function.description, /describe:true/);
+        // The index is lazy: the prompt block is a pointer, use_tool lists.
+        const cat = toolCatalog({ tools: '["web_search","get_time","nope"]' });
+        assert.deepEqual(cat.map(t => t.name), ['web_search', 'get_time']);
+        assert.match(cat[0].description, /Search the web/);
+        const list = await runTool('use_tool', '{}', { tools: '["web_search","get_time","nope"]' });
+        assert.match(list, /web_search — Search the web/);
+        assert.match(list, /get_time — /);
+        assert.doesNotMatch(list, /nope/);
     });
 
     test('runTool reports unknown tools and bad args instead of throwing', async () => {
         assert.match(await runTool('nope', '{}'), /Unknown tool/);
         assert.match(await runTool('web_search', '{bad'), /malformed/);
+    });
+
+    test('use_tool describes schemas and validates required params', async () => {
+        const conn = { tools: '["web_search","get_time"]' };
+        const desc = JSON.parse(await runTool('use_tool', '{"name":"web_search","describe":true}', conn));
+        assert.equal(desc.name, 'web_search');
+        assert.equal(desc.parameters.properties.query.type, 'string');
+        assert.match(await runTool('use_tool', '{"name":"nope"}', conn), /Unknown tool: nope/);
+        assert.match(await runTool('use_tool', '{"name":"web_search"}', conn), /missing required parameter\(s\): query/);
+        assert.match(await runTool('use_tool', '{"name":"use_tool"}', conn), /name a function/);
+        // arguments may arrive as a JSON string too.
+        const out = await runTool('use_tool', '{"name":"get_time","arguments":"{\\"timezone\\":\\"Europe/London\\"}"}', conn);
+        assert.match(out, /\(Europe\/London\)/);
     });
 
     test('get_time returns UTC and honours a timezone arg', async () => {
@@ -31,16 +53,19 @@ describe('tool registry', () => {
         assert.match(await runTool('get_time', '{"timezone":"Not/AZone"}'), /unknown timezone/);
     });
 
-    test('built-in param overrides retune the schema the model sees', () => {
+    test('built-in param overrides retune the schema describe returns', async () => {
         const uid = createUser('ovr_tester', 'pw');
-        const base = toolsFor({ tools: '["web_search"]', users_id_fk: uid })[0];
-        assert.equal(base.function.parameters.properties.query.description, 'The search query');
+        const conn = { tools: '["web_search"]', users_id_fk: uid };
+        const describe = () => runTool('use_tool', '{"name":"web_search","describe":true}', conn)
+            .then(JSON.parse);
+        assert.equal((await describe()).parameters.properties.query.description, 'The search query');
         setParamOverrides(uid, { web_search: [{ name: 'query', type: 'string', required: false, description: 'words to look up' }] });
-        const ovr = toolsFor({ tools: '["web_search"]', users_id_fk: uid })[0];
-        assert.equal(ovr.function.parameters.properties.query.description, 'words to look up');
-        assert.deepEqual(ovr.function.parameters.required, []);
+        const ovr = await describe();
+        assert.equal(ovr.parameters.properties.query.description, 'words to look up');
+        assert.deepEqual(ovr.parameters.required, []);
         // The registry def is untouched for everyone else.
-        assert.equal(toolsFor({ tools: '["web_search"]' })[0].function.parameters.properties.query.description, 'The search query');
+        const other = JSON.parse(await runTool('use_tool', '{"name":"web_search","describe":true}', { tools: '["web_search"]' }));
+        assert.equal(other.parameters.properties.query.description, 'The search query');
     });
 
 });
@@ -57,12 +82,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await new Promise(r => searx.listen(0, '127.0.0.1', r));
         const searxUrl = `http://127.0.0.1:${searx.address().port}`;
 
-        // First hop: the model asks for web_search. Second hop (request now
-        // contains a role:tool message): it answers with the result.
+        // First hop: the model asks for web_search via use_tool. Second hop
+        // (request now contains a role:tool message): it answers with the result.
         llm = await mockLLM(body => JSON.parse(body).messages.some(m => m.role === 'tool')
             ? { content: 'Kira: It is Earl Grey, obviously.' }
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
-                { id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"earl grey tea"}' } },
+                { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"earl grey tea"}}' } },
             ] });
         s = await boot(tmp('tools'), { BOLLOCKS_SEARX_URL: searxUrl });
         await s.login('admin');
@@ -84,7 +109,10 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         // Hop 1 carried the tool defs; hop 2 carried the tool result.
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs.length, 2);
-        assert.equal(reqs[0].tools[0].function.name, 'web_search');
+        assert.equal(reqs[0].tools[0].function.name, 'use_tool');
+        // The Functions prompt block is a pointer — the index stays lazy.
+        assert.match(reqs[0].messages[0].content, /outside your scope/);
+        assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
         assert.equal(toolMsg.tool_call_id, 'call_1');
         assert.match(toolMsg.content, /Earl Grey — A black tea flavoured with bergamot\./);
@@ -107,7 +135,7 @@ describe('search backends (users.settings)', () => {
         llm = await mockLLM(body => JSON.parse(body).messages.some(m => m.role === 'tool')
             ? { content: 'Kira: Answered via the stored connection.' }
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
-                { id: 'call_1', type: 'function', function: { name: 'web_search', arguments: '{"query":"anything"}' } },
+                { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"anything"}}' } },
             ] });
         // NO BOLLOCKS_SEARX_URL — the only backend is the in-app profile.
         s = await boot(tmp('searchconn'));
@@ -203,12 +231,17 @@ describe('custom tools', () => {
     });
     after(() => ep.close());
 
-    test('toolsFor merges custom defs for opted-in names', () => {
-        const defs = toolsFor({ tools: '["web_search","get_thing","nope"]', users_id_fk: uid });
-        assert.deepEqual(defs.map(d => d.function.name), ['web_search', 'get_thing']);
-        assert.equal(defs[1].function.parameters.properties.id.type, 'string');
+    test('custom tools join the tool catalog per-user', () => {
+        const conn = { tools: '["web_search","get_thing","nope"]', users_id_fk: uid };
+        const defs = toolsFor(conn);
+        assert.equal(defs.length, 1);
+        assert.equal(defs[0].function.name, 'use_tool');
+        assert.match(toolCatalog(conn).map(t => t.name).join(','), /get_thing/);
         // Another user's tools are invisible.
         assert.equal(toolsFor({ tools: '["get_thing"]', users_id_fk: uid + 999 }).length, 0);
+        // The custom schema is visible via describe.
+        return runTool('use_tool', '{"name":"get_thing","describe":true}', { tools: '["get_thing"]', users_id_fk: uid })
+            .then(out => assert.equal(JSON.parse(out).parameters.properties.id.type, 'string'));
     });
 
     test('runTool executes the custom HTTP call with templating', async () => {
@@ -255,7 +288,7 @@ describe('custom tool CRUD + reply loop', () => {
             return msgs.some(m => m.role === 'tool')
                 ? { content: 'Kira: It is 21 degrees.' }
                 : { content: '', finish_reason: 'tool_calls', tool_calls: [
-                    { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
+                    { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"get_weather","arguments":{"city":"Paris"}}' } },
                 ] };
         });
         s = await boot(tmp('customtools'));
@@ -322,7 +355,9 @@ describe('custom tool CRUD + reply loop', () => {
         assert.equal(r.json.text, 'It is 21 degrees.');
         assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
-        assert.equal(reqs[0].tools[0].function.name, 'get_weather');
+        assert.equal(reqs[0].tools[0].function.name, 'use_tool');
+        assert.match(reqs[0].messages[0].content, /outside your scope/);
+        assert.doesNotMatch(reqs[0].messages[0].content, /get_weather — Get the weather/);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
 

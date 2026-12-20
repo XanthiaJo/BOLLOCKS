@@ -19,6 +19,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
+| `tool_use` | `When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them…` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |

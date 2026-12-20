@@ -96,7 +96,7 @@ async function populate(s) {
 }
 
 function snapshot(dataDir) {
-    const db = new DatabaseSync(path.join(dataDir, 'app.db'));
+    const db = new DatabaseSync(path.join(dataDir, 'app.db'), { timeout: 5000 });
     try {
         const tables = db.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
         const counts = Object.fromEntries(tables.map(t => [t.name, db.prepare(`SELECT COUNT(*) c FROM "${t.name}"`).get().c]));
