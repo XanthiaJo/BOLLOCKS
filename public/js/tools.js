@@ -68,7 +68,7 @@ function renderCustom(){
     return `<div class="rprof" style="cursor:pointer" onclick="toggleTool('${esc(t.name)}')">`+
       `<div class="txt"><div class="n"><code>${esc(t.name)}</code> <span class="badge">yours</span> <small style="color:var(--faint)">${open?'▾':'▸'}</small></div>`+
       `<div class="m">${esc(t.description)}</div></div></div>`+(open?toolDetail(t):'');
-  }).join('')||'<small>No custom tools yet — <button class="sec" onclick="editTool(-1)" style="padding:2px 10px">+ New tool</button></small>';
+  }).join('')||'<small>No custom tools yet.</small>';
 }
 
 function editTool(id){

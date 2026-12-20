@@ -24,7 +24,6 @@
     <h3>Your tools</h3>
     <p><small>Custom HTTP tools you define here — the model calls them like functions; the server runs the request and feeds the response text back into the reply. Enable per-connection via the <b>Tools</b> field on Connections. These are read/fetch only: the request goes to the URL you set, nothing in the app changes.</small></p>
     <div id="customlist"></div>
-    <button class="sec" onclick="editTool(-1)" style="margin-top:8px">+ New tool</button>
   </div>
   <div class="panel settings" id="toolpanel" style="display:none">
     <div class="edhead" data-save="saveTool" data-cancel="cancelTool"><h3 id="tedtitle"></h3></div>
@@ -60,7 +59,7 @@
 <script src="js/layout.js"></script>
 <script src="js/badge.js"></script>
 <script>
-  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs()});
+  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),newBtn:{label:'+ New tool',onclick:'editTool(-1)'}});
 </script>
 <script src="js/tools.js"></script>
 </body>
