@@ -157,7 +157,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 **`test/tools.test.js` — reply-path function tools (mock searx backend)**
 
-- [x] `toolsFor` yields defs only for known names in the profile's `tools` list (bad JSON/unknown names → none)
+- [x] `toolsFor` collapses opted-in tools into the single `use_tool` catalog def (bad JSON/unknown names → none); `use_tool` describe/required-param validation covered
 - [x] `runTool` returns text for unknown tools and malformed args instead of throwing
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`
@@ -166,7 +166,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
-- [x] `toolsFor` merges custom-tool defs for opted-in names (per-user, registry wins on collision)
+- [x] custom tools join the `use_tool` index per-user (describe exposes their schema; other users' tools invisible)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
