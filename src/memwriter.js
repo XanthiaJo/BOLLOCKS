@@ -9,7 +9,7 @@ import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok } from './lib/llm.js';
 import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
-    MEM_EXTRACT_PROMPT, MEM_TRIGGERS_SUFFIX, MEM_ARCS_SUFFIX,
+    MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE,
     MEM_ARC_MEMBERS_PROMPT, memProfileFor,
 } from './lib/memprompts.js';
@@ -102,7 +102,7 @@ export async function maybeSummarize(roomId) {
     const reqBody = {
         model: conn.model || 'local',
         messages: [
-            { role: 'system', content: mem.mem_extraction_prompt?.trim() || (MEM_EXTRACT_PROMPT + (mem.mem_triggers ? MEM_TRIGGERS_SUFFIX : '') + arcsSuffix + supersedeSuffix) },
+            { role: 'system', content: mem.mem_extraction_prompt?.trim() || (MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix) },
             { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
         ],
         temperature: 0.3, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
@@ -161,6 +161,12 @@ export async function maybeSummarize(roomId) {
             fact = (fact.slice(0, tr.index) + fact.slice(tr.index + tr[0].length)).trim();
         }
         if (fact.length > 10 && !added) {
+            if (!triggers) {
+                // No trigger keys = canon (injected on every prompt) —
+                // smart memories are never canon, so the line is refused.
+                console.warn(`[mem] extraction dropped a keyless memory in room ${roomId}`);
+                continue;
+            }
             const mid = ins.run(fact, type).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid); added++;
@@ -563,6 +569,11 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
             // Only merge lines act — a sweep never creates free memories.
             const targets = supersedes.map(n => rows[n - 1]).filter(t => t && !retired.has(t.id));
             if (!targets.length || fact.length <= 10) continue;
+            if (!triggers) {
+                // A keyless merge would land as canon — refused.
+                console.warn(`[mem] sweep dropped a keyless merge line in room ${roomId}`);
+                continue;
+            }
             const mid = ins.run(fact, type).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid);
