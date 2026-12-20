@@ -59,12 +59,37 @@ function toolConfigHtml(t){
     `<div style="margin-top:8px"><button class="sec" onclick="editTool(${t.id})">Edit</button> <button class="del" onclick="delTool(${t.id})">Delete</button></div>`;
 }
 
+const ENABLE_HINT=`<div class="hint">The model calls this as a function; the server runs it and feeds the result back into the reply.</div>`;
+
 function toolHead(t,builtin){
   return `<h4 class="toolh"><code>${esc(t.name)}</code> <span class="badge">${builtin?'built-in':'yours'}</span></h4>`+
-    `<div class="m" style="margin-bottom:6px">${esc(t.description)}</div>`+
-    `<div class="cap">Parameters the model fills in</div>`+
-    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+
-    `<div class="hint">The model calls this as a function; the server runs it and feeds the result back into the reply.</div>`;
+    `<div class="m" style="margin-bottom:6px">${esc(t.description)}</div>`;
+}
+
+// Built-in schemas are code-fixed — shown read-only.
+function builtInParams(t){
+  return `<div class="cap">Parameters the model fills in</div>`+
+    `<pre style="margin:0 0 8px;font-size:.82em;color:var(--pre);white-space:pre-wrap">${esc(paramsText(t)||'(none)')}</pre>`+ENABLE_HINT;
+}
+
+// Custom tools get their parameter schema editable inline.
+function toolParamsHtml(t){
+  const props=t.parameters?.properties||{},req=t.parameters?.required||[];
+  const rows=Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''}));
+  return `<div class="cap">Parameters the model fills in</div>`+
+    `<div id="tlp-${t.id}">`+(rows.length?rows.map(p=>tprowHtml(paramRowHtml(p,t.name))).join(''):'<div class="hint" style="margin:2px 0 6px">None — the model calls this with no arguments.</div>')+`</div>`+
+    `<div style="margin-top:4px"><button class="sec" onclick="addInlineParam(${t.id},'${t.name}')">+ parameter</button> `+
+    `<button class="sec" onclick="saveToolParams(${t.id})">Save parameters</button></div>`+ENABLE_HINT;
+}
+
+function addInlineParam(id,def){
+  document.getElementById('tlp-'+id)?.insertAdjacentHTML('beforeend',tprowHtml(paramRowHtml({name:def})));
+}
+async function saveToolParams(id){
+  const box=document.getElementById('tlp-'+id);if(!box)return;
+  const r=await api('tools/update',{id,params:collectParams(box)});
+  if(r?.error)return alert(r.error);
+  mpFlashSaved();load();
 }
 
 // Tool name is a heading; each connection/backend underneath is a black
@@ -77,10 +102,10 @@ function renderList(){
   $('toollist').innerHTML=rows.map(t=>{
     let body;
     if(t.builtin){
-      body=toolHead(t,true)+(t.name==='web_search'?backendsHtml():'');
+      body=toolHead(t,true)+builtInParams(t)+(t.name==='web_search'?backendsHtml():'');
     }else{
       const c=t.config||{},endpoint=`${c.method||'GET'} ${c.url||'(no URL)'}`;
-      body=toolHead(t,false)+connPanel(`<span class="toolurl">${esc(endpoint)}</span>`,toolConfigHtml(t),'endpoint');
+      body=toolHead(t,false)+toolParamsHtml(t)+connPanel(`<span class="toolurl">${esc(endpoint)}</span>`,toolConfigHtml(t),'endpoint');
     }
     return body;
   }).join('')||'<small>No tools registered.</small>';
@@ -95,19 +120,19 @@ function renderList(){
 const paramRows=()=>[...document.querySelectorAll('#tp_params .tprow')];
 // New parameter rows default their name to the tool's name.
 const toolName=()=>$('tp_name').value.trim();
-function addParam(p={}){
-  const row=document.createElement('div');row.className='tprow';
-  row.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';
-  row.innerHTML=
-    `<input class="tp-pname" placeholder="param" value="${esc(p.name||toolName())}" style="width:130px">`+
+function paramRowHtml(p={},defName=''){
+  return `<input class="tp-pname" placeholder="param" value="${esc(p.name||defName)}" style="width:130px">`+
     `<select class="tp-ptype" style="width:90px">${['string','number','integer','boolean'].map(t=>`<option${t===(p.type||'string')?' selected':''}>${t}</option>`).join('')}</select>`+
     `<label class="cb" style="white-space:nowrap"><input type="checkbox" class="tp-preq"${p.required?' checked':''}> req</label>`+
     `<input class="tp-pdesc" placeholder="description" value="${esc(p.description||'')}" style="flex:1">`+
-    `<button class="del" onclick="this.parentElement.remove()" style="padding:2px 8px">✕</button>`;
-  $('tp_params').appendChild(row);
+    `<button class="del" onclick="this.closest('.tprow').remove()" style="padding:2px 8px">✕</button>`;
 }
-function collectParams(){
-  return paramRows().map(r=>({
+const tprowHtml=(inner)=>`<div class="tprow" style="display:flex;gap:6px;align-items:center;margin:4px 0">${inner}</div>`;
+function addParam(p={}){
+  $('tp_params').insertAdjacentHTML('beforeend',tprowHtml(paramRowHtml(p,toolName())));
+}
+function collectParams(root){
+  return [...root.querySelectorAll('.tprow')].map(r=>({
     name:r.querySelector('.tp-pname').value.trim(),
     type:r.querySelector('.tp-ptype').value,
     required:r.querySelector('.tp-preq').checked,
@@ -140,7 +165,7 @@ async function saveTool(){
   if(hs){try{headers=JSON.parse(hs)}catch{return alert('Headers must be a JSON object, e.g. {"Authorization":"Bearer …"}')}}
   const body={
     name:$('tp_name').value.trim(),description:$('tp_desc').value.trim(),
-    params:collectParams(),method:$('tp_method').value,url:$('tp_url').value.trim(),
+    params:collectParams($('tp_params')),method:$('tp_method').value,url:$('tp_url').value.trim(),
     headers,body:$('tp_body').value,
   };
   const r=selTool>0?await api('tools/update',{id:selTool,...body}):await api('tools',body);
