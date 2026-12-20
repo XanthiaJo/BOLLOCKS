@@ -30,13 +30,34 @@ async function load(){
     })).join('')||'<small>No injection profiles yet.</small>';
   } else {
     const {profiles}=await get('profiles');allProfs=profiles||[];
-    $('list').innerHTML=allProfs.map(p=>rprofRow({
+    const row=p=>rprofRow({
       name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}${p.kind==='search'?'<span class="badge">search</span>':''}`,
       meta:`${esc(p.api_url)} · ${esc(p.model)} · ${p.has_key?'key set':'no key'}`,
       onclick:`edit(${p.id})`,
       btns:`${p.active||p.kind==='search'?'':`<button class="act" onclick="activate(${p.id})">Make active</button>`}<button class="sec" onclick="dup(${p.id})">Duplicate</button><button class="del" onclick="del(${p.id})">Delete</button>`,
-    })).join('')||'<small>No profiles yet.</small>';
+    });
+    // Grouped list: ungrouped profiles flat on top, named groups as
+    // collapsible sections below (state persisted per group name).
+    let collapsed={};try{collapsed=JSON.parse(localStorage.mp_conngroups||'{}')}catch{}
+    const groups={};
+    for(const p of allProfs)if(p.grp)(groups[p.grp]??=[]).push(p);
+    const gnames=Object.keys(groups).sort((a,b)=>a.localeCompare(b));
+    $('list').innerHTML=
+      allProfs.filter(p=>!p.grp).map(row).join('')+
+      gnames.map(g=>`<div class="grp-h${collapsed[g]?'':' open'}" data-grp="${esc(g)}"><span class="arrow">▸</span>${esc(g)}<span class="cnt">${groups[g].length}</span></div>`+
+        `<div class="grp-b" data-grp="${esc(g)}"${collapsed[g]?' hidden':''}>${groups[g].map(row).join('')}</div>`).join('')
+      ||'<small>No profiles yet.</small>';
+    document.querySelectorAll('.grp-h').forEach(h=>h.onclick=()=>toggleGrp(h));
   }
+}
+// Group header toggle — collapse state persists per group name.
+function toggleGrp(h){
+  const g=h.dataset.grp;
+  let c={};try{c=JSON.parse(localStorage.mp_conngroups||'{}')}catch{}
+  c[g]=!c[g];localStorage.mp_conngroups=JSON.stringify(c);
+  h.classList.toggle('open',!c[g]);
+  const b=document.querySelector(`.grp-b[data-grp="${CSS.escape(g)}"]`);
+  if(b)b.hidden=!!c[g];
 }
 
 function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';mpScrollTo($(id))}
@@ -44,7 +65,7 @@ function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('in
 function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   document.querySelectorAll('.prof').forEach(el=>el.classList.remove('sel'));
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
-  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}$('ed_tools').value=(Array.isArray(t)?t:[]).join(', ')}$('ed_kind').value=p.kind||'chat';
+  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}$('ed_tools').value=(Array.isArray(t)?t:[]).join(', ')}$('ed_kind').value=p.kind||'chat';$('ed_grp').value=p.grp||'';
   showEd('editor')}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
@@ -104,7 +125,7 @@ $('ed_model').addEventListener('keydown',e=>{
 });
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_ctx').value='';$('ed_maxr').value='';$('ed_tools').value='';$('ed_kind').value='chat';
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_ctx').value='';$('ed_maxr').value='';$('ed_tools').value='';$('ed_kind').value='chat';$('ed_grp').value='';
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus()}
@@ -122,7 +143,7 @@ async function saveProf(){
   }
   const id=$('ed_id').value;
   const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
-    tools:$('ed_tools').value.split(',').map(s=>s.trim()).filter(Boolean),kind:$('ed_kind').value};
+    tools:$('ed_tools').value.split(',').map(s=>s.trim()).filter(Boolean),kind:$('ed_kind').value,grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers!=='{}'){
     try{JSON.parse(b.headers)}

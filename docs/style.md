@@ -81,6 +81,11 @@ options (see `delPickId`/`permPickId`/`editId`/`histId` in
 `sel:true` = the accent *selected* state (the one being viewed); "in
 use/active" is a `.badge`. Don't invent per-page highlight classes.
 
+`.grp-h` — collapsible section divider *inside* a `.rprof` list
+(connection page groups): `<div class="grp-h open" data-grp="…">` with
+an `.arrow`, label and `.cnt`, followed by a `.grp-b` body div
+(`hidden` = collapsed). Per-page wiring; no shared helper yet.
+
 ### `.acc` — accordions
 
 `setupAcc(panelEl, storageKey, openDefaultTitles)` wraps every `<h4>` +
@@ -117,7 +122,9 @@ control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
   sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` —
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
-  (`'books'`/`'places'` — world page tab), `mp_seen` (per-device read
+  (`'books'`/`'places'` — world page tab), `mp_conntab`
+  (`'api'`/`'inj'` — connection page tab), `mp_conngroups` (JSON
+  `{groupName:bool}` — collapsed connection groups), `mp_seen` (per-device read
   cursor for unread counts/badges).
 - Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
   authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.
