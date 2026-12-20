@@ -83,8 +83,10 @@ use/active" is a `.badge`. Don't invent per-page highlight classes.
 
 `.grp-h` — collapsible section divider *inside* a `.rprof` list
 (connection page groups): `<div class="grp-h open" data-grp="…">` with
-an `.arrow`, label and `.cnt`, followed by a `.grp-b` body div
-(`hidden` = collapsed). Per-page wiring; no shared helper yet.
+an `.arrow`, label, `.cnt` and `.btns` (rename/delete icon buttons —
+`event.stopPropagation()` so they don't toggle), followed by a
+`.grp-b` body div (`hidden` = collapsed). Per-page wiring; no shared
+helper yet.
 
 ### `.acc` — accordions
 

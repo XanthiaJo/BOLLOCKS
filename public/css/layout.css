@@ -126,6 +126,8 @@ nav a.on{background:var(--accent);color:var(--white)}
 .grp-h .arrow{transition:transform .15s;font-size:.85em}
 .grp-h.open .arrow{transform:rotate(90deg)}
 .grp-h .cnt{font-weight:400;margin-left:auto}
+.grp-h .btns{display:flex;gap:4px;margin-left:6px}
+.grp-h .btns button{width:auto;margin:0;padding:1px 7px;font-size:.9em;line-height:1.3}
 #sidebar{padding:12px 12px 0;background:var(--surface);overflow-y:auto;border-right:1px solid var(--surface2);display:flex;flex-direction:column}
 #sidebar h3{margin:4px 0 8px;font-size:.85em;color:var(--dim);letter-spacing:.02em}
 #content{min-height:0;display:flex;flex-direction:column;overflow:hidden}

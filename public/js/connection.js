@@ -10,10 +10,10 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 initSidebar({
   tabs:[{id:'t_api',label:'Connection',on:true,onclick:"connTab('api')"},{id:'t_inj',label:'Injection',onclick:"connTab('inj')"}],
   sections:[{title:'Profiles',id:'list'}],
-  buttons:[{label:'+ New profile',onclick:'newProf()'}],
+  buttons:[{label:'+ New profile',onclick:'newProf()'},{label:'+ New group',onclick:'newGroup()'}],
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],injProfs=[],promptBlocks=[],orderKeys=[];
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){
@@ -29,25 +29,32 @@ async function load(){
       btns:`${p.active?'':`<button class="act" onclick="activate(${p.prompt_profiles_id_pk})">Make active</button>`}<button class="del" onclick="del(${p.prompt_profiles_id_pk})">Delete</button>`,
     })).join('')||'<small>No injection profiles yet.</small>';
   } else {
-    const {profiles}=await get('profiles');allProfs=profiles||[];
+    const r=await get('profiles');allProfs=r?.profiles||[];connGroups=r?.groups||[];
     const row=p=>rprofRow({
       name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}${p.kind==='search'?'<span class="badge">search</span>':''}`,
       meta:`${esc(p.api_url)} · ${esc(p.model)} · ${p.has_key?'key set':'no key'}`,
       onclick:`edit(${p.id})`,
       btns:`${p.active||p.kind==='search'?'':`<button class="act" onclick="activate(${p.id})">Make active</button>`}<button class="sec" onclick="dup(${p.id})">Duplicate</button><button class="del" onclick="del(${p.id})">Delete</button>`,
     });
-    // Grouped list: ungrouped profiles flat on top, named groups as
-    // collapsible sections below (state persisted per group name).
+    // Grouped list: ungrouped profiles flat on top, named groups (from
+    // the user's stored list, plus any stray labels) as collapsible
+    // sections below — collapse state persisted per group name.
     let collapsed={};try{collapsed=JSON.parse(localStorage.mp_conngroups||'{}')}catch{}
-    const groups={};
-    for(const p of allProfs)if(p.grp)(groups[p.grp]??=[]).push(p);
-    const gnames=Object.keys(groups).sort((a,b)=>a.localeCompare(b));
+    const members={};
+    for(const p of allProfs)if(p.grp)(members[p.grp]??=[]).push(p);
+    for(const p of allProfs)if(p.grp&&!connGroups.includes(p.grp))connGroups.push(p.grp);
     $('list').innerHTML=
       allProfs.filter(p=>!p.grp).map(row).join('')+
-      gnames.map(g=>`<div class="grp-h${collapsed[g]?'':' open'}" data-grp="${esc(g)}"><span class="arrow">▸</span>${esc(g)}<span class="cnt">${groups[g].length}</span></div>`+
-        `<div class="grp-b" data-grp="${esc(g)}"${collapsed[g]?' hidden':''}>${groups[g].map(row).join('')}</div>`).join('')
+      connGroups.map(g=>{
+        const m=members[g]||[];
+        return `<div class="grp-h${collapsed[g]?'':' open'}" data-grp="${esc(g)}"><span class="arrow">▸</span>${esc(g)}<span class="cnt">${m.length}</span>`+
+          `<span class="btns"><button class="sec" title="Rename group" onclick="event.stopPropagation();renameGroup('${esc(g).replace(/'/g,"\\'")}')">✎</button>`+
+          `<button class="del" title="Delete group (members go ungrouped)" onclick="event.stopPropagation();delGroup('${esc(g).replace(/'/g,"\\'")}')">×</button></span></div>`+
+          `<div class="grp-b" data-grp="${esc(g)}"${collapsed[g]?' hidden':''}>${m.map(row).join('')||'<small>Empty — assign profiles via the Group field.</small>'}</div>`;
+      }).join('')
       ||'<small>No profiles yet.</small>';
     document.querySelectorAll('.grp-h').forEach(h=>h.onclick=()=>toggleGrp(h));
+    $('grp_dl').innerHTML=connGroups.map(g=>`<option value="${esc(g)}">`).join('');
   }
 }
 // Group header toggle — collapse state persists per group name.
@@ -59,6 +66,11 @@ function toggleGrp(h){
   const b=document.querySelector(`.grp-b[data-grp="${CSS.escape(g)}"]`);
   if(b)b.hidden=!!c[g];
 }
+// Group management — the server keeps the name list; rename moves all
+// member profiles, delete ungroups them (profiles are never deleted).
+async function newGroup(){const g=prompt('Group name:');if(g&&g.trim()){await api('profiles/groups',{op:'add',name:g.trim()});load()}}
+async function renameGroup(g){const to=prompt(`Rename group "${g}" to:`,g);if(to&&to.trim()&&to.trim()!==g){await api('profiles/groups',{op:'rename',name:g,to:to.trim()});load()}}
+async function delGroup(g){if(confirm(`Delete group "${g}"? Its members become ungrouped — no profiles are deleted.`)){await api('profiles/groups',{op:'delete',name:g});load()}}
 
 function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';mpScrollTo($(id))}
 

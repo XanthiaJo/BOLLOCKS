@@ -53,6 +53,33 @@ describe('api and memory profiles', () => {
         assert.equal((await s.post('models', { apiUrl: 'http://127.0.0.1:9/v1' })).status, 502);
     });
 
+    test('connection groups: add/rename/delete cascade onto members', async () => {
+        // grp assigned freehand registers the group automatically.
+        const p = (await s.post('profiles', { name: 'G1', apiUrl: 'http://x/v1', grp: 'Alpha' })).json.id;
+        let r = await s.get('profiles');
+        // 'Local'/'Remote' auto-registered by the CRUD test above.
+        assert.deepEqual(r.json.groups, ['Local', 'Remote', 'Alpha']);
+        assert.equal((await s.post('profiles/groups', { op: 'add', name: 'Empty' })).status, 200);
+        assert.deepEqual((await s.get('profiles')).json.groups, ['Local', 'Remote', 'Alpha', 'Empty']);
+
+        // Rename moves every member and keeps list position; merging
+        // into an existing name collapses the two into one.
+        assert.equal((await s.post('profiles/groups', { op: 'rename', name: 'Alpha', to: 'Local' })).status, 200);
+        r = await s.get('profiles');
+        assert.deepEqual(r.json.groups, ['Local', 'Remote', 'Empty']);
+        assert.equal(r.json.profiles.find(q => q.id === p).grp, 'Local');
+        assert.equal((await s.post('profiles/groups', { op: 'rename', name: 'Nope', to: 'X' })).status, 400);
+
+        // Delete ungroups members; profiles survive.
+        assert.equal((await s.post('profiles/groups', { op: 'delete', name: 'Local' })).status, 200);
+        r = await s.get('profiles');
+        assert.deepEqual(r.json.groups, ['Remote', 'Empty']);
+        assert.equal(r.json.profiles.find(q => q.id === p).grp, '');
+        assert.equal((await s.post('profiles/groups', { op: 'nonsense', name: 'X' })).status, 400);
+        assert.equal((await s.post('profiles/delete', { id: p })).status, 200);
+        await s.post('profiles/groups', { op: 'delete', name: 'Empty' });
+    });
+
     test('memprofile CRUD and room assignment', async () => {
         const mp = (await s.post('memprofiles', { name: 'TestMem', every: 5, budget: 400 })).json.id;
         assert.ok((await s.get('memprofiles')).json.profiles.some(p => p.mem_profiles_id_pk === mp));
