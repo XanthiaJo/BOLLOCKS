@@ -12,24 +12,30 @@
         ['World', '/world.html'],
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],
+        ['Settings', '/settings.html'],
+    ];
+    // Settings subtabs — every page here renders a .subnav strip under the
+    // nav; 'Admin' is appended for admins only once /api/me answers.
+    const SETTINGS = [
+        ['Overview', '/settings.html'],
+        ['Connections', '/connection.html'],
         ['Memory profiles', '/memsettings.html'],
         ['Chat profiles', '/chatsettings.html'],
-        ['Connection', '/connection.html'],
+        ['Tools', '/tools.html'],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
+    const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
     const nav = document.createElement('nav');
     nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span><a class="ver" id="mpver" href="#"></a></span></span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-        '<span id="mpadminlink"></span>' +
+            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<div class="mp-navmenu" id="mpnavmenu">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-        '<span id="mpadminlinkm"></span>' +
+            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<span style="flex:1"></span>' +
         '<span class="usermenu">' +
@@ -53,7 +59,7 @@
     };
     scrim.onclick = closeDrawers;
     const openDrawer = el => {
-        el.style.top = nav.offsetHeight + 'px';
+        el.style.top = (nav.offsetHeight + (subnav?.offsetHeight || 0)) + 'px';
         el.classList.add('open');
         scrim.classList.add('on');
     };
@@ -116,17 +122,30 @@
     shell.appendChild(content);
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
+    // Settings subtabs — a .subnav strip under the nav on every settings
+    // page (must be inserted after nav joins the DOM); the Admin tab
+    // joins once /api/me confirms the flag.
+    let subnav = null;
+    if (settingsHere) {
+        subnav = document.createElement('div');
+        subnav.className = 'subnav';
+        subnav.innerHTML = SETTINGS.map(([label, href]) =>
+            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
+            '<span id="mpsubadmin"></span>';
+        nav.after(subnav);
+    }
     addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
     addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); } });
     const ubtn = document.getElementById('mpuserbtn');
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
-    // Admin gets an extra nav link once we know who's logged in.
+    // Admins get the Admin settings subtab (Admin lives under Settings —
+    // no top-level nav slot anymore).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin) for (const slot of ['mpadminlink', 'mpadminlinkm'])
-                document.getElementById(slot)?.insertAdjacentHTML('beforebegin',
+            if (d?.admin)
+                document.getElementById('mpsubadmin')?.insertAdjacentHTML('beforebegin',
                     `<a href="/admin.html"${here === '/admin.html' ? ' class="on"' : ''}>Admin</a>`);
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {
@@ -354,7 +373,9 @@ function rprofRow({ name, meta = '', img = '', sel = false, onclick = '', btns =
    controls row and .hd-select headings (room/book/character selects):
    optional placeholder option
    (value 0), then one option per {id,name} item, selId marked selected.
-   Names are escaped here — pass decorated text (e.g. a ★ suffix) plain. */
+   Names are escaped here — pass decorated text (e.g. a ★ suffix) plain.
+   An item may carry `grp` — consecutive same-`grp` items render as an
+   `<optgroup>` (connection profiles). */
 function fillSel(el, items, selId, ph) {
     const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     // Items may carry grp — consecutive same-grp runs wrap in <optgroup>;

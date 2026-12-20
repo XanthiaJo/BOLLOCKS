@@ -132,4 +132,17 @@ describe('search-kind api_profiles', () => {
         assert.match(toolMsg.content, /From the in-app connection/);
         assert.ok(searxId > 0);
     });
+
+    test('GET /api/tools lists the registry and the user’s backends', async () => {
+        const r = await s.get('tools');
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search']);
+        assert.ok(r.json.tools[0].description.length > 10);
+        // The two 'House searx' connections created above show as backends.
+        assert.equal(r.json.backends.searchConns.length, 2);
+        assert.ok(r.json.backends.searchConns.every(c => c.api_url));
+        assert.equal(r.json.backends.ddg, true); // zero-config fallback always listed
+        assert.equal(r.json.backends.envTavily, false);
+        assert.equal(r.json.backends.envSearx, '');
+    });
 });
