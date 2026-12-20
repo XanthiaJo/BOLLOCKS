@@ -113,6 +113,10 @@ export function setParamOverrides(uid, map) {
     db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
 }
 
+// Fallback instruction when a processor profile is picked but no custom
+// prompt is written.
+export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep only what it needs to answer, drop anything else.';
+
 // Per-tool processor config for built-in tools, stored in
 // users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
 // a cheap model distills the raw tool result before the calling AI sees it.
@@ -317,8 +321,8 @@ function procFor(name, conn, custom) {
     const c = custom
         ? (() => { try { return JSON.parse(custom.config || '{}'); } catch { return {}; } })()
         : toolCfg(conn?.users_id_fk)[name];
-    return c?.proc_profile_id && c?.proc_prompt
-        ? { profile_id: c.proc_profile_id, prompt: c.proc_prompt }
+    return c?.proc_profile_id
+        ? { profile_id: c.proc_profile_id, prompt: c.proc_prompt || PROC_DEFAULT }
         : null;
 }
 

@@ -1,7 +1,7 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg } from '../lib/tools.js';
+import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, PROC_DEFAULT } from '../lib/tools.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const PARAM_RE = /^[\w-]{1,64}$/;
@@ -43,9 +43,8 @@ function toolSpec(b, uid) {
     const profileId = b.profileId ? Number(b.profileId) : null;
     if (profileId && !profOk(profileId)) return 'unknown credentials profile';
     const procProfileId = b.procProfileId ? Number(b.procProfileId) : null;
-    const procPrompt = String(b.procPrompt || '').trim();
+    const procPrompt = String(b.procPrompt || '').trim() || PROC_DEFAULT;
     if (procProfileId && !profOk(procProfileId)) return 'unknown processor profile';
-    if (procProfileId && !procPrompt) return 'processor profile needs an instruction';
     const config = {
         method, url: String(b.url || ''), headers,
         ...(b.body ? { body: String(b.body) } : {}),
@@ -158,11 +157,10 @@ export default {
         if (!TOOLS[b.tool]) return send(res, 404, { error: 'unknown tool' });
         const map = toolCfg(u.users_id_pk);
         const pid = b.procProfileId ? Number(b.procProfileId) : null;
-        const prompt = String(b.procPrompt || '').trim();
+        const prompt = String(b.procPrompt || '').trim() || PROC_DEFAULT;
         if (pid) {
             if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
                 return send(res, 400, { error: 'unknown processor profile' });
-            if (!prompt) return send(res, 400, { error: 'processor instruction required' });
             map[b.tool] = { proc_profile_id: pid, proc_prompt: prompt.slice(0, 2000) };
         } else delete map[b.tool];
         setToolCfg(u.users_id_pk, map);

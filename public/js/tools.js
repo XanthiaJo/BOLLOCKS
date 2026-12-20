@@ -149,9 +149,9 @@ function procEditHtml(t){
   const p=t.proc||{};
   return `<div class="cap">Result processing — a cheap model distills the raw response</div>`+
     `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px">`+
-    `<div style="flex:1;min-width:0;display:flex;gap:6px;flex-wrap:wrap">`+
-    `<select id="pc_prof" style="width:180px">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
-    `<input id="pc_prompt" placeholder="e.g. extract the temperature and conditions" value="${esc(p.prompt||'')}" style="flex:1;min-width:200px"></div>`+
+    `<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">`+
+    `<select id="pc_prof" style="width:100%">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
+    `<input id="pc_prompt" placeholder="instruction — blank uses the default" value="${esc(p.prompt||'')}" style="width:100%"></div>`+
     `<span style="flex-shrink:0;display:flex;flex-direction:column;gap:4px;padding-top:2px">`+
     `<button class="sec" onclick="saveProc('${procKey(t)}')">Save</button>`+
     `<button class="sec" onclick="cancelProc()">Cancel</button></span></div>`;

@@ -407,7 +407,9 @@ describe('custom tool CRUD + reply loop', () => {
     test('tools/config sets and clears built-in processing', async () => {
         const pid = (await s.post('profiles', { name: 'Cheap2', apiUrl: `${llm.url}/v1`, model: 'cheap' })).json.id;
         assert.equal((await s.post('tools/config', { tool: 'nope', procProfileId: pid, procPrompt: 'x' })).status, 404);
-        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid })).status, 400); // no prompt
+        // No prompt → the default distill instruction is stored.
+        assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid })).status, 200);
+        assert.match((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc.prompt, /Distill this tool output/);
         assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: 9999, procPrompt: 'x' })).status, 400);
         assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: pid, procPrompt: 'extract facts' })).status, 200);
         assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc.profile_name, 'Cheap2');
