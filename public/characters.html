@@ -108,7 +108,6 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 </style>
 </head>
 <body>
-<aside id="rsidebar"></aside>
 <div id="cropmodal" style="display:none;position:fixed;inset:0;background:var(--veil-deep);z-index:100;align-items:center;justify-content:center">
   <div style="background:var(--panel);padding:16px;border-radius:10px;text-align:center">
     <div class="cap" style="margin:0 0 8px">Drag to crop — confirm keeps the square</div>
@@ -126,7 +125,7 @@ textarea{min-height:90px;font-family:inherit;width:100%}
 </div>
 <div id="content">
 <main>
-  <div class="cvhead"><h2>Characters</h2></div>
+  <div id="pagehead"></div>
   <div id="editor">
     <div class="edhead" data-save="saveCard" data-cancel="cancelEd"><h3 id="edtitle">New character</h3></div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">

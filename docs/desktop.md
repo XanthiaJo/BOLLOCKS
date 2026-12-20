@@ -37,8 +37,8 @@ View concerns only stay in the code-behind (auto-scroll, window lifecycle).
 
 `scripts/make-artifacts.sh` publishes self-contained single-file apps per
 RID (`dotnet publish -r win-x64|osx-*|linux-x64`) and zips each beside the
-matching SEA server binary: `bollocks-<ver>-windows-app.zip`,
-`bollocks-<ver>-macos-<arch>-app.zip`, `bollocks-<ver>-linux-app.zip`
+matching SEA server binary: `bollocks-server-<ver>-windows-desktop.zip`,
+`bollocks-server-<ver>-macos-<arch>-desktop.zip`, `bollocks-server-<ver>-linux-desktop.zip`
 (+ a `.desktop` launcher on Linux). macOS binaries get the same ad-hoc
 `rcodesign` pass as the bare exe; the READ-ME covers the Gatekeeper
 right-click→Open dance. `.github/workflows/desktop.yml` publishes all

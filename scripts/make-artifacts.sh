@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # Build the downloadable release artifacts for <tag> into <outdir>:
 #
-#   bollocks-<ver>-docker.zip — self-contained bundle: image tarball +
-#     image-only compose + install.sh/.ps1. Works offline; no pull, no build.
-#   bollocks-<ver>-source.zip — source snapshot whose compose has build:
-#     already, so `docker compose up` just builds. .deploy-sha is stamped so
-#     /api/version reports the released commit without a .git dir.
+#   bollocks-server-<ver>-docker-bundle.zip — self-contained bundle: image
+#     tarball + image-only compose + install.sh/.ps1. Works offline; no pull,
+#     no build.
+#   bollocks-server-<ver>-source.zip — source snapshot whose compose has
+#     build: already, so `docker compose up` just builds. .deploy-sha is
+#     stamped so /api/version reports the released commit without a .git dir.
+#   bollocks-server-<ver>-<platform>-console[.<ext>] — bare server binaries
+#     (console/terminal)
+#   bollocks-server-<ver>-<platform>-desktop.zip — windowed desktop app
+#     (Avalonia shell)
+#   bollocks-{client,server}-<ver>-android.apk — chat app / phone-as-host
+#
+# Naming contract: assets that host the chat are bollocks-server-*, the
+# Android chat app is bollocks-client-*. seaAsset() in src/routes/update.js
+# finds a platform's bare binary by suffix — -<platform>-console.<ext>
+# (current) or -<platform>.<ext> (pre-rename releases) — so no OTHER asset
+# may end in either of those suffixes or the updater could grab it.
 #
 # Called by release.yml (stable tag) and beta.yml (prerelease tag) after the
 # release exists; the workflow uploads dist/*.zip to the GitHub release.
@@ -109,7 +121,7 @@ Upgrade: unzip the next release's bundle into a new folder and run its
 installer — the volume carries your data forward.
 EOF
 
-mkzip "$work/bundle" "$OUT/bollocks-${VER}-docker.zip"
+mkzip "$work/bundle" "$OUT/bollocks-server-${VER}-docker-bundle.zip"
 
 # --- B: source snapshot (compose builds it) -------------------------------
 git -C "$ROOT" archive HEAD | tar -x -C "$work/source"
@@ -117,7 +129,7 @@ echo "$SHA" > "$work/source/.deploy-sha"
 # Bake the sha into the staged compose too — .deploy-sha only helps bare
 # `npm start`; the Dockerfile doesn't copy it into the image.
 sed -i "s|\${GIT_SHA:-}|$SHA|g" "$work/source/docker-compose.yml"
-mkzip "$work/source" "$OUT/bollocks-${VER}-source.zip"
+mkzip "$work/source" "$OUT/bollocks-server-${VER}-source.zip"
 
 # --- C: standalone Windows exe (issue #237) ---------------------------------
 # node --build-sea: src/ + public/ ride inside the exe as a VFS-mounted ZIP —
@@ -130,7 +142,7 @@ if curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-linux-x64.ta
     && unzip -q "$work/node-win.zip" -d "$work" \
     && "$work/node-${NODE_VER}-linux-x64/bin/node" "$ROOT/scripts/make-exe.mjs" \
         --node "$work/node-${NODE_VER}-win-x64/node.exe" \
-        --out "$OUT/bollocks-${VER}-windows-x64"; then
+        --out "$OUT/bollocks-server-${VER}-windows-x64-console"; then
     echo "Standalone exe built."
 else
     echo "exe build failed — skipping (docker + source artifacts still ship)" >&2
@@ -185,7 +197,7 @@ A Terminal window opens and your browser goes to http://localhost:8100.
 Keep the window open while you use it. Your data lives in a data/
 folder created beside the program.
 EOF
-        mkzip "$work/macos-${MACARCH}" "$OUT/bollocks-${VER}-macos-${MACARCH}.zip"
+        mkzip "$work/macos-${MACARCH}" "$OUT/bollocks-server-${VER}-macos-${MACARCH}-console.zip"
     else
         echo "macos-${MACARCH} build failed — skipping (other artifacts still ship)" >&2
     fi
@@ -220,7 +232,7 @@ http://localhost:8100. Keep it open while you use the app.
 
 Your data lives in a data/ folder created beside the program.
 EOF
-    mkzip "$work/linux-x64" "$OUT/bollocks-${VER}-linux-x64.zip"
+    mkzip "$work/linux-x64" "$OUT/bollocks-server-${VER}-linux-x64-console.zip"
 else
     echo "linux-x64 build failed — skipping (other artifacts still ship)" >&2
 fi
@@ -237,8 +249,8 @@ if command -v dotnet >/dev/null; then
     }
 
     # Windows
-    if pubshell win-x64 "$work/app-win-x64"         && [ -f "$OUT/bollocks-${VER}-windows-x64.exe" ]; then
-        cp "$OUT/bollocks-${VER}-windows-x64.exe" "$work/app-win-x64/bollocks-server.exe"
+    if pubshell win-x64 "$work/app-win-x64"         && [ -f "$OUT/bollocks-server-${VER}-windows-x64-console.exe" ]; then
+        cp "$OUT/bollocks-server-${VER}-windows-x64-console.exe" "$work/app-win-x64/bollocks-server.exe"
         cat > "$work/app-win-x64/READ-ME.txt" <<EOF
 BOLLOCKS ${TAG} — Windows app
 
@@ -247,7 +259,7 @@ line, live log, and an "Open in browser" button for the chat UI.
 Keep the window open while you use it; closing it stops the server.
 Your data lives in a data/ folder created beside the programs.
 EOF
-        mkzip "$work/app-win-x64" "$OUT/bollocks-${VER}-windows-app.zip"
+        mkzip "$work/app-win-x64" "$OUT/bollocks-server-${VER}-windows-desktop.zip"
     else
         echo "desktop windows-app build failed — skipping" >&2
     fi
@@ -283,7 +295,7 @@ A window opens running the server: status line, live log, and an
 you use it; closing it stops the server. Your data lives in a data/
 folder created beside the programs.
 EOF
-        mkzip "$work/app-macos-${MACARCH}" "$OUT/bollocks-${VER}-macos-${MACARCH}-app.zip"
+        mkzip "$work/app-macos-${MACARCH}" "$OUT/bollocks-server-${VER}-macos-${MACARCH}-desktop.zip"
     done
 
     # Linux — plus a .desktop launcher for double-click file-manager UX.
@@ -310,7 +322,7 @@ and an "Open in browser" button for the chat UI. Keep the window open
 while you use it; closing it stops the server. Your data lives in a
 data/ folder created beside the programs.
 EOF
-        mkzip "$work/app-linux-x64" "$OUT/bollocks-${VER}-linux-app.zip"
+        mkzip "$work/app-linux-x64" "$OUT/bollocks-server-${VER}-linux-desktop.zip"
     else
         echo "desktop linux-app build failed — skipping" >&2
     fi
@@ -333,7 +345,7 @@ if [ -d "$ROOT/android" ]; then
     [ -x "$SDKM" ] || SDKM=sdkmanager
     yes | "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" >/dev/null 2>&1 || true
     if (cd "$ROOT/android" && "$GRADLE_HOME/bin/gradle" --no-daemon -q assembleDebug); then
-        cp "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$OUT/bollocks-${VER}.apk"
+        cp "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$OUT/bollocks-client-${VER}-android.apk"
     else
         echo "APK build failed — skipping (docker + source artifacts still ship)" >&2
     fi
@@ -347,7 +359,7 @@ fi
 GRADLE_BIN="$work/gradle-${GRADLE_VER:-8.10.2}/bin/gradle"
 if [ -d "$ROOT/android-server" ] && [ -x "$GRADLE_BIN" ]     && bash "$ROOT/scripts/make-android-server.sh"; then
     if (cd "$ROOT/android-server" && GIT_SHA="$SHA" "$GRADLE_BIN" --no-daemon -q assembleDebug); then
-        cp "$ROOT/android-server/app/build/outputs/apk/debug/app-debug.apk" "$OUT/bollocks-${VER}-server.apk"
+        cp "$ROOT/android-server/app/build/outputs/apk/debug/app-debug.apk" "$OUT/bollocks-server-${VER}-android.apk"
     else
         echo "server APK build failed — skipping" >&2
     fi
