@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { isSea } from 'node:sea';
-import { db, seed, migrateProfiles, migrateSchema } from './db.js';
+import { db, seed, migrateSchema } from './db.js';
 import { send, auth } from './lib/util.js';
 import { PUB } from './lib/files.js';
 import { VERSION, SHA } from './lib/version.js';
@@ -21,7 +21,6 @@ import { startChatSweep } from './chatsweep.js';
 
 const PORT = Number(process.env.PORT || 8100);
 migrateSchema();
-migrateProfiles();
 if (process.env.BOLLOCKS_SEED !== '0') seed();
 
 // Route tables live in src/routes/*.js — merged here, last wins.

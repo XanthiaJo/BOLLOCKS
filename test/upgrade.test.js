@@ -164,6 +164,26 @@ async function upgradeAndVerify(dataDir, before, ids, label) {
     assert.deepEqual(second.schema, first.schema, `${label}: second boot changed the schema (migrations not idempotent)`);
 }
 
+test('migration registry: names unique, under cap, all logged after boot', async () => {
+    // db.js opens DATA_DIR at import — point it at a throwaway dir first.
+    process.env.BOLLOCKS_DATA = tmp('registry');
+    const { MIGRATIONS, MIGRATION_CAP } = await import('../src/db.js');
+    const names = MIGRATIONS.map(m => m[0]);
+    assert.equal(new Set(names).size, names.length, 'duplicate migration step names');
+    assert.ok(names.every(n => typeof n === 'string' && /^[a-z0-9.-]+$/.test(n)),
+        `migration names must be lowercase slugs: ${names.join(', ')}`);
+    assert.ok(MIGRATIONS.length <= MIGRATION_CAP,
+        `${MIGRATIONS.length} migration steps exceeds MIGRATION_CAP=${MIGRATION_CAP} — squash the oldest into a new v<x.y>-baseline entry`);
+    // After a real boot every step is in the ledger.
+    const dataDir = tmp('ledger');
+    const s = await boot(ROOT, dataDir);
+    try { await s.login('admin'); } finally { await s.stop(); }
+    const d = new DatabaseSync(path.join(dataDir, 'app.db'));
+    const logged = new Set(d.prepare('SELECT name FROM schema_migrations').all().map(r => r.name));
+    d.close();
+    for (const n of names) assert.ok(logged.has(n), `migration step "${n}" ran but never logged in schema_migrations`);
+});
+
 test('fresh DB: current build boots, populates and reboots cleanly', async () => {
     const dataDir = tmp('data');
     const s = await boot(ROOT, dataDir);
