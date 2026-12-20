@@ -111,8 +111,9 @@ async function delTool(id){
   load();
 }
 
-// The three content panels collapse via the shared whole-panel accordion.
-setupPanelAcc(document.querySelectorAll('main .panel.settings:not(#toolpanel)'));
+// One .panel like Memories — h4 sections accordionized by setupAcc.
+// ph:false: these are read-only lists, not placeholder forms.
+setupAcc($('toolslist'), 'mp_tools_acc', ['Tool functions', 'Your tools', 'web_search backends'], { ph: false });
 
 async function load(){
   const r=await get('tools');if(!r)return;

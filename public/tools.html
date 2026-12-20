@@ -15,15 +15,17 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel settings">
-    <h3>Tool functions</h3>
+  <div class="panel" id="toolslist">
+    <h4>Tool functions</h4>
     <p><small>Tools a connection profile can offer to tool-capable models — opt a connection in via its <b>Tools</b> field on the Connections tab. Only reply generation sees tools; memory extraction never does.</small></p>
     <div id="toollist"></div>
-  </div>
-  <div class="panel settings">
-    <h3>Your tools</h3>
+    <h4>Your tools</h4>
     <p><small>Custom HTTP tools you define here — the model calls them like functions; the server runs the request and feeds the response text back into the reply. Enable per-connection via the <b>Tools</b> field on Connections. These are read/fetch only: the request goes to the URL you set, nothing in the app changes.</small></p>
     <div id="customlist"></div>
+    <h4>web_search backends</h4>
+    <p><small>Tried in order on each call — the first that returns results wins.</small></p>
+    <div id="backends"></div>
+    <p><small>Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key). Server envs <code>BOLLOCKS_TAVILY_KEY</code>/<code>BOLLOCKS_SEARX_URL</code> work too.</small></p>
   </div>
   <div class="panel settings" id="toolpanel" style="display:none">
     <div class="edhead" data-save="saveTool" data-cancel="cancelTool"><h3 id="tedtitle"></h3></div>
@@ -47,12 +49,6 @@
       <textarea id="tp_body" placeholder='{"city":"{{city}}"}' style="min-height:56px;font-family:monospace;font-size:.85em"></textarea>
     </div>
     <button class="del" onclick="delTool()" id="tp_del" style="margin-top:12px">Delete tool</button>
-  </div>
-  <div class="panel settings">
-    <h3>web_search backends</h3>
-    <p><small>Tried in order on each call — the first that returns results wins.</small></p>
-    <div id="backends"></div>
-    <p><small>Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key). Server envs <code>BOLLOCKS_TAVILY_KEY</code>/<code>BOLLOCKS_SEARX_URL</code> work too.</small></p>
   </div>
 </main>
 </div>
