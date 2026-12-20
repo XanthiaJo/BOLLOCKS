@@ -91,6 +91,9 @@ button.gen{background:var(--ok)}
 #sidebar .member input{width:auto}
 #sidebar button:not(.fgen){width:100%}
 #sidebar .member button{width:auto}
+#sidebar .hd-select{width:100%;flex:none}
+#roomacts{display:flex;gap:6px;margin-top:6px}
+#roomacts button{flex:1;margin:0;padding:4px 6px;font-size:.8em}
 @media (max-width:700px){ /* keep in sync with --mob in layout.css */
   #msgs{padding:8px 10px}
   .mes{padding:10px 2px;gap:10px;min-height:52px}
@@ -109,11 +112,15 @@ button.gen{background:var(--ok)}
 </style>
 </head>
 <body>
-<aside id="sidebar"></aside>
+<aside id="sidebar">
+  <select id="roomsel" class="hd-select" onchange="roomSel(this)"></select>
+  <div id="roomacts" style="display:none"><button onclick="renameRoom(room)">Rename</button><button class="del" onclick="delRoom(room)">Delete</button></div>
+  <button onclick="newRoom()">+ New chat</button>
+</aside>
 
 <div id="content">
   <div id="chat">
-    <div id="pagehead"></div>
+    <div class="cvhead"><h2 id="chatname">Chat</h2></div>
     <ul id="msgs"></ul>
     <button id="newmsgs" onclick="jumpLatest()">↓ New</button>
     <div id="typing"></div>

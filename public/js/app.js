@@ -34,17 +34,6 @@ initSidebar({
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
     ],
 });
-// Header card — same initHead shape as the settings pages: title + New on
-// top, the room picker + owner actions in the dropdown row.
-initHead($('pagehead'), {
-    title: 'Chat',
-    select: { id: 'roomsel', onchange: 'roomSel(this)' },
-    newBtn: { label: '+ New chat', onclick: 'newRoom()' },
-    actions: [
-        { id: 'btn_renroom', label: 'Rename', hidden: true, onclick: 'renameRoom(room)' },
-        { id: 'btn_delroom', label: 'Delete', cls: 'del', hidden: true, onclick: 'delRoom(room)' },
-    ],
-});
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
     <option value="manual">Manual only</option>
     <option value="all">Reply to every message</option>
@@ -184,6 +173,7 @@ async function loadRoom() {
     // already fetched above — no third round trip.
     const rmeta = (rr || []).find(x => x.id === room);
     document.title = `BOLLOCKS · ${rmeta?.name || `room ${room}`}`;
+    $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
     if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); }
@@ -198,9 +188,7 @@ async function renderRooms(rooms) {
     sel._names = Object.fromEntries(items.map(i => [i.id, i.name]));
     fillSel('roomsel', items, room, '— pick a chat —');
     const meta = (rooms || []).find(r => r.id === room);
-    for (const id of ['btn_renroom', 'btn_delroom']) {
-        const b = $(id); if (b) b.style.display = meta?.is_owner ? '' : 'none';
-    }
+    const acts = $('roomacts'); if (acts) acts.style.display = meta?.is_owner ? 'flex' : 'none';
     mpPaintUnread();
 }
 function roomSel(s) {
