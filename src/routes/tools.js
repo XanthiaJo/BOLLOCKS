@@ -48,7 +48,7 @@ export default {
     // Tools settings tab — built-in registry, the user's custom tools, and
     // which web_search backends are configured (search conns, env fallbacks).
     'GET /api/tools': async (req, res, u) => {
-        const searchConns = db.prepare("SELECT name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
+        const searchConns = db.prepare("SELECT api_profiles_id_pk AS id,name,api_url,(key!='') has_key FROM api_profiles WHERE users_id_fk=? AND kind='search' ORDER BY api_profiles_id_pk")
             .all(u.users_id_pk);
         send(res, 200, {
             tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.def?.function?.description || '', parameters: t.def?.function?.parameters || null })),

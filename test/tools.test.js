@@ -23,6 +23,14 @@ describe('tool registry', () => {
         assert.match(await runTool('web_search', '{bad'), /malformed/);
     });
 
+    test('get_time returns UTC and honours a timezone arg', async () => {
+        const utc = await runTool('get_time', '{}');
+        assert.match(utc, /Current time \(UTC\): \d{4}-\d{2}-\d{2}T/);
+        const tz = await runTool('get_time', '{"timezone":"Europe/London"}');
+        assert.match(tz, /\(Europe\/London\)/);
+        assert.match(await runTool('get_time', '{"timezone":"Not/AZone"}'), /unknown timezone/);
+    });
+
     test('parseDdgLite extracts title, snippet and real url from lite markup', () => {
         const html = `
           <td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=abc" class='result-link'>Result <b>One</b></a></td>
@@ -137,7 +145,7 @@ describe('search-kind api_profiles', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The two 'House searx' connections created above show as backends.
         assert.equal(r.json.backends.searchConns.length, 2);

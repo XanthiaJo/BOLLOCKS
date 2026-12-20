@@ -9,16 +9,35 @@ let tools=[],customTools=[],backends={},selTool=0;
 const paramsText=t=>Object.entries(t.parameters?.properties||{})
   .map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
 
-// web_search backend chain status — nested inside its expanded detail.
+// web_search backend chain status + management — nested in its container.
 function backendsHtml(){
   const b=backends,rows=[
-    ...(b.searchConns||[]).map(c=>`<div class="rprof"><div class="txt"><div class="n">${esc(c.name)} <span class="badge">search</span></div><div class="m">${esc(c.api_url)}${c.has_key?' · key set':' · no key'}</div></div></div>`),
+    ...(b.searchConns||[]).map(c=>`<div class="rprof"><div class="txt"><div class="n">${esc(c.name)} <span class="badge">search</span></div><div class="m">${esc(c.api_url)}${c.has_key?' · key set':' · no key'}</div></div>`+
+      `<button class="del" title="Remove this search backend" onclick="delSearchConn(${c.id})" style="margin-left:auto;align-self:center">✕</button></div>`),
     ...(b.envTavily?[`<div class="rprof"><div class="txt"><div class="n">BOLLOCKS_TAVILY_KEY</div><div class="m">env</div></div></div>`]:[]),
     ...(b.envSearx?[`<div class="rprof"><div class="txt"><div class="n">BOLLOCKS_SEARX_URL</div><div class="m">${esc(b.envSearx)}</div></div></div>`]:[]),
     `<div class="rprof"><div class="txt"><div class="n">DuckDuckGo lite</div><div class="m">zero-config fallback, always on</div></div></div>`,
   ];
   return `<div class="cap" style="margin-top:10px">Backends — tried in order, first hit wins</div>`+rows.join('')+
-    `<div class="hint" style="margin-top:6px">Add a backend: Connections → New profile → <b>Kind: search</b> → API URL <code>https://api.tavily.com</code> + your key (or a SearXNG base URL, no key).</div>`;
+    `<div class="hint" style="margin-top:8px">Add a backend — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Stored as a search-kind connection; also editable under Connections.</div>`+
+    `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">`+
+    `<input id="sb_name" placeholder="name (optional)" style="width:130px">`+
+    `<input id="sb_url" placeholder="API URL" style="flex:1;min-width:180px">`+
+    `<input id="sb_key" placeholder="key (optional)" style="width:140px">`+
+    `<button onclick="addSearchBackend()">Add</button></div>`;
+}
+
+async function delSearchConn(id){
+  if(!confirm('Remove this search backend?'))return;
+  await api('profiles/delete',{id});load();
+}
+async function addSearchBackend(){
+  const url=$('sb_url').value.trim();if(!url)return alert('API URL required');
+  let host=url;try{host=new URL(url).hostname}catch{}
+  const r=await api('profiles',{name:$('sb_name').value.trim()||host,apiUrl:url,key:$('sb_key').value.trim(),kind:'search'});
+  if(r?.error)return alert(r.error);
+  $('sb_name').value=$('sb_url').value=$('sb_key').value='';
+  mpFlashSaved();load();
 }
 
 function builtInBody(t){

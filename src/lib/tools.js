@@ -122,6 +122,27 @@ export const TOOLS = {
             return 'No results.';
         },
     },
+    get_time: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'get_time',
+                description: 'Get the current date and time. Models do not know "now" — call this when the user asks about the current time, date, or anything time-dependent.',
+                parameters: {
+                    type: 'object',
+                    properties: { timezone: { type: 'string', description: 'IANA timezone name, e.g. "Europe/London" — omit for UTC' } },
+                },
+            },
+        },
+        run: async ({ timezone } = {}) => {
+            const now = new Date();
+            const iso = now.toISOString();
+            if (!timezone) return `Current time (UTC): ${iso}`;
+            try {
+                return `Current time: ${now.toLocaleString('en-GB', { timeZone: timezone, dateStyle: 'full', timeStyle: 'long' })} (${timezone})\nUTC: ${iso}`;
+            } catch { return `Error: unknown timezone "${timezone}"`; }
+        },
+    },
 };
 
 // User-defined tools live in custom_tools (one row per user+name). The
