@@ -44,7 +44,7 @@ npm install
 npm start          # http://localhost:8100
 ```
 
-Environment overrides: `PORT` for the listen port, `BOLLOCKS_DATA` for the data directory (database + avatars + backgrounds — point a local dev server at a copied prod `data/` for realistic testing), `BOLLOCKS_SEED=0` to skip seeding.
+Environment overrides: `PORT` for the listen port, `BOLLOCKS_DATA` for the data directory (database + avatars + backgrounds — point a local dev server at a copied prod `data/` for realistic testing), `BOLLOCKS_SEED=0` to skip seeding, `BOLLOCKS_SEARX_URL` to point the `web_search` tool at a SearXNG instance or `BOLLOCKS_TAVILY_KEY` for a Tavily API key (neither set → it scrapes lite.duckduckgo.com).
 
 Dev commands: `npm test` (route + generation suites against mock LLMs), `npm run lint`.
 

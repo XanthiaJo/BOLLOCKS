@@ -2,6 +2,7 @@
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
+import { TOOLS } from '../lib/tools.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
@@ -48,7 +49,7 @@ export default {
         } catch (e) { send(res, 502, { error: String(e.message || e) }); }
     },
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
         send(res, 200, { profiles });
     },
     'POST /api/profiles': async (req, res, u) => {
@@ -63,8 +64,8 @@ export default {
         const b = await readBody(req);
         const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
         if (!p) return send(res, 404, { error: 'not found' });
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body) VALUES (?,?,?,?,?,0,?,?,?,?,?)')
-            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body).lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,tools) VALUES (?,?,?,?,?,0,?,?,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.tools).lastInsertRowid;
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
@@ -76,6 +77,15 @@ export default {
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
+        // Tools: JSON array of tool names offered on the reply path (e.g.
+        // ["web_search"]) — unknown names are dropped, [] stores '' (off).
+        if (b.tools !== undefined) {
+            let t = b.tools;
+            try { t = Array.isArray(t) ? t : JSON.parse(t || '[]'); } catch { t = []; }
+            const valid = t.filter(x => typeof x === 'string' && TOOLS[x]);
+            sets.push('tools=?');
+            args.push(valid.length ? JSON.stringify(valid) : '');
+        }
         if (b.key) { sets.push('key=?'); args.push(b.key); }
         args.push(b.id || b.world_books_id_pk, u.users_id_pk);
         db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);

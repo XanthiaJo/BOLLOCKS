@@ -40,6 +40,7 @@ in `docs/` — read the row matching your task, not everything:
 | `generate.js` | Reply generation + prompt assembly (server-side only; API keys never reach clients) | `generateReply(roomId, card, beforeId)` — builds system prompt (card fields + world entries + memories + history), calls `{apiUrl}/chat/completions`; `genStats` (per-room last-request stats for the prompt inspector) |
 | `memwriter.js` | The memory-writer — background extraction passes after messages land | `maybeSummarize(roomId)` — smart-memory extraction (typed bullets, `[arc*]`/`[supersede]` tags, caps, dormancy, scripted sweep, optional LLM sweep); `maybeUpdateState` — scene-state snapshot; `refreshStaleState` — pre-reply re-pass on >30min-stale snapshots, carrying a `MEM_STATE_LAPSE` drift note after ≥45min silence so the scene advances plausibly over quiet hours; `maybeLlmSweep` — periodic LLM dedupe + retrospective thread proposals; `consolidateArc(roomId, arcId)` — thread close-out summary + LLM-selected memory folding (only candidates the member-selection pass names as beats of the thread fold; unparseable replies fold nothing) |
 | `lib/llm.js` | Shared LLM plumbing | `llmFetch` (`/chat/completions` POST boilerplate + `api_profiles.extra_body` merge), `llmCall` (logged call + one "be brief" retry on empty/truncated/parse-fail — each attempt's `warn` lands in `prompt_logs`), `tok` (chars/4 estimate), `logPrompt` (per-room request log, newest 50) |
+| `lib/tools.js` | Function tools for the reply path | `TOOLS` registry (name → OpenAI tool def + `run`), `toolsFor(conn)` (profile's `tools` JSON ∩ registry → defs), `runTool` dispatcher. `web_search` backend chain: `BOLLOCKS_TAVILY_KEY` (Tavily API) → `BOLLOCKS_SEARX_URL` (SearXNG `/search?format=json`) → lite.duckduckgo.com POST scrape; each falls through on error/empty |
 | `lib/memprompts.js` | Memory prompts + profile plumbing | `MEM_EXTRACT_PROMPT`, `MEM_TRIGGERS_SUFFIX`, `MEM_ARCS_SUFFIX`, `MEM_SWEEP_PROMPT`, `MEM_STATE_PROMPT`, `MEM_PROFILE_FIELDS`, `PROMPT_BLOCKS`, `memProfileFor(room)` |
 | `lib/pngcard.js` | SillyTavern character-card import | `extractCardJson(pngBuf)` (tEXt `chara` chunk); `normalizeCard(raw)` (ST v1/v2 → our columns) |
 
@@ -98,6 +99,8 @@ npm start      # runs: node src/server.js (default PORT 8100, override with env 
                # BOLLOCKS_DEV_USER=<handle> auto-logs every request in as that
                # user (login screen skipped) — dev only, never set in prod
                # (e.g. point at an sshfs mount to share another host's live DB)
+               # BOLLOCKS_SEARX_URL=<searxng base> / BOLLOCKS_TAVILY_KEY=
+               # web_search tool backends (no env → lite.duckduckgo.com scrape)
 npm run lint   # ESLint checks
 npm run lint:fix
 ```

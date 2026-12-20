@@ -131,7 +131,10 @@ export async function mockLLM(reply = 'Mock reply.') {
             const r = typeof reply === 'function' ? reply(body) : reply;
             const ch = r && typeof r === 'object' ? r : { content: r };
             res.end(JSON.stringify({
-                choices: [{ message: { role: 'assistant', content: ch.content || '' }, finish_reason: ch.finish_reason || 'stop' }],
+                choices: [{
+                    message: { role: 'assistant', content: ch.content || '', ...(ch.tool_calls ? { tool_calls: ch.tool_calls } : {}) },
+                    finish_reason: ch.finish_reason || 'stop',
+                }],
                 usage: ch.usage || { prompt_tokens: 42, completion_tokens: 3 },
             }));
         });
