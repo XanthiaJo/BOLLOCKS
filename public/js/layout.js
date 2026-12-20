@@ -14,8 +14,9 @@
         ['Stories', '/stories.html'],
         ['Settings', '/settings.html'],
     ];
-    // Settings subtabs — every page here renders a .subnav strip under the
-    // nav; 'Admin' is appended for admins only once /api/me answers.
+    // Settings sections — every settings page renders these as the header
+    // card's section-tab row via initHead nav:mpSettingsTabs(); 'Admin' is
+    // appended for admins only once /api/me answers.
     const SETTINGS = [
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html'],
@@ -25,6 +26,9 @@
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
+    // Settings pages render these as the header card's section-tab row
+    // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
+    window.mpSettingsTabs = () => SETTINGS.map(([label, href]) => ({ label, href, on: href === here }));
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
     const nav = document.createElement('nav');
@@ -59,7 +63,7 @@
     };
     scrim.onclick = closeDrawers;
     const openDrawer = el => {
-        el.style.top = (nav.offsetHeight + (subnav?.offsetHeight || 0)) + 'px';
+        el.style.top = nav.offsetHeight + 'px';
         el.classList.add('open');
         scrim.classList.add('on');
     };
@@ -122,31 +126,19 @@
     shell.appendChild(content);
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
-    // Settings subtabs — a .subnav strip under the nav on every settings
-    // page (must be inserted after nav joins the DOM); the Admin tab
-    // joins once /api/me confirms the flag.
-    let subnav = null;
-    if (settingsHere) {
-        subnav = document.createElement('div');
-        subnav.className = 'subnav';
-        subnav.innerHTML = SETTINGS.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-            '<span id="mpsubadmin"></span>';
-        nav.after(subnav);
-    }
     addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
     addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); } });
     const ubtn = document.getElementById('mpuserbtn');
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
-    // Admins get the Admin settings subtab (Admin lives under Settings —
-    // no top-level nav slot anymore).
+    // Admins get the Admin section tab on settings pages (it lives in the
+    // header card's section row — appended once /api/me confirms the flag).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
             if (d?.admin)
-                document.getElementById('mpsubadmin')?.insertAdjacentHTML('beforebegin',
-                    `<a href="/admin.html"${here === '/admin.html' ? ' class="on"' : ''}>Admin</a>`);
+                document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
+                    `<a class="tab${here === '/admin.html' ? ' on' : ''}" href="/admin.html">Admin</a>`);
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {
         mpVer = d.version || '';
@@ -393,23 +385,30 @@ function fillSel(el, items, selId, ph) {
 /* initHead — the one place every page's header card is assembled. Its shape
    is fixed and follows Stories' header, top to bottom:
      row 1  .hd-top   page title (h2) + the page-level "+ New X" action
-     row 2  .tabs     mode/kind pills (optional)
-     row 3  .hd-bar   the dropdown (select, optional), the picked item's
+     row 2  .tabs     section tabs — cross-page links (settings pages only,
+                      via nav:mpSettingsTabs()); marked data-pages so the
+                      Admin tab can join after /api/me resolves
+     row 3  .tabs     mode/kind pills (optional)
+     row 4  .hd-bar   the dropdown (select, optional), the picked item's
                       actions, then controls (scope selects, toggles)
    Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
    initHead(root,{...}).
      title:   page title                          (every page)
+     nav:     [{label,href,on?}]                  section tabs (settings pages)
      tabs:    [{id?,label,on?,onclick}]           pill row
-     select:  {id,onchange}                       dropdown (row 3)
+     select:  {id,onchange}                       dropdown (row 4)
      newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
-     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 3)
-     barHtml: raw html                            controls (row 3) */
-function initHead(root, { title = '', tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
+     barHtml: raw html                            controls (row 4) */
+function initHead(root, { title = '', nav = [], tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
     const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' style="display:none"' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    const tab = t => t.href
+        ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
+        : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;
     root.innerHTML = '<div class="cvhead">'
         + `<div class="hd-top">${title ? `<h2>${title}</h2>` : ''}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
-        + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(t =>
-            `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`).join('') + '</div>' : '')
+        + (nav.length ? `<div class="tabs hd-tabs" data-pages>${nav.map(tab).join('')}</div>` : '')
+        + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
         + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
         + '</div>';
 }

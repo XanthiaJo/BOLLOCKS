@@ -24,8 +24,8 @@
 <script src="js/layout.js"></script>
 <script src="js/badge.js"></script>
 <script>
-  initHead(document.getElementById('pagehead'),{title:'Settings'});
-  // The same sections the subnav shows — rendered here as an index page.
+  initHead(document.getElementById('pagehead'),{title:'Settings',nav:mpSettingsTabs()});
+  // The same sections the header tabs show — rendered here as an index page.
   const LINKS=[
     ['/connection.html','Connections','API connection profiles — endpoints, models, keys, tools, groups'],
     ['/memsettings.html','Memory profiles','Extraction cadence, budgets, prompts and model picks for smart memory'],
