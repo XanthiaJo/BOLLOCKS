@@ -72,7 +72,7 @@ export function setParamOverrides(uid, map) {
 
 // Fallback instruction when a processor profile is picked but no custom
 // prompt is written.
-export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep only what it needs to answer, drop anything else.';
+export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.';
 
 // Per-tool processor config for built-in tools, stored in
 // users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
@@ -303,7 +303,7 @@ async function processResult(proc, raw, conn, roomId) {
             { role: 'user', content: `${proc.prompt}\n\nTool output:\n${String(raw).slice(0, 12000)}` },
         ],
         temperature: 0.2,
-        max_tokens: 800,
+        max_tokens: 2000,
     }, { roomId, kind: 'tool-process' }).catch(() => null);
     return r?.ok && r.text ? r.text.slice(0, 3000) : null;
 }
