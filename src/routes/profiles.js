@@ -2,6 +2,7 @@
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
+import { TOOLS } from '../lib/tools.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
@@ -26,6 +27,38 @@ const MEM_VALS = {
 };
 const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 
+// Connection groups live in users.settings.conn_groups — an ordered
+// name list so empty groups can exist and order/names persist even
+// when no profile currently carries the label.
+const connGroups = uid => {
+    try { return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').conn_groups || []; }
+    catch { return []; }
+};
+const setConnGroups = (uid, groups) => {
+    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
+    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+    s.conn_groups = groups;
+    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+};
+// Profiles may name a group nobody registered (typed freehand, or a
+// stale label after a rename raced) — keep the list a superset.
+const allGroups = uid => {
+    const g = connGroups(uid);
+    for (const r of db.prepare("SELECT DISTINCT grp FROM api_profiles WHERE users_id_fk=? AND grp!=''").all(uid))
+        if (!g.includes(r.grp)) g.push(r.grp);
+    return g;
+};
+
+// Chat profiles: named presets of chat-behavior settings (spontaneous
+// speech first; more knobs land here as chat settings split off `rooms`).
+const CHAT_FIELDS = ['chat_after', 'chat_jitter', 'chat_max_chain'];
+const CHAT_VALS = {
+    chat_after: b => b.after ?? 300,
+    chat_jitter: b => b.jitter ?? 120,
+    chat_max_chain: b => b.maxChain ?? 3,
+};
+const chatArgs = b => CHAT_FIELDS.map(f => CHAT_VALS[f](b));
+
 export default {
     'POST /api/models': async (req, res, u) => {
         const b = await readBody(req);
@@ -47,24 +80,49 @@ export default {
             send(res, 200, { models: list.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean).sort() });
         } catch (e) { send(res, 502, { error: String(e.message || e) }); }
     },
+
+    // Sidebar grouping for the connection list: named labels stored per
+    // user; rename/delete cascade onto the profiles carrying the label.
+    'POST /api/profiles/groups': async (req, res, u) => {
+        const b = await readBody(req);
+        const name = String(b.name || '').trim(), to = String(b.to || '').trim();
+        let groups = connGroups(u.users_id_pk);
+        if (b.op === 'add') {
+            if (!name) return send(res, 400, { error: 'name required' });
+            if (!groups.includes(name)) groups.push(name);
+        } else if (b.op === 'rename') {
+            const i = groups.indexOf(name);
+            if (i < 0 || !to) return send(res, 400, { error: 'unknown group or empty target name' });
+            if (!groups.includes(to)) groups[i] = to; else groups.splice(i, 1); // rename onto existing = merge
+            db.prepare('UPDATE api_profiles SET grp=? WHERE users_id_fk=? AND grp=?').run(to, u.users_id_pk, name);
+        } else if (b.op === 'delete') {
+            if (!groups.includes(name)) return send(res, 400, { error: 'unknown group' });
+            groups = groups.filter(g => g !== name);
+            db.prepare("UPDATE api_profiles SET grp='' WHERE users_id_fk=? AND grp=?").run(u.users_id_pk, name);
+        } else return send(res, 400, { error: 'op must be add|rename|delete' });
+        setConnGroups(u.users_id_pk, groups);
+        send(res, 200, { ok: true, groups });
+    },
+
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
-        send(res, 200, { profiles });
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });
     },
     'POST /api/profiles': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
         const first = !db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix) VALUES (?,?,?,?,?,?,?)')
-            .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1).lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,grp) VALUES (?,?,?,?,?,?,?,?)')
+            .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1, b.grp || '').lastInsertRowid;
+        if (b.grp) { const g = connGroups(u.users_id_pk); if (!g.includes(b.grp)) setConnGroups(u.users_id_pk, [...g, b.grp]); }
         send(res, 200, { id });
     },
     'POST /api/profiles/duplicate': async (req, res, u) => {
         const b = await readBody(req);
         const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
         if (!p) return send(res, 404, { error: 'not found' });
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body) VALUES (?,?,?,?,?,0,?,?,?,?,?)')
-            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body).lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.tools, p.grp || '').lastInsertRowid;
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
@@ -76,6 +134,22 @@ export default {
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
+        // Tools: JSON array of tool names offered on the reply path (e.g.
+        // ["web_search"]) — unknown names are dropped, [] stores '' (off).
+        if (b.tools !== undefined) {
+            let t = b.tools;
+            try { t = Array.isArray(t) ? t : JSON.parse(t || '[]'); } catch { t = []; }
+            // Registry names plus this user's custom tools.
+            const custom = new Set(db.prepare('SELECT name FROM custom_tools WHERE users_id_fk=?').all(u.users_id_pk).map(r => r.name));
+            const valid = t.filter(x => typeof x === 'string' && (TOOLS[x] || custom.has(x)));
+            sets.push('tools=?');
+            args.push(valid.length ? JSON.stringify(valid) : '');
+        }
+        if (b.grp !== undefined) {
+            const grp = String(b.grp || '').trim();
+            sets.push('grp=?'); args.push(grp);
+            if (grp) { const g = connGroups(u.users_id_pk); if (!g.includes(grp)) setConnGroups(u.users_id_pk, [...g, grp]); }
+        }
         if (b.key) { sets.push('key=?'); args.push(b.key); }
         args.push(b.id || b.world_books_id_pk, u.users_id_pk);
         db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);
@@ -83,8 +157,9 @@ export default {
     },
     'POST /api/profiles/activate': async (req, res, u) => {
         const b = await readBody(req);
+        const id = b.id || b.world_books_id_pk;
         db.prepare('UPDATE api_profiles SET active=0 WHERE users_id_fk=?').run(u.users_id_pk);
-        db.prepare('UPDATE api_profiles SET active=1 WHERE api_profiles_id_pk=? AND users_id_fk=?').run(b.id || b.world_books_id_pk, u.users_id_pk);
+        db.prepare('UPDATE api_profiles SET active=1 WHERE api_profiles_id_pk=? AND users_id_fk=?').run(id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/profiles/delete': async (req, res, u) => {
@@ -128,6 +203,38 @@ export default {
         // legacy link) falls back to none rather than blocking the delete.
         db.prepare('UPDATE rooms SET mem_profiles_id_fk=NULL WHERE mem_profiles_id_fk=?').run(b.id);
         db.prepare('DELETE FROM mem_profiles WHERE mem_profiles_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
+        send(res, 200, { ok: true });
+    },
+    // Chat profiles: named presets of chat behavior (spontaneous speech
+    // cadence + chain cap today — the sweep that reads them is #231).
+    'GET /api/chatprofiles': async (req, res, u) => {
+        const profiles = db.prepare('SELECT * FROM chat_profiles WHERE users_id_fk=? ORDER BY chat_profiles_id_pk').all(u.users_id_pk);
+        send(res, 200, { profiles });
+    },
+    'POST /api/chatprofiles': async (req, res, u) => {
+        const b = await readBody(req);
+        if (!b.name) return send(res, 400, { error: 'name required' });
+        const id = db.prepare(`INSERT INTO chat_profiles (users_id_fk,name,${CHAT_FIELDS.join(',')})
+            VALUES (?,?${',?'.repeat(CHAT_FIELDS.length)})`)
+            .run(u.users_id_pk, b.name, ...chatArgs(b)).lastInsertRowid;
+        send(res, 200, { id });
+    },
+    'POST /api/chatprofiles/update': async (req, res, u) => {
+        const b = await readBody(req);
+        db.prepare(`UPDATE chat_profiles SET name=COALESCE(NULLIF(?,''),name),
+            ${CHAT_FIELDS.map(f => f + '=?').join(',')}
+            WHERE chat_profiles_id_pk=? AND users_id_fk=?`)
+            .run(String(b.name ?? '').trim(), ...chatArgs(b), b.id, u.users_id_pk);
+        send(res, 200, { ok: true });
+    },
+    'POST /api/chatprofiles/delete': async (req, res, u) => {
+        const b = await readBody(req);
+        // Same repoint-then-clear as mem profiles: owner's rooms move to
+        // another of their profiles, strays fall back to none.
+        db.prepare(`UPDATE rooms SET chat_profiles_id_fk=(SELECT chat_profiles_id_pk FROM chat_profiles WHERE chat_profiles_id_pk<>? AND users_id_fk=? ORDER BY chat_profiles_id_pk LIMIT 1)
+            WHERE chat_profiles_id_fk=? AND owner_users_id_fk=?`).run(b.id, u.users_id_pk, b.id, u.users_id_pk);
+        db.prepare('UPDATE rooms SET chat_profiles_id_fk=NULL WHERE chat_profiles_id_fk=?').run(b.id);
+        db.prepare('DELETE FROM chat_profiles WHERE chat_profiles_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     // Injection profiles: named prompt-assembly presets (section order today,

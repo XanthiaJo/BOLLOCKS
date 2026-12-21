@@ -7,48 +7,93 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // Two profile kinds share this page: 'api' = connection profiles (endpoint,
 // model, key), 'inj' = injection profiles (prompt assembly). The tab swaps
 // which list the sidebar shows and which editor opens.
-initSidebar({
+initHead($('pagehead'),{
+  title:'Connection',
+  nav:mpSettingsTabs(),
   tabs:[{id:'t_api',label:'Connection',on:true,onclick:"connTab('api')"},{id:'t_inj',label:'Injection',onclick:"connTab('inj')"}],
-  sections:[{title:'Profiles',id:'list'}],
-  buttons:[{label:'+ New profile',onclick:'newProf()'}],
+  select:{id:'profsel',onchange:'pickProf(Number(this.value))'},
+  actions:[
+    {id:'btnact',label:'Make active',cls:'act',hidden:true,onclick:'activate(curId())'},
+    {id:'btndup',label:'Duplicate',cls:'sec',hidden:true,onclick:'dup(curId())'},
+    {id:'btndel',label:'Delete',cls:'del',hidden:true,onclick:'del(curId())'}],
+  newBtn:{label:'+ New profile',onclick:'newProf()'},
+  barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],injProfs=[],promptBlocks=[],orderKeys=[];
-function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolDefs=[],toolSel=[];
+// Tools checklist — registry + the user's custom tools, checked per the
+// profile's saved list. Saved names with no matching tool still render
+// (tagged stale) so a deleted custom tool isn't silently dropped.
+get('tools').then(r=>{toolDefs=[...(r?.tools||[]),...(r?.customTools||[])];renderToolChecks()}).catch(()=>{});
+function renderToolChecks(){const el=$('ed_tools');if(!el)return;
+  const known=new Set(toolDefs.map(t=>t.name));
+  const stale=toolSel.filter(n=>!known.has(n));
+  el.innerHTML=toolDefs.map(t=>`<label class="cb" style="font-size:.9em" title="${esc(t.description||'')}"><input type="checkbox" data-tool="${esc(t.name)}"${toolSel.includes(t.name)?' checked':''}> ${esc(t.name)}</label>`).join('')
+    +stale.map(n=>`<label class="cb" style="font-size:.9em;color:var(--faint)" title="Saved but no such tool exists"><input type="checkbox" data-tool="${esc(n)}" checked> ${esc(n)}</label>`).join('')
+    ||'<small style="color:var(--faint)">no tools — create some on the Tools tab</small>';}
+function setTools(arr){toolSel=arr;renderToolChecks()}
+function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf(false)}
 
 async function load(){
   $('t_api').classList.toggle('on',curTab==='api');
   $('t_inj').classList.toggle('on',curTab==='inj');
-  $('cvtitle').textContent=curTab==='inj'?'Injection':'Connection';
+  $('btn_groups').style.display=curTab==='api'?'':'none'; // groups are api-profile only
   if(curTab==='inj'){
     const r=await get('promptprofiles');injProfs=r?.profiles||[];promptBlocks=r?.promptBlocks||[];
-    $('list').innerHTML=injProfs.map(p=>rprofRow({
-      name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}`,
-      meta:p.prompt_order?'custom order':'built-in order',
-      onclick:`editInj(${p.prompt_profiles_id_pk})`,
-      btns:`${p.active?'':`<button class="act" onclick="activate(${p.prompt_profiles_id_pk})">Make active</button>`}<button class="del" onclick="del(${p.prompt_profiles_id_pk})">Delete</button>`,
-    })).join('')||'<small>No injection profiles yet.</small>';
+    fillSel('profsel',injProfs.map(p=>({id:p.prompt_profiles_id_pk,name:p.name+(p.active?' ★':'')})),curId(),'— pick a profile —');
+    syncBar(injProfs.find(p=>p.prompt_profiles_id_pk===curId()));
   } else {
-    const {profiles}=await get('profiles');allProfs=profiles||[];
-    $('list').innerHTML=allProfs.map(p=>rprofRow({
-      name:`${esc(p.name)}${p.active?'<span class="badge">active</span>':''}`,
-      meta:`${esc(p.api_url)} · ${esc(p.model)} · ${p.has_key?'key set':'no key'}`,
-      onclick:`edit(${p.id})`,
-      btns:`${p.active?'':`<button class="act" onclick="activate(${p.id})">Make active</button>`}<button class="sec" onclick="dup(${p.id})">Duplicate</button><button class="del" onclick="del(${p.id})">Delete</button>`,
-    })).join('')||'<small>No profiles yet.</small>';
+    const r=await get('profiles');allProfs=r?.profiles||[];connGroups=r?.groups||[];
+    // Grouped picker: ungrouped profiles first, then one <optgroup> per
+    // stored group name (plus stray labels) in the user's group order.
+    const members={};
+    for(const p of allProfs)if(p.grp)(members[p.grp]??=[]).push(p);
+    for(const p of allProfs)if(p.grp&&!connGroups.includes(p.grp))connGroups.push(p.grp);
+    const item=p=>({id:p.id,name:p.name+(p.active?' ★':''),grp:p.grp||null});
+    const items=allProfs.filter(p=>!p.grp).map(item);
+    for(const g of connGroups)for(const p of members[g]||[])items.push(item(p));
+    fillSel('profsel',items,curId(),'— pick a profile —');
+    syncBar(allProfs.find(p=>p.id===curId()));
+    $('grp_dl').innerHTML=connGroups.map(g=>`<option value="${esc(g)}">`).join('');
   }
 }
+const curId=()=>Number($(curTab==='inj'?'inj_id':'ed_id').value)||0;
+function syncBar(p){const on=!!p;
+  $('btnact').style.display=on&&!p.active?'':'none';
+  $('btndup').style.display=on&&curTab==='api'?'':'none';
+  $('btndel').style.display=on?'':'none';
+}
+function pickProf(id){
+  if(!id)return newProf();
+  curTab==='inj'?editInj(id):edit(id);
+}
+// Group management — prompt-driven since the picker is a <select> now
+// (optgroups can't host buttons). The server keeps the name list; rename
+// moves member profiles, delete ungroups them (profiles are never deleted).
+async function manageGroups(){
+  const names=connGroups.join(', ')||'(none)';
+  const op=prompt(`Groups: ${names}\n\nadd / rename / delete`, 'add')?.trim().toLowerCase();
+  if(op==='add'){const g=prompt('Group name:');if(g?.trim())await api('profiles/groups',{op:'add',name:g.trim()})}
+  else if(op==='rename'||op==='delete'){
+    const g=prompt(`Group (${connGroups.join(', ')}):`);if(!g)return;
+    if(op==='rename'){const to=prompt(`Rename "${g}" to:`);if(to?.trim()&&to.trim()!==g)await api('profiles/groups',{op:'rename',name:g,to:to.trim()})}
+    else if(confirm(`Delete group "${g}"? Its members become ungrouped — no profiles are deleted.`))await api('profiles/groups',{op:'delete',name:g});
+  }
+  load();
+}
 
-function showEd(id){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';mpScrollTo($(id))}
+function showEd(id,scroll=true){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';if(scroll)mpScrollTo($(id))}
 
-function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
-  document.querySelectorAll('.prof').forEach(el=>el.classList.remove('sel'));
-  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
-  showEd('editor')}
-function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
+function edit(id,scroll=true){const p=allProfs.find(x=>x.id===id);if(!p)return;
+  localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
+  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
+  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}setTools(Array.isArray(t)?t:[])}$('ed_grp').value=p.grp||'';
+  showEd('editor',scroll)}
+function editInj(id,scroll=true){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
+  localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
   orderKeys=orderFrom(p.prompt_order);renderOrder();
-  showEd('injeditor')}
+  showEd('injeditor',scroll)}
 
 // Prompt-order list: stored order wins; unknown keys dropped, missing keys
 // appended so new blocks can't silently vanish from the prompt.
@@ -82,6 +127,35 @@ function renderModelMenu(filter){
   $('modelmenu').hidden=false;
 }
 function pickModel(m){$('ed_model').value=m;$('modelmenu').hidden=true;$('ed_model').focus()}
+
+// Enable reasoning checkbox — edits the Extra body JSON in place rather
+// than existing beside it: unchecked merges {"reasoning":{"enabled":false}}
+// in, checked strips only the enabled:false it added (other reasoning keys
+// and all other extra_body fields survive). The box reads checked whenever
+// reasoning ISN'T disabled — an absent flag or enabled:true both show on;
+// only enabled:false shows off.
+function reasonRead(){try{return JSON.parse($('ed_xbody').value||'{}').reasoning?.enabled!==false}catch{return true}}
+function reasonApply(on){
+  let x={};
+  try{x=JSON.parse($('ed_xbody').value||'{}')}catch{
+    if(on)return true; // unparsable + checked — nothing to strip
+    alert('Extra body must be JSON — fix it before toggling reasoning');
+    return false;
+  }
+  if(on){
+    if(x.reasoning?.enabled===false){
+      delete x.reasoning.enabled;
+      if(!Object.keys(x.reasoning).length)delete x.reasoning;
+    }
+  }else{
+    const r=x.reasoning&&typeof x.reasoning==='object'&&!Array.isArray(x.reasoning)?x.reasoning:{};
+    x.reasoning={...r,enabled:false};
+  }
+  const s=JSON.stringify(x);$('ed_xbody').value=s==='{}'?'':s;
+  return true;
+}
+$('ed_noreason').addEventListener('change',e=>{if(!reasonApply(e.target.checked))e.target.checked=reasonRead()});
+$('ed_xbody').addEventListener('input',()=>{$('ed_noreason').checked=reasonRead()});
 async function fetchModels(){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;
   let r;
@@ -103,10 +177,11 @@ $('ed_model').addEventListener('keydown',e=>{
 });
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_ctx').value='';$('ed_maxr').value='';
+  localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';setTools([]);$('ed_grp').value='';
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
-function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus()}
+function newProf(scroll=true){clearEd();showEd(curTab==='inj'?'injeditor':'editor',scroll);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:!scroll})}
 function cancelEd(){const inj=curTab==='inj';const id=Number($(inj?'inj_id':'ed_id').value)||0;if(!id)return clearEd();inj?editInj(id):edit(id)}
 
 async function saveProf(){
@@ -120,7 +195,8 @@ async function saveProf(){
     mpFlashSaved();load();return;
   }
   const id=$('ed_id').value;
-  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048};
+  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
+    tools:[...$('ed_tools').querySelectorAll('input[data-tool]:checked')].map(c=>c.dataset.tool),grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers!=='{}'){
     try{JSON.parse(b.headers)}
@@ -140,4 +216,4 @@ async function saveProf(){
 async function activate(id){await api(curTab==='inj'?'promptprofiles/activate':'profiles/activate',{id});load()}
 async function del(id){if(confirm('Delete this profile?')){await api(curTab==='inj'?'promptprofiles/delete':'profiles/delete',{id});load()}}
 async function dup(id){await api('profiles/duplicate',{id});load()}
-load().then(newProf);
+load().then(()=>{const id=Number(localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api'])||0;if(id)curTab==='inj'?editInj(id,false):edit(id,false);if(!curId())newProf(false)});

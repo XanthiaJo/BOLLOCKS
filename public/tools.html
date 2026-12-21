@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Tools</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
+</head>
+<body>
+<div id="content">
+<main>
+  <div id="pagehead"></div>
+  <div class="panel settings" id="toolpanel" style="display:none">
+    <div class="edhead" data-save="saveTool" data-cancel="cancelTool"><h3 id="tedtitle"></h3></div>
+    <div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" style="width:220px" placeholder="get_weather"></div>
+    <div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" style="width:100%" placeholder="Get the current weather for a city"></div>
+    <div>
+      <div class="lbl">Parameters</div>
+      <span class="hint">Arguments the model fills in. Use <code>{{name}}</code> in the URL/body to place them.</span>
+      <div id="tp_params"></div>
+      <button class="sec" onclick="addParam()" style="margin-top:4px">+ parameter</button>
+    </div>
+    <div class="row"><span class="lbl">Method</span><select id="tp_method" style="width:110px"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+    <div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded. e.g. <code>https://api.example.com/weather?q={{city}}</code></span><input id="tp_url" style="width:100%" placeholder="https://api.example.com/endpoint?x={{param}}"></div>
+    <div>
+      <div class="lbl">Headers <small>(optional, JSON object)</small></div>
+      <textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' style="min-height:44px;font-family:monospace;font-size:.85em"></textarea>
+    </div>
+    <div>
+      <div class="lbl">Body template <small>(optional)</small></div>
+      <span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>
+      <textarea id="tp_body" placeholder='{"city":"{{city}}"}' style="min-height:56px;font-family:monospace;font-size:.85em"></textarea>
+    </div>
+    <div>
+      <div class="lbl">Result processor <small>(optional)</small></div>
+      <span class="hint">A cheap model distills the raw response before the calling AI sees it — pick a profile; the instruction below is optional (blank uses a default).</span>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+        <select id="tp_procprof" style="width:100%"></select>
+        <input id="tp_procprompt" placeholder="instruction — blank uses the default" style="width:100%">
+      </div>
+    </div>
+    <button class="del" onclick="delTool()" id="tp_del" style="margin-top:12px">Delete tool</button>
+  </div>
+  <div class="panel" id="toolslist">
+    <h4>Tools</h4>
+    <div id="toollist"></div>
+  </div>
+</main>
+</div>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script>
+  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),newBtn:{label:'+ New tool',onclick:'editTool(-1)'}});
+</script>
+<script src="js/tools.js"></script>
+</body>
+</html>

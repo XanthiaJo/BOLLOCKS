@@ -36,8 +36,11 @@ collapsed in a `<details>` block so open work stays visible.
   ([#231](https://github.com/XanthiaJo/BOLLOCKS/issues/231))
   - [ ] **idle-time sweep** — server interval rolls per AI member weighted
     by `talkativeness` after a room cooldown, posts via `generateReply`
-  - [ ] **guards** — consecutive-AI cap, jittered cooldown, per-room
-    toggle (default off), AI members only
+  - [ ] **chat presets** — `chat_profiles` table (à la `mem_profiles`)
+    splitting chat settings out of `rooms`; starts with `chat_after` /
+    `chat_jitter` / `chat_max_chain`, the room link is the switch
+  - [ ] **guards** — consecutive-AI cap, jittered cooldown, AI members
+    only (never personas)
 
 <details>
 <summary>Shipped (15)</summary>

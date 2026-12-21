@@ -1,6 +1,8 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
+import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
+import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
@@ -12,7 +14,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId) {
+export async function generateReply(roomId, card, beforeId, nudge) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -190,6 +192,11 @@ export async function generateReply(roomId, card, beforeId) {
         memories: memText,
         arcs: arcText,
         scene: sceneText,
+        // Enabled tools → a one-line pointer; the index stays out of the
+        // prompt and use_tool answers "what's available" on demand.
+        // No tools → null → the block drops out of the prompt.
+        tool_use: toolCatalog(conn).length &&
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +
@@ -255,6 +262,7 @@ export async function generateReply(roomId, card, beforeId) {
     parts['Open Threads'] = tok(arcText);
     parts.Scene = tok(sceneText);
     parts['Current Time'] = tok(timeText);
+    parts.Functions = tok(blocks.tool_use);
 
     // Section texts for the chat sidebar's click-to-view prompt inspector.
     const texts = {
@@ -271,6 +279,7 @@ export async function generateReply(roomId, card, beforeId) {
         'Open Threads': arcText,
         'Scene': sceneText,
         'Current Time': timeText,
+        'Functions': blocks.tool_use,
         'Chat History': history.map(m => `${m.name}: ${m.text}`).join('\n'),
     };
 
@@ -312,16 +321,55 @@ export async function generateReply(roomId, card, beforeId) {
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
             // Final nudge — primes the model to continue as this character.
-            { role: 'user', content: `${card.name}:` },
+            // A caller-supplied nudge (e.g. the chatsweep's spontaneity
+            // aside) rides inside the same priming message.
+            { role: 'user', content: nudge ? `${nudge}\n\n${card.name}:` : `${card.name}:` },
         ],
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
     };
-    const resp = await llmFetch(conn, reqBody);
-    if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
-    const data = await resp.json();
-    let text = data?.choices?.[0]?.message?.content?.trim();
+    // Tool calling: profiles that opt in (api_profiles.tools) get the
+    // registry's defs; the loop executes the model's tool_calls, feeds the
+    // results back as role:'tool' messages, and re-asks — capped so a model
+    // that keeps calling can't spin forever.
+    const tools = toolsFor(conn);
+    if (tools.length) reqBody.tools = tools;
+    // rooms.tool_msgs: post each tool result into the room as a system
+    // message (lands before the AI reply, like /roll output does).
+    const showTools = tools.length
+        && db.prepare('SELECT tool_msgs FROM rooms WHERE rooms_id_pk=?').get(roomId)?.tool_msgs;
+    const MAX_TOOL_HOPS = 3;
+    const toolLog = [];
+    let data, text = '';
+    for (let hop = 0; ; hop++) {
+        const resp = await llmFetch(conn, reqBody);
+        if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
+        data = await resp.json();
+        const msg = data?.choices?.[0]?.message;
+        const calls = msg?.tool_calls || [];
+        if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
+        reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+        for (const c of calls) {
+            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
+            reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
+            toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
+            if (showTools) {
+                // The model calls the umbrella `use_tool` def — the real
+                // tool name is inside its arguments.
+                let tname = c.function?.name;
+                if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
+                const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,?)')
+                    .run(roomId, `${tname} → ${out}`);
+                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+            }
+        }
+        logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
+    }
     if (!text) { console.log('[gen] empty — raw:', JSON.stringify(data).slice(0, 600)); throw new Error('empty AI response'); }
+    if (toolLog.length) {
+        parts['Tool calls'] = tok(toolLog.join(''));
+        texts['Tool calls'] = toolLog.join('\n\n');
+    }
     genStats[roomId] = {
         at: Date.now(), card: card.name,
         est: Object.entries(parts).filter(([k]) => !k.startsWith('(')).reduce((a, [, b]) => a + b, 0),

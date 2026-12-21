@@ -163,7 +163,7 @@ test('fresh DB boots with the canonical schema', async () => {
     fs.mkdirSync(dir, { recursive: true });
     const srv = await boot(dir);
     try {
-        const check = new DatabaseSync(path.join(dir, 'app.db'));
+        const check = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
         const cols = t => check.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
         const mem = cols('memories');
         for (const c of ['room_arcs_id_fk', 'state_key', 'superseded_by_memories_id_fk',

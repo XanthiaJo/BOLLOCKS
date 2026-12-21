@@ -36,6 +36,7 @@ export default [
         ...globals.browser,
         // Defined in layout.js, used across page scripts.
         mpFlashSaved: "readonly",
+        mpSettingsTabs: "readonly",
         mpOpenEditor: "readonly",
         mpScrollTo: "readonly",
         mpCloseEditor: "readonly",
@@ -65,6 +66,8 @@ export default [
         // Defined in badge.js — app-badge + sidebar unread counters.
         mpMarkSeen: "readonly",
         mpPaintUnread: "readonly",
+        initHead: "readonly",
+        fillSel: "readonly",
       },
     },
     rules: {
@@ -107,6 +110,7 @@ export default [
         renderToks: "readonly",
         renderWorld: "readonly",
         renderMProf: "readonly",
+        renderCProf: "readonly",
       },
     },
   },

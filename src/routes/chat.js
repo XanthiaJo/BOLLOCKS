@@ -10,7 +10,7 @@ import { maybeSummarize } from '../memwriter.js';
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
 // chain's next pick sees it like any other context.
-const genBusy = new Set();
+export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
 
 export default {
     'GET /api/genstats': async (req, res, u) => {

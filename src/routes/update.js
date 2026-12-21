@@ -91,11 +91,13 @@ export function overlayDir(src, dst, top = true) {
 // process writes the file itself, so macOS never applies a quarantine attr
 // (self-updates bypass Gatekeeper's downloaded-file warning entirely).
 
-// Pick the release asset matching this platform/arch, or null.
+// Pick the release asset matching this platform/arch, or null. The bare
+// binary ships as -<platform>-console.<ext>; pre-rename releases used
+// -<platform>.<ext> — match either so old releases stay updatable.
 export function seaAsset(release) {
-    const re = process.platform === 'win32' ? /-windows-x64\.exe$/
-        : process.platform === 'linux' ? /-linux-x64\.zip$/
-        : process.platform === 'darwin' ? new RegExp(`-macos-${process.arch}\\.zip$`)
+    const re = process.platform === 'win32' ? /-windows-x64(-console)?\.exe$/
+        : process.platform === 'linux' ? /-linux-x64(-console)?\.zip$/
+        : process.platform === 'darwin' ? new RegExp(`-macos-${process.arch}(-console)?\\.zip$`)
         : null;
     return (re ? (release?.assets || []).find(a => re.test(a.name)) : null) || null;
 }

@@ -17,6 +17,9 @@ async function setTrig(mode) {
 async function setCtx(v) {
     await api('room/settings', { room, maxContext: Math.max(0, Number(v) || 0) });
 }
+async function setToolMsgs(on) {
+    await api('room/settings', { room, toolMsgs: on ? 1 : 0 });
+}
 async function renderMProf(r) {
     const sel = $('mprofsel'); if (!sel) return;
     // Owners pick from their own profiles; members only see the followed name.
@@ -31,6 +34,21 @@ async function renderMProf(r) {
 }
 async function setMProf(v) {
     await api('room/memsettings', { room, memProfile: Number(v) || 0 });
+}
+async function renderCProf(r) {
+    const sel = $('cprofsel'); if (!sel) return;
+    // Owners pick from their own profiles; members only see the followed name.
+    if (roomIsOwner) {
+        const { profiles } = await get('chatprofiles');
+        sel.innerHTML = '<option value="0">Default</option>' +
+            (profiles || []).map(p => `<option value="${p.chat_profiles_id_pk}">${esc(p.name)}</option>`).join('');
+        sel.value = String(r?.chat_profiles_id_fk || 0);
+    } else {
+        sel.innerHTML = `<option>${esc(r?.chat_profile_name || 'Default')}</option>`;
+    }
+}
+async function setCProf(v) {
+    await api('room/chatsettings', { room, chatProfile: Number(v) || 0 });
 }
 async function uploadBg(inp) {
     const f = inp.files?.[0]; if (!f) return;

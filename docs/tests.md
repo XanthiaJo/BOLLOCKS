@@ -16,6 +16,7 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] `PRAGMA integrity_check` + `foreign_key_check` clean; no FKs pointing at renamed/missing columns
 - [x] Upgrading a populated DB from `origin/dev` (and beta/master when bootable) loses zero rows
 - [x] Migrations are idempotent — second boot changes neither schema nor row counts
+- [x] `MIGRATIONS` registry: step names are unique lowercase slugs, list stays under `MIGRATION_CAP`, and every step is logged in `schema_migrations` after boot
 - [x] Post-upgrade data (rooms, memory links) is still reachable through the API
 
 ## Functional API suites — behavior end-to-end
@@ -100,6 +101,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/profiles.test.js` — connections & memory profiles**
 
 - [x] Profile CRUD; first profile auto-activates; activate switches exclusively
+- [x] `grp` grouping label round-trips (create/update trimmed/dup copies)
+- [x] `POST /api/profiles/groups` — add/rename/delete; rename moves members (merges into an existing name), delete ungroups; freehand `grp` auto-registers; `GET /api/profiles` returns the group list
 - [x] API key is never exposed by `GET /api/profiles` (`has_key` boolean only)
 - [x] `/api/models` proxies the connection; bad URL → 502; missing URL → 400
 - [x] Memory profile CRUD; room assignment; deletion re-points rooms at another profile
@@ -112,17 +115,19 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] No AI member → 404; owner with no connection → 500 with a clear error
 - [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned — by card name or a `nicknames` alias; picked AIs reply one at a time, each seeing the previous reply
 - [x] Prompt profiles: `prompt_order` reorders system blocks (missing keys slot into canonical position); `include_time` injects a current-time block below history
-- [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match
+- [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match. Canon is manual-only — extraction hard-drops any smart bullet without trigger keywords
 - [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans the full fetched history, not just recent lines
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
 - [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
+- [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change
 - [x] Scene-state: rows inject as a `Scene (as of …)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
 - [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
 - [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first
 - [x] Dormancy pruning tombstones triggered memories that stop firing into prompts; firing stamps `last_fired` and resets the clock; canon and user memories are exempt
 - [x] LLM sweep (`mem_sweep`) merges duplicates on its own profile and `sweepEvery` cadence, and proposes threads: `[arc-done]` lands a resolved chapter folding the cited beats, `[arc-open]` opens one
 - [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`); variant titles advance the open thread instead of duplicating
+- [x] Spontaneous chat sweep (#231): a chat-profile-linked room goes quiet past `chat_after` → an AI member posts through the normal path with the spontaneity nudge in the last prompt message; `chat_max_chain` caps the monologue; unlinked rooms stay silent
 - [x] Arc consolidation: resolving writes a chronicler summary, folds only the smart memories the member-selection pass names as beats of the thread (`room_arcs_id_fk`; an unrelated memory in the same span stays top-level), and the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
@@ -150,6 +155,22 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `POST` forwards audio as multipart to `/v1/audio/transcriptions` and corrects member names in the transcript
 - [x] Non-members and empty bodies are refused
 - [x] Unconfigured (`BOLLOCKS_STT_URL` unset): probe reports disabled, transcription 400s
+
+**`test/tools.test.js` — reply-path function tools (mock searx backend)**
+
+- [x] `toolsFor` collapses opted-in tools into the single `use_tool` catalog def (bad JSON/unknown names → none); `use_tool` no-name index returns full defs (name/description/schema), describe/required-param validation covered
+- [x] `runTool` returns text for unknown tools and malformed args instead of throwing
+- [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
+- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; `rooms.tool_msgs` posts the result as a sys message (`POST /api/room/settings` `toolMsgs`)
+- [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
+- [x] `web_search` resolves the owner's stored search backend with no env vars set
+- [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
+- [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
+- [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
+- [x] custom tools join the `use_tool` index per-user (no-name list + describe expose their schema; other users' tools invisible)
+- [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
+- [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
+- [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
 
 ## `test/pngcard.test.js` — card parser units
 

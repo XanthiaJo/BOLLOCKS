@@ -205,14 +205,23 @@ test('unzipEntry reads deflated entries', async () => {
 test('seaAsset matches the platform binary among release assets', () => {
     const asset = n => ({ name: n, browser_download_url: `https://x/${n}` });
     const release = { assets: [
-        asset('bollocks-0.9.9-docker.zip'), asset('bollocks-0.9.9-windows-x64.exe'),
-        asset('bollocks-0.9.9-linux-x64.zip'), asset('bollocks-0.9.9-macos-arm64.zip'),
-        asset('bollocks-0.9.9-macos-x64.zip'),
+        asset('bollocks-server-0.9.9-docker-bundle.zip'), asset('bollocks-server-0.9.9-source.zip'),
+        asset('bollocks-client-0.9.9-android.apk'), asset('bollocks-server-0.9.9-android.apk'),
+        asset('bollocks-server-0.9.9-windows-x64-console.exe'), asset('bollocks-server-0.9.9-windows-desktop.zip'),
+        asset('bollocks-server-0.9.9-linux-x64-console.zip'), asset('bollocks-server-0.9.9-linux-desktop.zip'),
+        asset('bollocks-server-0.9.9-macos-arm64-console.zip'), asset('bollocks-server-0.9.9-macos-arm64-desktop.zip'),
+        asset('bollocks-server-0.9.9-macos-x64-console.zip'), asset('bollocks-server-0.9.9-macos-x64-desktop.zip'),
     ]};
-    const want = process.platform === 'win32' ? 'bollocks-0.9.9-windows-x64.exe'
+    const want = process.platform === 'win32' ? 'bollocks-server-0.9.9-windows-x64-console.exe'
+        : process.platform === 'linux' ? 'bollocks-server-0.9.9-linux-x64-console.zip'
+        : `bollocks-server-0.9.9-macos-${process.arch}-console.zip`;
+    assert.equal(seaAsset(release)?.name, want);
+    // Pre-rename releases used -<platform>.<ext> without -console — still
+    // matched so old releases stay updatable.
+    const oldWant = process.platform === 'win32' ? 'bollocks-0.9.9-windows-x64.exe'
         : process.platform === 'linux' ? 'bollocks-0.9.9-linux-x64.zip'
         : `bollocks-0.9.9-macos-${process.arch}.zip`;
-    assert.equal(seaAsset(release)?.name, want);
+    assert.equal(seaAsset({ assets: [asset(oldWant)] })?.name, oldWant);
     assert.equal(seaAsset({ assets: [] }), null);
     assert.equal(seaAsset({}), null);
 });

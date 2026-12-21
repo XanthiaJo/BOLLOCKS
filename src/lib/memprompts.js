@@ -1,7 +1,9 @@
 import { db } from '../db.js';
 
 // Built-in extraction prompt, used when a profile leaves its template
-// blank. The triggers suffix is appended only to the built-in prompt.
+// blank. Trigger keywords are mandatory — a keyless memory would inject
+// as canon on every prompt, and the writer hard-drops any bullet that
+// arrives without them.
 export const MEM_EXTRACT_PROMPT = `You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
 System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
@@ -11,10 +13,10 @@ Output exactly ONE bullet point — the single most important lasting memory fro
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
 - [fact] — LAST RESORT: only static truths that aren't events, feelings or preferences — identity, possessions, rules, ongoing states. "SirRackington is a server rack" is a fact.
 Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration.
+Every memory bullet MUST end with its trigger keywords in parentheses — "(triggers: word, word, word)" — the terms most likely to re-evoke it, including synonyms, titles, and roles. A memory without trigger keywords is discarded.
 Example input: "Blake: the Venice API review pile is killing me\\nCreamms: I'll take half of it tomorrow"
 Example output:
-- [event] Creamms offered to take half of Blake's review pile tomorrow.`;
-export const MEM_TRIGGERS_SUFFIX = ' For each memory also append its trigger keywords in parentheses — the words most likely to re-evoke it, including synonyms, titles, and roles, e.g. "- [fact] The king is dead. (triggers: king, monarch, crown, throne)"';
+- [event] Creamms offered to take half of Blake's review pile tomorrow. (triggers: creamms, review pile, blake)`;
 // Arc-tracking addendum for the built-in extraction prompt, appended when the
 // profile tracks arcs (mem_max_arcs > 0). Arc lines may appear alongside the
 // single memory bullet; [arc] advances and [arc-close] resolves a thread.
@@ -90,6 +92,8 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
 export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
+    { key: 'tool_use', label: 'Functions',
+        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.' },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',

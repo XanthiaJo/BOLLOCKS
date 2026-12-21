@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS rooms (
     mem_refresh_count INTEGER DEFAULT 0,
     mem_extract_count INTEGER DEFAULT 0,
     mem_profiles_id_fk INTEGER REFERENCES mem_profiles(mem_profiles_id_pk) ON DELETE SET NULL,
+    chat_profiles_id_fk INTEGER REFERENCES chat_profiles(chat_profiles_id_pk) ON DELETE SET NULL,
     max_context INTEGER DEFAULT 0,
+    tool_msgs INTEGER DEFAULT 0,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE TABLE IF NOT EXISTS room_members (
@@ -152,7 +154,9 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     headers TEXT DEFAULT '{}',
     context_size INTEGER DEFAULT 0,
     max_response INTEGER DEFAULT 2048,
-    extra_body TEXT DEFAULT ''
+    extra_body TEXT DEFAULT '',
+    tools TEXT DEFAULT '',
+    grp TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -191,6 +195,14 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_sweep_every INTEGER DEFAULT 5,
     sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL
 );
+CREATE TABLE IF NOT EXISTS chat_profiles (
+    chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
+    name TEXT NOT NULL,
+    chat_after INTEGER DEFAULT 300,
+    chat_jitter INTEGER DEFAULT 120,
+    chat_max_chain INTEGER DEFAULT 3
+);
 CREATE TABLE IF NOT EXISTS prompt_profiles (
     prompt_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
@@ -198,6 +210,15 @@ CREATE TABLE IF NOT EXISTS prompt_profiles (
     prompt_order TEXT,
     active INTEGER DEFAULT 0,
     include_time INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS custom_tools (
+    tool_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    parameters TEXT NOT NULL DEFAULT '{}',
+    config TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(users_id_fk, name)
 );
 CREATE TABLE IF NOT EXISTS prompt_logs (
     prompt_logs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,6 +231,12 @@ CREATE TABLE IF NOT EXISTS prompt_logs (
     completion_tokens INTEGER,
     warn TEXT,
     created TEXT DEFAULT (datetime('now'))
+);
+-- Migration ledger: one row per MIGRATIONS step a DB has applied — the
+-- chain log that lets upgrades from any era apply every step in order.
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at TEXT DEFAULT (datetime('now'))
 );
 `);
 
@@ -254,59 +281,107 @@ export function activeProfile(userId) {
 }
 
 
-/** Schema touch-ups for existing DBs (the CREATE TABLE block is the
- *  baseline for fresh installs — historical migrations were retired at
- *  user_version 8). Add new migrations here as guarded ALTERs:
- *    const colsOf = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
- *    if (!colsOf('t').includes('c')) db.exec('ALTER TABLE t ADD COLUMN c ...');
- *  One-time data fixes gate on PRAGMA user_version bumps. */
-export function migrateSchema() {
-    const colsOf = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
-    // Columns added after the v0.2.0 live build — DBs still at that shape
-    // need them before code touches them.
-    const mcols = colsOf('memories');
-    if (!mcols.includes('last_fired_messages_id_fk'))
-        db.exec('ALTER TABLE memories ADD COLUMN last_fired_messages_id_fk INTEGER');
-    if (!mcols.includes('last_fired_at'))
-        db.exec('ALTER TABLE memories ADD COLUMN last_fired_at TEXT');
-    if (!mcols.includes('user_sorted'))
-        db.exec('ALTER TABLE memories ADD COLUMN user_sorted INTEGER DEFAULT 0');
-    if (!colsOf('mem_profiles').includes('mem_prune_messages'))
-        db.exec('ALTER TABLE mem_profiles ADD COLUMN mem_prune_messages INTEGER DEFAULT 0');
-    if (!colsOf('mem_profiles').includes('mem_sweep'))
-        db.exec('ALTER TABLE mem_profiles ADD COLUMN mem_sweep INTEGER DEFAULT 0');
-    if (!colsOf('mem_profiles').includes('mem_sweep_every'))
-        db.exec('ALTER TABLE mem_profiles ADD COLUMN mem_sweep_every INTEGER DEFAULT 5');
-    if (!colsOf('mem_profiles').includes('sweep_api_profiles_id_fk'))
-        db.exec('ALTER TABLE mem_profiles ADD COLUMN sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+/** Schema touch-ups for existing DBs as a named-step chain.
+ *  The CREATE TABLE block above is the baseline for fresh installs;
+ *  MIGRATIONS carries every change an existing DB might need. Each step
+ *  runs once, in order, and logs itself in `schema_migrations` —
+ *  `SELECT name, applied_at FROM schema_migrations` shows exactly which
+ *  upgrades a DB has walked, so a DB from any era applies every step
+ *  between then and now.
+ *
+ *  Rules:
+ *   - APPEND-ONLY: new steps go at the end; never reorder, rename or
+ *     edit an existing step (a DB that logged the old name would drift).
+ *   - Steps must be idempotent (guarded ALTERs / existence checks) — a
+ *     crash mid-step re-runs it cleanly on the next boot.
+ *   - CAP: keep the list ≤ MIGRATION_CAP entries. When it crosses,
+ *     squash: fold the oldest non-baseline steps into a NEW
+ *     `v<x.y>-baseline` entry placed after the previous baseline, and
+ *     delete the folded entries. Never merge into a baseline name a DB
+ *     may already have logged — the folded steps would be skipped there. */
+const colsOf = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
+const addCol = (t, c, decl) => { if (!colsOf(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${decl}`); };
+
+export const MIGRATION_CAP = 30;
+export const MIGRATIONS = [
+    ['v8-baseline', () => {
+        if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
+            db.exec('PRAGMA user_version=8');
+    }],
+    // One-time: import legacy settings-JSON connections as a profile.
+    ['legacy-connection-import', () => {
+        for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
+            const s = JSON.parse(u.settings || '{}');
+            if (!s.apiUrl) continue;
+            const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
+            if (exists) continue;
+            db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
+                VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
+            console.log(`[db] imported connection profile for ${u.handle}`);
+        }
+    }],
+    // Columns added after the v0.2.0 live build.
+    ['memory-firing-cols', () => {
+        addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
+        addCol('memories', 'last_fired_at', 'TEXT');
+        addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
+    }],
+    ['memprofile-sweep-cols', () => {
+        addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+        addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+        addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+        addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+    }],
     // ST-style swipes: alternative texts for a message (JSON array; `text`
     // is always the active one) plus the index the user is viewing.
-    if (!colsOf('messages').includes('swipes'))
-        db.exec('ALTER TABLE messages ADD COLUMN swipes TEXT');
-    if (!colsOf('messages').includes('swipe_idx'))
-        db.exec('ALTER TABLE messages ADD COLUMN swipe_idx INTEGER DEFAULT 0');
-    if (!colsOf('prompt_logs').includes('warn'))
-        db.exec('ALTER TABLE prompt_logs ADD COLUMN warn TEXT');
-    if (!colsOf('api_profiles').includes('extra_body'))
-        db.exec("ALTER TABLE api_profiles ADD COLUMN extra_body TEXT DEFAULT ''");
-    if (!colsOf('cards').includes('nicknames'))
-        db.exec("ALTER TABLE cards ADD COLUMN nicknames TEXT DEFAULT '[]'");
-    if (!colsOf('world_entries').includes('place'))
-        db.exec('ALTER TABLE world_entries ADD COLUMN place INTEGER DEFAULT 0');
-    if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
-        db.exec('PRAGMA user_version=8');
-}
+    ['message-swipe-cols', () => {
+        addCol('messages', 'swipes', 'TEXT');
+        addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+    }],
+    ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
+    ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
+    ['apiprofile-tools', () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")],
+    // api_profiles.kind is gone — 'search' rows were web_search backends.
+    // Port them into users.settings.search_backends, free the references,
+    // then drop the column. DBs that never had the column skip cleanly.
+    ['search-backends-port', () => {
+        if (!colsOf('api_profiles').includes('kind')) return;
+        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+        for (const r of searchRows) {
+            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+            list.push({ name: r.name, url: r.api_url, key: r.key });
+            s.search_backends = list;
+            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+        }
+        if (searchRows.length) {
+            const ids = searchRows.map(r => r.api_profiles_id_pk);
+            const q = ids.map(() => '?').join(',');
+            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+        }
+        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+    }],
+    ['apiprofile-grp', () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")],
+    ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
+    ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
+    ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
+    ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
+];
 
-/** One-time: import legacy settings-JSON connections as a "Default" profile. */
-export function migrateProfiles() {
-    for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
-        const s = JSON.parse(u.settings || '{}');
-        if (!s.apiUrl) continue;
-        const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-        if (exists) continue;
-        db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
-            VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'ST OpenRouter', s.apiUrl, s.model || '', s.key || '');
-        console.log(`[db] imported connection profile for ${u.handle}`);
+export function migrateSchema() {
+    const done = new Set(db.prepare('SELECT name FROM schema_migrations').all().map(r => r.name));
+    const mark = db.prepare('INSERT INTO schema_migrations (name) VALUES (?)');
+    for (const [name, run] of MIGRATIONS) {
+        if (done.has(name)) continue;
+        db.exec('BEGIN');
+        try { run(); mark.run(name); db.exec('COMMIT'); }
+        catch (e) { db.exec('ROLLBACK'); throw e; }
+        console.log(`[db] migrated: ${name}`);
     }
 }
 

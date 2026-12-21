@@ -6,26 +6,24 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-initSidebar({
-  tabs:[{label:'Memory profiles',on:true,onclick:'newMP()'}],
-  sections:[{title:'Memory profiles',id:'plist'}],
-  buttons:[{label:'+ New profile',onclick:'newMP()'}],
-  footer:'Profiles preset how the memory-writer runs — a chat follows one; create and edit them here.',
+initHead($('pagehead'),{
+  title:'Memory profiles',
+  nav:mpSettingsTabs(),
+  select:{id:'profsel',onchange:'selectProf(Number(this.value))'},
+  actions:[{id:'mpdel',label:'Delete',cls:'del',hidden:true,onclick:'delMP(selProf)'}],
+  newBtn:{label:'+ New profile',onclick:'newMP()'},
 });
 let memProfiles=[];let defPrompt='';let defStatePrompt='';
 async function load(){
   const [{profiles},mps]=await Promise.all([get('profiles'),get('memprofiles')]);
   memProfiles=mps?.profiles||[];defPrompt=mps?.defaultPrompt||'';defStatePrompt=mps?.defaultStatePrompt||'';
-  const profOpts='<option value="0">— none (extraction off) —</option>'+(profiles||[]).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  const profOpts='<option value="0">— none (extraction off) —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('set_profile').innerHTML=profOpts;
-  $('set_sweepprofile').innerHTML='<option value="0">— same as extraction —</option>'+(profiles||[]).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
-  $('plist').innerHTML=(memProfiles||[]).map(p=>
-    rprofRow({name:esc(p.name),
-      sel:p.mem_profiles_id_pk===selProf,
-      onclick:`selectProf(${p.mem_profiles_id_pk})`,
-      btns:`<button class="del" onclick="delMP(${p.mem_profiles_id_pk})">Delete</button>`})).join('')||'<small>No profiles yet — create one.</small>';
+  $('set_sweepprofile').innerHTML='<option value="0">— same as extraction —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  fillSel('profsel',(memProfiles||[]).map(p=>({id:p.mem_profiles_id_pk,name:p.name})),selProf>0?selProf:0,'— pick a profile —');
   if(selProf>0&&!memProfiles.some(x=>x.mem_profiles_id_pk===selProf))setSelProf(0); // stale saved id
   const sp=selProf>0&&memProfiles.find(x=>x.mem_profiles_id_pk===selProf)||null;
+  $('mpdel').style.display=sp?'':'none';
   $('profpanel').style.display=(sp||selProf===-1)?'block':'none';
   if(sp)fillProf(sp);else if(selProf===-1){fillProf(BLANK_PROF);$('edtitle').textContent='New profile';}
   if(!booted){booted=true;if(!selProf)newMP();} // landing on the page opens the new form

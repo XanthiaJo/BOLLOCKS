@@ -3,11 +3,12 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let ROOM=Number(localStorage.mp_room||1);
-initSidebar({
-  tabs:[{id:'t_manual',label:'Manual',on:true,onclick:"tab('user')"},{id:'t_smart',label:'Smart',onclick:"tab('smart')"}],
-  sections:[{title:'Rooms',id:'rchat'},{title:'Characters',id:'rcards',wrap:'cardssec'}],
-  footer:'Memory-writer profiles live on the <a href="/memsettings.html" style="color:var(--muted)">Memory profiles</a> page. Story threads have their own <a href="/stories.html" style="color:var(--muted)">Stories</a> page.',
+let ROOM=Number(localStorage.mp_room||0);
+initHead($('pagehead'),{
+  title:'Memories',
+  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
+  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" style="flex:1;min-width:0"></select>'
+    +'<label class="cb" style="margin:0"><input type="checkbox" id="memsw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart memories</label>',
 });
 let cardId=0,scopeName='',curTab=localStorage.mp_memtab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allMems=[],roomCards=[],memProfiles=[],editId=0,permPickId=0,histId=0,delPickId=0,retQ='',roomName='';
@@ -23,9 +24,7 @@ const stateVal=m=>{if(!m.state_key)return m.content;
   return m.content.toLowerCase().startsWith(p)?m.content.slice(p.length).replace(/^\s*[—–:-]\s*/,''):m.content;};
 
 function renderList(){
-  $('t_manual').classList.toggle('on',curTab==='user');
-  $('t_smart').classList.toggle('on',curTab==='smart');
-  if($('cardssec')) $('cardssec').style.display=curTab==='user'?'block':'none';
+  $('memsw').checked=curTab==='smart';
   $('smartbar').style.display=curTab==='smart'?'block':'none';
   $('btn_new').style.display=curTab==='user'?'':'none';
   if(curTab!=='user')$('newbox').style.display='none';
@@ -113,23 +112,18 @@ async function load(){
   const [{cards},{rooms},mps]=await Promise.all([get('cards'),get('rooms'),get('memprofiles')]);
   roomCards=cards||[];
   memProfiles=mps?.profiles||[];
-  if ((rooms||[]).length && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=rooms[0].id; localStorage.mp_room=ROOM; }
+  if (ROOM && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=0; localStorage.removeItem('mp_room'); }
   const rm=(rooms||[]).find(r=>r.id===ROOM);
   roomName=rm?.name||'Chat';
   renderMprofPicker(rm,memProfiles);
-  $('rchat').innerHTML=(rooms||[]).map(r=>
-    rprofRow({name:esc(r.name),meta:'shared memories',sel:r.id===ROOM,onclick:`pickRoom(${r.id})`})
-    ).join('')||'<small>None</small>';
-  $('rcards').innerHTML=(cards||[]).map(c=>
-      rprofRow({img:`<img src="/api/avatar?id=${c.id}" onerror="this.style.visibility='hidden'">`,name:esc(c.name),meta:esc(c.owner||'?'),sel:c.id===cardId,onclick:`pick(${c.id},'${esc(c.name).replace(/'/g,"\\'")}')`})
-    ).join('')||'<small>None</small>';
+  fillSel('roomsel',rooms,ROOM,'— pick a room —');
+  if(!ROOM){$('list').innerHTML='<small>Pick a room above to see its memories.</small>';return}
   if(cardId<0)cardId=0;
   allMems=(await get(`memories?card=${cardId}&room=${ROOM}`)).memories||[];
-  $('title').textContent=`${scopeName||roomName||'Memories'} — ${curTab==='smart'?'smart ':''}memories`;
+  // The room select shows the scope — the h2 stays "Memories".
   renderList();
 }
-function pick(id,name){cardId=id;scopeName=name;load()}
-function pickRoom(id){ROOM=id;localStorage.mp_room=ROOM;cardId=0;scopeName='';load()}
+function pickRoom(id){ROOM=Number(id);ROOM?localStorage.mp_room=ROOM:localStorage.removeItem('mp_room');cardId=0;scopeName='';load()}
 async function pickMProf(v){await api('room/memsettings',{room:ROOM,memProfile:Number(v)||0});load()}
 async function dedupeMems(){
   const r=await api('memories/dedupe',{room:ROOM});
@@ -230,4 +224,5 @@ const endTouch=async e=>{
 $('list').addEventListener('touchend',endTouch);
 $('list').addEventListener('touchcancel',endTouch);
 $('list').addEventListener('contextmenu',e=>{if(td)e.preventDefault()}); // long-press menu would fight the pickup
+setupAcc($('smartbar'),'mp_mem_acc_prof',['Memory profile for this chat']);
 load();

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { isSea } from 'node:sea';
-import { db, seed, migrateProfiles, migrateSchema } from './db.js';
+import { db, seed, migrateSchema } from './db.js';
 import { send, auth } from './lib/util.js';
 import { PUB } from './lib/files.js';
 import { VERSION, SHA } from './lib/version.js';
@@ -17,10 +17,11 @@ import profilesRoutes from './routes/profiles.js';
 import chatRoutes from './routes/chat.js';
 import sttRoutes from './routes/stt.js';
 import updateRoutes from './routes/update.js';
+import toolsRoutes from './routes/tools.js';
+import { startChatSweep } from './chatsweep.js';
 
 const PORT = Number(process.env.PORT || 8100);
 migrateSchema();
-migrateProfiles();
 if (process.env.BOLLOCKS_SEED !== '0') seed();
 
 // Route tables live in src/routes/*.js — merged here, last wins.
@@ -35,6 +36,7 @@ const router = {
     ...chatRoutes,
     ...sttRoutes,
     ...updateRoutes,
+    ...toolsRoutes,
     'GET /api/version': async (req, res) => send(res, 200, { version: VERSION, sha: SHA || null }),
 };
 
@@ -85,6 +87,7 @@ server.on('error', e => {
 globalThis.mpServer = server;
 server.listen(PORT, () => {
     console.log(`[rp] listening on :${PORT}`);
+    startChatSweep(); // idle sweep — spontaneous AI speech for rooms on a chat profile (#231)
     // Standalone exe (node --build-sea): double-clicked by non-technical
     // users — explain the console window and open the browser for them.
     if (!isSea()) return;

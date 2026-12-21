@@ -5,11 +5,13 @@ name: PR Autofill
 # - Body: replaces/inserts an autofilled commit-list block above the manual body.
 #   Merge commits can inherit the body via repo squash/merge settings (PR_BODY).
 
-# pull_request_target so fork PRs get a write token — safe here because the
-# job only calls the GitHub API (gh pr view/edit) and never checks out or
-# executes code from the PR head.
+# pull_request (not _target): GitHub blocks pull_request_target on public
+# repos unless an Actions policy opts out — and every PR here comes from a
+# same-repo branch, so the plain event already gets a write token. The job
+# only calls the GitHub API (gh pr view/edit), never checks out PR code.
+# Caveat: a fork PR would get a read-only token and the gh pr edit would 403.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:

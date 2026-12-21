@@ -19,6 +19,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
+| `tool_use` | `When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them…` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -69,17 +70,18 @@ Output exactly ONE bullet point — the single most important lasting memory fro
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
 - [fact] — LAST RESORT: only static truths that aren't events, feelings or preferences — identity, possessions, rules, ongoing states. "SirRackington is a server rack" is a fact.
 Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration.
+Every memory bullet MUST end with its trigger keywords in parentheses — "(triggers: word, word, word)" — the terms most likely to re-evoke it, including synonyms, titles, and roles. A memory without trigger keywords is discarded.
 Example input: "Blake: the Venice API review pile is killing me\nCreamms: I'll take half of it tomorrow"
 Example output:
-- [event] Creamms offered to take half of Blake's review pile tomorrow.
+- [event] Creamms offered to take half of Blake's review pile tomorrow. (triggers: creamms, review pile, blake)
 ```
 
-**Trigger suffix** (`MEM_TRIGGERS_SUFFIX`) — appended to the built-in
-prompt only, when the profile tracks triggers (`mem_triggers`):
-
-```text
-For each memory also append its trigger keywords in parentheses — the words most likely to re-evoke it, including synonyms, titles, and roles, e.g. "- [fact] The king is dead. (triggers: king, monarch, crown, throne)"
-```
+**Trigger keywords are mandatory** — an untriggered memory would inject as
+canon on every prompt, which smart memories are never allowed to do. The
+writer hard-drops any memory bullet that arrives without `(triggers: …)`
+(extraction and the LLM sweep's merge lines alike); only `origin='user'`
+memories may be canon. A custom `mem_extraction_prompt` that omits the
+instruction simply gets its keyless output refused.
 
 **Arc suffix** (`MEM_ARCS_SUFFIX`) — appended to the built-in prompt when
 the profile tracks threads (`mem_max_arcs > 0`), followed by a
