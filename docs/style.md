@@ -1,16 +1,27 @@
 # Style & frontend conventions
 
-How the UI is built: shared stylesheets under `public/css/`, one shared
+How the UI is built: one stylesheet (`public/css/layout.css`), one shared
 helper script, and a small vocabulary of components reused on every page.
 *DRY is the rule* — before adding a class or a button pattern, check this
 doc: it almost certainly already exists.
 
-- `css/layout.css` — tokens, global element defaults, shared components
-  and the utility vocabulary (below). Every page links it.
-- `css/<page>.css` — page-specific rules, linked only by that page. A page
-  file may restyle shared classes for its own needs (e.g. `characters.css`
-  redefines `.card`'s grid columns) — the file only loads there, so the
-  override can't leak.
+- `css/layout.css` — the only stylesheet. Order inside it: `:root` tokens,
+  global element defaults, shared components, the utility vocabulary
+  (below), shared named bits, then one `/* ===== <page>.html ===== */`
+  section per page that needs its own rules.
+- **Page rules live in `/* ===== <page>.html ===== */` sections** at the
+  bottom of the file — the section is just organization; most selectors
+  are plain names (`.gmode`, `.trow`, `#bookView`) that are page-unique
+  anyway, so they can't leak.
+- **`body.pg-*` scoping is only for selectors that would leak**: the six
+  styled pages carry `class="pg-chat"` / `pg-chars` / `pg-conn` /
+  `pg-world` / `pg-profile` / `pg-tools` on `<body>`, and a page-section
+  selector gets the `.pg-*` prefix exactly when it has no page-unique
+  name — bare element leads (`main`, `textarea`), shared names (`.card`,
+  `#content`, `.member`, `#sidebar`), or multi-page ids (`#editor`). The
+  contract test enforces it. A page may restyle a shared class under its
+  scope — e.g. `.pg-chars .card` overrides `.card`'s grid columns for the
+  characters layout.
 - **`<style>` blocks and `style="..."` attributes are banned** in page
   markup and JS-built HTML — `test/style-contract.test.js` enforces it
   (login.html is the exception: served without a session, it stays
@@ -20,8 +31,8 @@ doc: it almost certainly already exists.
 - All shared JS helpers live in `public/js/layout.js`, injected into every
   page. Pages talk to them via globals — no imports, no modules.
 - **Theme color** = CSS custom properties — *never hardcode hex/rgb* in
-  markup or CSS; use the tokens below. Tokens are defined only in
-  `layout.css`; page files consume them via `var()`.
+  markup or CSS; use the tokens below. Tokens are defined only in the
+  `:root` block at the top of `layout.css`.
 
 ## Design tokens (`:root`, layout.css)
 
@@ -60,10 +71,10 @@ may use. Needing more than a couple on one element = a named class.
 | `.defpre` | collapsed "show the built-in prompt" reveal block |
 | `.subh` | muted section divider heading inside a list |
 
-Bigger named classes stay in their page's css file — e.g. `.trow`/`.tcol`/
-`.ctlbtns` (the label-left/button-column-right read+edit row pair) live in
-`css/tools.css`. Number inputs inside `.settings` are 80px by convention —
-no class needed.
+Bigger named classes live in the page's `.pg-*` section — e.g.
+`.trow`/`.tcol`/`.ctlbtns` (the label-left/button-column-right read+edit
+row pair) under `pg-tools`. Number inputs inside `.settings` are 80px by
+convention — no class needed.
 
 ## Page skeleton
 

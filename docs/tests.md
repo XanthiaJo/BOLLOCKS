@@ -12,11 +12,11 @@ no mocking of the app itself, only of the external LLM endpoint.
 
 ## `test/style-contract.test.js` — style-drift guard (static)
 
-- [x] No `<style>` blocks in page markup — page rules live in `css/<page>.css` (login.html excepted: self-contained, served without a session)
+- [x] No `<style>` blocks in page markup — page rules live in `css/layout.css` `.pg-*` sections (login.html excepted: self-contained, served without a session)
 - [x] No `style="..."` attributes in `public/` html or js
 - [x] No `.style.display`/`.style.visibility` toggles — show/hide goes through the `hidden` attribute / `.voff`
-- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in `layout.css`
-- [x] Every page stylesheet maps to the page(s) that may link it; every page except login links `layout.css`
+- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in the `:root` block
+- [x] Every rule inside a `/* ===== <page>.html ===== */` section either contains a page-unique name or carries that page's `.pg-*` scope prefix — page selectors can't leak app-wide
 
 ## `test/upgrade.test.js` — schema migrations (functional)
 
