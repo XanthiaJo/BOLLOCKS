@@ -22,7 +22,7 @@ export default {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room') || 1);
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 100);
+        const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
         const rows = db.prepare('SELECT * FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT ?').all(roomId, limit);
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
