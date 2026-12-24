@@ -16,6 +16,8 @@ function render(){
       <b style="min-width:160px">${esc(r.name)}</b>
       <select id="tp_${r.id}"><option value="">— no recap —</option>${profiles.map(p=>`<option value="${p.id}"${s&&s.profileId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
       <select id="tl_${r.id}">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select>
+      <span class="hint" title="Max tokens the recap may use. 0 = no cap — local models often need the room.">cap</span>
+      <input type="number" id="tt_${r.id}" min="0" step="50" value="${s?s.maxTokens:0}" style="width:70px" title="Max tokens the recap may use. 0 = no cap — local models often need the room.">
       <button onclick="saveSub(${r.id})">Save</button>
       ${s?`<button class="del" onclick="delSub(${r.id})">Off</button>`:''}
     </div>`;
@@ -23,7 +25,7 @@ function render(){
 }
 
 window.saveSub=async id=>{
-  const r=await api('tldr',{room:id,profileId:Number($('tp_'+id).value)||null,len:$('tl_'+id).value});
+  const r=await api('tldr',{room:id,profileId:Number($('tp_'+id).value)||null,len:$('tl_'+id).value,maxTokens:Math.max(0,Number($('tt_'+id).value)||0)});
   if(r?.error){alert(r.error);return;}
   mpFlashSaved?.();
   await load();

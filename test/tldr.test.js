@@ -31,6 +31,7 @@ describe('catch-up recaps (tldr)', () => {
         const req = JSON.parse(ext.requests.at(-1).body);
         assert.match(req.messages.at(-1).content, /moved the tin/);
         assert.match(req.messages[0].content, /catch-up recaps/);
+        assert.equal(req.max_tokens, undefined); // default sub = no cap sent
 
         // Second open with nothing missed: no second call, no second line.
         const n = ext.requests.length;
@@ -52,7 +53,7 @@ describe('catch-up recaps (tldr)', () => {
         const card = (await s.post('cards', { name: 'Self' })).json.id;
         await s.post('persona', { cardId: card });
         await s.post('members', { room: r2, cardId: card });
-        assert.equal((await s.post('tldr', { room: r2, profileId: profId, len: 'brief' })).status, 200);
+        assert.equal((await s.post('tldr', { room: r2, profileId: profId, len: 'brief', maxTokens: 90 })).status, 200);
         await s.post('say', { room: r2, text: 'I was here first.' });      // persona line
         await s.post('members', { room: r2, cardId: kiraId });
         await s.post('say', { room: r2, cardId: kiraId, text: 'Welcome back.' });   // missed
@@ -63,7 +64,8 @@ describe('catch-up recaps (tldr)', () => {
         const req = JSON.parse(ext.requests.at(-1).body);
         assert.doesNotMatch(req.messages.at(-1).content, /I was here first/);
         assert.match(req.messages.at(-1).content, /tin is gone/);
-        assert.equal(req.max_tokens, 140); // 'brief' maps to the one-sentence budget
+        assert.equal(req.max_tokens, 90); // the subscription's own token cap
+        assert.match(req.messages[0].content, /one sentence/); // 'brief' sets the prose shape
         await s.post('rooms/delete', { id: r2 });
         await s.post('persona', {}); // unpersona so later suites see none
         await s.post('cards/delete', { id: card });

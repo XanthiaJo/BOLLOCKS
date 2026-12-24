@@ -405,8 +405,11 @@ export const MIGRATIONS = [
         rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
         api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
         len TEXT DEFAULT 'short',
+        max_tokens INTEGER DEFAULT 0,
         last_tldr_messages_id_fk INTEGER DEFAULT 0,
         PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
+    // Recap token budget per subscription — 0 sends no cap at all.
+    ['user-tldr-tokens', () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')],
 ];
 
 export function migrateSchema() {

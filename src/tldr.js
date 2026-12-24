@@ -7,10 +7,12 @@ import { db, MSG_SQL } from './db.js';
 import { llmCall } from './lib/llm.js';
 import { push } from './lib/sse.js';
 
+// len picks the prose shape only — the token budget is the user's own
+// per-room setting (user_tldr.max_tokens, 0 = no cap sent).
 export const TLDR_LEN = {
-    brief: { ask: 'one sentence', max: 140 },
-    short: { ask: 'two or three sentences', max: 280 },
-    detailed: { ask: 'a compact paragraph', max: 520 },
+    brief: 'one sentence',
+    short: 'two or three sentences',
+    detailed: 'a compact paragraph',
 };
 
 export async function maybeTldr(userId, roomId) {
@@ -37,14 +39,15 @@ export async function maybeTldr(userId, roomId) {
         AND m.sys!=1 AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
         ORDER BY m.messages_id_pk LIMIT 60`).all(roomId, since);
     if (!span.length) return;
-    const len = TLDR_LEN[row.len] || TLDR_LEN.short;
+    const ask = TLDR_LEN[row.len] || TLDR_LEN.short;
     const reqBody = {
         model: prof.model || 'local',
         messages: [
-            { role: 'system', content: `You write catch-up recaps for a group roleplay chat. From the lines ${u.handle} missed, write ${len.ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.` },
+            { role: 'system', content: `You write catch-up recaps for a group roleplay chat. From the lines ${u.handle} missed, write ${ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.` },
             { role: 'user', content: span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
-        temperature: 0.3, max_tokens: len.max,
+        temperature: 0.3,
+        ...(row.max_tokens > 0 ? { max_tokens: row.max_tokens } : {}),
     };
     const r = await llmCall({ ...prof, apiUrl: prof.api_url }, reqBody, { roomId, kind: 'tldr' });
     if (!r.text) return;
