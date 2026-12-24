@@ -10,21 +10,18 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
-<style>
-main{max-width:520px}
-.panel input{width:100%}
-</style>
+
 </head>
-<body>
+<body class="pg-profile">
 <div id="content">
-<main>
+<main class="narrow">
   <div class="panel">
     <h3>Profile settings</h3>
     <label class="cap">Username</label>
     <input id="p_handle" autocomplete="username">
     <label class="cap">Email</label>
     <input id="p_email" type="email" autocomplete="email">
-    <button onclick="saveProfile()" style="margin-top:12px">Save</button>
+    <button onclick="saveProfile()" class="mt12">Save</button>
   </div>
   <div class="panel">
     <h3>Change password</h3>
@@ -34,7 +31,7 @@ main{max-width:520px}
     <input id="pw_new" type="password" autocomplete="new-password">
     <label class="cap">Confirm new password</label>
     <input id="pw_new2" type="password" autocomplete="new-password">
-    <button onclick="savePw()" style="margin-top:12px">Change password</button>
+    <button onclick="savePw()" class="mt12">Change password</button>
   </div>
 </main>
 </div>

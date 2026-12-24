@@ -103,7 +103,7 @@ nav a.on{background:var(--accent);color:var(--white)}
 .mp-upd .updres{color:var(--muted);line-height:1.45}
 .mp-upd .updres a{color:var(--ai)}
 .mp-upd .updres button{width:100%;margin-top:8px;font-size:.85em}
-.mp-scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}
+.mp-scrim{display:none;position:fixed;inset:0;background:var(--veil-soft);z-index:35}
 /* message-delete popover — anchored to the row's ✕, offers single vs tail delete */
 .delpop{position:fixed;z-index:60;display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:6px;box-shadow:0 8px 24px var(--veil-soft);font-size:.85em}
 .delpop button{margin:0;padding:5px 10px;font-size:.95em;text-align:left;background:var(--neutral);color:var(--white)}
@@ -124,7 +124,7 @@ a.rprof{color:inherit;text-decoration:none}
 #sidebar{padding:12px 12px 0;background:var(--surface);overflow-y:auto;border-right:1px solid var(--surface2);display:flex;flex-direction:column}
 #sidebar h3{margin:4px 0 8px;font-size:.85em;color:var(--dim);letter-spacing:.02em}
 #content{min-height:0;display:flex;flex-direction:column;overflow:hidden}
-input,textarea,select,button{padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px;margin:3px 0}
+input,textarea,select,button{padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px;margin:3px 0;font-family:inherit}
 input,textarea,select{width:100%}
 select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23789'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
 select option{background:var(--input);color:var(--text)}
@@ -261,9 +261,81 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .acc-ph .acc-h{opacity:.65}
 .acc-h.acc-static{cursor:default}
 /* Tools page — tool names are headings; connections under them are .acc panels */
-#toollist .toolh{color:var(--text);margin:18px 0 4px;font-size:.9em}
-#toollist .toolh:first-child{margin-top:0}
 .acc-t .toolurl{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:400}
+
+
+.settings input[type=number]{width:80px}
+
+/* ===== utilities — the sanctioned escape hatches ===== */
+/* These are the ONLY per-element adjustments markup may use. Anything
+   more specific is a named class below, in its page section. */
+[hidden]{display:none!important}
+
+/* inline rows: .frow for display:flex;gap:6px;align-items:center —
+   modifiers .fwrap .ftop .fend .between .right; .grow = the flexing child */
+.frow{display:flex;gap:6px;align-items:center}
+.frow button{margin:0}
+.frow.fwrap{flex-wrap:wrap}
+.frow.ftop{align-items:flex-start}
+.frow.fend{align-items:flex-end}
+.frow.g12{gap:12px}
+.frow.between{justify-content:space-between}
+.frow.right{justify-content:flex-end}
+.frow.mt6{margin-top:6px}.frow.mt10{margin-top:10px}
+.fcol{display:flex;flex-direction:column;gap:6px}
+.grow{flex:1;min-width:0}
+.shrink0{flex:none}
+
+/* widths — pick the nearest existing step instead of a new px */
+.wfull{width:100%}
+.wauto{width:auto!important}
+.w56{width:56px}.w80{width:80px}.w90{width:90px}.w110{width:110px}
+.w120{width:120px}.w130{width:130px}.w140{width:140px}.w160{width:160px}
+.w180{width:180px}.w200{width:200px}.w220{width:220px}.w240{width:240px}
+.w280{width:280px}.w320{width:320px}
+.iw56{display:inline-block;width:56px}
+.iw80{display:inline-block;width:80px}
+.iw130{display:inline-block;width:130px}
+.iw220{display:inline-block;width:220px}
+
+/* text tone */
+.txd{color:var(--dim)}.txm{color:var(--muted)}.txf{color:var(--faint)}
+.txp{color:var(--pre)}.txn{color:var(--neutral)}.txa{color:var(--accent)}
+.dimmed{opacity:.65}
+.phoff{opacity:.45;pointer-events:none}
+
+/* pre-ish / mono text blocks */
+.pre{white-space:pre-wrap;word-break:break-word;color:var(--pre);font-size:.82em}
+.mono{font-family:monospace;font-size:.85em}
+.ellip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nowrap{white-space:nowrap}
+.tac{text-align:center}
+
+/* spacing helpers — a component that needs more than one of these is
+   really a named class */
+.mt0{margin-top:0}
+.ib{display:inline-block}
+.db{display:block}
+.rel{position:relative}
+.ptr{cursor:pointer}
+.voff{visibility:hidden}
+.strong{font-weight:600}
+.fs80{font-size:.8em}.fs85{font-size:.85em}.fs90{font-size:.9em}
+.mw92{min-width:92px}
+.mt4{margin-top:4px}.mt6{margin-top:6px}.mt8{margin-top:8px}
+.mt10{margin-top:10px}.mt12{margin-top:12px}.mt14{margin-top:14px}
+.mb3{margin-bottom:3px}.mb4{margin-bottom:4px}.mb6{margin-bottom:6px}.mb8{margin-bottom:8px}
+.mb10{margin-bottom:10px}.mb14{margin-bottom:14px}
+.nomargin{margin:0}
+.btn-xs{padding:2px 8px}
+
+/* textarea depths — small / medium / large; not a per-page px value */
+.ta-xs{min-height:44px}.ta-s{min-height:60px}.ta-m{min-height:90px}
+.ta-l{min-height:120px}.ta-xl{min-height:180px}.ta-2xl{min-height:220px}.ta-3xl{min-height:280px}
+
+/* list reset + narrow content column (profile page's main) */
+.nolist{list-style:none;margin:0;padding:0}
+.narrow{max-width:520px}
 
 /* Nav link strip — transparent wrapper on desktop (display:contents keeps
    nav's gap applying to the links); on mobile it hides and the ☰ menu's
@@ -310,4 +382,224 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
   /* 16px minimum on text controls — anything smaller makes iOS/Android
      zoom the page on focus, which is the main pain editing on a phone. */
   input,textarea,select{font-size:16px}
+
+  /* labelled input rows stack — the 120px label box beside a field
+     doesn't fit, so label takes its own line and the field shares with
+     the × button */
+  .grow-line{flex-wrap:wrap}
+  .grow-line .sp{flex:1 1 auto;min-width:0}
+  .grow-line .tx{flex:1 1 calc(100% - 44px)}
+  /* chip-list add field shrinks instead of overflowing */
+  .glist-add{min-width:0;flex:1 1 140px}
+  /* tighter margins — the 24px/16px desktop frame wastes a phone */
+  main{margin:8px auto;padding:0 10px}
+  /* custom-axis pair: each input gets its own full-width line */
+  .gaxcustom{flex-wrap:wrap}
+  .gaxcustom input{flex:1 1 100%}
 }
+
+/* ----- shared named bits ----- */
+/* hidden default-prompt reveal blocks (memsettings / tools) */
+.defpre{white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px}
+#pf_name{margin:2px 0}
+
+/* popover menus — command palette, npc picker, emoji grid, model suggest:
+   a .menu shell on the element + per-menu position/size via its id;
+   rows are .opt (+.frow when they carry icons, .ellip for single-line
+   text); .opt.sel the keyboard-picked row, .opt.note a greyed info row */
+.menu{position:absolute;background:var(--panel);border:1px solid var(--line2);border-radius:6px;box-shadow:0 6px 18px var(--veil-soft);z-index:60}
+.menu .opt{padding:7px 10px;cursor:pointer;font-size:.9em}
+.menu .opt:hover,.menu .opt.sel{background:var(--surface2)}
+.menu .opt.note{color:var(--dim);cursor:default}
+.menu .opt code{color:var(--muted);white-space:nowrap}
+.menu .opt small{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* avatars — the circle used in member rows, chat messages, menu picks */
+.av{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--surface2);flex:none}
+.av20{width:20px;height:20px}
+.av60{width:60px;height:60px}
+
+
+/* segmented control — two equal options, .on marks the mode in use */
+.gmode{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;margin:0 0 10px}
+.gmode button{margin:0;border:0;border-radius:0;padding:4px 12px;background:var(--input);color:var(--muted)}
+.gmode button.on{background:var(--accent);color:var(--white)}
+
+/* chip lists — one answer per chip, × removes */
+.glist{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px}
+.gchip{display:inline-flex;align-items:center;gap:4px;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:2px 4px 2px 10px;font-size:.85em}
+.gchipx{margin:0;padding:0 4px;background:none;border:0;color:var(--dim);font-size:1.1em;line-height:1}
+.gchipx:hover{color:var(--text)}
+.glist-add{flex:1;min-width:160px}
+.glist>button{margin:0}
+
+/* labelled input rows — fixed-width speaker/label left, field right */
+.grow-line{display:flex;gap:6px;align-items:center;margin:4px 0}
+.grow-line .sp{width:120px;flex:0 0 120px}
+.grow-line .tx{flex:1}
+.grow-line button,.grow-bar button{flex:none;margin:0}
+.grow-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+
+/* primary action button — generate/save-confirm */
+button.gen{background:var(--ok)}
+
+/* square avatar image (rounded corner, not the round .av) — sized by .w* */
+.aimg{aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--surface2)}
+
+/* guided-mode widgets — slider headers, dashed example boxes, the
+   custom-axis input pair (the shells .gmode/.glist/.grow-line are above) */
+/* 1fr/auto/1fr keeps the descriptor centred regardless of label width —
+   space-between drifts when the two ends differ. */
+.gshead{display:grid;grid-template-columns:1fr auto 1fr;font-size:.82em;color:var(--dim)}
+.gshead>span:last-child{text-align:right}
+.gshead .gdesc{color:var(--text);font-style:italic}
+.gexbox{border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin:6px 0;opacity:.65;font-size:.9em}
+.gexcap{color:var(--faint);font-style:italic}
+.gaxcustom{display:flex;gap:6px;width:100%}
+.gaxcustom input{flex:1;min-width:0}
+
+/* ----- memories / stories page ----- */
+/* "Closed (n)" divider inside the stories list */
+.subh{margin:12px 0 4px;color:var(--dim);font-size:.85em}
+/* hover action row pinned to a card's top-right (per-annotation tools) */
+.memsec{position:relative;display:flex;justify-content:flex-end}
+.cardtools{position:absolute;right:0;top:0;display:flex;gap:6px;white-space:nowrap}
+.fsel{width:auto;flex:0 1 180px}
+
+/* ----- styleguide.html — demo chrome for the style reference ----- */
+.sg-sw{display:inline-block;width:26px;height:18px;border:1px solid var(--line);border-radius:4px;flex:none}
+.sg-demo{border:1px dashed var(--line2);border-radius:6px;padding:10px;margin:4px 0 10px}
+.sg-lab{font-size:.78em;color:var(--faint);margin:8px 0 2px}
+.sg-sels{font-size:.72em;color:var(--faint);font-family:monospace;word-break:break-all}
+.sg-demo .menu{position:static} /* popovers render in flow inside demos */
+.sg-tok{display:flex;gap:8px;align-items:center;padding:2px 0;font-size:.85em}
+.sg-tok .mono{flex:0 0 150px}
+.sg-tok .txf{font-size:.75em}
+.sg-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+@media (max-width:700px){.sg-grid{grid-template-columns:1fr}}
+
+/* ===== chat.html — page rules carry the .pg-chat scope ===== */
+
+.pg-chat #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
+.pg-chat #chat::before{content:'';position:absolute;inset:0;background:var(--bg,none) center/cover no-repeat;opacity:.18;pointer-events:none;z-index:0}
+.pg-chat #chat>*{position:relative;z-index:1}
+.pg-chat #msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto}
+#morebtn{text-align:center;padding:4px 0 10px}
+#newmsgs{position:absolute;top:64px;right:22px;z-index:2;padding:5px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--text);cursor:pointer;box-shadow:0 4px 14px var(--veil-soft);font-size:.82em}
+.mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
+.mes .body{flex:1;min-width:0;align-self:center}
+.mes .delm,.mes .spk,.mes .editm{display:block;position:absolute;right:6px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
+.mes .spk{right:26px}
+.mes .editm{right:46px}
+.mes .delm:hover{color:var(--err-hi)}
+.mes .spk:hover{color:var(--accent)}
+.mes .editm:hover{color:var(--text)}
+#micbtn.rec{color:var(--err-hi)}
+#micbtn:disabled{opacity:.4}
+.mes .sw{display:flex;position:absolute;right:66px;top:9px;align-items:center;color:var(--dim)}
+.mes .sw button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:14px;padding:0 3px;line-height:1}
+.mes .sw button:disabled{opacity:.3;cursor:default}
+.mes .sw .swi{font-size:.72em;color:var(--dim);min-width:26px;text-align:center}
+.mes.syshide{display:none}
+.mes .edta{margin-top:24px;resize:vertical;font:inherit}
+.mes .who{width:60px;flex:none;text-align:center}
+.mes .n{font-weight:600;color:var(--muted);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}
+.mes .when{display:block;font-size:.62em;color:var(--dim);margin-top:2px;line-height:1.2}
+.mes .t{white-space:pre-wrap;display:block;margin-top:24px}
+.mes .t i{color:var(--it)}
+.mes .t h2,.mes .t h3,.mes .t h4,.mes .t h5{margin:.3em 0}
+.mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
+.mes.ai .n{color:var(--ai)}
+.mes.sys .t{color:var(--dim);font-style:italic}
+.pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
+#composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
+.mes img.msgimg{display:block;max-width:min(420px,90%);max-height:320px;border-radius:8px;margin-top:8px;cursor:pointer;border:1px solid var(--line2)}
+#imgprev{position:absolute;bottom:calc(100% + 6px);left:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;padding:6px;display:flex;align-items:flex-start;gap:6px;z-index:60}
+#imgprev img{max-width:120px;max-height:90px;border-radius:4px;display:block}
+#imgprev button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 4px}
+#imgprev button:hover{color:var(--err-hi)}
+#cmdmenu{bottom:calc(100% + 6px);left:16px;min-width:300px;overflow:hidden}
+#npcmenu{bottom:calc(100% + 6px);right:16px;min-width:200px;overflow:hidden}
+#emojimenu{bottom:calc(100% + 6px);right:16px;width:320px;max-height:320px;overflow-y:auto;padding:6px}
+#emojimenu .ecat{font-size:.7em;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin:6px 2px 2px}
+#emojimenu .eg{display:grid;grid-template-columns:repeat(8,1fr)}
+#emojimenu .e{font-size:1.25em;text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;line-height:1.2}
+#emojimenu .e:hover{background:var(--surface2)}
+.plog{border-bottom:1px solid var(--line2);padding:5px 2px;cursor:pointer;font-size:.85em}
+.plog:hover{background:var(--surface2)}
+.plog .kind{color:var(--dim);font-size:.8em;text-transform:uppercase;letter-spacing:.03em}
+.plog .pwarn{color:var(--err);font-size:.75em}
+.plog .meta{margin-left:auto;color:var(--faint);font-size:.8em;white-space:nowrap}
+.plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.plog pre{max-height:180px;overflow:auto}
+#composer button{width:auto;margin:0;white-space:nowrap}
+.pg-chat .member{padding:4px 8px;font-size:.9em;color:var(--desc);display:flex;align-items:center;gap:6px}
+.member .fgen,.member .frem{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border-radius:4px;cursor:pointer}
+.member .fgen{border:1px solid var(--ok-deep);color:var(--gen)}
+.member .frem{margin-left:auto;border:1px solid var(--del-line);color:var(--delm)}
+.member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
+.member .frem:hover{background:var(--danger);color:var(--white);border-color:var(--danger)}
+.member .fgen:disabled,.member .frem:disabled{opacity:.3;cursor:default}
+.member .mname{color:var(--desc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 100px}
+.member input.talk{appearance:none;-webkit-appearance:none;flex:1;min-width:40px;margin:0;padding:0;height:4px;background:var(--track);border:none;border-radius:2px}
+.member input.talk::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ok);cursor:pointer}
+.member input.talk::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ok);border:none;cursor:pointer}
+.member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
+.member .tv{font-size:.7em;color:var(--dim);width:30px;text-align:right;flex:none}
+.pg-chat #sidebar input:not([type=checkbox]):not([type=radio]):not([type=range]){width:100%}
+.pg-chat #sidebar .member input{width:auto}
+.pg-chat #sidebar button:not(.fgen):not(.frem){width:100%}
+.pg-chat #sidebar .hd-select{width:100%;flex:none}
+#lastmem{font-size:.8em;line-height:1.4}
+#roomacts button{flex:1;padding:4px 6px;font-size:.8em}
+@media (max-width:700px){
+  /* keep in sync with --mob in layout.css */
+  .pg-chat #msgs{padding:8px 10px}
+  .mes{padding:10px 2px;gap:10px;min-height:52px}
+  .mes .av60{width:44px;height:44px}
+  .mes .who{width:44px}
+  #composer{padding:8px;gap:6px}
+  #emojibtn{display:none}
+  /* OS emoji picker already lives on the touch keyboard */
+  /* touch targets — the 9px slider thumb and 22px icon buttons are
+     unreachable on a touchscreen */
+  .member .fgen,.member .frem{width:28px;height:28px;line-height:24px;font-size:12px}
+  /* talkativeness slider + % drop to their own line — avatar/name/✕ stay
+     on the first. basis leaves room for .tv (30px) + gap (6px). */
+  .pg-chat .member{flex-wrap:wrap}
+  .member input.talk{order:5;flex:1 0 calc(100% - 40px);height:20px;background:transparent}
+  .member .tv{order:6}
+  .member input.talk::-webkit-slider-runnable-track{height:4px;background:var(--track);border-radius:2px}
+  .member input.talk::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
+  .member input.talk::-moz-range-thumb{width:16px;height:16px}
+}
+.pg-chat #in{resize:none;overflow:hidden;padding:10px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:6px;flex:1;font:inherit}
+
+/* ===== characters.html — page rules carry the .pg-chars scope ===== */
+
+/* wizard — step bar + preview blocks (the guided shells are shared) */
+.wizsteps{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px;font-size:.85em;color:var(--faint)}
+.wizsteps span{cursor:pointer}
+.wizsteps span:hover{color:var(--dim)}
+.wizsteps .on{color:var(--text);font-weight:700}
+.wizsteps .done{color:var(--dim)}
+.wzprev{white-space:pre-wrap;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.85em;max-height:380px;overflow:auto;margin:0}
+.wzax>span:last-child{font-style:italic;color:var(--text)}
+.wzdlg{background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:.9em}
+.wzline{padding:1px 0}
+.ref{padding:8px 0;border-top:1px solid var(--line)}
+@media (max-width:700px){
+  /* --mob */
+  /* Big boxes are the point of the accordion layout — an open section
+     should give the field nearly half the screen to write in. */
+  .pg-chars #editor textarea{min-height:40dvh}
+  #editor #ed_sysp,#editor #ed_phi{min-height:18dvh}
+}
+.cropv{position:fixed;inset:0;background:var(--veil-deep);z-index:100;display:flex;align-items:center;justify-content:center}
+.cropv .cropc{background:var(--panel);padding:16px;border-radius:10px;text-align:center}
+#cropbox{position:absolute;border:2px solid var(--ok);background:var(--ok-tint);cursor:move}
+
+/* ===== connection.html — page rules carry the .pg-conn scope ===== */
+
+#modelmenu{top:calc(100% + 4px);left:0;right:0;max-height:260px;overflow-y:auto}
+

@@ -23,11 +23,11 @@ function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;
     b.textContent = `↓ ${newBelow} new`;
-    b.classList.add('on');
+    b.hidden=false;
 }
 function jumpLatest() {
     newBelow = 0;
-    $('newmsgs')?.classList.remove('on');
+    {const b=$('newmsgs');if(b)b.hidden=true;}
     $('msgs').scrollTop = 1e9;
 }
 function addMsg(m, stick) {
@@ -45,9 +45,9 @@ function msgEl(m) {
     li.dataset.txt = m.text;
     li.className = 'mes' + (m.kind === 'ai' ? ' ai' : m.kind === 'sys' ? ' sys' : '');
     // stype drives the per-device "show this sys type" toggles (Options →
-    // Tools) — hidden categories get .syshide (index.html display:none).
+    // Tools) — hidden categories get .syshide (layout.css display:none).
     if (m.stype) { li.dataset.stype = m.stype; if (sysHidden(m.stype)) li.classList.add('syshide'); }
-    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="mav" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
         (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
@@ -104,7 +104,7 @@ function fillMsg(li, m) {
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
     t.innerHTML = md(m.text) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
-    t.style.display = '';
+    t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
     const idx = Math.min(m.swipe_idx || 0, n - 1);
@@ -125,16 +125,16 @@ function editMsg(id) {
     ta.value = li.dataset.raw || '';
     ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
     const bar = document.createElement('div');
-    bar.className = 'edbar';
+    bar.className = 'edbar frow right mt4';
     bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
-    t.style.display = 'none';
+    t.hidden = true;
     t.after(ta, bar);
     ta.focus();
 }
 function cancelEdit(id) {
     const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
-    li.querySelector('.t').style.display = '';
+    li.querySelector('.t').hidden = false;
 }
 async function saveMsg(id) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;

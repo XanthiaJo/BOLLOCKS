@@ -10,120 +10,12 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
-<style>
-#chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
-#chat::before{content:'';position:absolute;inset:0;background:var(--bg,none) center/cover no-repeat;opacity:.18;pointer-events:none;z-index:0}
-#chat>*{position:relative;z-index:1}
-#msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto}
-#morebtn{text-align:center;padding:4px 0 10px}
-#newmsgs{display:none;position:absolute;top:64px;right:22px;z-index:2;padding:5px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--text);cursor:pointer;box-shadow:0 4px 14px var(--veil-soft);font-size:.82em}
-#newmsgs.on{display:block}
-.mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
-.mes .mav{width:60px;height:60px;border-radius:50%;object-fit:cover;background:var(--surface2);flex:none}
-.mes .body{flex:1;min-width:0;align-self:center}
-.mes .delm,.mes .spk{display:block;position:absolute;right:6px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
-.mes .spk{right:26px}
-.mes .delm:hover{color:var(--err-hi)}
-.mes .spk:hover{color:var(--accent)}
-#micbtn.rec{color:var(--err-hi)}
-#micbtn:disabled{opacity:.4}
-.mes .editm{display:block;position:absolute;right:46px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
-.mes .editm:hover{color:var(--text)}
-.mes .sw{display:flex;position:absolute;right:66px;top:9px;align-items:center;color:var(--dim)}
-.mes .sw button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:14px;padding:0 3px;line-height:1}
-.mes .sw button:disabled{opacity:.3;cursor:default}
-.mes .sw .swi{font-size:.72em;color:var(--dim);min-width:26px;text-align:center}
-.mes .edta{width:100%;margin-top:24px;resize:vertical;font:inherit}
-.mes .edbar{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
-.mes .edbar button{margin:0}
-.mes .who{width:60px;flex:none;text-align:center}
-.mes .n{font-weight:600;color:var(--muted);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}
-.mes .when{display:block;font-size:.62em;color:var(--dim);margin-top:2px;line-height:1.2}
-.mes .t{white-space:pre-wrap;display:block;margin-top:24px}
-.mes .t i{color:var(--it)}
-.mes .t h2,.mes .t h3,.mes .t h4,.mes .t h5{margin:.3em 0}
-.mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
-.mes.ai .n{color:var(--ai)}
-.mes.sys .t{color:var(--dim);font-style:italic}
-.mes.syshide{display:none}
-#typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
-#composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
-.mes img.msgimg{display:block;max-width:min(420px,90%);max-height:320px;border-radius:8px;margin-top:8px;cursor:pointer;border:1px solid var(--line2)}
-#imgprev{position:absolute;bottom:calc(100% + 6px);left:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;padding:6px;display:flex;align-items:flex-start;gap:6px;z-index:60}
-#imgprev img{max-width:120px;max-height:90px;border-radius:4px;display:block}
-#imgprev button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 4px}
-#imgprev button:hover{color:var(--err-hi)}
-#cmdmenu{position:absolute;bottom:calc(100% + 6px);left:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;min-width:300px;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:60;overflow:hidden}
-#cmdmenu .cmd{padding:7px 10px;cursor:pointer;display:flex;gap:10px;align-items:baseline}
-#cmdmenu .cmd.sel,#cmdmenu .cmd:hover{background:var(--surface2)}
-#cmdmenu .cmd code{color:var(--muted);white-space:nowrap}
-#cmdmenu .cmd small{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#npcmenu{position:absolute;bottom:calc(100% + 6px);right:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;min-width:200px;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:60;overflow:hidden}
-#npcmenu .opt{padding:7px 10px;cursor:pointer;display:flex;gap:8px;align-items:center;font-size:.9em}
-#npcmenu .opt:hover{background:var(--surface2)}
-#npcmenu .opt img{width:20px;height:20px;border-radius:50%;object-fit:cover;flex:none}
-#npcmenu .note{padding:7px 10px;font-size:.85em;color:var(--dim)}
-#emojimenu{position:absolute;bottom:calc(100% + 6px);right:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;width:320px;max-height:320px;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:60;padding:6px}
-#emojimenu .ecat{font-size:.7em;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin:6px 2px 2px}
-#emojimenu .eg{display:grid;grid-template-columns:repeat(8,1fr)}
-#emojimenu .e{font-size:1.25em;text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;line-height:1.2}
-#emojimenu .e:hover{background:var(--surface2)}
-.plog{border-bottom:1px solid var(--line2);padding:5px 2px;cursor:pointer;font-size:.85em}
-.plog:hover{background:var(--surface2)}
-.plog .ph{display:flex;gap:6px;align-items:baseline}
-.plog .kind{color:var(--dim);font-size:.8em;text-transform:uppercase;letter-spacing:.03em}
-.plog .pwarn{color:var(--err);font-size:.75em}
-.plog .meta{margin-left:auto;color:var(--faint);font-size:.8em;white-space:nowrap}
-.plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
-.plog pre{white-space:pre-wrap;word-break:break-word;background:var(--input);border-radius:4px;padding:6px;max-height:180px;overflow:auto;font-size:.9em;margin:2px 0 6px;color:var(--desc)}
-#composer input{flex:1;margin:0}
-#composer button{width:auto;margin:0;white-space:nowrap}
-button.gen{background:var(--ok)}
-.member{padding:4px 8px;font-size:.9em;color:var(--desc);display:flex;align-items:center;gap:6px}
-.mav{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--surface2);flex:none}
-.member .fgen{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border:1px solid var(--ok-deep);border-radius:4px;cursor:pointer;color:var(--gen)}
-.member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
-.member .fgen:disabled{opacity:.3;cursor:default}
-.member .frem{margin:0 0 0 auto;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border:1px solid var(--del-line);border-radius:4px;cursor:pointer;color:var(--delm)}
-.member .frem:hover{background:var(--danger);color:var(--white);border-color:var(--danger)}
-.member .frem:disabled{opacity:.3;cursor:default}
-.member .mname{color:var(--desc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 100px}
-.member input.talk{appearance:none;-webkit-appearance:none;flex:1;min-width:40px;margin:0;padding:0;height:4px;background:var(--track);border:none;border-radius:2px}
-.member input.talk::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ok);cursor:pointer}
-.member input.talk::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ok);border:none;cursor:pointer}
-.member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
-.member .tv{font-size:.7em;color:var(--dim);width:30px;text-align:right;flex:none}
-#sidebar input:not([type=checkbox]):not([type=radio]):not([type=range]){width:100%}
-#sidebar .member input{width:auto}
-#sidebar button:not(.fgen):not(.frem){width:100%}
-#sidebar .hd-select{width:100%;flex:none}
-#roomacts{display:flex;gap:6px;margin-top:6px}
-#roomacts button{flex:1;margin:0;padding:4px 6px;font-size:.8em}
-@media (max-width:700px){ /* keep in sync with --mob in layout.css */
-  #msgs{padding:8px 10px}
-  .mes{padding:10px 2px;gap:10px;min-height:52px}
-  .mes .mav{width:44px;height:44px}
-  .mes .who{width:44px}
-  #composer{padding:8px;gap:6px}
-  #emojibtn{display:none} /* OS emoji picker already lives on the touch keyboard */
-  /* touch targets — the 9px slider thumb and 22px icon buttons are
-     unreachable on a touchscreen */
-  .member .fgen,.member .frem{width:28px;height:28px;line-height:24px;font-size:12px}
-  /* talkativeness slider + % drop to their own line — avatar/name/✕ stay
-     on the first. basis leaves room for .tv (30px) + gap (6px). */
-  .member{flex-wrap:wrap}
-  .member input.talk{order:5;flex:1 0 calc(100% - 40px);height:20px;background:transparent}
-  .member .tv{order:6}
-  .member input.talk::-webkit-slider-runnable-track{height:4px;background:var(--track);border-radius:2px}
-  .member input.talk::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
-  .member input.talk::-moz-range-thumb{width:16px;height:16px}
-}
-</style>
+
 </head>
-<body>
+<body class="pg-chat">
 <aside id="sidebar">
   <select id="roomsel" class="hd-select" onchange="roomSel(this)"></select>
-  <div id="roomacts" style="display:none"><button onclick="renameRoom(room)">Rename</button><button class="del" onclick="delRoom(room)">Delete</button></div>
+  <div id="roomacts" class="frow mt6" hidden><button onclick="renameRoom(room)">Rename</button><button class="del" onclick="delRoom(room)">Delete</button></div>
   <button onclick="newRoom()">+ New chat</button>
 </aside>
 
@@ -131,21 +23,21 @@ button.gen{background:var(--ok)}
   <div id="chat">
     <div class="cvhead"><h2 id="chatname">Chat</h2></div>
     <ul id="msgs"></ul>
-    <button id="newmsgs" onclick="jumpLatest()">↓ New</button>
+    <button id="newmsgs" onclick="jumpLatest()" hidden>↓ New</button>
     <div id="typing"></div>
     <div id="composer">
-      <div id="cmdmenu" hidden></div>
+      <div id="cmdmenu" class="menu" hidden></div>
       <div id="imgprev" hidden></div>
-      <textarea id="in" placeholder="Type a message — / for commands" autofocus rows="1" onkeydown="inKey(event)" style="resize:none;overflow:hidden;padding:10px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:6px;flex:1;font:inherit" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"></textarea>
+      <textarea id="in" placeholder="Type a message — / for commands" autofocus rows="1" onkeydown="inKey(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"></textarea>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp" hidden onchange="imgPicked(this)">
       <button id="imgbtn" onclick="$('imgfile').click()" title="Attach an image">📎</button>
       <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker">😀</button>
       <button onclick="say()">Send</button>
       <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
-      <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" style="display:none">🎤</button>
+      <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" hidden>🎤</button>
       <button id="npcbtn" class="gen" onclick="npcMenu()">NPC ▸</button>
-      <div id="npcmenu" hidden></div>
-      <div id="emojimenu" hidden></div>
+      <div id="npcmenu" class="menu" hidden></div>
+      <div id="emojimenu" class="menu" hidden></div>
     </div>
   </div>
 </div>

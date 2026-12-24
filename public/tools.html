@@ -10,41 +10,42 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
+
 </head>
-<body>
+<body class="pg-tools">
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel settings" id="toolpanel" style="display:none">
+  <div class="panel settings" id="toolpanel" hidden>
     <div class="edhead" data-save="saveTool" data-cancel="cancelTool"><h3 id="tedtitle"></h3></div>
-    <div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" style="width:220px" placeholder="get_weather"></div>
-    <div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" style="width:100%" placeholder="Get the current weather for a city"></div>
+    <div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" class="w220" placeholder="get_weather"></div>
+    <div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" class="wfull" placeholder="Get the current weather for a city"></div>
     <div>
       <div class="lbl">Parameters</div>
       <span class="hint">Arguments the model fills in. Use <code>{{name}}</code> in the URL/body to place them.</span>
       <div id="tp_params"></div>
-      <button class="sec" onclick="addParam()" style="margin-top:4px">+ parameter</button>
+      <button class="sec mt4" onclick="addParam()">+ parameter</button>
     </div>
-    <div class="row"><span class="lbl">Method</span><select id="tp_method" style="width:110px"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
-    <div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded. e.g. <code>https://api.example.com/weather?q={{city}}</code></span><input id="tp_url" style="width:100%" placeholder="https://api.example.com/endpoint?x={{param}}"></div>
+    <div class="row"><span class="lbl">Method</span><select id="tp_method" class="w110"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+    <div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded. e.g. <code>https://api.example.com/weather?q={{city}}</code></span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}"></div>
     <div>
       <div class="lbl">Headers <small>(optional, JSON object)</small></div>
-      <textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' style="min-height:44px;font-family:monospace;font-size:.85em"></textarea>
+      <textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' class="ta-xs mono"></textarea>
     </div>
     <div>
       <div class="lbl">Body template <small>(optional)</small></div>
       <span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>
-      <textarea id="tp_body" placeholder='{"city":"{{city}}"}' style="min-height:56px;font-family:monospace;font-size:.85em"></textarea>
+      <textarea id="tp_body" placeholder='{"city":"{{city}}"}' class="ta-s mono"></textarea>
     </div>
     <div>
       <div class="lbl">Result processor <small>(optional)</small></div>
       <span class="hint">A cheap model distills the raw response before the calling AI sees it — pick a profile; the instruction below is optional (blank uses a default).</span>
-      <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
-        <select id="tp_procprof" style="width:100%"></select>
-        <input id="tp_procprompt" placeholder="instruction — blank uses the default" style="width:100%">
+      <div class="fcol mt4">
+        <select id="tp_procprof" class="wfull"></select>
+        <input id="tp_procprompt" placeholder="instruction — blank uses the default" class="wfull">
       </div>
     </div>
-    <button class="del" onclick="delTool()" id="tp_del" style="margin-top:12px">Delete tool</button>
+    <button class="del mt12" onclick="delTool()" id="tp_del">Delete tool</button>
   </div>
   <div class="panel" id="toolslist">
     <h4>Tools</h4>

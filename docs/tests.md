@@ -10,6 +10,14 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] Every frontend call hits a route that exists, with the right HTTP method
 - [x] Every field the frontend sends is read by the matching handler (catches dead parameters and typos)
 
+## `test/style-contract.test.js` — style-drift guard (static)
+
+- [x] No `<style>` blocks in page markup — page rules live in `css/layout.css` `.pg-*` sections (login.html excepted: self-contained, served without a session)
+- [x] No `style="..."` attributes in `public/` html or js
+- [x] No `.style.display`/`.style.visibility` toggles — show/hide goes through the `hidden` attribute / `.voff`
+- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in the `:root` block
+- [x] Every rule inside a `/* ===== <page>.html ===== */` section either contains a page-unique name or carries that page's `.pg-*` scope prefix — page selectors can't leak app-wide
+
 ## `test/upgrade.test.js` — schema migrations (functional)
 
 - [x] Fresh DB boots, populates every link table via the real API, reboots cleanly

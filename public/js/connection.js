@@ -28,16 +28,16 @@ get('tools').then(r=>{toolDefs=[...(r?.tools||[]),...(r?.customTools||[])];rende
 function renderToolChecks(){const el=$('ed_tools');if(!el)return;
   const known=new Set(toolDefs.map(t=>t.name));
   const stale=toolSel.filter(n=>!known.has(n));
-  el.innerHTML=toolDefs.map(t=>`<label class="cb" style="font-size:.9em" title="${esc(t.description||'')}"><input type="checkbox" data-tool="${esc(t.name)}"${toolSel.includes(t.name)?' checked':''}> ${esc(t.name)}</label>`).join('')
-    +stale.map(n=>`<label class="cb" style="font-size:.9em;color:var(--faint)" title="Saved but no such tool exists"><input type="checkbox" data-tool="${esc(n)}" checked> ${esc(n)}</label>`).join('')
-    ||'<small style="color:var(--faint)">no tools — create some on the Tools tab</small>';}
+  el.innerHTML=toolDefs.map(t=>`<label class="cb fs90" title="${esc(t.description||'')}"><input type="checkbox" data-tool="${esc(t.name)}"${toolSel.includes(t.name)?' checked':''}> ${esc(t.name)}</label>`).join('')
+    +stale.map(n=>`<label class="cb fs90 txf" title="Saved but no such tool exists"><input type="checkbox" data-tool="${esc(n)}" checked> ${esc(n)}</label>`).join('')
+    ||'<small class="txf">no tools — create some on the Tools tab</small>';}
 function setTools(arr){toolSel=arr;renderToolChecks()}
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf(false)}
 
 async function load(){
   $('t_api').classList.toggle('on',curTab==='api');
   $('t_inj').classList.toggle('on',curTab==='inj');
-  $('btn_groups').style.display=curTab==='api'?'':'none'; // groups are api-profile only
+  $('btn_groups').hidden=curTab!=='api'; // groups are api-profile only
   if(curTab==='inj'){
     const r=await get('promptprofiles');injProfs=r?.profiles||[];promptBlocks=r?.promptBlocks||[];
     fillSel('profsel',injProfs.map(p=>({id:p.prompt_profiles_id_pk,name:p.name+(p.active?' ★':'')})),curId(),'— pick a profile —');
@@ -59,9 +59,9 @@ async function load(){
 }
 const curId=()=>Number($(curTab==='inj'?'inj_id':'ed_id').value)||0;
 function syncBar(p){const on=!!p;
-  $('btnact').style.display=on&&!p.active?'':'none';
-  $('btndup').style.display=on&&curTab==='api'?'':'none';
-  $('btndel').style.display=on?'':'none';
+  $('btnact').hidden=!(on&&!p.active);
+  $('btndup').hidden=!(on&&curTab==='api');
+  $('btndel').hidden=!on;
 }
 function pickProf(id){
   if(!id)return newProf();
@@ -82,7 +82,7 @@ async function manageGroups(){
   load();
 }
 
-function showEd(id,scroll=true){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';if(scroll)mpScrollTo($(id))}
+function showEd(id,scroll=true){$('editor').hidden=id!=='editor';$('injeditor').hidden=id!=='injeditor';if(scroll)mpScrollTo($(id))}
 
 function edit(id,scroll=true){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
@@ -106,11 +106,11 @@ const openBlocks=new Set();
 function toggleBlock(k){openBlocks.has(k)?openBlocks.delete(k):openBlocks.add(k);renderOrder()}
 function renderOrder(){const el=$('order_list');if(!el)return;
   el.innerHTML=orderKeys.map((k,i)=>{const b=promptBlocks.find(x=>x.key===k);const open=openBlocks.has(k);
-    return `<li style="padding:2px 4px 2px 8px;background:var(--input);border-radius:4px;margin-bottom:3px"><div style="display:flex;align-items:center;gap:6px">`+
-      `<span style="flex:1;font-size:.9em;cursor:pointer" onclick="toggleBlock('${k}')">${open?'▾':'▸'} ${b?b.label:k}</span>`+
+    return `<li class="gchip fcol wfull mb3"><div class="frow wfull">`+
+      `<span class="grow fs90 ptr" onclick="toggleBlock('${k}')">${open?'▾':'▸'} ${b?b.label:k}</span>`+
       `<button onclick="moveOrder(${i},-1)"${i?'':' disabled'}>&uarr;</button>`+
       `<button onclick="moveOrder(${i},1)"${i<orderKeys.length-1?'':' disabled'}>&darr;</button></div>`+
-      (open?`<pre style="margin:4px 0 2px;padding-left:6px;border-left:2px solid var(--line2);font-size:.78em;color:var(--dim);white-space:pre-wrap">${esc(b?.example||'(no example)')}</pre>`:'')+
+      (open?`<pre class="defpre">${esc(b?.example||'(no example)')}</pre>`:'')+
       `</li>`}).join('')}
 function moveOrder(i,d){const j=i+d;if(j<0||j>=orderKeys.length)return;
   [orderKeys[i],orderKeys[j]]=[orderKeys[j],orderKeys[i]];renderOrder()}
@@ -125,7 +125,7 @@ function renderModelMenu(filter){
   const q=filter?$('ed_model').value.trim().toLowerCase():'';
   const hits=modelList.filter(m=>m.toLowerCase().includes(q));
   $('modelmenu').innerHTML=(hits.length?hits:modelList).slice(0,200)
-    .map(m=>`<div class="opt" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
+    .map(m=>`<div class="opt ellip fs85" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
     ||'<div class="opt note">no matches</div>';
   $('modelmenu').hidden=false;
 }
