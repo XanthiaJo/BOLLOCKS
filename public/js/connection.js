@@ -106,11 +106,11 @@ const openBlocks=new Set();
 function toggleBlock(k){openBlocks.has(k)?openBlocks.delete(k):openBlocks.add(k);renderOrder()}
 function renderOrder(){const el=$('order_list');if(!el)return;
   el.innerHTML=orderKeys.map((k,i)=>{const b=promptBlocks.find(x=>x.key===k);const open=openBlocks.has(k);
-    return `<li class="ordli"><div class="frow">`+
+    return `<li class="gchip fcol wfull mb3"><div class="frow wfull">`+
       `<span class="grow fs90 ptr" onclick="toggleBlock('${k}')">${open?'▾':'▸'} ${b?b.label:k}</span>`+
       `<button onclick="moveOrder(${i},-1)"${i?'':' disabled'}>&uarr;</button>`+
       `<button onclick="moveOrder(${i},1)"${i<orderKeys.length-1?'':' disabled'}>&darr;</button></div>`+
-      (open?`<pre class="ordex">${esc(b?.example||'(no example)')}</pre>`:'')+
+      (open?`<pre class="defpre">${esc(b?.example||'(no example)')}</pre>`:'')+
       `</li>`}).join('')}
 function moveOrder(i,d){const j=i+d;if(j<0||j>=orderKeys.length)return;
   [orderKeys[i],orderKeys[j]]=[orderKeys[j],orderKeys[i]];renderOrder()}

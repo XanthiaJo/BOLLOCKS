@@ -66,8 +66,8 @@ function toolConfigHtml(t){
 
 const ENABLE_HINT=`<div class="hint">The model calls this as a function; the server runs it and feeds the result back into the reply.</div>`;
 
-function toolHead(t,builtin){
-  return `<h4 class="toolh"><code>${esc(t.name)}</code> <span class="badge">${builtin?'built-in':'yours'}</span></h4>`+
+function toolHead(t,builtin,first){
+  return `<h4 class="${first?'mt0':'mt14'} mb4 fs90"><code>${esc(t.name)}</code> <span class="badge">${builtin?'built-in':'yours'}</span></h4>`+
     `<div class="m mb6">${esc(t.description)}</div>`;
 }
 
@@ -167,8 +167,8 @@ function renderList(){
     ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden,proc:t.proc})),
     ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id})),
   ];
-  $('toollist').innerHTML=rows.map(t=>{
-    let body=toolHead(t,!!t.builtin);
+  $('toollist').innerHTML=rows.map((t,i)=>{
+    let body=toolHead(t,!!t.builtin,i===0);
     body+=editingParams===paramKey(t)?paramsEditHtml(t):paramsReadHtml(t);
     if(t.builtin)body+=editingProc===procKey(t)?procEditHtml(t):procReadHtml(t);
     body+=ENABLE_HINT;
