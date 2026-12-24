@@ -126,6 +126,7 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         // rooms.tool_msgs posts each tool result as a system message.
         const sys = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'sys');
         assert.match(sys.text, /^web_search → .*Earl Grey/s);
+        assert.equal(sys.stype, 'tool'); // classified for the chat-page sys toggles
 
         // Hop 1 carried the tool defs; hop 2 carried the tool result.
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));

@@ -34,6 +34,17 @@ initSidebar({
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
     ],
 });
+// Sys-line visibility — Options → Tools sliders hide whole system-message
+// categories in this browser only (mp_sysshow; absent key = shown). msgEl
+// tags each sys li data-stype; hidden categories get .syshide (display:none).
+const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
+const sysHidden = k => sysShow[k] === false;
+function setSysMsg(k, on) {
+    sysShow[k] = on;
+    localStorage.mp_sysshow = JSON.stringify(sysShow);
+    document.querySelectorAll(`#msgs li[data-stype="${k}"]`).forEach(li => li.classList.toggle('syshide', !on));
+}
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
     <option value="manual">Manual only</option>
     <option value="all">Reply to every message</option>
@@ -51,6 +62,8 @@ $('optbox').innerHTML = `
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
     <div class="cap">Tools</div>
     <label class="cb"><input type="checkbox" id="toolmsgs" onchange="setToolMsgs(this.checked)" title="Post each tool call's result into the chat as a system message"> Show tool results in chat</label>
+    <div style="font-size:.8em;color:var(--dim);margin:8px 0 2px" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
+    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox" class="tgl"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Chat background</div>
     <div style="display:flex;gap:6px">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" style="flex:1;font-size:.8em;min-width:0">

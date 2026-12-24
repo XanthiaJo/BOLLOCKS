@@ -45,6 +45,12 @@
 .mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
 .mes.ai .n{color:var(--ai)}
 .mes.sys .t{color:var(--dim);font-style:italic}
+.mes.syshide{display:none}
+/* .tgl — a checkbox drawn as an on/off slider (Options → Tools toggles) */
+input[type=checkbox].tgl{appearance:none;-webkit-appearance:none;width:32px;height:18px;border-radius:9px;background:var(--input);border:1px solid var(--border);position:relative;cursor:pointer;transition:background .15s;flex:none}
+input[type=checkbox].tgl:checked{background:var(--accent)}
+input[type=checkbox].tgl::after{content:'';position:absolute;top:1px;left:1px;width:14px;height:14px;border-radius:50%;background:var(--text);transition:left .15s}
+input[type=checkbox].tgl:checked::after{left:15px}
 #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
 .mes img.msgimg{display:block;max-width:min(420px,90%);max-height:320px;border-radius:8px;margin-top:8px;cursor:pointer;border:1px solid var(--line2)}

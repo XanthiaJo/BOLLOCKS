@@ -111,6 +111,7 @@ export default [
         renderWorld: "readonly",
         renderMProf: "readonly",
         renderCProf: "readonly",
+        sysHidden: "readonly",
       },
     },
   },

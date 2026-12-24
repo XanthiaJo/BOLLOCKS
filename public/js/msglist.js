@@ -44,6 +44,9 @@ function msgEl(m) {
     li.dataset.mid = m.id;
     li.dataset.txt = m.text;
     li.className = 'mes' + (m.kind === 'ai' ? ' ai' : m.kind === 'sys' ? ' sys' : '');
+    // stype drives the per-device "show this sys type" toggles (Options →
+    // Tools) — hidden categories get .syshide (index.html display:none).
+    if (m.stype) { li.dataset.stype = m.stype; if (sysHidden(m.stype)) li.classList.add('syshide'); }
     li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="mav" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
         (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +

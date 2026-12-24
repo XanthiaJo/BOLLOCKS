@@ -28,6 +28,7 @@ describe('catch-up recaps (tldr)', () => {
         const recap = await until(async () => (await msgs()).find(x => x.text?.includes('Catch-up for')) || null, 'recap line');
         assert.match(recap.text, /Catch-up for admin — You missed the dice win/);
         assert.equal(recap.cards_id_fk, null); // a system line
+        assert.equal(recap.stype, 'tldr'); // classified for the chat-page sys toggles
         const req = JSON.parse(ext.requests.at(-1).body);
         assert.match(req.messages.at(-1).content, /moved the tin/);
         assert.match(req.messages[0].content, /catch-up recaps/);
