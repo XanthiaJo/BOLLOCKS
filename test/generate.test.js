@@ -410,6 +410,10 @@ describe('generation (mock LLM)', () => {
                 return a?.mems?.length === 1 ? a : null;
             }, 'folded member');
             assert.equal(arcNow.mems[0].content, 'Wren hid the poison in the tin.');
+            // The memories endpoint names the story a folded row lives under
+            // — the Memories tab renders it as a 'story ▸' link.
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.equal(mems.find(m => m.content === 'Wren hid the poison in the tin.').arc_title, 'The Poisoning');
             // The off-thread memory stayed top-level and injects standalone.
             await s.post('say', { room: mroom, text: 'what about the curtains?' });
             assert.match(await sysOf(), /Karima admired the new curtains/);
