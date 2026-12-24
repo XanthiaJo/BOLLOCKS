@@ -80,6 +80,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `message` and `delete` events fan out to connected streams
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
+- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 
 **`test/world.test.js` — lorebook**
@@ -135,6 +136,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
 - [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
+- [x] Chat images: a replying text model gets `[image: <caption>]` inline in history — one describe call through the **uploader's** `is_vision` profile, cached in `image_desc`; an `is_vision`-flagged replying profile instead receives a real `image_url` content part on the history message (recency-bound to the last few messages)
 
 **`test/users.test.js`**
 

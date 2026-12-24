@@ -1,4 +1,7 @@
 // Live chat routes: SSE stream, say, generate, delete, genstats.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { db, MSG_SQL } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { roomMember, roomOwnerOnly } from '../lib/access.js';
@@ -6,6 +9,8 @@ import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
+import { MSGIMG_DIR } from '../lib/files.js';
+import { IMG_MIME, IMG_MAX_BYTES } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -39,6 +44,31 @@ export default {
         const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch { clearInterval(hb); } }, 20000);
         req.on('close', () => { clearInterval(hb); streams.get(roomId)?.delete(res); });
     },
+    // Chat-image upload (say attachment) — same shape as card avatars:
+    // JSON base64 in, file path out; say references it on the message.
+    'POST /api/msgimg': async (req, res, u) => {
+        const b = await readBody(req);
+        const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
+        const buf = Buffer.from(b.img_b64 || '', 'base64');
+        if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
+        if (!buf.length || buf.length > IMG_MAX_BYTES) return send(res, 400, { error: 'image must be ≤4MB' });
+        // Magic-byte sniff — the declared ext is just a hint.
+        const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
+        if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
+        const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
+        fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
+        send(res, 200, { file });
+    },
+    // Serve a message's image — room members only.
+    'GET /api/msgimg': (req, res, u) => {
+        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
+        const file = m?.image && path.join(MSGIMG_DIR, path.basename(m.image));
+        if (!m || !m.image || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
+        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        res.writeHead(200, { 'Content-Type': IMG_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
+        fs.createReadStream(file).pipe(res);
+    },
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
@@ -67,8 +97,12 @@ export default {
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
-            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text)
-                VALUES (?,?,?)`).run(roomId, cardId, b.text);
+            // Image attachment: path must be a basename from /api/msgimg
+            // uploads — never trust a caller-supplied path.
+            const img = b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
+                && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
+            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
+                VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
         }
         push(roomId, { type: 'message', message: msg });
@@ -136,10 +170,11 @@ export default {
     },
     'POST /api/messages/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT rooms_id_fk FROM messages WHERE messages_id_pk=?').get(b.id || b.world_books_id_pk);
+        const m = db.prepare('SELECT rooms_id_fk, image FROM messages WHERE messages_id_pk=?').get(b.id || b.world_books_id_pk);
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         const id = b.id || b.world_books_id_pk;
+        if (m.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(m.image))); } catch { /* already gone */ }
         db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk=?').run(id);
         db.prepare('DELETE FROM messages WHERE messages_id_pk=?').run(id);
         push(m.rooms_id_fk, { type: 'delete', id });
