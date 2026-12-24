@@ -113,6 +113,9 @@ erDiagram
         int mem_state "scene snapshot on"
         int mem_readonly "extract off, inject on"
         int mem_prune_messages "dormancy window"
+        string mem_sweep_prompt "sweep override"
+        string mem_close_prompt "thread-close override"
+        string mem_arc_members_prompt "member-selection override"
     }
     MEMORIES {
         int memories_id_pk PK
@@ -248,7 +251,7 @@ erDiagram
 - **memory_cards** — junction: narrows a memory to one character (unlinked = room-shared)
 - **memory_triggers** — one row per trigger keyword; keyword-gates injection
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
-- **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers. `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
+- **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers, per-pass prompt overrides (extraction/state/sweep/thread-close/member-selection). `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a system line
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)

@@ -1,7 +1,7 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
+import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 import { TOOLS } from '../lib/tools.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
@@ -24,6 +24,9 @@ const MEM_VALS = {
     mem_readonly: b => b.readonly ? 1 : 0,
     mem_sweep: b => b.sweep ? 1 : 0, mem_sweep_every: b => b.sweepEvery ?? 5,
     sweep_api_profiles_id_fk: b => b.sweepProfileId || null,
+    mem_sweep_prompt: b => b.sweepPrompt || '',
+    mem_close_prompt: b => b.closePrompt || '',
+    mem_arc_members_prompt: b => b.arcMembersPrompt || '',
 };
 const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 
@@ -175,7 +178,8 @@ export default {
     // Smart-memory profiles: named presets of the mem_* room settings.
     'GET /api/memprofiles': async (req, res, u) => {
         const profiles = db.prepare('SELECT * FROM mem_profiles WHERE users_id_fk=? ORDER BY mem_profiles_id_pk').all(u.users_id_pk);
-        send(res, 200, { profiles, defaultPrompt: MEM_EXTRACT_PROMPT, defaultStatePrompt: MEM_STATE_PROMPT });
+        send(res, 200, { profiles, defaultPrompt: MEM_EXTRACT_PROMPT, defaultStatePrompt: MEM_STATE_PROMPT,
+            defaultSweepPrompt: MEM_SWEEP_PROMPT, defaultClosePrompt: MEM_CLOSE_PROMPT, defaultArcMembersPrompt: MEM_ARC_MEMBERS_PROMPT });
     },
     'POST /api/memprofiles': async (req, res, u) => {
         const b = await readBody(req);
