@@ -20,7 +20,7 @@
     <p class="cap">Everything above the page sections is global — these are the shared classes markup may use. Live examples, selectors under each.</p>
     <div id="comps"></div></div>
   <div class="panel"><h4>Page-scoped styling</h4>
-    <p class="cap">Each styled page's rules live in a labelled section. <b>Scoped</b> selectors carry the page's <code>.pg-*</code> prefix because they'd otherwise leak (bare elements, shared names, multi-page ids); <b>self-scoped</b> selectors are page-unique names that can't match anywhere else.</p>
+    <p class="cap">Each styled page's rules live in a labelled section at the bottom of <code>layout.css</code>, and its <code>&lt;body&gt;</code> carries a <code>.pg-*</code> class. Most selectors don't need it — a name only that page uses (<code>.mes</code>, <code>.trow</code>) can't match anywhere else, so it's a plain global. The <b>scoped</b> rules below are the exceptions: each is prefixed <code>.pg-*</code> because it would otherwise change other pages, with the reason on the right. Demos run inside a <code>.pg-*</code> wrapper.</p>
     <div id="pages" class="sg-grid"></div></div>
 </main>
 </div>
@@ -103,6 +103,18 @@ const pagesEl=document.getElementById('pages'),compsEl=document.getElementById('
 const selLine=s=>`<div class="sg-sels">${esc(s)}</div>`;
 const usedDemo=new Set();
 const demoFor=s=>{const d=DEMOS.find(([k])=>!usedDemo.has(k)&&(s===k||s.startsWith(k+' ')||s.startsWith(k+',')||s.startsWith(k+':')||s.startsWith(k+'[')));if(!d)return'';usedDemo.add(d[0]);return `<div class="sg-demo">${d[1]}</div>`};
+// Why a selector needed scoping — derived from the same data the contract
+// test uses: a bare element lead, a name styled in the shared head, or a
+// name that shows up in files beyond the page's own.
+const sharedNames=new Set([...css.split('/* ===== ')[0].matchAll(/[.#]([\w-]+)/g)].map(m=>m[1]));
+const scopedWhy=s=>{
+  const rest=s.replace(/^\.pg-[\w-]+\s*/,'');
+  const lead=rest.split(/[\s>+~]/)[0];
+  if(/^[a-z][\w-]*$/i.test(lead))return `bare <${lead}> — would restyle every one`;
+  const hit=[...rest.matchAll(/([.#])([\w-]+)/g)].find(m=>sharedNames.has(m[2]));
+  if(hit)return `${hit[0]} is shared — this restyles it`;
+  return 'name appears in other files — not provably unique';
+};
 for(const sec of secs){
   const pg=sec.title.match(/([\w.-]+) — page rules carry the \.([\w-]+) scope/);
   if(pg){
@@ -110,10 +122,11 @@ for(const sec of secs){
     for(const g of sec.groups)for(const s of g.rules)
       (s.startsWith('.'+pg[2]+' ')||s==='.'+pg[2]?scoped:self).push(s);
     pagesEl.insertAdjacentHTML('beforeend',
-      `<div><div class="cap"><b>${esc(pg[1])}</b> — ${scoped.length} scoped, ${self.length} self-scoped</div>`+
-      (scoped.length?`<div class="sg-lab">scoped — needs the .${pg[2]} prefix</div>`+scoped.map(selLine).join(''):'')+
+      `<div><div class="cap"><b>${esc(pg[1])}</b> — <code>.${pg[2]}</code> on <code>&lt;body&gt;</code></div>`+
       (PAGEDEMOS[pg[2]]?`<div class="sg-demo ${pg[2]}">${PAGEDEMOS[pg[2]]}</div>`:'')+
-      (self.length?`<div class="sg-lab">self-scoped — page-unique names</div>`+self.map(selLine).join(''):'')+
+      (scoped.length?`<div class="sg-lab">Scoped — ${scoped.length} rules that would leak without the prefix</div>`+
+        scoped.map(s=>`<div class="sg-tok"><span class="sg-sels grow">${esc(s)}</span><span class="txf">${esc(scopedWhy(s))}</span></div>`).join(''):'')+
+      (self.length?`<details class="sg-lab"><summary class="ptr">Self-scoped — ${self.length} page-unique names (plain globals)</summary>`+self.map(selLine).join('')+'</details>':'')+
       `</div>`);
     continue;
   }
