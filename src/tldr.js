@@ -50,7 +50,7 @@ export async function maybeTldr(userId, roomId) {
     const reqBody = {
         model: prof.model || 'local',
         messages: [
-            { role: 'system', content: `You write catch-up recaps for a group roleplay chat. From the lines ${u.handle} missed, write ${ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.` },
+            { role: 'system', content: `You write catch-up recaps for a group roleplay chat. From the lines ${u.handle} missed, write ${ask} telling them what happened — who did and said what, in order. Preserve time qualifiers — when a line says something happened yesterday or last week, keep that. Address them by name once, plain and compact, no preamble.` },
             { role: 'user', content: span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.3,

@@ -13,7 +13,7 @@ import { push } from './sse.js';
 export const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 export const IMG_MAX_BYTES = 4 * 1024 * 1024;
 
-const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble.';
+const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
 
 // Server-wide image policy — plain constants now (the Images settings
 // page is gone; caps aren't host-tunable until there's a reason).

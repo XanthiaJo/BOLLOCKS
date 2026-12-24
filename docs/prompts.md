@@ -198,22 +198,45 @@ spoke. Runs on the subscription's own connection pick (the recap is a user
 feature, not a room feature, so the *user's* profile pays for it — a NULL or
 foreign pick disables it). The span: messages after the user's persona
 card's last line, floored at the subscription's watermark, minus prior
-`Catch-up for` lines and sys=1 mechanical noise (tool echoes, notices),
-capped at 60. The answer posts as a `Catch-up for <handle> — …` system
-line (sys=1) and the watermark advances to it.
+`Catch-up for` lines and sys=1 mechanical noise (tool echoes, notices) —
+`image →` caption lines do count as content. The span is uncapped (the
+watermark advances to the last line actually summarized), and spans under
+the subscription's `min_msgs` (default 6) post nothing. The answer posts
+as a `Catch-up for <handle> — …` system line (sys=1).
 
 `{handle}` is the user's handle, `{ask}` comes from the `len` preset —
 `brief` "one sentence", `short` "two or three sentences", `detailed` "a
-compact paragraph", all at temperature 0.3. The output cap is the
+compact paragraph", `bullets` "a short list of bullet points", all at
+temperature 0.3. The output cap is the
 subscription's own `max_tokens` setting — 0 sends no `max_tokens` at all
 (uncapped), which suits local models that pad; a `length` truncation
 retries once at double the cap:
 
 ```text
-You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.
+You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Preserve time qualifiers — when a line says something happened yesterday or last week, keep that. Address them by name once, plain and compact, no preamble.
 ```
 
 The user message is the missed lines as `name: text`, one per line — image attachments append ` [image: <caption>]` like the memory excerpts do.
+
+---
+
+## Image caption — `describeImage()` in `src/lib/vision.js`
+
+Fires once per uploaded chat image, at upload time, through the
+*uploader's* bound caption worker (Tools → Chat images → `img_worker` in
+`users.settings`). The caption posts into the room as a grey
+`image → …` sys=1 line, cached in `messages.image_desc` — every model
+reads it as text; no `image_url` parts reach reply requests. User
+message = one text part (this prompt) + one `image_url` part (the file as
+a data URL), temperature 0.2, `max_tokens` 300, logged as `vision` rows.
+Override per user with `img_prompt` (Tools → Chat images → Caption
+prompt; blank = this default). "Describe only what is visible" is
+deliberate — captions asserting an *ongoing* project prime replies to
+ignore "last week"-style qualifiers in chat.
+
+```text
+Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
+```
 
 ---
 
