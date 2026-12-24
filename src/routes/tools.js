@@ -179,17 +179,14 @@ export default {
         setToolConns(u.users_id_pk, map);
         send(res, 200, { ok: true });
     },
-    // Chat images — the user's vision bindings: the connection paying for
-    // describe calls (worker) and the ones whose models see images
-    // directly (capable). Replaces api_profiles.is_vision.
+    // Chat images — the user's caption worker: the connection paying for
+    // describe calls. Replaces api_profiles.is_vision.
     'POST /api/tools/image': async (req, res, u) => {
         const b = await readBody(req);
         const owns = db.prepare('SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=? AND api_profiles_id_pk=?');
         const worker = b.worker ? Number(b.worker) : null;
-        const capable = [...new Set((Array.isArray(b.capable) ? b.capable : []).map(Number).filter(Number.isInteger))];
-        if ((worker && !owns.get(u.users_id_pk, worker)) || capable.some(id => !owns.get(u.users_id_pk, id)))
-            return send(res, 400, { error: 'unknown profile' });
-        setImgPrefs(u.users_id_pk, worker, capable);
+        if (worker && !owns.get(u.users_id_pk, worker)) return send(res, 400, { error: 'unknown profile' });
+        setImgPrefs(u.users_id_pk, worker);
         send(res, 200, { ok: true });
     },
     'POST /api/tools/delete': async (req, res, u) => {

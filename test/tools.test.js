@@ -240,17 +240,15 @@ describe('search backends (users.settings)', () => {
         assert.deepEqual(r.json.tools.find(t => t.name === 'get_time').conns, []);
     });
 
-    test('tools/image edits the vision bindings — worker + capable', async () => {
+    test('tools/image edits the caption worker binding', async () => {
         const p1 = (await s.post('profiles', { name: 'Vis A', apiUrl: `${llm.url}/v1`, model: 'm' })).json.id;
-        const p2 = (await s.post('profiles', { name: 'Vis B', apiUrl: `${llm.url}/v1`, model: 'm' })).json.id;
-        assert.equal((await s.post('tools/image', { worker: p1 + 9999, capable: [] })).status, 400);
-        assert.equal((await s.post('tools/image', { worker: p1, capable: [p1, p2] })).status, 200);
+        assert.equal((await s.post('tools/image', { worker: p1 + 9999 })).status, 400);
+        assert.equal((await s.post('tools/image', { worker: p1 })).status, 200);
         const r = await s.get('tools');
         assert.equal(r.json.img.worker, p1);
-        assert.deepEqual(r.json.img.capable, [p1, p2]);
         // Clear again.
-        assert.equal((await s.post('tools/image', { worker: null, capable: [] })).status, 200);
-        assert.deepEqual((await s.get('tools')).json.img.capable, []);
+        assert.equal((await s.post('tools/image', { worker: null })).status, 200);
+        assert.equal((await s.get('tools')).json.img.worker, null);
     });
 
     test('tools/params saves and resets built-in overrides', async () => {

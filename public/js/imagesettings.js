@@ -16,18 +16,14 @@ async function load(){
   $('is_t_png').checked=c.types.includes('.png');
   $('is_t_jpg').checked=c.types.includes('.jpg');
   $('is_t_webp').checked=c.types.includes('.webp');
-  $('is_desc').checked=!!c.autoDescribe;
   $('is_prompt').value=c.descPrompt||'';
-  $('is_direct').value=c.directAttachN;
 }
 async function save(){
   const r=await api('imgsettings',{
     on:$('is_on').checked,
     maxMB:Number($('is_max').value)||4,
     types:[$('is_t_png').checked?'.png':null,$('is_t_jpg').checked?'.jpg':null,$('is_t_webp').checked?'.webp':null].filter(Boolean),
-    autoDescribe:$('is_desc').checked,
     descPrompt:$('is_prompt').value.trim(),
-    directAttachN:Number($('is_direct').value)||0,
   });
   if(r.error)return alert(r.error);
   mpFlashSaved();

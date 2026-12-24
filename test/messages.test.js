@@ -50,7 +50,7 @@ describe('messages and SSE', () => {
         assert.equal((await s.get('imgsettings')).json.hasWorker, false);
         assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'png' })).status, 403);
         const vpid = (await s.post('profiles', { name: 'Msgimg Vis', apiUrl: 'http://x/v1', model: 'mock-vl' })).json.id;
-        await s.post('tools/image', { worker: vpid, capable: [] });
+        await s.post('tools/image', { worker: vpid });
         assert.equal((await s.get('imgsettings')).json.hasWorker, true);
         assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'gif' })).status, 400);
         assert.equal((await s.post('msgimg', { img_b64: 'AAAA', ext: 'png' })).status, 400); // magic sniff

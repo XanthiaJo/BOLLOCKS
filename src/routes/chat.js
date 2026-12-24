@@ -62,8 +62,6 @@ export default {
             if (!t.length) return send(res, 400, { error: 'keep at least one image type' });
             cfg.types = t;
         }
-        if (b.autoDescribe !== undefined) cfg.autoDescribe = b.autoDescribe ? 1 : 0;
-        if (b.directAttachN !== undefined) cfg.directAttachN = Math.min(30, Math.max(0, Number(b.directAttachN) || 0));
         if (b.descPrompt !== undefined) cfg.descPrompt = String(b.descPrompt).slice(0, 2000);
         db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
         db.prepare('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)').run('img_settings', JSON.stringify(cfg));

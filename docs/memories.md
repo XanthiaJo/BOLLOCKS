@@ -318,9 +318,9 @@ Chat images reach extraction the same way they reach text models: through
 the cached caption. Every excerpt builder (`maybeSummarize`, the scene-state
 pass, arc consolidation) appends ` [image: <image_desc>]` to a message line
 when a caption exists, and the token-count that gates extraction counts it.
-Captions only materialise when some text model needed one — in a room where
-every replying connection is `img_capable`, no describe call ever runs and the
-extractor sees the message's text alone.
+Captions are mandatory — the describe fires eagerly at upload through the
+uploader's bound worker; only a failed describe leaves the extractor with the
+message's text alone.
 
 ### Schema
 

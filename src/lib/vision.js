@@ -17,7 +17,7 @@ const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in
 
 // Server-wide image policy — one JSON blob in meta (`img_settings`),
 // host-tuned on /imagesettings.html. Defaults match the original caps.
-const IMG_DEFAULTS = { on: 1, maxMB: 4, types: ['.png', '.jpg', '.webp'], autoDescribe: 1, directAttachN: 3, descPrompt: DESCRIBE };
+const IMG_DEFAULTS = { on: 1, maxMB: 4, types: ['.png', '.jpg', '.webp'], descPrompt: DESCRIBE };
 export function imgSettings() {
     try {
         return { ...IMG_DEFAULTS, ...(JSON.parse(db.prepare('SELECT value FROM meta WHERE key=?').get('img_settings')?.value || '{}')) };
@@ -32,17 +32,14 @@ export const imageDataUrl = file => {
     return `data:${IMG_MIME[ext]};base64,${fs.readFileSync(abs).toString('base64')}`;
 };
 
-// Per-user vision bindings in users.settings, edited on the Tools page:
-//   img_worker  — the profile id that pays for describe calls
-//   img_capable — [profile ids] whose models see images directly
+// Per-user vision binding in users.settings, edited on the Tools page:
+//   img_worker — the profile id that pays for describe calls
 // (replaces api_profiles.is_vision, migrated at boot).
 export function imgPrefs(uid) {
-    const s = userSettings(uid);
-    return { worker: s.img_worker || null, capable: Array.isArray(s.img_capable) ? s.img_capable : [] };
+    return { worker: userSettings(uid).img_worker || null };
 }
-export function setImgPrefs(uid, worker, capable) {
+export function setImgPrefs(uid, worker) {
     setUserSetting(uid, 'img_worker', worker || null);
-    setUserSetting(uid, 'img_capable', Array.isArray(capable) ? capable : []);
 }
 
 // The uploader's bound vision connection (Tools → Chat images).
@@ -52,9 +49,6 @@ export const visionProfile = userId => {
     return p?.api_url ? { ...p, apiUrl: p.api_url } : null;
 };
 
-// A connection is image-capable when its owner lists it in img_capable.
-export const imgCapable = conn =>
-    !!(conn?.users_id_fk && conn?.api_profiles_id_pk && imgPrefs(conn.users_id_fk).capable.includes(conn.api_profiles_id_pk));
 
 // Ensure a caption exists for a message carrying an image. Returns the
 // caption or null when there's no usable vision profile — callers then
@@ -69,7 +63,6 @@ export async function describeImage(msg, roomId) {
     const mid = msg.messages_id_pk || msg.id;
     if (inflight.has(mid)) return null;
     const cfg = imgSettings();
-    if (!cfg.autoDescribe) return null;
     const owner = db.prepare('SELECT owner_users_id_fk AS o FROM cards WHERE cards_id_pk=?').get(msg.cards_id_fk)?.o;
     const conn = owner && visionProfile(owner);
     const dataUrl = imageDataUrl(msg.image);

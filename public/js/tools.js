@@ -178,18 +178,13 @@ async function saveConns(name){
   editingConns=null;mpFlashSaved();load();
 }
 
-// Chat images — the user's vision bindings (users.settings.img_worker /
-// img_capable). The caption worker pays for describes; capable
-// connections see uploaded images as real picture parts.
+// Chat images — the user's caption worker (users.settings.img_worker)
+// pays for describes; the caption lands as a sys line every model sees.
 function renderImg(){
   $('img_worker').innerHTML=profOpts(imgPrefs.worker,'none — uploads arrive as a bare [image] marker');
-  $('img_capable').innerHTML=connProfiles.map(p=>
-    `<label class="cb" style="font-size:.9em"><input type="checkbox" data-pid="${p.id}"${imgPrefs.capable.includes(p.id)?' checked':''}> ${esc(p.name)}</label>`).join('')
-    ||'<small style="color:var(--faint)">No connections yet — make one on the Connections tab.</small>';
 }
 async function saveImgPrefs(){
-  const r=await api('tools/image',{worker:Number($('img_worker').value)||null,
-    capable:[...$('img_capable').querySelectorAll('input:checked')].map(i=>Number(i.dataset.pid))});
+  const r=await api('tools/image',{worker:Number($('img_worker').value)||null});
   if(r?.error)return alert(r.error);
   mpFlashSaved();load();
 }

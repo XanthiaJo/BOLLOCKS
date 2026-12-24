@@ -335,7 +335,7 @@ describe('generation (mock LLM)', () => {
         const gen = await mockLLM('Wren: I see a door.');
         try {
             const vprof = (await s.post('profiles', { name: 'Vision', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
-            await s.post('tools/image', { worker: vprof, capable: [] });
+            await s.post('tools/image', { worker: vprof });
             const gprof = (await s.post('profiles', { name: 'Gen', apiUrl: `${gen.url}/v1`, model: 'mock-7b' })).json.id;
             const mroom = (await s.post('rooms', { name: 'Img room' })).json.id;
             const wren = (await s.post('cards', { name: 'Wrenbot', profileId: gprof })).json.id;
@@ -361,26 +361,27 @@ describe('generation (mock LLM)', () => {
         } finally { await vis.close(); await gen.close(); }
     });
 
-    test('chat image: vision-flagged profile receives the image_url part', async () => {
+    test('chat image: caption-only — no image_url part even for the worker profile', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         const vis = await mockLLM('Wren: I see a door.');
         try {
             const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
-            await s.post('tools/image', { worker: vprof, capable: [vprof] });
+            await s.post('tools/image', { worker: vprof });
             const mroom = (await s.post('rooms', { name: 'Img room2' })).json.id;
             const wren = (await s.post('cards', { name: 'WrenVL', profileId: vprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
             const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
             await s.post('generate', { room: mroom, card: wren });
-            // vis also serves the describe call (worker==capable) — pick the
-            // request carrying history, not the single-message describe.
+            // vis also serves the describe call — pick the request carrying
+            // history, not the single-message describe.
             const reply = await until(() => vis.requests.map(r => JSON.parse(r.body))
                 .find(b => b.messages.length > 1), 'vision reply');
             const msgs = reply.messages;
-            const imgMsg = msgs.find(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
-            assert.ok(imgMsg, 'a history message carried an image_url part');
-            assert.equal(imgMsg.role, 'user');
+            // The reply carries the caption as a sys line; no image parts
+            // (direct attach is a deferred feature).
+            assert.ok(!msgs.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url')),
+                'no history message carried an image_url part');
             await s.post('rooms/delete', { id: mroom });
             await s.post('cards/delete', { id: wren });
         } finally { await vis.close(); }

@@ -465,24 +465,21 @@ export const MIGRATIONS = [
     // Tools/vision bindings moved off api_profiles onto the tools:
     // api_profiles.tools (names the conn may call) inverts to
     // settings.tool_conns {name:[profileIds]}; is_vision inverts to
-    // settings.img_capable [profileIds] + img_worker (most-active flagged).
+    // settings.img_worker (the most-active flagged profile — captions
+    // are the only path, so the flag maps onto the caption worker).
     // The api_profiles columns stay, dormant — nothing reads them now.
     ['tool-conns', () => {
         const byUser = new Map();
         for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
-            const e = byUser.get(p.users_id_fk) || { conns: {}, capable: [], worker: 0, rank: -1 };
+            const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
             let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
             if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
-            if (p.is_vision) {
-                e.capable.push(p.id);
-                if (p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
-            }
+            if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
             byUser.set(p.users_id_fk, e);
         }
         for (const [uid, e] of byUser) {
             const s = userSettings(uid);
             if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
-            if (e.capable.length && !s.img_capable) s.img_capable = e.capable;
             if (e.worker && !s.img_worker) s.img_worker = e.worker;
             db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
         }
