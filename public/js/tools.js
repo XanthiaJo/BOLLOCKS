@@ -87,10 +87,25 @@ function paramRowHtml(p={},defName='',locked=false){
   return `<div class="frow">`+nameCell+
     `<select class="tp-ptype w90">${['string','number','integer','boolean'].map(t=>`<option${t===(p.type||'string')?' selected':''}>${t}</option>`).join('')}</select>`+
     `<label class="cb nowrap"><input type="checkbox" class="tp-preq"${p.required?' checked':''}> req</label>`+
+    `<input class="tp-pdesc grow" placeholder="description" value="${esc(p.description||'')}">`+
     (locked?'':`<button class="del btn-xs" onclick="this.closest('.tprow').remove()">✕</button>`)+`</div>`+
-    `<input class="tp-pdesc wfull mt4" placeholder="description" value="${esc(p.description||'')}">`;
+    `<div class="tp-pprev pre mt4">${esc(previewLine(p))}</div>`;
 }
+const previewLine=p=>p.name?`${p.name}: ${p.type||'string'}${p.required?' (required)':''}${p.description?' — '+p.description:''}`:'';
 const tprowHtml=(inner)=>`<div class="tprow mt4 mb4">${inner}</div>`;
+// Live preview — the blue line under each row shows what the model sees.
+const refreshPreview=e=>{
+  const row=e.target.closest?.('.tprow');if(!row)return;
+  const pv=row.querySelector('.tp-pprev');if(!pv)return;
+  pv.textContent=previewLine({
+    name:row.querySelector('.tp-pname').value.trim(),
+    type:row.querySelector('.tp-ptype').value,
+    required:row.querySelector('.tp-preq').checked,
+    description:row.querySelector('.tp-pdesc').value.trim(),
+  });
+};
+document.addEventListener('input',refreshPreview);
+document.addEventListener('change',refreshPreview);
 function paramsRows(t){
   const props=t.parameters?.properties||{},req=t.parameters?.required||[];
   return Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''}));

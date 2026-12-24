@@ -306,7 +306,6 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 
 /* pre-ish / mono text blocks */
 .pre{white-space:pre-wrap;word-break:break-word;color:var(--pre);font-size:.82em}
-.tp-pdesc{color:var(--pre);font-size:.82em}
 .mono{font-family:monospace;font-size:.85em}
 .ellip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nowrap{white-space:nowrap}
