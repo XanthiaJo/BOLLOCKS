@@ -118,6 +118,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match. Canon is manual-only — extraction hard-drops any smart bullet without trigger keywords
 - [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans the full fetched history, not just recent lines
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
+- [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings)
 - [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
 - [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change

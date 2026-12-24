@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS messages (
     send_date TEXT DEFAULT (datetime('now')),
     supersedes_messages_id_fk INTEGER,
     swipes TEXT,
-    swipe_idx INTEGER DEFAULT 0
+    swipe_idx INTEGER DEFAULT 0,
+    sys INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -263,7 +264,7 @@ export function login(handle, password) {
 }
 export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     COALESCE(c.name, 'sys') name,
-    CASE WHEN m.cards_id_fk IS NULL THEN 'sys'
+    CASE WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN 'sys'
          WHEN c.is_persona=1 THEN 'say'
          ELSE 'ai' END kind
 FROM messages m
@@ -371,6 +372,15 @@ export const MIGRATIONS = [
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
     ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
     ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
+    // System lines get an explicit kind flag instead of being inferred from
+    // the missing card: 0 = speech, 1 = mechanical (tool echoes, notices —
+    // extraction skips them), 2 = adjudication (rolls/rulings — the docs rule
+    // "rulings win" keeps those in extraction windows).
+    ['messages-sys-flag', () => {
+        addCol('messages', 'sys', 'INTEGER DEFAULT 0');
+        db.exec('UPDATE messages SET sys=1 WHERE cards_id_fk IS NULL');
+        db.exec("UPDATE messages SET sys=2 WHERE cards_id_fk IS NULL AND (text LIKE 'Ruling:%' OR text LIKE '% rolls %')");
+    }],
 ];
 
 export function migrateSchema() {
@@ -543,9 +553,9 @@ function seedExamples(room) {
     insTrig.run(folded, 'tin');
     db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(room, folded);
 
-    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)');
-    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connection page, then say something and Wren will answer.');
-    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"");
+    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,?,?,?)');
+    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connection page, then say something and Wren will answer.', 1);
+    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0);
 
     flag.run('examples_seeded', '1');
     console.log('[db] seeded example content (Wren, lorebook, memories)');

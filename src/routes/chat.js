@@ -63,7 +63,7 @@ export default {
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,?)').run(roomId, text);
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,2)').run(roomId, text);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
@@ -150,7 +150,7 @@ export default {
         const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
-        if (!m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
+        if (m.sys || !m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
         const text = String(b.text ?? '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
         // Keep the active swipe's stored text in sync — editing must not fork it.
