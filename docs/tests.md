@@ -81,6 +81,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 - [x] `say` posts as the caller's persona (`kind:'say'`); messages appear in `/api/room`
 - [x] Message delete removes and broadcasts; re-delete 404s
+- [x] `messages/delete` with `after:true` drops the message + every later room message (member-gated, image files unlinked per row) and broadcasts one `{type:'delete',after:id}` range event
 - [x] `messages/update` rewrites text (empty 400); sys lines 400, non-members 403
 - [x] `messages/swipe` regenerates an AI reply past the last variant (bounded history — the replaced message stays out of the prompt), flips back without a new LLM call, refuses say/sys messages and the first-variant boundary
 - [x] Editing a swiped message updates the active variant's stored text
@@ -90,6 +91,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
 - [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
+- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, recaps → `tldr` — the per-device chat-page toggles key off it
 
 **`test/world.test.js` — lorebook**
 
@@ -182,7 +184,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `toolsFor` collapses opted-in tools into the single `use_tool` catalog def (bad JSON/unknown names → none); `use_tool` no-name index returns full defs (name/description/schema), describe/required-param validation covered
 - [x] `runTool` returns text for unknown tools and malformed args instead of throwing
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
-- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; `rooms.tool_msgs` posts the result as a sys message (`POST /api/room/settings` `toolMsgs`)
+- [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; each tool result posts as a sys message unconditionally (per-device display is the chat-page sys toggles)
 - [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
 - [x] `web_search` resolves the owner's stored search backend with no env vars set
 - [x] `web_search` names its failure: no backends → "not set up" (points at Tools page / env vars); every backend dead → error listing each by name; mixed → honest `No results.` plus which backend failed

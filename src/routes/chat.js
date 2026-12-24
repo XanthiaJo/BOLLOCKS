@@ -38,10 +38,11 @@ export default {
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
         streams.get(roomId).add(res);
-        // Heartbeat — a comment line EventSource ignores. Without it a dead
-        // socket looks alive to the browser forever after a restart, and
-        // pushes silently stop arriving until the page is refreshed.
-        const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch { clearInterval(hb); } }, 20000);
+        // Heartbeat — a real event (a comment would be invisible to the
+        // client). The chat page watches for ~75s of silence to catch the
+        // zombie-socket case where a suspended app's stream reports OPEN
+        // but nothing arrives (Android WebView, sleeping laptops).
+        const hb = setInterval(() => { try { res.write('data:{"type":"hb"}\n\n'); } catch { clearInterval(hb); } }, 20000);
         req.on('close', () => { clearInterval(hb); streams.get(roomId)?.delete(res); });
     },
     // Chat-image upload (say attachment) — same shape as card avatars:
@@ -119,7 +120,13 @@ export default {
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
-            if (roomRow.ai_trigger === 'all') picks = ais.filter(roll);
+            if (roomRow.ai_trigger === 'all') {
+                picks = ais.filter(roll);
+                // 'all' guarantees a reply — when every roll fails, the
+                // chattiest member speaks anyway.
+                if (!picks.length && ais.length)
+                    picks = [ais.reduce((a, c) => (c.talkativeness ?? 50) > (a.talkativeness ?? 50) ? c : a)];
+            }
             else if (roomRow.ai_trigger === 'named')
                 picks = ais.filter(c => {
                     let nicks = [];
@@ -174,10 +181,14 @@ export default {
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         const id = b.id || b.world_books_id_pk;
-        if (m.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(m.image))); } catch { /* already gone */ }
-        db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk=?').run(id);
-        db.prepare('DELETE FROM messages WHERE messages_id_pk=?').run(id);
-        push(m.rooms_id_fk, { type: 'delete', id });
+        const rows = b.after
+            ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
+            : [{ messages_id_pk: id, image: m.image }];
+        const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
+        db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
+        db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
+        for (const r of rows) if (r.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(r.image))); } catch { /* already gone */ }
+        push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
         send(res, 200, { ok: true });
     },
     'POST /api/messages/update': async (req, res, u) => {

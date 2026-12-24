@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS memories (
     superseded_by_memories_id_fk INTEGER REFERENCES memories(memories_id_pk) ON DELETE SET NULL,
     last_fired_messages_id_fk INTEGER,
     last_fired_at TEXT,
-    user_sorted INTEGER DEFAULT 0
+    user_sorted INTEGER DEFAULT 0,
+    updated TEXT,
+    owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE TABLE IF NOT EXISTS memory_triggers (
     memories_id_fk INTEGER NOT NULL REFERENCES memories(memories_id_pk) ON DELETE CASCADE,
@@ -197,7 +199,10 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_prune_messages INTEGER DEFAULT 0,
     mem_sweep INTEGER DEFAULT 0,
     mem_sweep_every INTEGER DEFAULT 5,
-    sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL
+    sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+    mem_sweep_prompt TEXT DEFAULT '',
+    mem_close_prompt TEXT DEFAULT '',
+    mem_arc_members_prompt TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -277,7 +282,17 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     COALESCE(c.name, 'sys') name,
     CASE WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN 'sys'
          WHEN c.is_persona=1 THEN 'say'
-         ELSE 'ai' END kind
+         ELSE 'ai' END kind,
+    -- sys subtype for per-type display toggles on the chat page: dice
+    -- rolls carry sys=2; sys=1 lines are classified by their text prefix
+    -- ('Catch-up for', 'image →', '<tool> → …'), anything else is 'sys'.
+    CASE WHEN m.sys=2 THEN 'dice'
+         WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
+            WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
+            WHEN m.text LIKE 'image →%' THEN 'image'
+            WHEN m.text GLOB '[A-Za-z_0-9]* →*' THEN 'tool'
+            ELSE 'sys' END
+    END stype
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
@@ -410,6 +425,24 @@ export const MIGRATIONS = [
         PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
     // Recap token budget per subscription — 0 sends no cap at all.
     ['user-tldr-tokens', () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')],
+    // #150 — audit trail: edits stamp `updated`; provenance via the creating
+    // user, backfilled to the linked room's (then card's) owner.
+    ['memories-audit', () => {
+        addCol('memories', 'updated', 'TEXT');
+        addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+        db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
+        db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
+            (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
+            (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
+            WHERE owner_users_id_fk IS NULL`);
+    }],
+    // #96 — the last uncovered prompts: dedupe sweep, thread close-out
+    // summary, and thread member-selection all take profile overrides.
+    ['memprofile-prompt-dials', () => {
+        addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
+        addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
+        addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
+    }],
 ];
 
 export function migrateSchema() {

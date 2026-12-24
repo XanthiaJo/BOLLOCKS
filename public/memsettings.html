@@ -52,6 +52,14 @@
       <span class="hint">Story arcs tracked per chat — managed on the Stories page, or opened/closed automatically by extraction. 0 = extraction ignores threads.</span>
       <div>
         <div class="row"><span class="lbl" title="How many open story threads are tracked at once. Oldest-touched threads drop first." title="How many open story threads are tracked at once. Oldest-touched threads drop first.">Max tracked arcs</span><input type="number" id="set_max_arcs" min="0" max="100" value="10"></div>
+        <div class="lbl" title="The instruction sent when a thread closes — writes its one-to-two-sentence ending. Leave blank for default.">Thread close prompt</div>
+        <span class="hint">Custom instructions for the thread chronicler. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_closeprompt',defClosePrompt);return false">show it</a>.</span>
+        <pre id="def_closeprompt" class="defpre" hidden></pre>
+        <textarea id="set_closeprompt" placeholder="(default thread-close prompt)" class="ta-s"></textarea>
+        <div class="lbl" title="The instruction sent when a closed thread picks which memories to fold. Leave blank for default.">Thread members prompt</div>
+        <span class="hint">Custom instructions for the member-selection pass on thread close. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_arcmembersprompt',defArcMembersPrompt);return false">show it</a>.</span>
+        <pre id="def_arcmembersprompt" class="defpre" hidden></pre>
+        <textarea id="set_arcmembersprompt" placeholder="(default member-selection prompt)" class="ta-s"></textarea>
       </div>
 
       <h4>Scene state</h4>
@@ -91,10 +99,7 @@
       </div>
 
       <h4>Canon</h4>
-      <span class="hint">Memories with no trigger keywords are canon — injected every turn, immune to refresh decay.</span>
-      <div>
-        <div class="ph"><div class="lbl" title="Format canon facts are injected with.">Canon template</div><textarea disabled placeholder="(not implemented yet)" class="ta-xs"></textarea></div>
-      </div>
+      <span class="hint">Memories with no trigger keywords are canon — injected every turn, immune to refresh decay. Only user memories can be canon; smart extraction always requires keywords.</span>
 
     </div>
 
@@ -121,42 +126,13 @@
         <label class="row cbrow"><span class="lbl" title="Every N extraction runs, the model reviews live memories and merges true duplicates.">Sweep with the LLM</span><span class="hint">The model reads the room's live memories and merges entries that say the same thing in different words. Hand-arranged chains are never touched.</span><input type="checkbox" id="set_sweep"></label>
         <div class="row"><span class="lbl" title="Run the LLM sweep every N extraction runs.">Sweep every N extractions</span><span class="hint">How often the model reviews stored memories for merges. 1 = every extraction run; higher = fewer calls. Default: 5.</span><input type="number" id="set_sweep_every" min="1" max="500" value="5"></div>
         <div class="row"><span class="lbl" title="Which API profile runs the sweep — falls back to the extraction profile when unset.">Sweep profile (optional)</span><span class="hint">API connection for the sweep — a small/cheap model is usually plenty. Leave unset to reuse the extraction profile.</span><select id="set_sweepprofile" class="w220"></select></div>
+        <div class="lbl" title="The instruction sent to the sweep LLM — how it judges duplicates. Leave blank for default.">Sweep prompt template</div>
+        <span class="hint">Custom instructions for the dedupe sweep — replaces the built-in prompt entirely, including its thread-proposal rules. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_sweepprompt',defSweepPrompt);return false">show it</a>.</span>
+        <pre id="def_sweepprompt" class="defpre" hidden></pre>
+        <textarea id="set_sweepprompt" placeholder="(default sweep prompt)" class="ta-s"></textarea>
       </div>
     </div>
 
-    <div class="pgroup" id="pg_tbi">
-      <div class="pgt">To be implemented</div>
-      <span class="hint">Planned features — these controls are placeholders and don't save yet.</span>
-
-      <h4>Session memory</h4>
-      <div class="ph">
-        <div class="row"><span class="lbl" title="How many AI replies pass before a memory extraction runs." title="How many AI replies pass before a memory extraction runs.">Extract after every N AI messages</span><input value="10" disabled></div>
-        <div class="row"><span class="lbl" title="Cap on session-scoped (temporary) memories; oldest drop off." title="Cap on session-scoped (temporary) memories; oldest drop off.">Max session memories</span><input value="30" disabled></div>
-      </div>
-
-      <h4>Profiles</h4>
-      <div class="ph">
-        <div class="row"><span class="lbl" title="Rebuild the character profile if older than this." title="Rebuild the character profile if older than this.">Regenerate when older than</span><input value="30m" disabled></div>
-        <div class="row"><span class="lbl" title="Or rebuild after this many messages, whichever first." title="Or rebuild after this many messages, whichever first.">Also regenerate every N msgs</span><input value="20" disabled></div>
-      </div>
-
-      <h4>Perspective</h4>
-      <div class="ph">
-        <label class="cb"><input type="checkbox" disabled> Inject "does not know" entries</label>
-        <label class="cb"><input type="checkbox" disabled> Frame secondhand long-term memories</label>
-      </div>
-
-      <h4>Recap</h4>
-      <div class="ph">
-        <div class="row"><span class="lbl" title="Time between automatic scene/session recaps." title="Time between automatic scene/session recaps.">Generate recap after</span><input value="4h" disabled></div>
-      </div>
-
-      <h4>State cards</h4>
-      <div class="ph">
-        <label class="cb"><input type="checkbox" disabled> Auto-check after each response</label>
-        <label class="cb"><input type="checkbox" disabled> Auto-repair contradictions</label>
-      </div>
-    </div>
 
     <button class="del mt12" onclick="delMP(selProf)">Delete profile</button>
   </div>

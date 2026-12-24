@@ -26,12 +26,17 @@ describe('memories', () => {
         assert.deepEqual(scoped.map(m => m.id), [cardMem]);
         assert.equal(scoped[0].card_name, 'MemBot');
 
+        const me = (await s.get('me')).json;
+        const fresh = (await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === roomMem);
+        assert.equal(fresh.owner_users_id_fk, me.id); // creator owns it (#150)
+        assert.equal(fresh.updated, null); // never edited yet
         assert.equal((await s.post('memories/update', { id: roomMem, content: 'Updated', origin: 'smart' })).status, 200);
         assert.equal((await s.post('memories/triggers', { id: roomMem, triggers: 'window' })).status, 200);
         const updated = (await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === roomMem);
         assert.equal(updated.content, 'Updated');
         assert.equal(updated.origin, 'smart');
         assert.equal(updated.triggers, 'window');
+        assert.ok(updated.updated); // the update stamped it
         assert.equal((await s.get(`lastmem?room=${room}`)).json.text, 'Updated'); // latest smart memory
 
         // Clearing trigger keywords promotes a memory to canon (always injected).

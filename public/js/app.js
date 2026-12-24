@@ -2,6 +2,11 @@ let token = localStorage.mp_token || '';
 let me = '';
 let room = Number(localStorage.mp_room || 0);
 let es = null;
+// SSE liveness: the server sends a real hb event every 20s; esLastSeen is
+// the last time ANY stream event arrived. A suspended app can keep a dead
+// socket reporting OPEN (Android WebView, sleeping laptops) — the watchdog
+// below reconnects after ~75s of silence.
+let esLastSeen = 0, streamOpened = false;
 let roomIsOwner = false;
 let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 
@@ -34,6 +39,17 @@ initSidebar({
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
     ],
 });
+// Sys-line visibility — Options → Tools sliders hide whole system-message
+// categories in this browser only (mp_sysshow; absent key = shown). msgEl
+// tags each sys li data-stype; hidden categories get .syshide (display:none).
+const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
+const sysHidden = k => sysShow[k] === false;
+function setSysMsg(k, on) {
+    sysShow[k] = on;
+    localStorage.mp_sysshow = JSON.stringify(sysShow);
+    document.querySelectorAll(`#msgs li[data-stype="${k}"]`).forEach(li => li.classList.toggle('syshide', !on));
+}
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" class="wfull">
     <option value="manual">Manual only</option>
     <option value="all">Reply to every message</option>
@@ -49,13 +65,13 @@ $('optbox').innerHTML = `
     <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
     <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
-    <div class="cap">Tools</div>
-    <label class="cb"><input type="checkbox" id="toolmsgs" onchange="setToolMsgs(this.checked)" title="Post each tool call's result into the chat as a system message"> Show tool results in chat</label>
     <div class="cap">Chat background</div>
     <div class="frow">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
         <button onclick="clearBg()" class="wauto nomargin">✕</button>
     </div>
+    <div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
+    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Composer</div>
     <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
@@ -150,8 +166,18 @@ async function loadRoom() {
     allUsers = users || []; allCards = cards || [];
     fillAddPick();
     if (es) es.close();
+    streamOpened = false; esLastSeen = Date.now();
     es = new EventSource(`/api/stream?room=${room}&token=${token}`);
+    es.onopen = () => {
+        esLastSeen = Date.now();
+        // A re-opened stream only delivers NEW events — messages posted
+        // while it was down would stay missing until a manual reload.
+        // Refetch the newest page; addMsg dedupes by data-mid.
+        if (streamOpened) get(`messages?room=${room}`).then(r => (r?.messages || []).forEach(addMsg));
+        streamOpened = true;
+    };
     es.onmessage = e => {
+        esLastSeen = Date.now();
         const d = JSON.parse(e.data);
         if (d.type === 'message' && d.message.rooms_id_fk === room) {
             addMsg(d.message);
@@ -164,7 +190,10 @@ async function loadRoom() {
         }
         if (d.type === 'typing') noteTyping(d);
         if (d.type === 'update' && d.message.rooms_id_fk === room) updMsg(d.message);
-        if (d.type === 'delete') document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+        if (d.type === 'delete') {
+            if (d.after) document.querySelectorAll('li[data-mid]').forEach(li => { if (+li.dataset.mid >= d.after) li.remove(); });
+            else document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+        }
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
             if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }
@@ -184,7 +213,7 @@ async function loadRoom() {
     $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
-    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; $('toolmsgs').checked = !!rmeta.tool_msgs; renderMProf(rmeta); renderCProf(rmeta); }
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); renderCProf(rmeta); }
     $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
@@ -204,7 +233,7 @@ function roomSel(s) {
     if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
 }
 function applyOwnerUI() {
-    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'toolmsgs', 'bgfile']) {
+    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'bgfile']) {
         const el = $(id); if (el) el.disabled = !roomIsOwner;
     }
     document.querySelectorAll('#members .talk').forEach(el => el.disabled = !(roomIsOwner || el.dataset.mine === '1'));
@@ -222,9 +251,18 @@ function fillAddPick() {
 function pick(id) { room = id; localStorage.mp_room = id; loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without
 // this, messages that streamed in while hidden stay unread forever.
+// It's also the zombie-socket check: after a suspend the stream may
+// report OPEN while dead (missed heartbeats) or never have reconnected —
+// reload the room rather than sit silently stale.
 document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+    if (document.hidden) return;
+    mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+    if (es && (es.readyState !== EventSource.OPEN || Date.now() - esLastSeen > 45e3)) loadRoom();
 });
+// Zombie-socket watchdog: OPEN + silent through ~4 heartbeats = dead.
+setInterval(() => {
+    if (!document.hidden && es?.readyState === EventSource.OPEN && Date.now() - esLastSeen > 75e3) loadRoom();
+}, 30000);
 async function renameRoom(id) {
     const n = prompt('Rename chat:', '');
     if (!n) return;

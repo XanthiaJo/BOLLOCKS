@@ -136,10 +136,10 @@ flowchart TD
 Tracked on GitHub rather than in this doc — see the
 [issue list](https://github.com/XanthiaJo/BOLLOCKS/issues). The historical
 list that used to live here was stale on review: the `world_books_id_pk`
-fallback ([#149](https://github.com/XanthiaJo/BOLLOCKS/issues/149)) and the
-`updated`/`owner` audit columns ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
-are still open; the auth gaps, trigger filter, `set_profile`, and
-`type`/`triggers` acceptance were all fixed since.
+fallback ([#149](https://github.com/XanthiaJo/BOLLOCKS/issues/149))
+is still open; the auth gaps, trigger filter, `set_profile`,
+`type`/`triggers` acceptance, and `updated`/`owner` audit columns
+([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150)) were all fixed since.
 
 ## Open design questions
 

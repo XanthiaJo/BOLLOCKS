@@ -225,6 +225,19 @@ describe('generation (mock LLM)', () => {
         assert.equal(msgs.at(-1).text, 'Mock reply!');
     });
 
+    test("trigger 'all' still replies when every talkativeness roll fails", async () => {
+        await s.post('room/trigger', { room, mode: 'all' });
+        await s.post('members/talkativeness', { room, cardId: card, value: 0 }); // roll can never pass
+        const before = (await s.get(`room?id=${room}`)).json.messages.length;
+        await s.post('say', { room, text: 'is this thing on?' });
+        const msgs = await until(async () => {
+            const m = (await s.get(`room?id=${room}`)).json.messages;
+            return m.length === before + 2 ? m : null;
+        }, 'fallback AI reply');
+        assert.equal(msgs.at(-1).kind, 'ai');
+        await s.post('members/talkativeness', { room, cardId: card, value: 100 });
+    });
+
     test("trigger 'named' fires only when the character is mentioned", async () => {
         await s.post('room/trigger', { room, mode: 'named' });
         const count = async () => (await s.get(`room?id=${room}`)).json.messages.filter(m => m.kind === 'ai').length;

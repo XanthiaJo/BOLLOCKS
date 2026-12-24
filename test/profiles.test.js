@@ -81,8 +81,12 @@ describe('api and memory profiles', () => {
     });
 
     test('memprofile CRUD and room assignment', async () => {
-        const mp = (await s.post('memprofiles', { name: 'TestMem', every: 5, budget: 400 })).json.id;
-        assert.ok((await s.get('memprofiles')).json.profiles.some(p => p.mem_profiles_id_pk === mp));
+        const mp = (await s.post('memprofiles', { name: 'TestMem', every: 5, budget: 400, sweepPrompt: 'Sweep it YOUR way', closePrompt: 'close it', arcMembersPrompt: 'members plz' })).json.id;
+        const prof = (await s.get('memprofiles')).json.profiles.find(p => p.mem_profiles_id_pk === mp);
+        assert.ok(prof);
+        assert.equal(prof.mem_sweep_prompt, 'Sweep it YOUR way'); // prompt dials round-trip (#96)
+        assert.equal(prof.mem_close_prompt, 'close it');
+        assert.equal(prof.mem_arc_members_prompt, 'members plz');
         assert.equal((await s.post('memprofiles/update', { id: mp, name: 'TestMem2' })).status, 200);
         const room = (await s.post('rooms', { name: 'MP room' })).json.id;
         assert.equal((await s.post('room/memsettings', { room, memProfile: mp })).status, 200);
