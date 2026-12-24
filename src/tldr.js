@@ -35,9 +35,11 @@ export async function maybeTldr(userId, roomId) {
     const since = Math.max(lastSpoke, row.last_tldr_messages_id_fk || 0);
     // Prior recaps are excluded — a recap must never recap itself; sys=1
     // mechanical lines (tool echoes, notices) are noise for a summary.
+    // No row cap — a catch-up must cover the whole missed span, and the
+    // watermark only advances past what the model actually saw.
     const span = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>?
         AND m.sys!=1 AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
-        ORDER BY m.messages_id_pk LIMIT 60`).all(roomId, since);
+        ORDER BY m.messages_id_pk`).all(roomId, since);
     if (!span.length) return;
     const ask = TLDR_LEN[row.len] || TLDR_LEN.short;
     const reqBody = {
@@ -53,6 +55,6 @@ export async function maybeTldr(userId, roomId) {
     if (!r.text) return;
     const mid = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
         .run(roomId, `Catch-up for ${u.handle} — ${r.text}`).lastInsertRowid;
-    db.prepare('UPDATE user_tldr SET last_tldr_messages_id_fk=? WHERE users_id_fk=? AND rooms_id_fk=?').run(mid, userId, roomId);
+    db.prepare('UPDATE user_tldr SET last_tldr_messages_id_fk=? WHERE users_id_fk=? AND rooms_id_fk=?').run(span.at(-1).messages_id_pk, userId, roomId);
     push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mid) });
 }

@@ -72,6 +72,21 @@ describe('catch-up recaps (tldr)', () => {
         await s.post('cards/delete', { id: card });
     });
 
+    test('a busy span recaps the whole tail — no silent drop past a cap', async () => {
+        const r4 = (await s.post('rooms', { name: 'Busy room' })).json.id;
+        await s.post('members', { room: r4, cardId: kiraId });
+        await s.post('tldr', { room: r4, profileId: profId, len: 'detailed' });
+        for (let i = 1; i <= 80; i++)
+            await s.post('say', { room: r4, cardId: kiraId, text: `beat ${i} happened` });
+        const n = ext.requests.length;
+        await s.get(`room?id=${r4}`);
+        await until(() => ext.requests.length > n || null, 'busy recap');
+        const req = JSON.parse(ext.requests.at(-1).body);
+        assert.match(req.messages.at(-1).content, /beat 1 happened/);
+        assert.match(req.messages.at(-1).content, /beat 80 happened/);
+        await s.post('rooms/delete', { id: r4 });
+    });
+
     test('subscribing mid-history does not recap the past; delete unsubscribes', async () => {
         const r3 = (await s.post('rooms', { name: 'Late join' })).json.id;
         await s.post('members', { room: r3, cardId: kiraId });
