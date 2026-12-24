@@ -50,7 +50,7 @@ async function saveArc(){const id=editId;if(!allArcs.find(x=>x.id===id))return;
 async function resolveArc(id){await api('arcs/resolve',{id});load()}
 async function reopenArc(id){await api('arcs/update',{id,status:'open'});load()}
 async function delArc(id){if(confirm('Delete this thread?')){await api('arcs/delete',{id});load()}}
-function newArc(){$('newarcbox').hidden=false;$('newarctitle').focus()}
+function newArc(){$('newarcbox').hidden=false;$('newarctitle').focus({preventScroll:true})}
 function cancelNewArc(){$('newarctitle').value='';$('newarcsummary').value='';$('newarcbox').hidden=true}
 async function saveNewArc(){const t=$('newarctitle').value.trim();if(!t)return;
   await api('arcs',{room:ROOM,title:t,summary:$('newarcsummary').value.trim()});cancelNewArc();mpFlashSaved();load()}

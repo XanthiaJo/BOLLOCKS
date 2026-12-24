@@ -21,7 +21,7 @@ initHead($('pagehead'),{
 });
 let curTab=localStorage.mp_conntab||'api';
 let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
-function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf(false)}
+function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){
   $('t_api').classList.toggle('on',curTab==='api');
@@ -71,19 +71,19 @@ async function manageGroups(){
   load();
 }
 
-function showEd(id,scroll=true){$('editor').hidden=id!=='editor';$('injeditor').hidden=id!=='injeditor';if(scroll)mpScrollTo($(id))}
+function showEd(id){$('editor').hidden=id!=='editor';$('injeditor').hidden=id!=='injeditor'}
 
-function edit(id,scroll=true){const p=allProfs.find(x=>x.id===id);if(!p)return;
+function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   $('ed_grp').value=p.grp||'';
-  showEd('editor',scroll)}
-function editInj(id,scroll=true){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
+  showEd('editor')}
+function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
   orderKeys=orderFrom(p.prompt_order);renderOrder();
-  showEd('injeditor',scroll)}
+  showEd('injeditor')}
 
 // Prompt-order list: stored order wins; unknown keys dropped, missing keys
 // appended so new blocks can't silently vanish from the prompt.
@@ -190,7 +190,7 @@ function clearEd(){
   $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
-function newProf(scroll=true){clearEd();showEd(curTab==='inj'?'injeditor':'editor',scroll);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:!scroll})}
+function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
 function cancelEd(){const inj=curTab==='inj';const id=Number($(inj?'inj_id':'ed_id').value)||0;if(!id)return clearEd();inj?editInj(id):edit(id)}
 
 async function saveProf(){
@@ -225,4 +225,4 @@ async function saveProf(){
 async function activate(id){await api(curTab==='inj'?'promptprofiles/activate':'profiles/activate',{id});load()}
 async function del(id){if(confirm('Delete this profile?')){await api(curTab==='inj'?'promptprofiles/delete':'profiles/delete',{id});load()}}
 async function dup(id){await api('profiles/duplicate',{id});load()}
-load().then(()=>{const id=Number(localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api'])||0;if(id)curTab==='inj'?editInj(id,false):edit(id,false);if(!curId())newProf(false)});
+load().then(()=>{const id=Number(localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api'])||0;if(id)curTab==='inj'?editInj(id):edit(id);if(!curId())newProf()});
