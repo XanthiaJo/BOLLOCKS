@@ -190,7 +190,7 @@ function renderEditor(){
     $('tedit').innerHTML=
       `<div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
       `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
-      secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — uploads arrive as a bare [image] marker')}</select>`,'the connection that answers describe calls')+
+      secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
       secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble.">${esc(imgPrefs.prompt||'')}</textarea>`,'instruction sent with the describe call — blank uses the default');
     return;
   }
