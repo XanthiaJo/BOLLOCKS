@@ -16,8 +16,8 @@ function render(){
       <b style="min-width:160px">${esc(r.name)}</b>
       <select id="tp_${r.id}"><option value="">— no recap —</option>${profiles.map(p=>`<option value="${p.id}"${s&&s.profileId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
       <select id="tl_${r.id}">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select>
-      <label class="lbl" title="Max tokens the recap may use. 0 = no cap — local models often need the room.">Max tokens</label>
-      <input type="number" id="tt_${r.id}" min="0" step="50" value="${s?s.maxTokens:0}" style="width:80px" title="Max tokens the recap may use. 0 = no cap — local models often need the room.">
+      <span class="hint" style="margin-left:auto" title="Max tokens the recap may use. Local models often need the room — 0 sends no cap at all.">Max tokens (0 = no cap)</span>
+      <input type="number" id="tt_${r.id}" min="0" step="50" value="${s?s.maxTokens:0}" style="width:80px;text-align:right" title="Max tokens the recap may use. 0 = no cap.">
       <button onclick="saveSub(${r.id})">Save</button>
       ${s?`<button class="del" onclick="delSub(${r.id})">Off</button>`:''}
     </div>`;
