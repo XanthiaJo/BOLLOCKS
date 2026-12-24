@@ -209,8 +209,8 @@ function renderList(){
     ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden,proc:t.proc,conns:t.conns})),
     ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id,conns:t.conns})),
   ];
-  $('toollist').innerHTML=rows.map((t,i)=>{
-    let body=toolHead(t,!!t.builtin,i===0);
+  const rowHtml=(t,first)=>{
+    let body=toolHead(t,!!t.builtin,first);
     body+=editingConns===t.name?connsEditHtml(t):connsReadHtml(t);
     body+=editingParams===paramKey(t)?paramsEditHtml(t):paramsReadHtml(t);
     if(t.builtin)body+=editingProc===procKey(t)?procEditHtml(t):procReadHtml(t);
@@ -222,9 +222,12 @@ function renderList(){
       body+=connPanel(`<span class="toolurl">${esc(endpoint)}</span>`,toolConfigHtml(t),'endpoint');
     }
     return body;
-  }).join('')||'<small>No tools registered.</small>';
+  };
+  $('timepanel').innerHTML=rows.filter(t=>t.name==='get_time').map((t,i)=>rowHtml(t,i===0)).join('');
+  const rest=rows.filter(t=>t.name!=='get_time');
+  $('toollist').innerHTML=rest.map((t,i)=>rowHtml(t,i===0)).join('')||'<small>No tools registered.</small>';
   // wire the connection panels
-  $('toollist').querySelectorAll('.acc-h').forEach(h=>h.onclick=()=>{
+  document.querySelectorAll('#toollist .acc-h, #timepanel .acc-h').forEach(h=>h.onclick=()=>{
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
 }
