@@ -173,6 +173,7 @@ const toolName=()=>$('tp_name')?.value.trim();
 
 function pickTool(key){
   selKey=key||null;
+  localStorage.mp_toolsel=selKey||'';
   renderEditor();
 }
 function newTool(){
@@ -287,7 +288,10 @@ async function load(){
     ...customTools.map(t=>({...t,builtin:false})),
   ];
   if(selKey&&selKey!=='new'&&selKey!=='img'&&!selTool())selKey=null;
-  if(!selKey&&allTools.length)selKey=paramKey(allTools[0]);
+  if(!selKey){
+    const saved=localStorage.mp_toolsel;
+    selKey=(saved==='img'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
+  }
   fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
     .concat({id:'img',name:'chat_images (built-in)'}),selKey,'— pick a tool —');
   renderEditor();
