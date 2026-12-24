@@ -51,7 +51,7 @@ export default {
         send(res, 200, { ok: true });
     },
     'GET /api/rooms': async (req, res, u) => {
-        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context, r.tool_msgs,
+        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context,
             r.mem_profiles_id_fk, r.chat_profiles_id_fk, r.owner_users_id_fk AS owner,
             (SELECT name FROM mem_profiles WHERE mem_profiles_id_pk=r.mem_profiles_id_fk) AS mem_profile_name,
             (SELECT name FROM chat_profiles WHERE chat_profiles_id_pk=r.chat_profiles_id_fk) AS chat_profile_name,
@@ -181,8 +181,6 @@ export default {
         if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
         db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context) WHERE rooms_id_pk=?')
             .run(b.maxContext === undefined ? null : b.maxContext, b.room || 1);
-        db.prepare('UPDATE rooms SET tool_msgs=COALESCE(?,tool_msgs) WHERE rooms_id_pk=?')
-            .run(b.toolMsgs === undefined ? null : (b.toolMsgs ? 1 : 0), b.room || 1);
         send(res, 200, { ok: true });
     },
     'POST /api/room/memsettings': async (req, res, u) => {

@@ -117,13 +117,13 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const room = (await s.post('rooms', { name: 'Tools room' })).json.id;
         await s.post('members', { room, cardId: card });
         await s.post('say', { room, text: 'What tea is this?' });
-        await s.post('room/settings', { room, toolMsgs: 1 });
 
         const r = await s.post('generate', { room, card });
         assert.equal(r.status, 200);
         assert.equal(r.json.text, 'It is Earl Grey, obviously.');
 
-        // rooms.tool_msgs posts each tool result as a system message.
+        // Every tool result posts as a system message (per-device display
+        // is the chat page's sys-line toggles; no room gate any more).
         const sys = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'sys');
         assert.match(sys.text, /^web_search → .*Earl Grey/s);
         assert.equal(sys.stype, 'tool'); // classified for the chat-page sys toggles

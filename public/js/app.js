@@ -61,7 +61,6 @@ $('optbox').innerHTML = `
     <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
     <div class="cap">Tools</div>
-    <label class="cb"><input type="checkbox" id="toolmsgs" onchange="setToolMsgs(this.checked)" title="Post each tool call's result into the chat as a system message"> Show tool results in chat</label>
     <div style="font-size:.8em;color:var(--dim);margin:8px 0 2px" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
     ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Chat background</div>
@@ -197,7 +196,7 @@ async function loadRoom() {
     $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
-    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; $('toolmsgs').checked = !!rmeta.tool_msgs; renderMProf(rmeta); renderCProf(rmeta); }
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); renderCProf(rmeta); }
     $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
@@ -217,7 +216,7 @@ function roomSel(s) {
     if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
 }
 function applyOwnerUI() {
-    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'toolmsgs', 'bgfile']) {
+    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'bgfile']) {
         const el = $(id); if (el) el.disabled = !roomIsOwner;
     }
     document.querySelectorAll('#members .talk').forEach(el => el.disabled = !(roomIsOwner || el.dataset.mine === '1'));
