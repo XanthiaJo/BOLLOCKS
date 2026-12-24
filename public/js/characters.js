@@ -62,7 +62,7 @@ async function loadRefs(id){
   $('refs_body').innerHTML='<div class="hint">loading…</div>';
   const r=await get('cards/refs?id='+id);
   if(r.error){$('refs_body').innerHTML=`<div class="hint">${esc(r.error)}</div>`;return}
-  const sec=(t,rows,none)=>`<h4>${t}</h4>`+(rows||`<div class="hint">${none}</div>`);
+  const sec=(t,rows,none)=>`<h4 class="mt14 mb4">${t}</h4>`+(rows||`<div class="hint">${none}</div>`);
   $('refs_body').innerHTML=
     sec('In rooms',r.rooms.length?r.rooms.map(x=>`<span class="mtag">${esc(x.name)}</span>`).join(' '):null,'not seated anywhere you can see')+
     sec('Memories',r.memories.length?r.memories.map(m=>`<div class="ref"><div class="comment">${esc(m.content)}</div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span>${m.origin==='smart'?' <span class="mtag">smart</span>':''}${m.scoped?' <span class="mtag" title="Pinned to this character">pinned</span>':''}${!m.triggers&&m.type!=='state'?' <span class="mtag" title="Always injected">canon</span>':''} ${m.triggers?esc(m.triggers):''}</div><div class="meta">#${m.id} · ${esc(m.room)}</div></div>`).join(''):null,'none')+
@@ -234,7 +234,7 @@ function wzRender(){
   if(wz.step===0){
     b.innerHTML=`
       <div class="frow mb6">
-        <img id="wz_av" src="" class="voff">
+        <img id="wz_av" src="" class="aimg w120 voff">
         <div><div class="cap mt0">Picture <small>— optional</small></div>
         <button onclick="wzPickAv()">Choose image</button></div>
       </div>
@@ -254,7 +254,7 @@ function wzRender(){
       <label class="cap">Description — who they are, how they look, their place in the world</label>
       <textarea id="wz_desc" class="ta-xl">${esc(wz.desc)}</textarea>
       <label class="cap">Scenario <small>— optional; the situation the chat starts in</small></label>
-      <textarea id="wz_scen">${esc(wz.scenario)}</textarea>`;
+      <textarea id="wz_scen" class="ta-m">${esc(wz.scenario)}</textarea>`;
     $('wz_desc').oninput=e=>wz.desc=e.target.value;
     $('wz_scen').oninput=e=>wz.scenario=e.target.value;
   }else if(wz.step===2){
@@ -284,20 +284,20 @@ function wzRender(){
     }else{
       const cap=s=>s[0].toUpperCase()+s.slice(1);
       const axes=wz.gp.axes.map(ax=>
-        `<div class="wzax"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,ax.v)||'—'}</span></div>`).join('');
-      const list=(cap,items)=>items&&items.length?`<label class="cap">${cap}</label><div class="wzlist">${items.map(esc).join(', ')}</div>`:'';
+        `<div class="wzax frow between txd"><span>${cap(ax.l)} ↔ ${cap(ax.r)}</span><span>${traitDesc(ax,ax.v)||'—'}</span></div>`).join('');
+      const list=(cap,items)=>items&&items.length?`<label class="cap">${cap}</label><div class="mb8">${items.map(esc).join(', ')}</div>`:'';
       const dlg=wz.gm.rows.map(r=>r.t==='brk'
-        ?`<div class="wzbrk">· · · new example · · ·</div>`
+        ?`<div class="tac txf fs85 mt6 mb6">· · · new example · · ·</div>`
         :`<div class="wzline"><b>${esc(r.speaker||'{{char}}')}:</b> ${esc(r.text)}</div>`).join('');
       b.innerHTML=tog+`
         <h4 class="mt6">${esc(wz.name.trim()||'(unnamed)')}</h4>
         <div class="hint">${wz.desc.trim()?esc(wz.desc.trim()):'no description'}</div>
-        ${wz.scenario.trim()?`<label class="cap">Scenario</label><div class="wzlist">${esc(wz.scenario.trim())}</div>`:''}
+        ${wz.scenario.trim()?`<label class="cap">Scenario</label><div class="mb8">${esc(wz.scenario.trim())}</div>`:''}
         <label class="cap">Traits — your slider positions</label>
-        <div class="wzaxes">${axes}</div>
+        <div class="fs85 mb4">${axes}</div>
         ${list('Likes',wz.gp.likes)}${list('Dislikes',wz.gp.dislikes)}${list('Hobbies',wz.gp.hobbies)}${list('Speech quirks',wz.gp.quirks)}
-        ${wz.gp.favColour.trim()?`<label class="cap">Favourite colour</label><div class="wzlist">${esc(wz.gp.favColour.trim())}</div>`:''}
-        ${wz.gp.notes.trim()?`<label class="cap">Extra notes</label><div class="wzlist">${esc(wz.gp.notes.trim())}</div>`:''}
+        ${wz.gp.favColour.trim()?`<label class="cap">Favourite colour</label><div class="mb8">${esc(wz.gp.favColour.trim())}</div>`:''}
+        ${wz.gp.notes.trim()?`<label class="cap">Extra notes</label><div class="mb8">${esc(wz.gp.notes.trim())}</div>`:''}
         ${wz.first.trim()?`<label class="cap">First message</label><pre class="wzprev">${esc(wz.first.trim())}</pre>`:''}
         ${dlg?`<label class="cap">Example dialogue</label><div class="wzdlg">${dlg}</div>`:''}
         ${wz.gm.tail.trim()?`<label class="cap">Unparsed lines — kept as-is</label><pre class="wzprev">${esc(wz.gm.tail.trim())}</pre>`:''}`;

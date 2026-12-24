@@ -90,8 +90,11 @@ any page may use them, no `.pg-*` needed:
 |---|---|
 | `.menu` + `.opt` (`.sel`, `.note`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` are all this + an id rule for position/size. `.opt code`/`.opt small` = usage + hint slots |
 | `.av` (+`.av20`, `.av60`) | the round avatar — 36/20/60px |
+| `.aimg` + `.w*` | square avatar image (rounded corner) — width sets both axes |
 | `.trow`/`.tcol`/`.ctlbtns` (`.trow.ftop`) | label+content left, button column right — the read/edit row pair |
 | `.gmode` + `button.on` | segmented control (Guided/Raw) — two equal options |
+| `.gshead` + `.gdesc`, `.gexbox` + `.gexcap`, `.gaxcustom` | guided-mode widgets — centred slider header, dashed example box, custom-axis input pair |
+| `.gchipx` | borderless × button — used inside `.gchip` and standalone |
 | `.glist`, `.gchip` + `.gchipx`, `.glist-add` | chip lists — one answer per chip, × removes |
 | `.grow-line` (`.sp` 120px label, `.tx` field) + `.grow-bar` | labelled input rows + button bar (guided mode) |
 | `button.gen` | primary action button — green (`--ok`), the Save/Generate confirm |

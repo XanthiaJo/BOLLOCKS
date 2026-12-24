@@ -131,8 +131,8 @@ function buildPersonalityUI(container, st) {
     const drawSliders = () => {
         sliderBox.innerHTML = '';
         for (const [i, ax] of st.axes.entries()) {
-            const row = document.createElement('div'); row.className = 'gslider';
-            const body = document.createElement('div'); body.className = 'gsbody';
+            const row = document.createElement('div'); row.className = 'frow ftop mt4 mb10';
+            const body = document.createElement('div'); body.className = 'grow';
             const head = document.createElement('div'); head.className = 'gshead';
             const dl = document.createElement('span'); dl.textContent = cap(ax.l);
             const dd = document.createElement('span'); dd.className = 'gdesc';
@@ -143,7 +143,7 @@ function buildPersonalityUI(container, st) {
             const upd = () => { ax.v = +rng.value; dd.textContent = ax.v === 2 ? 'neutral' : traitDesc(ax, ax.v); };
             rng.oninput = upd; upd();
             body.append(head, rng);
-            const x = document.createElement('button'); x.className = 'gchipx gax';
+            const x = document.createElement('button'); x.className = 'gchipx';
             x.textContent = '×'; x.title = 'Remove this slider';
             x.onclick = () => { st.axes.splice(i, 1); drawSliders(); };
             row.append(body, x);
@@ -153,7 +153,7 @@ function buildPersonalityUI(container, st) {
         // custom pair (round-trips via the compiled "Axes:" line).
         const addBtn = document.createElement('button');
         addBtn.className = 'sec'; addBtn.textContent = '+ Add a trait slider';
-        const pick = document.createElement('div'); pick.className = 'gaxpick';
+        const pick = document.createElement('div'); pick.className = 'frow fwrap mt6 mb10';
         addBtn.onclick = () => { pick.hidden = !pick.hidden; };
         pick.hidden = true;
         for (const ax of AXIS_POOL) {
@@ -215,7 +215,7 @@ function buildPersonalityUI(container, st) {
     qi.oninput = () => { st.favColour = qi.value; };
     container.append(ql, qi);
     const nl = document.createElement('label'); nl.className = 'cap'; nl.textContent = 'Extra personality notes — anything the boxes missed';
-    const nt = document.createElement('textarea'); nt.value = st.notes;
+    const nt = document.createElement('textarea'); nt.className = 'ta-m'; nt.value = st.notes;
     nt.oninput = () => { st.notes = nt.value; };
     container.append(nl, nt);
 }
@@ -275,9 +275,9 @@ function buildRowsUI(container, st) {
         }
         for (const [i, r] of st.rows.entries()) {
             if (r.t === 'brk') {
-                const d = document.createElement('div'); d.className = 'gbreak';
+                const d = document.createElement('div'); d.className = 'frow txf fs85 mt6 mb6';
                 const s = document.createElement('span'); s.textContent = '——— new example ———';
-                const x = document.createElement('button'); x.className = 'sec'; x.textContent = '×';
+                const x = document.createElement('button'); x.className = 'sec shrink0'; x.textContent = '×';
                 x.title = 'Remove break';
                 x.onclick = () => { st.rows.splice(i, 1); draw(); };
                 d.append(s, x); container.append(d); continue;
@@ -308,7 +308,7 @@ function buildRowsUI(container, st) {
         if (st.tail.trim()) {
             const tl = document.createElement('label'); tl.className = 'cap';
             tl.textContent = 'Unparsed lines — kept as-is and appended to the example';
-            const tt = document.createElement('textarea'); tt.value = st.tail;
+            const tt = document.createElement('textarea'); tt.className = 'ta-m'; tt.value = st.tail;
             tt.oninput = () => { st.tail = tt.value; };
             container.append(tl, tt);
         }

@@ -16,13 +16,13 @@
 <div id="cropmodal" class="cropv" hidden>
   <div class="cropc">
     <div class="cap mt0 mb8">Drag to crop — confirm keeps the square</div>
-    <div id="cropwrap">
+    <div id="cropwrap" class="rel ib">
       <img id="cropimg" draggable="false">
       <div id="cropbox"></div>
     </div>
     <div class="mt10">
       <label class="cap ib">Size</label>
-      <input type="range" id="cropsize" min="30" max="100" value="90" oninput="cropResize(this.value)">
+      <input type="range" id="cropsize" class="w160" min="30" max="100" value="90" oninput="cropResize(this.value)">
       <button onclick="cropConfirm()">Use crop</button>
       <button class="sec" onclick="$('cropmodal').hidden=true">Cancel</button>
     </div>
@@ -31,10 +31,10 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div id="editor" hidden>
+  <div id="editor" class="panel" hidden>
     <div class="edhead" data-save="saveCard" data-cancel="cancelEd"><h3 id="edtitle">New character</h3></div>
     <div class="frow mb6">
-      <img id="ed_av" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="$('avpick').click()">
+      <img id="ed_av" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="$('avpick').click()">
       <div><div class="cap mt0">Picture</div>
       <button onclick="$('avpick').click()">Choose image</button>
       <input type="file" id="avpick" accept="image/*" hidden onchange="pickAvatar(this)"></div>
@@ -79,13 +79,13 @@
     <label class="cap">Post-history instructions</label>
     <textarea class="ta-l" id="ed_phi"></textarea>
   </div>
-  <div id="wizard" data-dirty hidden>
+  <div id="wizard" class="panel" data-dirty hidden>
     <div class="edhead"><h3 id="wztitle">New character</h3><span class="edbtns"><button class="sec" onclick="wzCancel()">Cancel</button></span></div>
     <div class="wizsteps" id="wzsteps"></div>
     <div id="wzbody"></div>
-    <div class="wiznav">
+    <div class="frow between mt14">
       <button class="sec" id="wzback" onclick="wzStep(-1)">Back</button>
-      <span>
+      <span class="frow">
         <button class="sec" onclick="wzAdvanced()">Advanced editor</button>
         <button class="act" id="wznextbtn" onclick="wzStep(1)">Next</button>
       </span>
