@@ -17,19 +17,26 @@
     // Settings sections — every settings page renders these as the header
     // card's section-tab row via initHead nav:mpSettingsTabs(); 'Admin' is
     // appended for admins only once /api/me answers.
+    // [label, href, index-page blurb, admin-only] — the same list drives
+    // the header tab row (mpSettingsTabs, admin entries deferred until
+    // /api/me confirms) and the Overview index page (mpSettingsIndex).
     const SETTINGS = [
         ['Overview', '/settings.html'],
-        ['Connections', '/connection.html'],
-        ['Memory profiles', '/memsettings.html'],
-        ['Chat profiles', '/chatsettings.html'],
-        ['Tools', '/tools.html'],
-        ['TLDR', '/tldr.html'],
+        ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
+        ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
+        ['Chat profiles', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
+        ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
+        ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
+        ['Images', '/imagesettings.html', 'Server-wide chat-image upload policy — on/off, size, types, caption bridge', 1],
+        ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
     // Settings pages render these as the header card's section-tab row
     // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
-    window.mpSettingsTabs = () => SETTINGS.map(([label, href]) => ({ label, href, on: href === here }));
+    window.mpSettingsTabs = () => SETTINGS.filter(s => !s[3]).map(([label, href]) => ({ label, href, on: href === here }));
+    // The Overview index page renders the same list (blurbs + admin flag).
+    window.mpSettingsIndex = () => SETTINGS;
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
     const nav = document.createElement('nav');
@@ -153,10 +160,15 @@
     // in the header card's section row — appended once /api/me confirms).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin)
+            if (d?.admin) {
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
-                    `<a class="tab${here === '/imagesettings.html' ? ' on' : ''}" href="/imagesettings.html">Images</a>` +
-                    `<a class="tab${here === '/admin.html' ? ' on' : ''}" href="/admin.html">Admin</a>`);
+                    SETTINGS.filter(s => s[3])
+                        .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));
+                // …and the matching index rows on the Overview page.
+                document.getElementById('links')?.insertAdjacentHTML('beforeend',
+                    SETTINGS.filter(s => s[3])
+                        .map(([label, href, desc]) => `<a class="rprof" href="${href}"><div class="txt"><div class="n">${label}</div><div class="m">${desc}</div></div></a>`).join(''));
+            }
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {
         mpVer = d.version || '';
