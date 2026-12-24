@@ -37,11 +37,11 @@ async function renderCProf(r) {
     // Owners pick from their own profiles; members only see the followed name.
     if (roomIsOwner) {
         const { profiles } = await get('chatprofiles');
-        sel.innerHTML = '<option value="0">Default</option>' +
+        sel.innerHTML = '<option value="0">Disabled</option>' +
             (profiles || []).map(p => `<option value="${p.chat_profiles_id_pk}">${esc(p.name)}</option>`).join('');
         sel.value = String(r?.chat_profiles_id_fk || 0);
     } else {
-        sel.innerHTML = `<option>${esc(r?.chat_profile_name || 'Default')}</option>`;
+        sel.innerHTML = `<option>${esc(r?.chat_profile_name || 'Disabled')}</option>`;
     }
 }
 async function setCProf(v) {
