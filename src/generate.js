@@ -1,7 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
-import { describeImage } from './lib/vision.js';
+import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
@@ -24,6 +24,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
+    // A say with an image fires its describe eagerly but doesn't block —
+    // the caption lands as its own sys line, so a reply triggered by that
+    // same say must wait for it or history reads a bare [image] marker.
+    await pendingDescribes(roomId);
     // `beforeId` bounds history for swipe regeneration: the reply being
     // replaced (and everything after it) must not appear in the prompt.
     const history = db.prepare(

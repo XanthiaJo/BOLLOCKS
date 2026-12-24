@@ -4,6 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import http from 'node:http';
 import path from 'node:path';
 import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
 
@@ -385,6 +386,43 @@ describe('generation (mock LLM)', () => {
             await s.post('rooms/delete', { id: mroom });
             await s.post('cards/delete', { id: wren });
         } finally { await vis.close(); }
+    });
+
+    test('chat image: a say-triggered reply waits for the caption (describe race)', async () => {
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        // Vision endpoint that answers the describe call slowly — without
+        // the pending-describe gate the ai_trigger reply fetches history
+        // before the caption sys line exists.
+        const vis = http.createServer((req, res) => {
+            req.resume();
+            req.on('end', () => setTimeout(() => {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({
+                    choices: [{ message: { role: 'assistant', content: 'a slow caption' }, finish_reason: 'stop' }],
+                    usage: { prompt_tokens: 1, completion_tokens: 1 },
+                }));
+            }, 400));
+        });
+        await new Promise(r => vis.listen(0, '127.0.0.1', r));
+        const gen = await mockLLM('Wren: got it.');
+        try {
+            const vprof = (await s.post('profiles', { name: 'SlowVis', apiUrl: `http://127.0.0.1:${vis.address().port}/v1`, model: 'mock-vl' })).json.id;
+            await s.post('tools/image', { worker: vprof });
+            const gprof = (await s.post('profiles', { name: 'GenRace', apiUrl: `${gen.url}/v1`, model: 'mock-7b' })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Race room' })).json.id;
+            await s.post('room/trigger', { room: mroom, mode: 'all' });
+            const wren = (await s.post('cards', { name: 'WrenRace', profileId: gprof })).json.id;
+            await s.post('members', { room: mroom, cardId: wren });
+            const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+            await s.post('say', { room: mroom, text: 'look', image: up.json.file });
+            // The say itself triggers the reply (ai_trigger 'all') — the
+            // describe is still in flight when generateReply starts.
+            await until(() => gen.requests.length >= 1 || null, 'reply call');
+            const hist = JSON.parse(gen.requests.at(-1).body).messages.map(m => JSON.stringify(m.content)).join(' ');
+            assert.match(hist, /sys: image → a slow caption/);
+            await s.post('rooms/delete', { id: mroom });
+            await s.post('cards/delete', { id: wren });
+        } finally { vis.close(); await gen.close(); }
     });
 
     test('extraction hard-drops a keyless memory — smart memories are never canon', async () => {
