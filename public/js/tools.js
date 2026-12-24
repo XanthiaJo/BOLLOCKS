@@ -182,6 +182,7 @@ function newTool(){
 }
 
 function renderEditor(){
+  clearDirty();
   const t=selTool(),isNew=selKey==='new';
   $('tool_del').hidden=!(t&&!t.builtin);
   if(!t&&!isNew&&selKey!=='img'){$('toolpanel').hidden=true;return}
