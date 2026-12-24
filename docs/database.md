@@ -263,6 +263,7 @@ erDiagram
 - **world_entry_keys** — trigger keywords (`word`, `kind` primary|secondary)
 - **book_entries** — junction: which entries live in which books
 - **schema_migrations** — upgrade ledger: one row per `MIGRATIONS` step the DB has applied (`name`, `applied_at`)
+- **meta** — server-wide key/value (`key` PK, `value`): seeding flags, and `img_settings` — the JSON upload policy tuned on `/imagesettings.html` (on/off, size cap, allowed types, caption bridge toggles)
 
 ## Migrations
 

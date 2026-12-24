@@ -4,13 +4,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, MSG_SQL } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember, roomOwnerOnly } from '../lib/access.js';
+import { roomMember, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
 import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, IMG_MAX_BYTES } from '../lib/vision.js';
+import { IMG_MIME, imgSettings } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -47,15 +47,41 @@ export default {
     },
     // Chat-image upload (say attachment) — same shape as card avatars:
     // JSON base64 in, file path out; say references it on the message.
+    // Image-upload policy — meta-backed, tuned on /imagesettings.html.
+    // GET is open to every member (the composer reads caps for its picker);
+    // POST is admin-only since the caps police the host's disk.
+    'GET /api/imgsettings': (req, res, u) => send(res, 200, imgSettings()),
+    'POST /api/imgsettings': async (req, res, u) => {
+        if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
+        const b = await readBody(req);
+        const cfg = imgSettings();
+        if (b.on !== undefined) cfg.on = b.on ? 1 : 0;
+        if (b.maxMB !== undefined) cfg.maxMB = Math.min(64, Math.max(1, Number(b.maxMB) || 4));
+        if (Array.isArray(b.types)) {
+            const t = b.types.filter(x => ['.png', '.jpg', '.webp'].includes(x));
+            if (!t.length) return send(res, 400, { error: 'keep at least one image type' });
+            cfg.types = t;
+        }
+        if (b.autoDescribe !== undefined) cfg.autoDescribe = b.autoDescribe ? 1 : 0;
+        if (b.directAttachN !== undefined) cfg.directAttachN = Math.min(30, Math.max(0, Number(b.directAttachN) || 0));
+        if (b.descPrompt !== undefined) cfg.descPrompt = String(b.descPrompt).slice(0, 2000);
+        db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
+        db.prepare('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)').run('img_settings', JSON.stringify(cfg));
+        send(res, 200, cfg);
+    },
     'POST /api/msgimg': async (req, res, u) => {
         const b = await readBody(req);
+        const cfg = imgSettings();
+        if (!cfg.on) return send(res, 403, { error: 'image uploads are off' });
         const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
         const buf = Buffer.from(b.img_b64 || '', 'base64');
         if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
-        if (!buf.length || buf.length > IMG_MAX_BYTES) return send(res, 400, { error: 'image must be ≤4MB' });
+        const maxB = Math.max(1, Number(cfg.maxMB) || 4) * 1024 * 1024;
+        if (!buf.length || buf.length > maxB) return send(res, 400, { error: `image must be ≤${cfg.maxMB}MB` });
         // Magic-byte sniff — the declared ext is just a hint.
         const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
         if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
+        if (!cfg.types.includes(realExt)) return send(res, 400, { error: `${realExt.slice(1)} uploads are off` });
         const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
         fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
         send(res, 200, { file });
@@ -99,8 +125,10 @@ export default {
             b.text = msg.text; // named-trigger matching should see the result
         } else {
             // Image attachment: path must be a basename from /api/msgimg
-            // uploads — never trust a caller-supplied path.
-            const img = b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
+            // uploads — never trust a caller-supplied path. Attachments
+            // also honor the server-wide uploads switch (can't attach a
+            // previously uploaded file while uploads are off).
+            const img = imgSettings().on && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
                 && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);

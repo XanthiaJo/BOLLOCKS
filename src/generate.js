@@ -1,7 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
-import { describeImage, imageDataUrl } from './lib/vision.js';
+import { describeImage, imageDataUrl, imgSettings } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
@@ -34,7 +34,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // on every reply); every other model gets the cached caption instead —
     // one describe call per image, paid by the UPLOADER's vision profile.
     const vlDirect = !!conn.is_vision;
-    const IMG_RECENT = 3;
+    const IMG_RECENT = Math.max(0, Number(imgSettings().directAttachN ?? 3));
     for (const m of history) {
         if (!m.image || m.image_desc) continue;
         const fresh = history.indexOf(m) >= history.length - IMG_RECENT;

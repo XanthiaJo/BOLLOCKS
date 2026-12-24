@@ -90,6 +90,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
 - [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
+- [x] `GET /api/imgsettings` returns the upload policy to any member; `POST` is admin-only (403); a disabled type 400s uploads, empty type list 400s, uploads-off 403s upload and silently drops the image from a `say`
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 - [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, recaps → `tldr` — the per-device chat-page toggles key off it
 
