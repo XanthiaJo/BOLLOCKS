@@ -20,6 +20,31 @@ describe('messages and SSE', () => {
         assert.ok(!(await s.get('room?id=1')).json.messages.some(m => m.id === msg.json.id));
     });
 
+    test('msgimg: upload caps + mime, member-only serve, say carries it, delete unlinks', async () => {
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'gif' })).status, 400);
+        assert.equal((await s.post('msgimg', { img_b64: 'AAAA', ext: 'png' })).status, 400); // magic sniff
+        const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+        assert.equal(up.status, 200);
+        const msg = await s.post('say', { room: 1, text: 'look at this', image: up.json.file });
+        assert.equal(msg.json.image, up.json.file);
+        // Forged/bogus image paths are ignored, not stored.
+        const forged = await s.post('say', { room: 1, text: 'nope', image: '../../etc/passwd.png' });
+        assert.equal(forged.json.image, null);
+        const img = await s.get(`msgimg?id=${msg.json.id}`);
+        assert.equal(img.status, 200);
+        assert.equal(img.headers.get('content-type'), 'image/png');
+        assert.equal((await pub(s).get(`msgimg?id=${msg.json.id}`)).status, 401);
+        // Members of the room only — a stranger's login gets a 403, not the file.
+        const handle = 'stranger' + Date.now();
+        await s.post('register', { handle, password: 'pw123456' });
+        const token = (await s.post('login', { handle, password: 'pw123456' })).json.token;
+        const r = await fetch(s.base + `/api/msgimg?id=${msg.json.id}`, { headers: { Cookie: 'mp_token=' + token } });
+        assert.equal(r.status, 403);
+        await s.post('messages/delete', { id: msg.json.id });
+        assert.equal((await s.get(`msgimg?id=${msg.json.id}`)).status, 404);
+    });
+
     test('stream requires auth and fans out message/delete events', async () => {
         assert.equal((await pub(s).get('stream?room=1')).status, 401);
         const st = await openStream(s, 1);

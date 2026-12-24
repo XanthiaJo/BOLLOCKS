@@ -61,7 +61,8 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
     <label class="cb"><input type="checkbox" id="tool_tts" onchange="setTool('tts',this.checked)"> Read-aloud button</label>
     <label class="cb"><input type="checkbox" id="tool_mic" onchange="setTool('mic',this.checked)"> Mic button (when available)</label>
-    <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>`;
+    <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
+    <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>`;
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
@@ -80,7 +81,7 @@ chatTab(Math.min(Number(localStorage.mp_chatTab) || 0, CHAT_TAB_WRAPS.length - 1
 // Options → Composer. mp_tools is a {emoji,mic,tts,npc:true/false} map;
 // absent key = on. stt.js/tts.js may still .remove() a button entirely
 // when the browser/backend can't support it.
-const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn' };
+const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn', img: 'imgbtn' };
 const toolOn = k => JSON.parse(localStorage.mp_tools || '{}')[k] !== false;
 function applyComposerTools() {
     for (const [k, id] of Object.entries(TOOL_BTNS)) {

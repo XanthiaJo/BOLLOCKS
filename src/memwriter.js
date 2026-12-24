@@ -76,8 +76,8 @@ export async function maybeSummarize(roomId) {
     // notices; sys=1) are meta, not speech: they neither count toward the
     // interval nor enter the windows below. Rolls/rulings (sys=2) stay —
     // adjudication is scene content.
-    const since = db.prepare('SELECT text FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND sys!=1').all(roomId, room.mem_last_messages_id_fk);
-    const sinceTokens = since.reduce((a, m) => a + tok(m.text), 0);
+    const since = db.prepare('SELECT text, image_desc FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND sys!=1').all(roomId, room.mem_last_messages_id_fk);
+    const sinceTokens = since.reduce((a, m) => a + tok(m.text) + tok(m.image_desc), 0);
     const contextPct = maxCtx > 0 ? (sinceTokens / maxCtx) * 100 : 0;
     const intervalMet = lastId - room.mem_last_messages_id_fk >= interval;
     const thresholdMet = contextPct >= threshold;
@@ -126,7 +126,7 @@ export async function maybeSummarize(roomId) {
         model: conn.model || 'local',
         messages: [
             { role: 'system', content: mem.mem_extraction_prompt?.trim() || (MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix) },
-            { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.3, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
@@ -377,7 +377,7 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
         model: conn.model || 'local',
         messages: [
             { role: 'system', content: mem.mem_state_prompt?.trim() || MEM_STATE_PROMPT },
-            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
@@ -637,7 +637,7 @@ export async function consolidateArc(roomId, arcId) {
         .all(roomId, arc.opened_messages_id_fk || 0, arc.closed_messages_id_fk || lastMsgId);
     if (span.length) {
         // Long spans: head (setup) + tail (resolution) matter most.
-        let text = span.map(m => `${m.name}: ${m.text}`).join('\n');
+        let text = span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n');
         if (text.length > 8000) text = text.slice(0, 3000) + '\n[…]\n' + text.slice(-5000);
         const reqBody = {
             model: conn.model || 'local',

@@ -32,6 +32,7 @@ erDiagram
         string model
         string key
         int active
+        int is_vision "accepts image_url parts"
     }
     CARDS {
         int cards_id_pk PK
@@ -62,6 +63,8 @@ erDiagram
         string swipes "JSON variants"
         int swipe_idx
         int sys "0 speech, 1 mechanical, 2 adjudication"
+        string image "msgimg file"
+        string image_desc "cached caption"
     }
 
     USERS ||--o{ SESSIONS : has
@@ -220,11 +223,11 @@ erDiagram
 
 - **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt}}` — built-in result processing on a cheap model; `POST /api/tools/config`)
 - **sessions** — bearer tokens (`sessions_token_pk`)
-- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `tools` — JSON array of tool names the reply path may offer, e.g. `["web_search"]`; `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles)
+- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `tools` — JSON array of tool names the reply path may offer, e.g. `["web_search"]`; `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles; `is_vision` marks a profile whose model accepts `image_url` content parts — used both for direct-attach in `generate.js` and as the pool `visionProfile()` picks a caller's describe-connection from)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `tool_msgs` — post tool results as system messages, `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
-- **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text`, `supersedes_messages_id_fk` edit chain, `swipes` JSON + `swipe_idx` ST-style alternative replies; `text` is always the active variant; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept))
+- **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text`, `supersedes_messages_id_fk` edit chain, `swipes` JSON + `swipe_idx` ST-style alternative replies; `text` is always the active variant; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept); `image` is a `data/msgimg/` filename for a chat attachment and `image_desc` its cached caption — written once by the uploader's vision profile on first need, then shared by every text model and the memory-writer)
 - **memories** — facts shared via junctions, not room/card columns: `type` (fact/event/relationship/preference), `origin` (`user` manual vs `smart` extracted); no `memory_triggers` rows = canon (always injected). Lifecycle columns: `state_key` (scene-state slot, replaced values supersede), `superseded_by_memories_id_fk` (replacement chain — NULL = live; self-reference = retired), `last_fired_*` (dormancy watermarks), `user_sorted` (drag-arranged rows exempt from dedupe)
 - **room_memories** — junction: which memories a room can inject
 - **memory_cards** — junction: narrows a memory to one character (unlinked = room-shared)

@@ -1,6 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
+import { describeImage, imageDataUrl } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
@@ -28,6 +29,22 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const history = db.prepare(
         MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
+    // Chat images: a vision-flagged profile sees recent image messages as
+    // real image_url parts (recency-bound so a stale image isn't re-billed
+    // on every reply); every other model gets the cached caption instead —
+    // one describe call per image, paid by the UPLOADER's vision profile.
+    const vlDirect = !!conn.is_vision;
+    const IMG_RECENT = 3;
+    for (const m of history) {
+        if (!m.image || m.image_desc) continue;
+        const fresh = history.indexOf(m) >= history.length - IMG_RECENT;
+        if (vlDirect && fresh) continue;
+        m.image_desc = (await describeImage(m, roomId).catch(() => null)) || null;
+    }
+    // History line text — captions ride inline so the extractor and token
+    // accounting see them too; uncaptioned images degrade to a marker.
+    const imgNote = m => m.image_desc ? ` [image: ${m.image_desc}]` : m.image ? ' [image]' : '';
+    const msgText = m => `${m.name}: ${m.text}${imgNote(m)}`;
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 
     // {{char}}/{{user}} macro substitution — ST cards are full of them.
@@ -280,7 +297,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         'Scene': sceneText,
         'Current Time': timeText,
         'Functions': blocks.tool_use,
-        'Chat History': history.map(m => `${m.name}: ${m.text}`).join('\n'),
+        'Chat History': history.map(msgText).join('\n'),
     };
 
     // Context cap: drop oldest history lines until the prompt fits.
@@ -297,8 +314,8 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         // trim the middle, keep the recent tail.
         while (history.length > 2 && overhead + histTok > maxCtx) {
             const m = history.splice(1, 1)[0];
-            histTok -= tok(m.name + ' ' + m.text);
-            dropped.push(`${m.name}: ${m.text}`);
+            histTok -= tok(msgText(m));
+            dropped.push(msgText(m));
         }
         parts['Chat History'] = histTok;
         parts['(capped)'] = maxCtx;
@@ -314,9 +331,15 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             ...(system ? [{ role: 'system', content: system }] : []),
             // The card's own past lines are its voice (assistant);
             // everyone else's lines are tagged context (user).
-            ...history.map(m => m.cards_id_fk === card.id
-                ? { role: 'assistant', content: m.text }
-                : { role: 'user', content: `${m.name}: ${m.text}` }),
+            ...history.map((m, i) => {
+                if (vlDirect && m.image && i >= history.length - IMG_RECENT && m.cards_id_fk !== card.id) {
+                    const url = imageDataUrl(m.image);
+                    if (url) return { role: 'user', content: [{ type: 'text', text: msgText(m) }, { type: 'image_url', image_url: { url } }] };
+                }
+                return m.cards_id_fk === card.id
+                    ? { role: 'assistant', content: m.text + imgNote(m) }
+                    : { role: 'user', content: msgText(m) };
+            }),
             // Blocks ordered below 'history' land here — recent context the
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),

@@ -295,6 +295,53 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('chat image: non-vision model gets the uploader-funded caption bridge', async () => {
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        const vis = await mockLLM('a red door set in a blue wall');
+        const gen = await mockLLM('Wren: I see a door.');
+        try {
+            await s.post('profiles', { name: 'Vision', apiUrl: `${vis.url}/v1`, model: 'mock-vl', isVision: true });
+            const gprof = (await s.post('profiles', { name: 'Gen', apiUrl: `${gen.url}/v1`, model: 'mock-7b' })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Img room' })).json.id;
+            const wren = (await s.post('cards', { name: 'Wrenbot', profileId: gprof })).json.id;
+            await s.post('members', { room: mroom, cardId: wren });
+            const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+            await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
+            await s.post('generate', { room: mroom, card: wren });
+            await until(() => gen.requests.length >= 1 || null, 'reply call');
+            const hist = JSON.parse(gen.requests.at(-1).body).messages.map(m => JSON.stringify(m.content)).join(' ');
+            assert.match(hist, /\[image: a red door set in a blue wall\]/);
+            // The describe call went to the uploader's vision profile, once,
+            // with a real image_url part.
+            const d = JSON.parse(vis.requests.at(-1).body);
+            assert.equal(d.messages[0].content[1].type, 'image_url');
+            assert.match(d.messages[0].content[1].image_url.url, /^data:image\/png;base64,/);
+            await s.post('rooms/delete', { id: mroom });
+            await s.post('cards/delete', { id: wren });
+        } finally { await vis.close(); await gen.close(); }
+    });
+
+    test('chat image: vision-flagged profile receives the image_url part', async () => {
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        const vis = await mockLLM('Wren: I see a door.');
+        try {
+            const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl', isVision: true })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Img room2' })).json.id;
+            const wren = (await s.post('cards', { name: 'WrenVL', profileId: vprof })).json.id;
+            await s.post('members', { room: mroom, cardId: wren });
+            const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+            await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
+            await s.post('generate', { room: mroom, card: wren });
+            await until(() => vis.requests.length >= 1 || null, 'vision reply');
+            const msgs = JSON.parse(vis.requests.at(-1).body).messages;
+            const imgMsg = msgs.find(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
+            assert.ok(imgMsg, 'a history message carried an image_url part');
+            assert.equal(imgMsg.role, 'user');
+            await s.post('rooms/delete', { id: mroom });
+            await s.post('cards/delete', { id: wren });
+        } finally { await vis.close(); }
+    });
+
     test('extraction hard-drops a keyless memory — smart memories are never canon', async () => {
         const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin.');
         try {
