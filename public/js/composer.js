@@ -72,14 +72,25 @@ async function say() {
     else if (m?.error) alert(m.error);
 }
 // Image attach — staged locally, uploaded on pick, sent with the say.
-let imgPending = null;
+// The server's imgsettings drive the picker: uploads off — or no bound
+// caption worker (hasWorker) — hides the button,
+// the allowed types set the accept list, the cap sets the size error.
+let imgPending = null, imgCfg = null;
+get('imgsettings').then(c => {
+    imgCfg = c;
+    if (!c.on || !c.hasWorker) { const b = $('imgbtn'); if (b) b.hidden = true; }
+    const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+    const accept = (c.types || []).map(t => mime[t]).filter(Boolean).join(',');
+    if (accept) $('imgfile').accept = accept;
+}).catch(() => {});
 function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev').innerHTML = ''; }
 async function imgPicked(input) {
     const f = input.files?.[0];
     input.value = '';
     if (!f) return;
+    const maxB = Math.max(1, Number(imgCfg?.maxMB) || 4) * 1024 * 1024;
     if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return alert('jpeg, png or webp only');
-    if (f.size > 4 * 1024 * 1024) return alert('image must be ≤4MB');
+    if (f.size > maxB) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
     const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
     const r = await api('msgimg', { img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext: f.type.split('/')[1] });
     if (r.error) return alert(r.error);

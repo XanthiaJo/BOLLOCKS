@@ -61,7 +61,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('prompt_logs keeps the newest 500 per room; promptlog n reaches back to 500', async () => {
-        // Seed old rows straight into the server's DB � next server-side
+        // Seed old rows straight into the server's DB � next server-side
         // logPrompt insert runs the retention trim.
         const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
         ldb.exec('PRAGMA busy_timeout=5000');
@@ -334,17 +334,23 @@ describe('generation (mock LLM)', () => {
         const vis = await mockLLM('a red door set in a blue wall');
         const gen = await mockLLM('Wren: I see a door.');
         try {
-            await s.post('profiles', { name: 'Vision', apiUrl: `${vis.url}/v1`, model: 'mock-vl', isVision: true });
+            const vprof = (await s.post('profiles', { name: 'Vision', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
+            await s.post('tools/image', { worker: vprof });
             const gprof = (await s.post('profiles', { name: 'Gen', apiUrl: `${gen.url}/v1`, model: 'mock-7b' })).json.id;
             const mroom = (await s.post('rooms', { name: 'Img room' })).json.id;
             const wren = (await s.post('cards', { name: 'Wrenbot', profileId: gprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
             const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
+            // The caption echoes into the room as a grey sys=1 line.
+            const cap = await until(async () => (await s.get(`room?id=${mroom}`)).json.messages
+                .find(m => m.kind === 'sys' && m.text.includes('a red door')), 'caption sys line');
+            assert.match(cap.text, /^image → a red door set in a blue wall$/);
             await s.post('generate', { room: mroom, card: wren });
             await until(() => gen.requests.length >= 1 || null, 'reply call');
             const hist = JSON.parse(gen.requests.at(-1).body).messages.map(m => JSON.stringify(m.content)).join(' ');
-            assert.match(hist, /\[image: a red door set in a blue wall\]/);
+            // The replying text model sees the caption on its own sys line.
+            assert.match(hist, /sys: image → a red door set in a blue wall/);
             // The describe call went to the uploader's vision profile, once,
             // with a real image_url part.
             const d = JSON.parse(vis.requests.at(-1).body);
@@ -355,22 +361,27 @@ describe('generation (mock LLM)', () => {
         } finally { await vis.close(); await gen.close(); }
     });
 
-    test('chat image: vision-flagged profile receives the image_url part', async () => {
+    test('chat image: caption-only — no image_url part even for the worker profile', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         const vis = await mockLLM('Wren: I see a door.');
         try {
-            const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl', isVision: true })).json.id;
+            const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
+            await s.post('tools/image', { worker: vprof });
             const mroom = (await s.post('rooms', { name: 'Img room2' })).json.id;
             const wren = (await s.post('cards', { name: 'WrenVL', profileId: vprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
             const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
             await s.post('generate', { room: mroom, card: wren });
-            await until(() => vis.requests.length >= 1 || null, 'vision reply');
-            const msgs = JSON.parse(vis.requests.at(-1).body).messages;
-            const imgMsg = msgs.find(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
-            assert.ok(imgMsg, 'a history message carried an image_url part');
-            assert.equal(imgMsg.role, 'user');
+            // vis also serves the describe call — pick the request carrying
+            // history, not the single-message describe.
+            const reply = await until(() => vis.requests.map(r => JSON.parse(r.body))
+                .find(b => b.messages.length > 1), 'vision reply');
+            const msgs = reply.messages;
+            // The reply carries the caption as a sys line; no image parts
+            // (direct attach is a deferred feature).
+            assert.ok(!msgs.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url')),
+                'no history message carried an image_url part');
             await s.post('rooms/delete', { id: mroom });
             await s.post('cards/delete', { id: wren });
         } finally { await vis.close(); }

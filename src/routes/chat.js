@@ -10,7 +10,7 @@ import { rollDice, formatRoll } from '../lib/dice.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
 import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, IMG_MAX_BYTES } from '../lib/vision.js';
+import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -47,15 +47,25 @@ export default {
     },
     // Chat-image upload (say attachment) — same shape as card avatars:
     // JSON base64 in, file path out; say references it on the message.
+    // Open to every member — the composer reads caps + whether a caption
+    // worker is bound (hasWorker) for its attach button.
+    'GET /api/imgsettings': (req, res, u) => send(res, 200, { ...imgSettings(), hasWorker: !!visionProfile(u.users_id_pk) }),
     'POST /api/msgimg': async (req, res, u) => {
         const b = await readBody(req);
+        const cfg = imgSettings();
+        if (!cfg.on) return send(res, 403, { error: 'image uploads are off' });
+        // No caption worker bound → every upload would arrive undescribed;
+        // refuse before a file lands on the host's disk.
+        if (!visionProfile(u.users_id_pk)) return send(res, 403, { error: 'no caption worker — pick one under Tools → Chat images' });
         const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
         const buf = Buffer.from(b.img_b64 || '', 'base64');
         if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
-        if (!buf.length || buf.length > IMG_MAX_BYTES) return send(res, 400, { error: 'image must be ≤4MB' });
+        const maxB = Math.max(1, Number(cfg.maxMB) || 4) * 1024 * 1024;
+        if (!buf.length || buf.length > maxB) return send(res, 400, { error: `image must be ≤${cfg.maxMB}MB` });
         // Magic-byte sniff — the declared ext is just a hint.
         const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
         if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
+        if (!cfg.types.includes(realExt)) return send(res, 400, { error: `${realExt.slice(1)} uploads are off` });
         const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
         fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
         send(res, 200, { file });
@@ -99,12 +109,18 @@ export default {
             b.text = msg.text; // named-trigger matching should see the result
         } else {
             // Image attachment: path must be a basename from /api/msgimg
-            // uploads — never trust a caller-supplied path.
-            const img = b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
+            // uploads — never trust a caller-supplied path. Attachments
+            // also honor the server-wide uploads switch (can't attach a
+            // previously uploaded file while uploads are off — and the
+            // uploader must still have a caption worker bound.
+            const img = imgSettings().on && visionProfile(u.users_id_pk) && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
                 && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            // Caption it now — posts its own grey sys line when the worker
+            // answers; fire-and-forget so say doesn't block on the call.
+            if (img) describeImage(msg, roomId).catch(() => {});
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);

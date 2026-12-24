@@ -35,11 +35,13 @@ export async function maybeTldr(userId, roomId) {
         : 0;
     const since = Math.max(lastSpoke, row.last_tldr_messages_id_fk || 0);
     // Prior recaps are excluded — a recap must never recap itself; sys=1
-    // mechanical lines (tool echoes, notices) are noise for a summary.
+    // mechanical lines (tool echoes, notices) are noise for a summary,
+    // but `image →` caption lines carry real content an absentee missed.
     // No row cap — a catch-up must cover the whole missed span, and the
     // watermark only advances past what the model actually saw.
     const span = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>?
-        AND m.sys!=1 AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
+        AND (m.sys!=1 OR m.text LIKE 'image →%')
+        AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
         ORDER BY m.messages_id_pk`).all(roomId, since);
     // Below the room's min-lines threshold a missed tail isn't worth a
     // system line — you can just read those.

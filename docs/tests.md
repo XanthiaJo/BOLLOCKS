@@ -89,7 +89,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `message` and `delete` events fan out to connected streams
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
-- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
+- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff) and 403s when the uploader has no `img_worker` bound (`GET /api/imgsettings` exposes `hasWorker` so the composer hides the attach button); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
+- [x] `GET /api/imgsettings` returns the fixed caps + `hasWorker` to any member; `POST` 404s (the Images page is gone — policy is constants, the caption prompt is per-user `img_prompt` on the Tools page)
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 - [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, recaps → `tldr` — the per-device chat-page toggles key off it
 
@@ -153,7 +154,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
 - [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
-- [x] Chat images: a replying text model gets `[image: <caption>]` inline in history — one describe call through the **uploader's** `is_vision` profile, cached in `image_desc`; an `is_vision`-flagged replying profile instead receives a real `image_url` content part on the history message (recency-bound to the last few messages)
+- [x] Chat images: the caption posts into the room as a `sys: image → <caption>` line (grey, extraction-skip) and rides history as its own message — one describe call through the **uploader's** bound `img_worker` connection, cached in `image_desc`— no `image_url` parts ever reach a reply request (direct attach for VL connections is a deferred feature)
 
 **`test/users.test.js`**
 
@@ -181,7 +182,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 **`test/tools.test.js` — reply-path function tools (mock searx backend)**
 
-- [x] `toolsFor` collapses opted-in tools into the single `use_tool` catalog def (bad JSON/unknown names → none); `use_tool` no-name index returns full defs (name/description/schema), describe/required-param validation covered
+- [x] `toolsFor` collapses `tool_conns`-bound tools into the single `use_tool` catalog def (no owner/bindings → none; binding is per-connection; an unbound direct `tool_call` is rejected); `use_tool` no-name index returns full defs (name/description/schema), describe/required-param validation covered
 - [x] `runTool` returns text for unknown tools and malformed args instead of throwing
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; each tool result posts as a sys message unconditionally (per-device display is the chat-page sys toggles)
@@ -191,7 +192,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
-- [x] custom tools join the `use_tool` index per-user (no-name list + describe expose their schema; other users' tools invisible)
+- [x] custom tools join the `use_tool` index per-user via the same `tool_conns` binding (no-name list + describe expose their schema; other users' tools invisible)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
