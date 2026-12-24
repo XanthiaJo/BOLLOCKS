@@ -25,15 +25,12 @@
 <script src="js/badge.js"></script>
 <script>
   initHead(document.getElementById('pagehead'),{title:'Settings',nav:mpSettingsTabs()});
-  // The same sections the header tabs show — rendered here as an index page.
-  const LINKS=[
-    ['/connection.html','Connections','API connection profiles — endpoints, models, keys, tools, groups'],
-    ['/memsettings.html','Memory profiles','Extraction cadence, budgets, prompts and model picks for smart memory'],
-    ['/chatsettings.html','Chat profiles','Spontaneous-speech and other chat-behavior presets'],
-    ['/tools.html','Tools','Function tools offered to models + web_search backend chain'],
-  ];
-  document.getElementById('links').innerHTML=LINKS.map(([h,n,d])=>
-    `<a class="rprof" href="${h}"><div class="txt"><div class="n">${n}</div><div class="m">${d}</div></div></a>`).join('');
+  // The same sections the header tabs show — rendered from layout.js's
+  // SETTINGS list so a new settings page auto-populates here. Admin-only
+  // rows land once /api/me appends them.
+  document.getElementById('links').innerHTML=mpSettingsIndex()
+    .filter(([n,,,admin])=>n!=='Overview'&&!admin)
+    .map(([n,h,d])=>`<a class="rprof" href="${h}"><div class="txt"><div class="n">${n}</div><div class="m">${d}</div></div></a>`).join('');
 </script>
 </body>
 </html>
