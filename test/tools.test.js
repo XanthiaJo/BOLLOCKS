@@ -34,6 +34,20 @@ describe('tool registry', () => {
         assert.match(await runTool('web_search', '{bad'), /malformed/);
     });
 
+    test('web_search names the failure — unset vs dead vs genuinely empty', async () => {
+        // In-process there are no env backends; a fresh user has no
+        // search_backends → the "not set up" error, not a silent empty.
+        const uid = createUser('searchless_' + Date.now(), 'pw');
+        const conn = { tools: '["web_search"]', users_id_fk: uid };
+        assert.match(await runTool('web_search', '{"query":"x"}', conn), /not set up/);
+        // A dead backend reports itself by name.
+        db.prepare(`UPDATE users SET settings=json_set(COALESCE(settings,'{}'),'$.search_backends',json(?)) WHERE users_id_pk=?`)
+            .run(JSON.stringify([{ name: 'broken-searx', url: 'http://127.0.0.1:1/', key: '' }]), uid);
+        const out = await runTool('web_search', '{"query":"x"}', conn);
+        assert.match(out, /every search backend failed/);
+        assert.match(out, /broken-searx/);
+    });
+
     test('use_tool describes schemas and validates required params', async () => {
         const conn = { tools: '["web_search","get_time"]' };
         const desc = JSON.parse(await runTool('use_tool', '{"name":"web_search","describe":true}', conn));
