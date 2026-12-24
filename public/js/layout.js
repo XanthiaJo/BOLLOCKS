@@ -27,7 +27,6 @@
         ['Chat profiles', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
-        ['Images', '/imagesettings.html', 'Server-wide chat-image upload policy — on/off, size, types, caption bridge', 1],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;

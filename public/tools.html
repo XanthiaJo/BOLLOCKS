@@ -53,8 +53,9 @@
   </div>
   <div class="panel settings" id="imgpanel">
     <h4 class="toolh">Chat images <span class="badge">built-in</span></h4>
-    <div class="m" style="margin-bottom:8px">Uploaded images — which connection captions them so every model sees them as text. (Upload size/type caps are server policy — an admin tunes them under Images.)</div>
+    <div class="m" style="margin-bottom:8px">Uploaded images — which connection captions them so every model sees them as text.</div>
     <div class="row"><span class="lbl">Caption worker</span><span class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</span><select id="img_worker" style="width:240px"></select></div>
+    <div class="row"><span class="lbl">Caption prompt</span><span class="hint">Instruction sent with the describe call — steer what the caption notices (characters, setting, mood). Blank uses the built-in default.</span><textarea id="img_prompt" style="min-height:56px;font-size:.85em" placeholder="Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble."></textarea></div>
     <button class="sec" onclick="saveImgPrefs()">Save</button>
   </div>
 </main>

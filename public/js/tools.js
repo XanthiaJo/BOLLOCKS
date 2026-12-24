@@ -178,13 +178,15 @@ async function saveConns(name){
   editingConns=null;mpFlashSaved();load();
 }
 
-// Chat images — the user's caption worker (users.settings.img_worker)
-// pays for describes; the caption lands as a sys line every model sees.
+// Chat images — the user's caption worker + describe prompt
+// (users.settings.img_worker/img_prompt). The caption lands as a sys
+// line every model sees.
 function renderImg(){
   $('img_worker').innerHTML=profOpts(imgPrefs.worker,'none — uploads arrive as a bare [image] marker');
+  $('img_prompt').value=imgPrefs.prompt||'';
 }
 async function saveImgPrefs(){
-  const r=await api('tools/image',{worker:Number($('img_worker').value)||null});
+  const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value});
   if(r?.error)return alert(r.error);
   mpFlashSaved();load();
 }

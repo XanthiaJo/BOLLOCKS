@@ -243,9 +243,10 @@ describe('search backends (users.settings)', () => {
     test('tools/image edits the caption worker binding', async () => {
         const p1 = (await s.post('profiles', { name: 'Vis A', apiUrl: `${llm.url}/v1`, model: 'm' })).json.id;
         assert.equal((await s.post('tools/image', { worker: p1 + 9999 })).status, 400);
-        assert.equal((await s.post('tools/image', { worker: p1 })).status, 200);
+        assert.equal((await s.post('tools/image', { worker: p1, prompt: 'caption it tersely' })).status, 200);
         const r = await s.get('tools');
         assert.equal(r.json.img.worker, p1);
+        assert.equal(r.json.img.prompt, 'caption it tersely');
         // Clear again.
         assert.equal((await s.post('tools/image', { worker: null })).status, 200);
         assert.equal((await s.get('tools')).json.img.worker, null);

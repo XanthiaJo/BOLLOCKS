@@ -75,33 +75,13 @@ describe('messages and SSE', () => {
         assert.equal((await s.get(`msgimg?id=${msg.json.id}`)).status, 404);
     });
 
-    test('imgsettings: members read caps, only admins write, policy enforced', async () => {
-        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    test('imgsettings: members read caps; POST is gone (policy is fixed)', async () => {
         const cfg = (await s.get('imgsettings')).json;
         assert.equal(cfg.on, 1);
         assert.ok(cfg.types.includes('.png'));
-        // Writes are admin-only — a registered non-admin gets 403.
-        const handle = 'imguser' + Date.now();
-        await s.post('register', { handle, password: 'pw123456' });
-        const token = (await s.post('login', { handle, password: 'pw123456' })).json.token;
-        const r = await fetch(s.base + '/api/imgsettings', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: 'mp_token=' + token }, body: '{}' });
-        assert.equal(r.status, 403);
-        // A disabled type is refused; the empty type list is refused too.
-        await s.post('imgsettings', { types: ['.jpg'] });
-        const banned = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
-        assert.equal(banned.status, 400);
-        assert.match(banned.json.error, /png uploads are off/);
-        assert.equal((await s.post('imgsettings', { types: [] })).status, 400);
-        // Uploads off → 403 on upload AND a previously uploaded file can't
-        // be attached to a say.
-        await s.post('imgsettings', { types: ['.png', '.jpg', '.webp'] });
-        const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
-        await s.post('imgsettings', { on: false });
-        assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'png' })).status, 403);
-        const msg = await s.post('say', { room: 1, text: 'stealth attach', image: up.json.file });
-        assert.equal(msg.json.image, null);
-        await s.post('messages/delete', { id: msg.json.id });
-        await s.post('imgsettings', { on: true });
+        assert.equal(cfg.hasWorker, true); // bound in the msgimg test above
+        // The write route no longer exists — caps are constants.
+        assert.equal((await s.post('imgsettings', { on: false })).status, 404);
     });
 
     test('stream requires auth and fans out message/delete events', async () => {

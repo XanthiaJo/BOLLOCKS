@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, MSG_SQL } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember, roomOwnerOnly, isAdmin } from '../lib/access.js';
+import { roomMember, roomOwnerOnly } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { generateReply, genStats } from '../generate.js';
@@ -47,26 +47,9 @@ export default {
     },
     // Chat-image upload (say attachment) — same shape as card avatars:
     // JSON base64 in, file path out; say references it on the message.
-    // Image-upload policy — meta-backed, tuned on /imagesettings.html.
-    // GET is open to every member (the composer reads caps for its picker);
-    // POST is admin-only since the caps police the host's disk.
+    // Open to every member — the composer reads caps + whether a caption
+    // worker is bound (hasWorker) for its attach button.
     'GET /api/imgsettings': (req, res, u) => send(res, 200, { ...imgSettings(), hasWorker: !!visionProfile(u.users_id_pk) }),
-    'POST /api/imgsettings': async (req, res, u) => {
-        if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
-        const b = await readBody(req);
-        const cfg = imgSettings();
-        if (b.on !== undefined) cfg.on = b.on ? 1 : 0;
-        if (b.maxMB !== undefined) cfg.maxMB = Math.min(64, Math.max(1, Number(b.maxMB) || 4));
-        if (Array.isArray(b.types)) {
-            const t = b.types.filter(x => ['.png', '.jpg', '.webp'].includes(x));
-            if (!t.length) return send(res, 400, { error: 'keep at least one image type' });
-            cfg.types = t;
-        }
-        if (b.descPrompt !== undefined) cfg.descPrompt = String(b.descPrompt).slice(0, 2000);
-        db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
-        db.prepare('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)').run('img_settings', JSON.stringify(cfg));
-        send(res, 200, cfg);
-    },
     'POST /api/msgimg': async (req, res, u) => {
         const b = await readBody(req);
         const cfg = imgSettings();
