@@ -276,6 +276,25 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('extraction skips mechanical system lines but keeps rolls/rulings', async () => {
+        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: Biscuits)');
+        try {
+            const profId = (await s.post('profiles', { name: 'Extract', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Ext', auto: true, every: 1, profileId: profId })).json.id;
+            // The seeded room's welcome line is sys=1 — skipped; a roll is
+            // sys=2 adjudication — kept.
+            const mroom = (await s.get('rooms')).json.rooms.find(r => r.name === 'The House').id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: '/roll 1d20' });
+            await s.post('say', { room: mroom, text: 'Wren checked the tin for biscuits.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            await new Promise(r => setTimeout(r, 500)); // settle a second in-flight pass
+            const bodies = ext.requests.map(r => JSON.parse(r.body).messages.at(-1).content).join('\n');
+            assert.doesNotMatch(bodies, /Welcome to BOLLOCKS/);
+            assert.match(bodies, /rolls 1d20/i);
+        } finally { await ext.close(); }
+    });
+
     test('extraction hard-drops a keyless memory — smart memories are never canon', async () => {
         const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin.');
         try {
