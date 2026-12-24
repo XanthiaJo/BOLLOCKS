@@ -113,6 +113,8 @@ npm run lint:fix
 
 Seeded dev users (fresh DB, `seed()`): `admin`, `alice`, `bob`, `carol` — all password `changeme`. Skip seeding with `BOLLOCKS_SEED=0`; the first `POST /api/register` then bootstraps the initial user. Fresh installs also get one-shot example content (`seedExamples()`): the "Wren" demo card seated in "The House", a linked lorebook, memories in each scope, and welcome messages — flagged in the `meta` table so deleted pieces never resurrect, and skipped on DBs that already have user-created cards or lorebooks.
 
+**Gotcha — non-ASCII through the Windows shell:** inline non-ASCII text in `curl -d` payloads (and similar) gets mangled by the Git Bash/exec layer on Windows before it reaches the wire — an em-dash arrives at the server as U+FFFD (`�`) and gets stored that way. The app's `readBody` decodes UTF-8 correctly; the corruption is upstream in the shell. When seeding or testing with any non-ASCII body, post via `node`/`fetch` or a script file instead of inline curl JSON.
+
 ## Code conventions
 
 - Keep changes consistent with surrounding code (module style, naming, routing patterns, SQL style).
