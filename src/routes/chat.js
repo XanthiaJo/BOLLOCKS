@@ -175,10 +175,14 @@ export default {
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         const id = b.id || b.world_books_id_pk;
-        if (m.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(m.image))); } catch { /* already gone */ }
-        db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk=?').run(id);
-        db.prepare('DELETE FROM messages WHERE messages_id_pk=?').run(id);
-        push(m.rooms_id_fk, { type: 'delete', id });
+        const rows = b.after
+            ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
+            : [{ messages_id_pk: id, image: m.image }];
+        const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
+        db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
+        db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
+        for (const r of rows) if (r.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(r.image))); } catch { /* already gone */ }
+        push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
         send(res, 200, { ok: true });
     },
     'POST /api/messages/update': async (req, res, u) => {
