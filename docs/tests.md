@@ -80,6 +80,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `message` and `delete` events fan out to connected streams
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
+- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 
 **`test/world.test.js` — lorebook**
@@ -137,10 +138,12 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] LLM sweep (`mem_sweep`) merges duplicates on its own profile and `sweepEvery` cadence, and proposes threads: `[arc-done]` lands a resolved chapter folding the cited beats, `[arc-open]` opens one
 - [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`); variant titles advance the open thread instead of duplicating
 - [x] Spontaneous chat sweep (#231): a chat-profile-linked room goes quiet past `chat_after` → an AI member posts through the normal path with the spontaneity nudge in the last prompt message; `chat_max_chain` caps the monologue; unlinked rooms stay silent
-- [x] Arc consolidation: resolving writes a chronicler summary, folds only the smart memories the member-selection pass names as beats of the thread (`room_arcs_id_fk`; an unrelated memory in the same span stays top-level), and the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt; `GET /api/memories` returns `arc_title` so the Memories tab renders the fold as a `story ▸` link
+- [x] Arc consolidation: resolving writes a chronicler summary, folds only the smart memories the member-selection pass names as beats of the thread (`room_arcs_id_fk`; an unrelated memory in the same span stays top-level — the selection is content-picked, not positional), the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt, and a memory dated after the close anchor can never fold; `GET /api/memories` returns `arc_title` so the Memories tab renders the fold as a `story ▸` link
+- [x] Extraction files the run's memory under the first `[arc*]` line that follows it — the write-time link so beats land under their thread without waiting for close
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
 - [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
+- [x] Chat images: a replying text model gets `[image: <caption>]` inline in history — one describe call through the **uploader's** `is_vision` profile, cached in `image_desc`; an `is_vision`-flagged replying profile instead receives a real `image_url` content part on the history message (recency-bound to the last few messages)
 
 **`test/users.test.js`**
 
@@ -173,6 +176,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; `rooms.tool_msgs` posts the result as a sys message (`POST /api/room/settings` `toolMsgs`)
 - [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
 - [x] `web_search` resolves the owner's stored search backend with no env vars set
+- [x] `web_search` names its failure: no backends → "not set up" (points at Tools page / env vars); every backend dead → error listing each by name; mixed → honest `No results.` plus which backend failed
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation

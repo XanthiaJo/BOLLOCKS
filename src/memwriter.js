@@ -76,8 +76,8 @@ export async function maybeSummarize(roomId) {
     // notices; sys=1) are meta, not speech: they neither count toward the
     // interval nor enter the windows below. Rolls/rulings (sys=2) stay —
     // adjudication is scene content.
-    const since = db.prepare('SELECT text FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND sys!=1').all(roomId, room.mem_last_messages_id_fk);
-    const sinceTokens = since.reduce((a, m) => a + tok(m.text), 0);
+    const since = db.prepare('SELECT text, image_desc FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND sys!=1').all(roomId, room.mem_last_messages_id_fk);
+    const sinceTokens = since.reduce((a, m) => a + tok(m.text) + tok(m.image_desc), 0);
     const contextPct = maxCtx > 0 ? (sinceTokens / maxCtx) * 100 : 0;
     const intervalMet = lastId - room.mem_last_messages_id_fk >= interval;
     const thresholdMet = contextPct >= threshold;
@@ -126,7 +126,7 @@ export async function maybeSummarize(roomId) {
         model: conn.model || 'local',
         messages: [
             { role: 'system', content: mem.mem_extraction_prompt?.trim() || (MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix) },
-            { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.3, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
@@ -149,6 +149,13 @@ export async function maybeSummarize(roomId) {
         WHERE room_arcs_id_pk=?`);
     const closeArc = db.prepare("UPDATE room_arcs SET status='resolved', closed_messages_id_fk=?, updated=datetime('now') WHERE room_arcs_id_pk=?");
     const closedArcs = [];
+    // A memory bullet that narrates a thread beat files under that thread
+    // immediately — the model just made the association with the full
+    // excerpt in front of it, which beats re-guessing from a numbered
+    // list at close. The bullet lands first in model output, so the FIRST
+    // arc line after it claims it; later arc lines in the same output are
+    // other threads and don't.
+    let addedId = null, memLinked = false;
     for (const line of text.split('\n')) {
         let fact = line.replace(/^\s*[-*•]\s*/, '').trim();
         // Leading [tag]s: memory-type tags set the stored type, [arc*] tags
@@ -171,9 +178,14 @@ export async function maybeSummarize(roomId) {
             const summary = (m ? m[2] : '').trim();
             if (!title || (mem.mem_max_arcs ?? 10) <= 0) continue;
             const ex = findArcFuzzy(title);
-            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, ex.id); closedArcs.push(ex.id); } }
-            else if (ex) { if (summary) upArc.run(summary, lastId, ex.id); }
-            else insArc.run(roomId, title, summary, lastId);
+            let arcId = null;
+            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, ex.id); closedArcs.push(ex.id); arcId = ex.id; } }
+            else if (ex) { if (summary) upArc.run(summary, lastId, ex.id); arcId = ex.id; }
+            else arcId = insArc.run(roomId, title, summary, lastId).lastInsertRowid;
+            if (arcId && addedId && !memLinked) {
+                db.prepare('UPDATE memories SET room_arcs_id_fk=? WHERE memories_id_pk=?').run(arcId, addedId);
+                memLinked = true;
+            }
             continue;
         }
         let triggers = '';
@@ -192,7 +204,7 @@ export async function maybeSummarize(roomId) {
             }
             const mid = ins.run(fact, type).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
-            linkRoom.run(roomId, mid); added++;
+            linkRoom.run(roomId, mid); added++; addedId = mid;
             // [supersede N]: the new memory retires list entry N — marked, not
             // deleted, so the audit trail survives (FK SET NULL revives the
             // original if the replacement is ever deleted).
@@ -377,7 +389,7 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
         model: conn.model || 'local',
         messages: [
             { role: 'system', content: mem.mem_state_prompt?.trim() || MEM_STATE_PROMPT },
-            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
     };
@@ -632,12 +644,13 @@ export async function consolidateArc(roomId, arcId) {
     // arc's creation time / the latest room message.
     const dateOf = id => id ? db.prepare('SELECT send_date AS d FROM messages WHERE messages_id_pk=?').get(id)?.d : null;
     const spanStart = dateOf(arc.opened_messages_id_fk) || arc.created;
+    const closeDate = dateOf(arc.closed_messages_id_fk);
     const lastMsgId = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
     const span = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk BETWEEN ? AND ? AND m.sys!=1 ORDER BY m.messages_id_pk')
         .all(roomId, arc.opened_messages_id_fk || 0, arc.closed_messages_id_fk || lastMsgId);
     if (span.length) {
         // Long spans: head (setup) + tail (resolution) matter most.
-        let text = span.map(m => `${m.name}: ${m.text}`).join('\n');
+        let text = span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n');
         if (text.length > 8000) text = text.slice(0, 3000) + '\n[…]\n' + text.slice(-5000);
         const reqBody = {
             model: conn.model || 'local',
@@ -659,9 +672,11 @@ export async function consolidateArc(roomId, arcId) {
     const cands = db.prepare(`SELECT m.memories_id_pk AS id, m.content FROM memories m
         WHERE m.origin='smart' AND m.room_arcs_id_fk IS NULL
           AND m.superseded_by_memories_id_fk IS NULL AND m.created >= ?
+          AND m.created <= COALESCE(datetime(?, '+1 day'), '9999')
           AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
           AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
-        ORDER BY m.memories_id_pk ASC LIMIT 100`).all(spanStart, roomId);
+        ORDER BY m.memories_id_pk DESC LIMIT 100`).all(spanStart, closeDate, roomId);
+    if (!cands.length) console.log(`[mem] arc ${arcId} close: no fold candidates in pool`);
     if (cands.length) {
         const notes = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId)?.summary || arc.summary;
         const reqBody = {
@@ -675,12 +690,16 @@ export async function consolidateArc(roomId, arcId) {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
         const pick = r.text?.match(/\bmembers?\s*:\s*([\d,\s]+)/i)
             || (/^[\d,\s]+$/.test(r.text?.trim() || '') ? r.text : null);
-        if (pick) {
+        if (!pick) {
+            console.log(`[mem] arc ${arcId} close: member selection returned nothing parseable (${cands.length} candidates) — nothing folded`);
+        } else {
             const fold = db.prepare('UPDATE memories SET room_arcs_id_fk=? WHERE memories_id_pk=?');
+            const picked = [];
             for (const n of (typeof pick === 'string' ? pick : pick[1]).match(/\d+/g) || []) {
                 const m = cands[+n - 1];
-                if (m) fold.run(arcId, m.id);
+                if (m) { fold.run(arcId, m.id); picked.push(m.id); }
             }
+            console.log(`[mem] arc ${arcId} close: folded ${picked.length} of ${cands.length} candidates`);
         }
     }
 }

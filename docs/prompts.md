@@ -92,7 +92,7 @@ Threads: after the memory bullet, ALWAYS check the excerpt for a pending situati
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.
@@ -193,8 +193,9 @@ spoke. Runs on the subscription's own connection pick (the recap is a user
 feature, not a room feature, so the *user's* profile pays for it — a NULL or
 foreign pick disables it). The span: messages after the user's persona
 card's last line, floored at the subscription's watermark, minus prior
-`Catch-up for` system lines, capped at 60. The answer posts as a
-`Catch-up for <handle> — …` system line and the watermark advances to it.
+`Catch-up for` lines and sys=1 mechanical noise (tool echoes, notices),
+capped at 60. The answer posts as a `Catch-up for <handle> — …` system
+line (sys=1) and the watermark advances to it.
 
 `{handle}` is the user's handle, `{ask}` comes from the `len` preset —
 `brief` "one sentence" (90 tok), `short` "two or three sentences" (180),
@@ -204,7 +205,7 @@ card's last line, floored at the subscription's watermark, minus prior
 You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.
 ```
 
-The user message is the missed lines as `name: text`, one per line.
+The user message is the missed lines as `name: text`, one per line — image attachments append ` [image: <caption>]` like the memory excerpts do.
 
 ---
 

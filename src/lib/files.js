@@ -12,3 +12,5 @@ export const CARDS_DIR = path.join(DATA_DIR, 'cards');
 fs.mkdirSync(CARDS_DIR, { recursive: true });
 export const BG_DIR = path.join(DATA_DIR, 'bg');
 fs.mkdirSync(BG_DIR, { recursive: true });
+export const MSGIMG_DIR = path.join(DATA_DIR, 'msgimg');
+fs.mkdirSync(MSGIMG_DIR, { recursive: true });

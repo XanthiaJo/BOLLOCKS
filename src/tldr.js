@@ -31,9 +31,10 @@ export async function maybeTldr(userId, roomId) {
         ? db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=? AND cards_id_fk=?').get(roomId, persona.cards_id_pk).m || 0
         : 0;
     const since = Math.max(lastSpoke, row.last_tldr_messages_id_fk || 0);
-    // Prior recaps are excluded — a recap must never recap itself.
+    // Prior recaps are excluded — a recap must never recap itself; sys=1
+    // mechanical lines (tool echoes, notices) are noise for a summary.
     const span = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>?
-        AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
+        AND m.sys!=1 AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
         ORDER BY m.messages_id_pk LIMIT 60`).all(roomId, since);
     if (!span.length) return;
     const len = TLDR_LEN[row.len] || TLDR_LEN.short;
@@ -41,7 +42,7 @@ export async function maybeTldr(userId, roomId) {
         model: prof.model || 'local',
         messages: [
             { role: 'system', content: `You write catch-up recaps for a group roleplay chat. From the lines ${u.handle} missed, write ${len.ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.` },
-            { role: 'user', content: span.map(m => `${m.name}: ${m.text}`).join('\n') },
+            { role: 'user', content: span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.3, max_tokens: len.max,
     };

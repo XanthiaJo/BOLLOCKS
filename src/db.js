@@ -69,7 +69,9 @@ CREATE TABLE IF NOT EXISTS messages (
     supersedes_messages_id_fk INTEGER,
     swipes TEXT,
     swipe_idx INTEGER DEFAULT 0,
-    sys INTEGER DEFAULT 0
+    sys INTEGER DEFAULT 0,
+    image TEXT,
+    image_desc TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -157,7 +159,8 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     max_response INTEGER DEFAULT 2048,
     extra_body TEXT DEFAULT '',
     tools TEXT DEFAULT '',
-    grp TEXT DEFAULT ''
+    grp TEXT DEFAULT '',
+    is_vision INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -389,6 +392,14 @@ export const MIGRATIONS = [
         db.exec('UPDATE messages SET sys=1 WHERE cards_id_fk IS NULL');
         db.exec("UPDATE messages SET sys=2 WHERE cards_id_fk IS NULL AND (text LIKE 'Ruling:%' OR text LIKE '% rolls %')");
     }],
+    // Chat images: the file path on the message + a cached one-off caption
+    // from the uploader's vision profile. api_profiles.is_vision marks a
+    // profile whose model accepts image_url content parts directly.
+    ['messages-image', () => {
+        addCol('messages', 'image', 'TEXT');
+        addCol('messages', 'image_desc', 'TEXT');
+    }],
+    ['apiprofile-vision', () => addCol('api_profiles', 'is_vision', 'INTEGER DEFAULT 0')],
     ['user-tldr', () => db.exec(`CREATE TABLE IF NOT EXISTS user_tldr (
         users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
         rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,

@@ -44,7 +44,8 @@ async function searx(query, base = SEARX_URL) {
 // SearXNG base url.
 export function searchBackends(uid) {
     try {
-        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends || [];
+        const b = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends;
+        return Array.isArray(b) ? b : [];
     } catch { return []; }
 }
 export function setSearchBackends(uid, list) {
@@ -110,19 +111,22 @@ export function withParamOverride(def, params) {
     return { type: 'function', function: { ...def.function, parameters: { type: 'object', properties, required } } };
 }
 
-// The connection owner's search backends → backend fns.
+// The connection owner's search backends → named backend fns (the name
+// reaches the AI in error lines so it can say *which* connection broke).
 function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
-    return searchBackends(conn.users_id_fk).map(p =>
-        /tavily\.com/i.test(p.url || '')
+    return searchBackends(conn.users_id_fk).map(p => ({
+        name: p.name || p.url || 'backend',
+        run: /tavily\.com/i.test(p.url || '')
             ? q => tavily(q, p.key || '')
-            : q => searx(q, p.url));
+            : q => searx(q, p.url),
+    }));
 }
 
 const webSearchBackends = conn => [
     ...searchConns(conn),
-    TAVILY_KEY && tavily,
-    SEARX_URL && searx,
+    TAVILY_KEY && { name: 'tavily (env)', run: tavily },
+    SEARX_URL && { name: 'searxng (env)', run: searx },
 ].filter(Boolean);
 
 export const TOOLS = {
@@ -141,13 +145,21 @@ export const TOOLS = {
         },
         run: async ({ query = '' } = {}, conn) => {
             if (!query.trim()) return 'Error: empty query';
-            for (const b of webSearchBackends(conn)) {
+            const backends = webSearchBackends(conn);
+            if (!backends.length)
+                return 'Error: web_search is not set up — the profile owner adds a search connection on the Tools page, or the host sets BOLLOCKS_TAVILY_KEY / BOLLOCKS_SEARX_URL. Tell the user.';
+            const fails = [];
+            for (const b of backends) {
                 try {
-                    const rows = await b(query);
+                    const rows = await b.run(query);
                     if (rows.length) return rows.join('\n');
-                } catch { /* next backend */ }
+                } catch (e) { fails.push(`${b.name}: ${e.message}`); }
             }
-            return 'No results.';
+            // All dead → say so plainly; mixed (some empty, some errored)
+            // → honest "no results" plus which backend is broken.
+            if (fails.length === backends.length)
+                return `Error: every search backend failed — ${fails.join('; ')}. The connection may need attention (bad key, unreachable URL) — tell the user.`;
+            return `No results.${fails.length ? ` (backend failed: ${fails.join('; ')})` : ''}`;
         },
     },
     get_time: {

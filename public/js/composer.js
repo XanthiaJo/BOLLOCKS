@@ -61,13 +61,31 @@ function inKey(e) {
 }
 async function say() {
     const text = $('in').value.trim();
-    if (!text) return;
+    const image = imgPending;
+    if (!text && !image) return;
     $('cmdmenu').hidden = true;
     $('in').value = '';
     $('in').style.height = 'auto';
-    const m = await api('say', { room, cardId: persona?.id || null, text });
+    imgClear();
+    const m = await api('say', { room, cardId: persona?.id || null, text, image });
     if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); } // own message always snaps — SSE may be a dead socket
     else if (m?.error) alert(m.error);
+}
+// Image attach — staged locally, uploaded on pick, sent with the say.
+let imgPending = null;
+function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev').innerHTML = ''; }
+async function imgPicked(input) {
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return alert('jpeg, png or webp only');
+    if (f.size > 4 * 1024 * 1024) return alert('image must be ≤4MB');
+    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+    const r = await api('msgimg', { img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext: f.type.split('/')[1] });
+    if (r.error) return alert(r.error);
+    imgPending = r.file;
+    $('imgprev').innerHTML = `<img src="${dataUrl}" alt="attachment"><button onclick="imgClear()" title="Remove">✕</button>`;
+    $('imgprev').hidden = false;
 }
 // NPC ▸ opens a picker of the room's AI members — explicit is friendlier
 // than server-picks-the-first, and much easier to hit on a phone.

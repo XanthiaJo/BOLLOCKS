@@ -274,7 +274,7 @@ sequenceDiagram
     alt every mem_every msgs OR ctx threshold hit
         S->>W: excerpt + roster (authoritative state)
         W-->>S: "[type] memory" / "[arc-open]" / "[arc-close]"
-        S->>D: INSERT memories + triggers<br/>UPSERT room_arcs
+        S->>D: INSERT memories + triggers<br/>UPSERT room_arcs<br/>memory links under the first arc line that follows it
         S->>D: advance watermark, enforce caps
     end
 
@@ -313,6 +313,14 @@ precedence order:
 System messages flow through the same pipeline as normal chat: SSE fan-out,
 AI triggers, memory extraction, scene snapshots — a ruling or roll result
 reaches context exactly the way a spoken line does.
+
+Chat images reach extraction the same way they reach text models: through
+the cached caption. Every excerpt builder (`maybeSummarize`, the scene-state
+pass, arc consolidation) appends ` [image: <image_desc>]` to a message line
+when a caption exists, and the token-count that gates extraction counts it.
+Captions only materialise when some text model needed one — in a room where
+every replying profile is `is_vision`, no describe call ever runs and the
+extractor sees the message's text alone.
 
 ### Schema
 
@@ -400,7 +408,10 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   `[arc-open] Title — summary` inserts/updates, `[arc] Title — beat` updates
   the summary, `[arc-close] Title` resolves — matched case-insensitively on
   title. Arc lines coexist with the single memory bullet: extra memory lines
-  are still ignored, but the scan no longer stops at the first bullet.
+  are still ignored, but the scan no longer stops at the first bullet. The
+  run's memory bullet files under the FIRST arc line that follows it — the
+  prompt asks the model to put the narrated thread first, so the beat lands
+  under its own storyline.
 - Open arcs over `mem_max_arcs` drop to `dropped`, least-recently-touched
   first.
 - **Consolidation (`consolidateArc`)** — when an arc leaves `open` (resolve,
@@ -409,11 +420,19 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   truncated) into `room_arcs.summary`, then a member-selection pass
   (`MEM_ARC_MEMBERS_PROMPT`) names which of the candidate memories fold
   under it via `memories.room_arcs_id_fk` (`ON DELETE SET NULL` — deleting
-  an arc unfolds them). Candidates are `origin='smart'`, triggered memories
-  created since the arc opened — but a bare time window clumps unrelated
-  scenes under the first arc to close, so the model picks which candidates
-  narrate beats of THIS thread ("Members: n, m"); an unparseable reply
-  folds nothing. Canon stays top-level. Both calls use
+  an arc unfolds them). Most folds never reach this pass: extraction links
+  the run's memory bullet to the first `[arc*]` line that follows it the
+  moment it's written — the model is naming the thread while the excerpt
+  is still in front of it, which is more reliable than re-picking from a
+  numbered list at close. The close pass then only mops up what the
+  write-time link missed: candidates are `origin='smart'`, triggered,
+  not-yet-folded memories created inside the span (`>= spanStart`, `<=
+  close + 1 day` — the slack covers extraction lag), newest first, capped
+  at 100 — but a bare time window clumps unrelated scenes under the first
+  arc to close, so the model picks which candidates narrate beats of THIS
+  thread ("Members: n, m"); an unparseable reply folds nothing. The
+  outcome logs to the console (`[mem] arc N close: …`) so empty folds are
+  distinguishable from empty pools. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
   owner-owned as usual — no profile configured = consolidation off.
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
