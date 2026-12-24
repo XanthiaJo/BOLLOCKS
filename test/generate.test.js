@@ -9,9 +9,11 @@ import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
 
 let s;
 let llm;
+let dataDir;
 const asKarima = fn => asUser(s, 'alice')(fn);
 before(async () => {
-    s = await boot(tmp('data'));
+    dataDir = tmp('data');
+    s = await boot(dataDir);
     llm = await mockLLM('Kira: Mock reply!');
     await s.login('admin');
     // Point admin' active profile at the mock.
@@ -56,6 +58,25 @@ describe('generation (mock LLM)', () => {
         assert.equal(logs[0].response, 'Kira: Mock reply!'); // raw model output, before tag-strip
         assert.equal(logs[0].prompt_tokens, 42);
         assert.equal(logs[0].request.messages.at(-1).content, 'Kira:');
+    });
+
+    test('prompt_logs keeps the newest 500 per room; promptlog n reaches back to 500', async () => {
+        // Seed old rows straight into the server's DB — next server-side
+        // logPrompt insert runs the retention trim.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        const ins = ldb.prepare("INSERT INTO prompt_logs (rooms_id_fk,kind,request,response) VALUES (?,?,?,?)");
+        for (let i = 0; i < 505; i++) ins.run(room, 'sweep', '{}', `stale ${i}`);
+        ldb.close();
+        await s.post('generate', { room, card });
+        const all = (await s.get(`promptlog?room=${room}&n=9999`)).json.logs;
+        assert.equal(all.length, 500); // capped, not 506
+        assert.equal(all[0].kind, 'reply'); // newest kept
+        assert.ok(!all.some(l => l.response === 'stale 0')); // oldest trimmed
+        const page = (await s.get(`promptlog?room=${room}&n=200`)).json.logs;
+        assert.equal(page.length, 200); // deep fetch works past the old 100 cap
+        const dflt = (await s.get(`promptlog?room=${room}`)).json.logs;
+        assert.equal(dflt.length, 25); // the page default is unchanged
     });
 
     test('replies drop lines the model wrote for other room members', async () => {

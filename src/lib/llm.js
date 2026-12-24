@@ -7,7 +7,7 @@ import { db } from '../db.js';
 export function logPrompt(roomId, cardId, kind, reqBody, text, usage, warn = null) {
     db.prepare('INSERT INTO prompt_logs (rooms_id_fk,cards_id_fk,kind,request,response,prompt_tokens,completion_tokens,warn) VALUES (?,?,?,?,?,?,?,?)')
         .run(roomId, cardId, kind, JSON.stringify(reqBody), text || '', usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, warn);
-    db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=? AND prompt_logs_id_pk NOT IN (SELECT prompt_logs_id_pk FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT 50)')
+    db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=? AND prompt_logs_id_pk NOT IN (SELECT prompt_logs_id_pk FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT 500)')
         .run(roomId, roomId);
 }
 export const tok = s => Math.ceil((s || '').length / 4); // rough chars/4 estimate
