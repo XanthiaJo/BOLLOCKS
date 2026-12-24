@@ -49,8 +49,8 @@ export default {
     'POST /api/memories': async (req, res, u) => {
         const b = await readBody(req);
         if (!roomMember(b.room || 1, u)) return send(res, 403, { error: 'not a room member' });
-        const id = db.prepare('INSERT INTO memories (content,type,origin) VALUES (?,?,?)')
-            .run(b.content || '', b.type || 'fact', 'user').lastInsertRowid;
+        const id = db.prepare('INSERT INTO memories (content,type,origin,owner_users_id_fk) VALUES (?,?,?,?)')
+            .run(b.content || '', b.type || 'fact', 'user', u.users_id_pk).lastInsertRowid;
         setTriggers(id, b.triggers);
         db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(b.room || 1, id);
         if (b.cardId) db.prepare('INSERT INTO memory_cards (memories_id_fk,cards_id_fk) VALUES (?,?)').run(id, b.cardId);
@@ -67,7 +67,7 @@ export default {
         if (origin === 'smart' && db.prepare('SELECT 1 FROM memory_cards WHERE memories_id_fk=?').get(id))
             return send(res, 400, { error: 'character smart memories not supported yet' });
         const stateKey = (b.stateKey ?? '').toString().trim() || null;
-        db.prepare('UPDATE memories SET content=COALESCE(?,content), type=COALESCE(?,type), origin=COALESCE(?,origin), state_key=COALESCE(?,state_key) WHERE memories_id_pk=?')
+        db.prepare("UPDATE memories SET content=COALESCE(?,content), type=COALESCE(?,type), origin=COALESCE(?,origin), state_key=COALESCE(?,state_key), updated=datetime('now') WHERE memories_id_pk=?")
             .run(b.content ?? null, b.type ?? null, origin, stateKey, id);
         if (b.triggers !== undefined) setTriggers(id, b.triggers);
         send(res, 200, { ok: true });
@@ -120,8 +120,8 @@ export default {
             return send(res, 400, { error: 'retracted rows cannot be linked' });
         const newer = (ha.created === ht.created ? ha.memories_id_pk > ht.memories_id_pk : ha.created > ht.created) ? ha : ht;
         const older = newer === ha ? ht : ha;
-        db.prepare('UPDATE memories SET superseded_by_memories_id_fk=?, user_sorted=1 WHERE memories_id_pk=?').run(newer.memories_id_pk, older.memories_id_pk);
-        db.prepare('UPDATE memories SET user_sorted=1 WHERE memories_id_pk=?').run(newer.memories_id_pk);
+        db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, user_sorted=1, updated=datetime('now') WHERE memories_id_pk=?").run(newer.memories_id_pk, older.memories_id_pk);
+        db.prepare("UPDATE memories SET user_sorted=1, updated=datetime('now') WHERE memories_id_pk=?").run(newer.memories_id_pk);
         send(res, 200, { ok: true, head: newer.memories_id_pk });
     },
     // Drag-out: detach a superseded row — clears its supersede pointer so
@@ -146,9 +146,9 @@ export default {
                 return send(res, 400, { error: 'retracted rows cannot be linked' });
             if (ht.memories_id_pk === m.memories_id_pk) return send(res, 200, { ok: true });
             next = ht.memories_id_pk;
-            db.prepare('UPDATE memories SET user_sorted=1 WHERE memories_id_pk=?').run(next);
+            db.prepare("UPDATE memories SET user_sorted=1, updated=datetime('now') WHERE memories_id_pk=?").run(next);
         }
-        db.prepare('UPDATE memories SET superseded_by_memories_id_fk=?, user_sorted=1 WHERE memories_id_pk=?').run(next, m.memories_id_pk);
+        db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, user_sorted=1, updated=datetime('now') WHERE memories_id_pk=?").run(next, m.memories_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/memories/triggers': async (req, res, u) => {
