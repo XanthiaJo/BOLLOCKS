@@ -149,12 +149,13 @@
         document.getElementById('mpappserver').onclick = e => { e.preventDefault(); window.BOLLOCKS.changeServer(); };
         document.getElementById('mpappreload').onclick = e => { e.preventDefault(); window.BOLLOCKS.reload(); };
     }
-    // Admins get the Admin section tab on settings pages (it lives in the
-    // header card's section row — appended once /api/me confirms the flag).
+    // Admins get the server-policy section tabs on settings pages (they live
+    // in the header card's section row — appended once /api/me confirms).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
             if (d?.admin)
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
+                    `<a class="tab${here === '/imagesettings.html' ? ' on' : ''}" href="/imagesettings.html">Images</a>` +
                     `<a class="tab${here === '/admin.html' ? ' on' : ''}" href="/admin.html">Admin</a>`);
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {

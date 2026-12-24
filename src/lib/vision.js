@@ -14,6 +14,15 @@ export const IMG_MAX_BYTES = 4 * 1024 * 1024;
 
 const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble.';
 
+// Server-wide image policy — one JSON blob in meta (`img_settings`),
+// host-tuned on /imagesettings.html. Defaults match the original caps.
+const IMG_DEFAULTS = { on: 1, maxMB: 4, types: ['.png', '.jpg', '.webp'], autoDescribe: 1, directAttachN: 3, descPrompt: DESCRIBE };
+export function imgSettings() {
+    try {
+        return { ...IMG_DEFAULTS, ...(JSON.parse(db.prepare('SELECT value FROM meta WHERE key=?').get('img_settings')?.value || '{}')) };
+    } catch { return { ...IMG_DEFAULTS }; }
+}
+
 // Read a stored msgimg file as a data URL for an image_url content part.
 export const imageDataUrl = file => {
     const ext = path.extname(file || '').toLowerCase();
@@ -36,6 +45,8 @@ export const visionProfile = userId => {
 export async function describeImage(msg, roomId) {
     if (!msg.image) return null;
     if (msg.image_desc) return msg.image_desc;
+    const cfg = imgSettings();
+    if (!cfg.autoDescribe) return null;
     const owner = db.prepare('SELECT owner_users_id_fk AS o FROM cards WHERE cards_id_pk=?').get(msg.cards_id_fk)?.o;
     const conn = owner && visionProfile(owner);
     const dataUrl = imageDataUrl(msg.image);
@@ -43,7 +54,7 @@ export async function describeImage(msg, roomId) {
     const r = await llmCall(conn, {
         model: conn.model || 'local',
         messages: [{ role: 'user', content: [
-            { type: 'text', text: DESCRIBE },
+            { type: 'text', text: cfg.descPrompt || DESCRIBE },
             { type: 'image_url', image_url: { url: dataUrl } },
         ] }],
         temperature: 0.2, max_tokens: 300,
