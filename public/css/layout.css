@@ -389,6 +389,17 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .cardtools{position:absolute;right:0;top:0;display:flex;gap:6px;white-space:nowrap}
 .fsel{width:auto;flex:0 1 180px}
 
+/* ----- styleguide.html — demo chrome for the style reference ----- */
+.sg-sw{display:inline-block;width:26px;height:18px;border:1px solid var(--line);border-radius:4px;flex:none}
+.sg-demo{border:1px dashed var(--line2);border-radius:6px;padding:10px;margin:4px 0 10px}
+.sg-lab{font-size:.78em;color:var(--faint);margin:8px 0 2px}
+.sg-sels{font-size:.72em;color:var(--faint);font-family:monospace;word-break:break-all}
+.sg-tok{display:flex;gap:8px;align-items:center;padding:2px 0;font-size:.85em}
+.sg-tok .mono{flex:0 0 150px}
+.sg-tok .txf{font-size:.75em}
+.sg-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+@media (max-width:700px){.sg-grid{grid-template-columns:1fr}}
+
 /* ===== chat.html — page rules carry the .pg-chat scope ===== */
 
 .pg-chat #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}

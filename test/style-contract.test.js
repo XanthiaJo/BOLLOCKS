@@ -78,9 +78,12 @@ test('page-section rules are self-scoped or carry the .pg- prefix', () => {
     };
     const pageFiles = new Set(Object.values(PAGES).flat());
     const sharedText = fs.readFileSync(path.join(PUB, 'js/layout.js'), 'utf8');
+    // styleguide.html deliberately borrows every page's class names for
+    // its demos — a name appearing there doesn't disqualify uniqueness.
     const otherText = fs.readdirSync(PUB, { recursive: true })
         .map(String).map(f => f.replaceAll('\\', '/'))
-        .filter(f => /\.(html|js)$/.test(f) && !pageFiles.has(f) && f !== 'js/layout.js' && f !== 'login.html')
+        .filter(f => /\.(html|js)$/.test(f) && !pageFiles.has(f)
+            && f !== 'js/layout.js' && f !== 'login.html' && f !== 'styleguide.html')
         .map(f => fs.readFileSync(path.join(PUB, f), 'utf8')).join('');
     const usedElsewhere = new Set([...sharedText.matchAll(/[\w-]+/g), ...otherText.matchAll(/[\w-]+/g)]
         .map(m => m[0]));

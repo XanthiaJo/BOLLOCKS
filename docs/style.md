@@ -3,7 +3,10 @@
 How the UI is built: one stylesheet (`public/css/layout.css`), one shared
 helper script, and a small vocabulary of components reused on every page.
 *DRY is the rule* — before adding a class or a button pattern, check this
-doc: it almost certainly already exists.
+doc: it almost certainly already exists. `/styleguide.html` renders the
+whole thing live — tokens as swatches, every shared class's selector, and
+the scoped vs self-scoped split per page — parsed from `layout.css` at
+load so it can't drift.
 
 - `css/layout.css` — the only stylesheet. Order inside it: `:root` tokens,
   global element defaults, shared components, the utility vocabulary
