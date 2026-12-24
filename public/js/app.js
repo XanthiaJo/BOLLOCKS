@@ -60,14 +60,14 @@ $('optbox').innerHTML = `
     <select id="cprofsel" onchange="setCProf(this.value)" style="width:100%"></select>
     <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
-    <div class="cap">Tools</div>
-    <div style="font-size:.8em;color:var(--dim);margin:8px 0 2px" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
-    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Chat background</div>
     <div style="display:flex;gap:6px">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" style="flex:1;font-size:.8em;min-width:0">
         <button onclick="clearBg()" style="width:auto;margin:0">✕</button>
     </div>
+    <div class="cap">Tools</div>
+    <div style="font-size:.8em;color:var(--dim);margin:8px 0 2px" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
+    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Composer</div>
     <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
