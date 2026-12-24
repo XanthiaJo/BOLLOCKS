@@ -33,9 +33,10 @@ export const llmFetch = (conn, reqBody) => fetch(`${conn.apiUrl.replace(/\/$/, '
    including transport/HTTP failures (silent no-ops were issue #181).
    An empty response or finish_reason='length' usually means the model
    burned the budget on hidden reasoning or got cut off mid-output — the
-   call gets one retry with a "be brief" nudge appended. opts.check(text)
-   returns a warn tag (e.g. 'parse') for callers whose downstream parse is
-   strict; a check failure also triggers the retry. */
+   call gets one retry with a "be brief" nudge appended; a length truncation
+   retries at double the max_tokens, since the ceiling was the cause.
+   opts.check(text) returns a warn tag (e.g. 'parse') for callers whose
+   downstream parse is strict; a check failure also triggers the retry. */
 export async function llmCall(conn, reqBody, { roomId, cardId = null, kind, check = null, retryNote = 'Try again, briefly — output only the answer itself.' } = {}) {
     const attempt = async body => {
         const resp = await llmFetch(conn, body).catch(() => null);
@@ -48,7 +49,10 @@ export async function llmCall(conn, reqBody, { roomId, cardId = null, kind, chec
     const r = await attempt(reqBody);
     logPrompt(roomId, cardId, kind, reqBody, r.text, r.usage, warnOf(r));
     if (r.ok && warnOf(r)) {
-        const body2 = { ...reqBody, messages: [...reqBody.messages, { role: 'user', content: retryNote }] };
+        // A length-truncated call re-tries at double the budget — same-cap
+        // retries are doomed when the ceiling, not rambling, was the cause.
+        const body2 = { ...reqBody, messages: [...reqBody.messages, { role: 'user', content: retryNote }],
+            ...(r.finish === 'length' && reqBody.max_tokens ? { max_tokens: reqBody.max_tokens * 2 } : {}) };
         const r2 = await attempt(body2);
         const w2 = warnOf(r2);
         logPrompt(roomId, cardId, kind, body2, r2.text, r2.usage, w2);

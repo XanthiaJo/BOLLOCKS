@@ -198,8 +198,8 @@ capped at 60. The answer posts as a `Catch-up for <handle> — …` system
 line (sys=1) and the watermark advances to it.
 
 `{handle}` is the user's handle, `{ask}` comes from the `len` preset —
-`brief` "one sentence" (90 tok), `short` "two or three sentences" (180),
-`detailed` "a compact paragraph" (350), all at temperature 0.3:
+`brief` "one sentence" (140 tok), `short` "two or three sentences" (280),
+`detailed` "a compact paragraph" (520), all at temperature 0.3:
 
 ```text
 You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.

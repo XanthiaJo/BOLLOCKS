@@ -8,9 +8,9 @@ import { llmCall } from './lib/llm.js';
 import { push } from './lib/sse.js';
 
 export const TLDR_LEN = {
-    brief: { ask: 'one sentence', max: 90 },
-    short: { ask: 'two or three sentences', max: 180 },
-    detailed: { ask: 'a compact paragraph', max: 350 },
+    brief: { ask: 'one sentence', max: 140 },
+    short: { ask: 'two or three sentences', max: 280 },
+    detailed: { ask: 'a compact paragraph', max: 520 },
 };
 
 export async function maybeTldr(userId, roomId) {

@@ -63,7 +63,7 @@ describe('catch-up recaps (tldr)', () => {
         const req = JSON.parse(ext.requests.at(-1).body);
         assert.doesNotMatch(req.messages.at(-1).content, /I was here first/);
         assert.match(req.messages.at(-1).content, /tin is gone/);
-        assert.equal(req.max_tokens, 90); // 'brief' maps to the one-sentence budget
+        assert.equal(req.max_tokens, 140); // 'brief' maps to the one-sentence budget
         await s.post('rooms/delete', { id: r2 });
         await s.post('persona', {}); // unpersona so later suites see none
         await s.post('cards/delete', { id: card });
