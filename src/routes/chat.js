@@ -120,7 +120,13 @@ export default {
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
-            if (roomRow.ai_trigger === 'all') picks = ais.filter(roll);
+            if (roomRow.ai_trigger === 'all') {
+                picks = ais.filter(roll);
+                // 'all' guarantees a reply — when every roll fails, the
+                // chattiest member speaks anyway.
+                if (!picks.length && ais.length)
+                    picks = [ais.reduce((a, c) => (c.talkativeness ?? 50) > (a.talkativeness ?? 50) ? c : a)];
+            }
             else if (roomRow.ai_trigger === 'named')
                 picks = ais.filter(c => {
                     let nicks = [];
