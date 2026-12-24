@@ -27,15 +27,38 @@ function backendsHtml(){
   ];
   return `<div class="cap">Backends — tried in order, first hit wins</div>`+panels.join('')+
     `<div class="hint mt8">Add one — a SearXNG base URL (no key), or any JSON search API with a spec.</div>`+
-    `<div class="hint mt4">Any other JSON search API works too — put <code>{{query}}</code> in the URL and give a spec like <code>{"header":"x-subscription-token","results":"web.results"}</code> (key → that header, results = path to the array; <code>title</code>/<code>desc</code>/<code>link</code> override the field names, <code>"param":"api_key"</code> sends the key as a query param instead, <code>"method":"POST"</code> + <code>"body":"{…{{query}}…}"</code> for POST APIs like Tavily).</div>`+
     `<div class="mt6"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
-    `<div id="sb_form" class="frow fwrap mt6" hidden>`+
-    `<input id="sb_name" placeholder="name (optional)" class="w130">`+
-    `<input id="sb_url" placeholder="API URL (may contain {{query}})" class="grow">`+
-    `<input id="sb_key" placeholder="key (optional)" class="w140">`+
-    `<input id="sb_spec" placeholder='spec JSON (optional) — {"header":"…","results":"a.b"}' class="wfull mt4">`+
-    `<button onclick="addSearchBackend()">Add</button>`+
-    `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div>`;
+    `<div id="sb_form" class="fcol mt6" hidden>`+
+    `<div class="grow-line"><span class="sp">Provider</span><select id="sb_preset" class="tx" onchange="sbPreset()">`+
+    `<option value="">custom — fill the fields yourself</option>`+
+    Object.keys(SB_PRESETS).map(k=>`<option value="${k}">${esc(SB_PRESETS[k].name)}</option>`).join('')+`</select></div>`+
+    `<div class="grow-line"><span class="sp">Name</span><input id="sb_name" placeholder="optional" class="tx"></div>`+
+    `<div class="grow-line"><span class="sp">API URL</span><input id="sb_url" placeholder="may contain {{query}}" class="tx"></div>`+
+    `<div class="grow-line"><span class="sp">Key</span><input id="sb_key" placeholder="optional" class="tx"></div>`+
+    `<div class="grow-line"><span class="sp">Spec</span><input id="sb_spec" placeholder='optional — {"header":"…","results":"a.b"}' class="tx"></div>`+
+    `<div class="hint">Spec keys: <code>results</code> (dotted path to the array), <code>title</code>/<code>desc</code>/<code>link</code> field names, <code>header</code>/<code>param</code> where the key goes, <code>method</code> + <code>body</code> for POST APIs. <code>{{query}}</code>/<code>{{count}}</code>/<code>{{key}}</code> fill per call.</div>`+
+    `<div class="frow g12"><button onclick="addSearchBackend()">Add</button>`+
+    `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div></div>`;
+}
+
+// Provider presets — picking one autofills the URL + spec fields (still
+// editable after). Spec values match what tools/backend validates.
+const SB_PRESETS={
+  searxng:{name:'SearXNG (self-hosted)',url:'',spec:''},
+  brave:{name:'Brave Search',url:'https://api.search.brave.com/res/v1/web/search?q={{query}}&count={{count}}',
+    spec:{header:'x-subscription-token',results:'web.results'}},
+  tavily:{name:'Tavily',url:'https://api.tavily.com/search',
+    spec:{method:'POST',body:'{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}',results:'results',desc:'content'}},
+  serper:{name:'Serper (google.serper.dev)',url:'https://google.serper.dev/search',
+    spec:{method:'POST',header:'X-API-KEY',body:'{"q":"{{query}}","num":{{count}}}',results:'organic',desc:'snippet'}},
+  'google-cse':{name:'Google Custom Search',url:'https://www.googleapis.com/customsearch/v1?cx=YOUR_CX&q={{query}}&num={{count}}&key={{key}}',
+    spec:{results:'items',desc:'snippet'}},
+};
+function sbPreset(){
+  const p=SB_PRESETS[$('sb_preset').value];
+  $('sb_url').value=p?p.url:'';
+  $('sb_spec').value=p?(p.spec?JSON.stringify(p.spec):''):'';
+  if(p&&p.url&&!$('sb_name').value)$('sb_name').value=p.name.replace(/ \(.*\)/,'');
 }
 
 async function delSearchConn(i){
