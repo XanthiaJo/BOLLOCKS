@@ -116,7 +116,7 @@ function fillBook(b){
 }
 function pickBook(id){if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
 function renameBook(){fillBook(books.find(b=>b.id===selBook));showPanel('book')}
-function newBookPanel(){setSelBook(0);$('booksel').value=0;fillBook(null);showPanel('book');$('book_name').focus()}
+function newBookPanel(){setSelBook(0);$('booksel').value=0;fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
 function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null)}
 async function saveBook(){
   const name=$('book_name').value.trim();if(!name)return;
@@ -149,9 +149,9 @@ function fillEnt(e){
   $('edtitle').textContent=e?'Edit entry #'+e.id:'New entry';
   fillFields({ed_id:e?.id||'',ed_comment:e?.comment||'',ed_keys:e?JSON.parse(e.keys||'[]').join(', '):'',ed_keys2:e?JSON.parse(e.keysecondary||'[]').join(', '):'',ed_content:e?.content||'',ed_const:!!e?.constant,ed_enabled:e?!!e.enabled:true,ed_ord:e?.ord||0});
 }
-function newEntry(){selEntry=0;$('editor').innerHTML=entryForm();initEdHeads($('editor'));fillEnt(null);$('editor').hidden=false;mpScrollTo($('editor'));load()}
+function newEntry(){selEntry=0;$('editor').innerHTML=entryForm();initEdHeads($('editor'));fillEnt(null);$('editor').hidden=false;load()}
 function editIdx(i){edit(allEntries[i])}
-async function edit(e){selEntry=e.id;$('editor').innerHTML='';$('editor').hidden=true;await load();document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'start'})}
+async function edit(e){selEntry=e.id;$('editor').innerHTML='';$('editor').hidden=true;await load()}
 function cancelEd(){selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;load()}
 async function saveEnt(){
   const id=$('ed_id').value;
@@ -227,8 +227,8 @@ function renderPlaces(){
   initEdHeads($('plist'));
   const p=places.find(x=>x.id===selPlace);if(p)fillPlace(p);
 }
-function pickPlace(id){selPlace=id;load().then(()=>document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'start'}))}
-function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHeads($('placeEditor'));fillPlace(null);$('placeEditor').hidden=false;$('pl_name').focus()}
+function pickPlace(id){selPlace=id;load()}
+function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHeads($('placeEditor'));fillPlace(null);$('placeEditor').hidden=false;$('pl_name').focus({preventScroll:true})}
 function cancelPlace(){selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;load()}
 async function savePlace(){
   const id=$('pl_id').value,name=$('pl_name').value.trim();
