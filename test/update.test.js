@@ -15,7 +15,7 @@ import path from 'node:path';
 const RUNNING_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // Minimal GitHub API stand-in: canned payloads per path family.
-function mockGH({ latest = null, releases = [], commits = [] } = {}) {
+function mockGH({ latest = null, releases = [], commits = [], branches = [] } = {}) {
     const srv = http.createServer((req, res) => {
         res.setHeader('Content-Type', 'application/json');
         if (req.url.endsWith('/releases/latest')) {
@@ -23,6 +23,7 @@ function mockGH({ latest = null, releases = [], commits = [] } = {}) {
             return res.end(JSON.stringify(latest));
         }
         if (req.url.includes('/releases?')) return res.end(JSON.stringify(releases));
+        if (req.url.includes('/branches?')) return res.end(JSON.stringify(branches));
         if (req.url.includes('/commits')) return res.end(JSON.stringify(commits));
         res.statusCode = 404;
         res.end('{}');
@@ -105,6 +106,32 @@ test('nightly channel: dev tip compared against the running sha', async () => {
     } finally { await s.stop(); await gh.close(); }
 });
 
+test('branch channel: lists origin branches, then reports a named ref\'s tip', async () => {
+    const gh = await mockGH({
+        branches: [{ name: 'dev' }, { name: 'feat/thing' }],
+        commits: [commit('b'.repeat(40), 'feat: branch tip')],
+    });
+    const s = await boot(tmp('update-branch'), { BOLLOCKS_GH_API: gh.url });
+    try {
+        await s.login('admin');
+        // No branch param → the picker's list, no tip yet.
+        let r = await s.get('update?channel=branch');
+        assert.equal(r.status, 200);
+        assert.equal(r.json.channel, 'branch');
+        assert.deepEqual(r.json.branches, ['dev', 'feat/thing']);
+        assert.equal(r.json.branch, null);
+        // Named branch → tip + the list rides along so the picker stays.
+        r = await s.get('update?channel=branch&branch=' + encodeURIComponent('feat/thing'));
+        assert.equal(r.json.branch, 'feat/thing');
+        assert.equal(r.json.latest.sha, 'bbbbbbb');
+        assert.equal(r.json.latest.message, 'feat: branch tip');
+        assert.deepEqual(r.json.branches, ['dev', 'feat/thing']);
+        // Junk refs never reach git or the GitHub path.
+        for (const bad of ['../x', 'a..b', '-delete', 'a b', 'a@{1}', 'x.lock', 'dev/'])
+            assert.equal((await s.get('update?channel=branch&branch=' + encodeURIComponent(bad))).status, 400, bad);
+    } finally { await s.stop(); await gh.close(); }
+});
+
 test('unknown channel falls back to stable; unauthenticated requests are 401', async () => {
     const gh = await mockGH({ latest: rel('v1.0.0') });
     const s = await boot(tmp('update-gate'), { BOLLOCKS_GH_API: gh.url });
@@ -150,6 +177,10 @@ test('update/pull: admin-only, valid channel required', async () => {
     try {
         await s.login('admin');
         assert.equal((await s.post('update/pull', { channel: 'bogus' })).status, 400);
+        // branch channel: needs a well-formed branch name.
+        assert.equal((await s.post('update/pull', { channel: 'branch' })).status, 400);
+        assert.equal((await s.post('update/pull', { channel: 'branch', branch: '../x' })).status, 400);
+        assert.equal((await s.post('update/pull', { channel: 'branch', branch: 'a b' })).status, 400);
         await asUser(s, 'alice')(async () => {
             const r = await s.post('update/pull', { channel: 'nightly' });
             assert.equal(r.status, 403);

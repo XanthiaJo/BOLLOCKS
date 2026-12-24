@@ -157,9 +157,10 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] stable = `releases/latest`; no release yet (404) → `latest: null`, not an update
 - [x] beta = newest `vX.Y.Z-beta.N` prerelease only (stable/alpha releases skipped)
 - [x] nightly = dev tip commit (short sha + message + link); `update` is true/false, null when the running build has no git sha to compare
+- [x] branch = origin branch list for the picker, then a named ref's tip like nightly (`?branch=`); junk ref names 400 before they reach git or the GitHub path
 - [x] unknown channel falls back to stable; the route requires a session (401 otherwise)
 - [x] `overlayDir` (the tarball self-update's file sync): adds, replaces, and deletes to mirror the staged tree; `data/`, `node_modules`, `.deploy-sha` are preserved
-- [x] `update/pull`: bogus channel 400, non-admin 403, unauthenticated 401 (the happy path stays manual — it runs git/tar against the real install)
+- [x] `update/pull`: bogus channel 400, `branch` without/with malformed `branch` 400, non-admin 403, unauthenticated 401 (the happy path stays manual — it runs git/tar against the real install)
 
 **`test/stt.test.js` — dictation sidecar (mock Whisper endpoint via `BOLLOCKS_STT_URL`)**
 
