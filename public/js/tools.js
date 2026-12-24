@@ -186,7 +186,7 @@ function renderEditor(){
   if(!t&&!isNew&&selKey!=='img'){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
   if(selKey==='img'){
-    $('tedtitle').textContent='Edit Chat images';
+    $('tedtitle').textContent='Edit chat_images';
     $('tedit').innerHTML=
       `<div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
       `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
@@ -289,7 +289,7 @@ async function load(){
   if(selKey&&selKey!=='new'&&selKey!=='img'&&!selTool())selKey=null;
   if(!selKey&&allTools.length)selKey=paramKey(allTools[0]);
   fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
-    .concat({id:'img',name:'Chat images (built-in)'}),selKey,'— pick a tool —');
+    .concat({id:'img',name:'chat_images (built-in)'}),selKey,'— pick a tool —');
   renderEditor();
 }
 load();
