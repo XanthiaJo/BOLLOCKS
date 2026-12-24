@@ -47,11 +47,12 @@ function msgEl(m) {
     // stype drives the per-device "show this sys type" toggles (Options →
     // Tools) — hidden categories get .syshide (layout.css display:none).
     if (m.stype) { li.dataset.stype = m.stype; if (sysHidden(m.stype)) li.classList.add('syshide'); }
-    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
-        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
-        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '');
+        `</div></div>`;
     li.querySelector('.n').textContent = m.name;
     if (m.send_date) {
         const d = new Date(m.send_date.replace(' ', 'T') + 'Z'); // stored UTC
