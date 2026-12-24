@@ -30,7 +30,7 @@ jobs:
         run: |
           # One "<kind>-failure" artifact per failed job; absent artifact =
           # that job passed. Each failure gets its own comment (history).
-          for KIND in lint test; do
+          for KIND in lint test style; do
             gh run download "$RUN_ID" -n "$KIND-failure" -D "fail-$KIND" 2>/dev/null || continue
 
             PR_NUMBER=$(cat "fail-$KIND/pr-number.txt")
@@ -40,6 +40,7 @@ jobs:
             case "$KIND" in
               lint) TITLE='Lint' ;;
               test) TITLE='Tests' ;;
+              style) TITLE='Style contract' ;;
             esac
             BODY=$(printf '**%s failed** on %s — [workflow run](%s)\n\n~~~\n%s\n~~~' "$TITLE" "$SHA" "$RUN_URL" "$TAIL")
             gh api -X POST "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f body="$BODY" > /dev/null

@@ -68,7 +68,10 @@ CREATE TABLE IF NOT EXISTS messages (
     send_date TEXT DEFAULT (datetime('now')),
     supersedes_messages_id_fk INTEGER,
     swipes TEXT,
-    swipe_idx INTEGER DEFAULT 0
+    swipe_idx INTEGER DEFAULT 0,
+    sys INTEGER DEFAULT 0,
+    image TEXT,
+    image_desc TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -113,7 +116,9 @@ CREATE TABLE IF NOT EXISTS memories (
     superseded_by_memories_id_fk INTEGER REFERENCES memories(memories_id_pk) ON DELETE SET NULL,
     last_fired_messages_id_fk INTEGER,
     last_fired_at TEXT,
-    user_sorted INTEGER DEFAULT 0
+    user_sorted INTEGER DEFAULT 0,
+    updated TEXT,
+    owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE TABLE IF NOT EXISTS memory_triggers (
     memories_id_fk INTEGER NOT NULL REFERENCES memories(memories_id_pk) ON DELETE CASCADE,
@@ -156,7 +161,8 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     max_response INTEGER DEFAULT 2048,
     extra_body TEXT DEFAULT '',
     tools TEXT DEFAULT '',
-    grp TEXT DEFAULT ''
+    grp TEXT DEFAULT '',
+    is_vision INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -193,7 +199,10 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_prune_messages INTEGER DEFAULT 0,
     mem_sweep INTEGER DEFAULT 0,
     mem_sweep_every INTEGER DEFAULT 5,
-    sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL
+    sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+    mem_sweep_prompt TEXT DEFAULT '',
+    mem_close_prompt TEXT DEFAULT '',
+    mem_arc_members_prompt TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -202,6 +211,16 @@ CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_after INTEGER DEFAULT 300,
     chat_jitter INTEGER DEFAULT 120,
     chat_max_chain INTEGER DEFAULT 3
+);
+CREATE TABLE IF NOT EXISTS user_tldr (
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+    rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+    len TEXT DEFAULT 'short',
+    max_tokens INTEGER DEFAULT 0,
+    min_msgs INTEGER DEFAULT 6,
+    last_tldr_messages_id_fk INTEGER DEFAULT 0,
+    PRIMARY KEY (users_id_fk, rooms_id_fk)
 );
 CREATE TABLE IF NOT EXISTS prompt_profiles (
     prompt_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -263,9 +282,19 @@ export function login(handle, password) {
 }
 export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     COALESCE(c.name, 'sys') name,
-    CASE WHEN m.cards_id_fk IS NULL THEN 'sys'
+    CASE WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN 'sys'
          WHEN c.is_persona=1 THEN 'say'
-         ELSE 'ai' END kind
+         ELSE 'ai' END kind,
+    -- sys subtype for per-type display toggles on the chat page: dice
+    -- rolls carry sys=2; sys=1 lines are classified by their text prefix
+    -- ('Catch-up for', 'image →', '<tool> → …'), anything else is 'sys'.
+    CASE WHEN m.sys=2 THEN 'dice'
+         WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
+            WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
+            WHEN m.text LIKE 'image →%' THEN 'image'
+            WHEN m.text GLOB '[A-Za-z_0-9]* →*' THEN 'tool'
+            ELSE 'sys' END
+    END stype
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
@@ -278,6 +307,19 @@ export function activeProfile(userId) {
     if (p) return { ...p, apiUrl: p.api_url };
     const s = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(userId)?.settings || '{}');
     return s.apiUrl ? s : null;
+}
+
+/** users.settings is one JSON blob — the read/write pair every settings
+ *  sub-key shares (tool_conns, tool_cfg, search_backends, conn_groups…). */
+export function userSettings(userId) {
+    try {
+        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(userId)?.settings || '{}') || {};
+    } catch { return {}; }
+}
+export function setUserSetting(userId, key, value) {
+    const s = userSettings(userId);
+    s[key] = value;
+    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), userId);
 }
 
 
@@ -371,6 +413,77 @@ export const MIGRATIONS = [
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
     ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
     ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
+    // System lines get an explicit kind flag instead of being inferred from
+    // the missing card: 0 = speech, 1 = mechanical (tool echoes, notices —
+    // extraction skips them), 2 = adjudication (rolls/rulings — the docs rule
+    // "rulings win" keeps those in extraction windows).
+    ['messages-sys-flag', () => {
+        addCol('messages', 'sys', 'INTEGER DEFAULT 0');
+        db.exec('UPDATE messages SET sys=1 WHERE cards_id_fk IS NULL');
+        db.exec("UPDATE messages SET sys=2 WHERE cards_id_fk IS NULL AND (text LIKE 'Ruling:%' OR text LIKE '% rolls %')");
+    }],
+    // Chat images: the file path on the message + a cached one-off caption
+    // from the uploader's vision profile. api_profiles.is_vision marks a
+    // profile whose model accepts image_url content parts directly.
+    ['messages-image', () => {
+        addCol('messages', 'image', 'TEXT');
+        addCol('messages', 'image_desc', 'TEXT');
+    }],
+    ['apiprofile-vision', () => addCol('api_profiles', 'is_vision', 'INTEGER DEFAULT 0')],
+    ['user-tldr', () => db.exec(`CREATE TABLE IF NOT EXISTS user_tldr (
+        users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+        rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+        api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+        len TEXT DEFAULT 'short',
+        max_tokens INTEGER DEFAULT 0,
+        min_msgs INTEGER DEFAULT 6,
+        last_tldr_messages_id_fk INTEGER DEFAULT 0,
+        PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
+    // Recap token budget per subscription — 0 sends no cap at all.
+    ['user-tldr-tokens', () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')],
+    // Minimum missed lines before a recap fires — small gaps aren't
+    // worth a system line; you can just read those.
+    ['tldr-min-msgs', () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6')],
+    // #150 — audit trail: edits stamp `updated`; provenance via the creating
+    // user, backfilled to the linked room's (then card's) owner.
+    ['memories-audit', () => {
+        addCol('memories', 'updated', 'TEXT');
+        addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+        db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
+        db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
+            (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
+            (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
+            WHERE owner_users_id_fk IS NULL`);
+    }],
+    // #96 — the last uncovered prompts: dedupe sweep, thread close-out
+    // summary, and thread member-selection all take profile overrides.
+    ['memprofile-prompt-dials', () => {
+        addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
+        addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
+        addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
+    }],
+    // Tools/vision bindings moved off api_profiles onto the tools:
+    // api_profiles.tools (names the conn may call) inverts to
+    // settings.tool_conns {name:[profileIds]}; is_vision inverts to
+    // settings.img_worker (the most-active flagged profile — captions
+    // are the only path, so the flag maps onto the caption worker).
+    // The api_profiles columns stay, dormant — nothing reads them now.
+    ['tool-conns', () => {
+        const byUser = new Map();
+        for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
+            const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
+            let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
+            if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
+            if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
+            byUser.set(p.users_id_fk, e);
+        }
+        for (const [uid, e] of byUser) {
+            const s = userSettings(uid);
+            if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
+            if (e.worker && !s.img_worker) s.img_worker = e.worker;
+            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+        }
+    }],
 ];
 
 export function migrateSchema() {
@@ -543,9 +656,9 @@ function seedExamples(room) {
     insTrig.run(folded, 'tin');
     db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(room, folded);
 
-    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)');
-    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connection page, then say something and Wren will answer.');
-    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"");
+    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,?,?,?)');
+    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1);
+    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0);
 
     flag.run('examples_seeded', '1');
     console.log('[db] seeded example content (Wren, lorebook, memories)');

@@ -20,24 +20,13 @@ initHead($('pagehead'),{
   barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolDefs=[],toolSel=[];
-// Tools checklist — registry + the user's custom tools, checked per the
-// profile's saved list. Saved names with no matching tool still render
-// (tagged stale) so a deleted custom tool isn't silently dropped.
-get('tools').then(r=>{toolDefs=[...(r?.tools||[]),...(r?.customTools||[])];renderToolChecks()}).catch(()=>{});
-function renderToolChecks(){const el=$('ed_tools');if(!el)return;
-  const known=new Set(toolDefs.map(t=>t.name));
-  const stale=toolSel.filter(n=>!known.has(n));
-  el.innerHTML=toolDefs.map(t=>`<label class="cb" style="font-size:.9em" title="${esc(t.description||'')}"><input type="checkbox" data-tool="${esc(t.name)}"${toolSel.includes(t.name)?' checked':''}> ${esc(t.name)}</label>`).join('')
-    +stale.map(n=>`<label class="cb" style="font-size:.9em;color:var(--faint)" title="Saved but no such tool exists"><input type="checkbox" data-tool="${esc(n)}" checked> ${esc(n)}</label>`).join('')
-    ||'<small style="color:var(--faint)">no tools — create some on the Tools tab</small>';}
-function setTools(arr){toolSel=arr;renderToolChecks()}
-function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf(false)}
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
+function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){
   $('t_api').classList.toggle('on',curTab==='api');
   $('t_inj').classList.toggle('on',curTab==='inj');
-  $('btn_groups').style.display=curTab==='api'?'':'none'; // groups are api-profile only
+  $('btn_groups').hidden=curTab!=='api'; // groups are api-profile only
   if(curTab==='inj'){
     const r=await get('promptprofiles');injProfs=r?.profiles||[];promptBlocks=r?.promptBlocks||[];
     fillSel('profsel',injProfs.map(p=>({id:p.prompt_profiles_id_pk,name:p.name+(p.active?' ★':'')})),curId(),'— pick a profile —');
@@ -59,9 +48,9 @@ async function load(){
 }
 const curId=()=>Number($(curTab==='inj'?'inj_id':'ed_id').value)||0;
 function syncBar(p){const on=!!p;
-  $('btnact').style.display=on&&!p.active?'':'none';
-  $('btndup').style.display=on&&curTab==='api'?'':'none';
-  $('btndel').style.display=on?'':'none';
+  $('btnact').hidden=!(on&&!p.active);
+  $('btndup').hidden=!(on&&curTab==='api');
+  $('btndel').hidden=!on;
 }
 function pickProf(id){
   if(!id)return newProf();
@@ -82,18 +71,19 @@ async function manageGroups(){
   load();
 }
 
-function showEd(id,scroll=true){$('editor').style.display=id==='editor'?'block':'none';$('injeditor').style.display=id==='injeditor'?'block':'none';if(scroll)mpScrollTo($(id))}
+function showEd(id){$('editor').hidden=id!=='editor';$('injeditor').hidden=id!=='injeditor'}
 
-function edit(id,scroll=true){const p=allProfs.find(x=>x.id===id);if(!p)return;
+function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
+  modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
-  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}setTools(Array.isArray(t)?t:[])}$('ed_grp').value=p.grp||'';
-  showEd('editor',scroll)}
-function editInj(id,scroll=true){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
+  $('ed_grp').value=p.grp||'';
+  showEd('editor')}
+function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
   orderKeys=orderFrom(p.prompt_order);renderOrder();
-  showEd('injeditor',scroll)}
+  showEd('injeditor')}
 
 // Prompt-order list: stored order wins; unknown keys dropped, missing keys
 // appended so new blocks can't silently vanish from the prompt.
@@ -105,24 +95,26 @@ const openBlocks=new Set();
 function toggleBlock(k){openBlocks.has(k)?openBlocks.delete(k):openBlocks.add(k);renderOrder()}
 function renderOrder(){const el=$('order_list');if(!el)return;
   el.innerHTML=orderKeys.map((k,i)=>{const b=promptBlocks.find(x=>x.key===k);const open=openBlocks.has(k);
-    return `<li style="padding:2px 4px 2px 8px;background:var(--input);border-radius:4px;margin-bottom:3px"><div style="display:flex;align-items:center;gap:6px">`+
-      `<span style="flex:1;font-size:.9em;cursor:pointer" onclick="toggleBlock('${k}')">${open?'▾':'▸'} ${b?b.label:k}</span>`+
+    return `<li class="gchip fcol wfull mb3"><div class="frow wfull">`+
+      `<span class="grow fs90 ptr" onclick="toggleBlock('${k}')">${open?'▾':'▸'} ${b?b.label:k}</span>`+
       `<button onclick="moveOrder(${i},-1)"${i?'':' disabled'}>&uarr;</button>`+
       `<button onclick="moveOrder(${i},1)"${i<orderKeys.length-1?'':' disabled'}>&darr;</button></div>`+
-      (open?`<pre style="margin:4px 0 2px;padding-left:6px;border-left:2px solid var(--line2);font-size:.78em;color:var(--dim);white-space:pre-wrap">${esc(b?.example||'(no example)')}</pre>`:'')+
+      (open?`<pre class="defpre">${esc(b?.example||'(no example)')}</pre>`:'')+
       `</li>`}).join('')}
 function moveOrder(i,d){const j=i+d;if(j<0||j>=orderKeys.length)return;
   [orderKeys[i],orderKeys[j]]=[orderKeys[j],orderKeys[i]];renderOrder()}
 
-// Model picker: the Models button lists what the endpoint offers in a real
-// dropdown under the input (a <datalist> never reliably opens on focus).
-// Typing filters the open list; click or Enter picks; Esc/blur closes.
-let modelList=[];
+// Model picker: the suggestion dropdown opens on focus — no Models click
+// needed. If the list isn't loaded yet and there's enough to ask the
+// endpoint (existing profile id, or a typed URL), focus auto-fetches once
+// per endpoint change — quietly (errors land in the menu, not an alert).
+// The Models ▾ button remains for manual refresh and does alert on error.
+let modelList=[], modelsTried=false;
 function renderModelMenu(filter){
   const q=filter?$('ed_model').value.trim().toLowerCase():'';
   const hits=modelList.filter(m=>m.toLowerCase().includes(q));
   $('modelmenu').innerHTML=(hits.length?hits:modelList).slice(0,200)
-    .map(m=>`<div class="opt" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
+    .map(m=>`<div class="opt ellip fs85" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
     ||'<div class="opt note">no matches</div>';
   $('modelmenu').hidden=false;
 }
@@ -156,19 +148,36 @@ function reasonApply(on){
 }
 $('ed_noreason').addEventListener('change',e=>{if(!reasonApply(e.target.checked))e.target.checked=reasonRead()});
 $('ed_xbody').addEventListener('input',()=>{$('ed_noreason').checked=reasonRead()});
-async function fetchModels(){
+async function fetchModels(quiet){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;
   let r;
   try{
     r=await api('models',{profileId:$('ed_id').value?Number($('ed_id').value):null,
       apiUrl:$('ed_url').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}'});
-  }catch(e){$('modelmenu').hidden=true;return alert('Model list failed: '+(e?.message||e))}
-  if(r?.error){$('modelmenu').hidden=true;return alert(r.error)}
+  }catch(e){
+    if(quiet){$('modelmenu').innerHTML='<div class="opt note">model list failed — ' + esc(String(e?.message||e)) + '</div>';return}
+    $('modelmenu').hidden=true;return alert('Model list failed: '+(e?.message||e));
+  }
+  if(r?.error){
+    if(quiet){$('modelmenu').innerHTML='<div class="opt note">'+esc(r.error)+'</div>';return}
+    $('modelmenu').hidden=true;return alert(r.error);
+  }
   modelList=r?.models||[];
   if(!modelList.length){$('modelmenu').innerHTML='<div class="opt note">endpoint returned no models</div>';return}
-  $('ed_model').focus();
+  if(document.activeElement!==$('ed_model'))$('ed_model').focus();
   renderModelMenu(false);
 }
+// Focus opens the suggestion: cached list re-renders filtered; otherwise
+// auto-fetch once per endpoint change (existing profiles can use the
+// stored key, so profileId alone is enough to ask).
+$('ed_model').addEventListener('focus',()=>{
+  if(modelList.length)return renderModelMenu(true);
+  if(modelsTried)return;
+  if(!$('ed_id').value&&!$('ed_url').value.trim())return;
+  modelsTried=true;fetchModels(true);
+});
+// A new endpoint/headers/key means a different model list — drop the cache.
+for(const id of ['ed_url','ed_key','ed_headers'])$(id).addEventListener('input',()=>{modelList=[];modelsTried=false});
 $('ed_model').addEventListener('input',()=>{if(modelList.length)renderModelMenu(true)});
 $('ed_model').addEventListener('keydown',e=>{
   if($('modelmenu').hidden)return;
@@ -178,10 +187,10 @@ $('ed_model').addEventListener('keydown',e=>{
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
   localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';setTools([]);$('ed_grp').value='';
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
-function newProf(scroll=true){clearEd();showEd(curTab==='inj'?'injeditor':'editor',scroll);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:!scroll})}
+function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
 function cancelEd(){const inj=curTab==='inj';const id=Number($(inj?'inj_id':'ed_id').value)||0;if(!id)return clearEd();inj?editInj(id):edit(id)}
 
 async function saveProf(){
@@ -196,7 +205,7 @@ async function saveProf(){
   }
   const id=$('ed_id').value;
   const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
-    tools:[...$('ed_tools').querySelectorAll('input[data-tool]:checked')].map(c=>c.dataset.tool),grp:$('ed_grp').value.trim()};
+    grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers!=='{}'){
     try{JSON.parse(b.headers)}
@@ -216,4 +225,4 @@ async function saveProf(){
 async function activate(id){await api(curTab==='inj'?'promptprofiles/activate':'profiles/activate',{id});load()}
 async function del(id){if(confirm('Delete this profile?')){await api(curTab==='inj'?'promptprofiles/delete':'profiles/delete',{id});load()}}
 async function dup(id){await api('profiles/duplicate',{id});load()}
-load().then(()=>{const id=Number(localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api'])||0;if(id)curTab==='inj'?editInj(id,false):edit(id,false);if(!curId())newProf(false)});
+load().then(()=>{const id=Number(localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api'])||0;if(id)curTab==='inj'?editInj(id):edit(id);if(!curId())newProf()});

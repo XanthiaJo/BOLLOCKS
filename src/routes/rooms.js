@@ -11,6 +11,7 @@ import { send, readBody } from '../lib/util.js';
 import { roomOwnerOnly, roomMember } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
+import { maybeTldr } from '../tldr.js';
 
 export default {
     'POST /api/members': async (req, res, u) => {
@@ -50,7 +51,7 @@ export default {
         send(res, 200, { ok: true });
     },
     'GET /api/rooms': async (req, res, u) => {
-        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context, r.tool_msgs,
+        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context,
             r.mem_profiles_id_fk, r.chat_profiles_id_fk, r.owner_users_id_fk AS owner,
             (SELECT name FROM mem_profiles WHERE mem_profiles_id_pk=r.mem_profiles_id_fk) AS mem_profile_name,
             (SELECT name FROM chat_profiles WHERE chat_profiles_id_pk=r.chat_profiles_id_fk) AS chat_profile_name,
@@ -108,6 +109,9 @@ export default {
         // Return the newest PAGE messages, not the whole log — loading a
         // room is constant-cost; scroll-up fetches older pages via
         // GET /api/messages?before=<id>.
+        // A subscribed member opening the room gets a catch-up recap of
+        // what they missed — fire-and-forget, SSE delivers it when ready.
+        maybeTldr(u.users_id_pk, roomId).catch(e => console.error('[tldr]', e.message));
         const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, MSG_PAGE).reverse();
         const hasMore = msgs.length
             ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, msgs[0].messages_id_pk)
@@ -177,8 +181,6 @@ export default {
         if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
         db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context) WHERE rooms_id_pk=?')
             .run(b.maxContext === undefined ? null : b.maxContext, b.room || 1);
-        db.prepare('UPDATE rooms SET tool_msgs=COALESCE(?,tool_msgs) WHERE rooms_id_pk=?')
-            .run(b.toolMsgs === undefined ? null : (b.toolMsgs ? 1 : 0), b.room || 1);
         send(res, 200, { ok: true });
     },
     'POST /api/room/memsettings': async (req, res, u) => {

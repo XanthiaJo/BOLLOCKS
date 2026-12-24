@@ -17,18 +17,25 @@
     // Settings sections — every settings page renders these as the header
     // card's section-tab row via initHead nav:mpSettingsTabs(); 'Admin' is
     // appended for admins only once /api/me answers.
+    // [label, href, index-page blurb, admin-only] — the same list drives
+    // the header tab row (mpSettingsTabs, admin entries deferred until
+    // /api/me confirms) and the Overview index page (mpSettingsIndex).
     const SETTINGS = [
         ['Overview', '/settings.html'],
-        ['Connections', '/connection.html'],
-        ['Memory profiles', '/memsettings.html'],
-        ['Chat profiles', '/chatsettings.html'],
-        ['Tools', '/tools.html'],
+        ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
+        ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
+        ['Chat profiles', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
+        ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
+        ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
+        ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
     // Settings pages render these as the header card's section-tab row
     // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
-    window.mpSettingsTabs = () => SETTINGS.map(([label, href]) => ({ label, href, on: href === here }));
+    window.mpSettingsTabs = () => SETTINGS.filter(s => !s[3]).map(([label, href]) => ({ label, href, on: href === here }));
+    // The Overview index page renders the same list (blurbs + admin flag).
+    window.mpSettingsIndex = () => SETTINGS;
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
     const nav = document.createElement('nav');
@@ -41,7 +48,7 @@
         NAV.map(([label, href]) =>
             `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
-        '<span style="flex:1"></span>' +
+        '<span class="grow"></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
         (window.BOLLOCKS ? '<span class="usermenu">' +
@@ -148,13 +155,19 @@
         document.getElementById('mpappserver').onclick = e => { e.preventDefault(); window.BOLLOCKS.changeServer(); };
         document.getElementById('mpappreload').onclick = e => { e.preventDefault(); window.BOLLOCKS.reload(); };
     }
-    // Admins get the Admin section tab on settings pages (it lives in the
-    // header card's section row — appended once /api/me confirms the flag).
+    // Admins get the server-policy section tabs on settings pages (they live
+    // in the header card's section row — appended once /api/me confirms).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin)
+            if (d?.admin) {
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
-                    `<a class="tab${here === '/admin.html' ? ' on' : ''}" href="/admin.html">Admin</a>`);
+                    SETTINGS.filter(s => s[3])
+                        .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));
+                // …and the matching index rows on the Overview page.
+                document.getElementById('links')?.insertAdjacentHTML('beforeend',
+                    SETTINGS.filter(s => s[3])
+                        .map(([label, href, desc]) => `<a class="rprof" href="${href}"><div class="txt"><div class="n">${label}</div><div class="m">${desc}</div></div></a>`).join(''));
+            }
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {
         mpVer = d.version || '';
@@ -211,7 +224,7 @@ function mpUpdOpen(anchor) {
     const saved = localStorage.mp_updchan || 'stable';
     mpUpd.innerHTML = '<div class="updh">Check for updates</div>' +
         '<div class="updchans">' +
-        ['stable', 'beta', 'nightly'].map(c =>
+        ['stable', 'beta', 'nightly', 'branch'].map(c =>
             `<button${c === saved ? ' class="on"' : ''} onclick="mpUpdCheck('${c}')">${c[0].toUpperCase() + c.slice(1)}</button>`).join('') +
         '</div><div class="updres" id="mpupdres"></div>';
     mpUpd.classList.add('open');
@@ -228,8 +241,23 @@ function mpUpdRender(d) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     if (d.error) { res.textContent = d.error; return; }
-    const pull = ch => mpAdmin
-        ? `<br><button class="act" onclick="mpUpdPull('${ch}')">Pull &amp; update</button>` : '';
+    const pull = (ch, br) => mpAdmin
+        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
+    if (d.channel === 'branch') {
+        const sel = `<br><select onchange="mpUpdCheck('branch',this.value)">` +
+            `<option value="">— pick a branch —</option>` +
+            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${mpEsc(n)}</option>`).join('') +
+            '</select>';
+        if (!d.branch) { res.innerHTML = 'Track a specific origin branch:' + sel; mpUpdPlace(); return; }
+        if (!d.latest) { res.innerHTML = `No commits found on ${mpEsc(d.branch)}.` + sel; mpUpdPlace(); return; }
+        res.innerHTML = sel +
+            `<br>${mpEsc(d.branch)} tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
+            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
+            (d.update === true ? '<br><b>New commit available.</b>'
+                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
+            (d.update !== false ? pull('branch', d.branch) : '');
+        mpUpdPlace(); return;
+    }
     if (d.channel === 'nightly') {
         if (!d.latest) { res.textContent = 'No commits found on dev.'; return; }
         res.innerHTML = `Dev tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
@@ -248,7 +276,7 @@ function mpUpdRender(d) {
     mpUpdPlace();
 }
 
-function mpUpdCheck(ch) {
+function mpUpdCheck(ch, branch) {
     localStorage.mp_updchan = ch;
     for (const b of mpUpd.querySelectorAll('.updchans button'))
         b.classList.toggle('on', b.getAttribute('onclick') === `mpUpdCheck('${ch}')`);
@@ -256,7 +284,8 @@ function mpUpdCheck(ch) {
     if (!res) return;
     res.textContent = 'Checking…';
     mpUpdPlace();
-    fetch('/api/update?channel=' + ch, { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
+    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : ''),
+        { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
         .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
@@ -264,14 +293,14 @@ function mpUpdCheck(ch) {
 
 // Admin action: fast-forward the checkout to the channel's branch and let the
 // server restart itself; poll /api/version until the new build answers.
-function mpUpdPull(ch) {
+function mpUpdPull(ch, branch) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     res.textContent = 'Pulling…';
     fetch('/api/update/pull', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') },
-        body: JSON.stringify({ channel: ch }),
+        body: JSON.stringify({ channel: ch, branch }),
     })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => {
@@ -307,15 +336,10 @@ function activateProf(id) {
 
 /* Centralized editor: pages keep their #editor markup; this wraps it in a
    modal veil so editing always surfaces as a card — one place to restyle. */
-// Scroll an opened editor into view — including a preceding .cvhead title
-// panel when it shares the parent, so page titles don't scroll away.
-function mpScrollTo(el){
-  const p = el.previousElementSibling;
-  (p && p.classList.contains('cvhead') ? p : el).scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
 function mpOpenEditor(mode){
   const ed = document.getElementById('editor'); if (!ed) return;
-  if (mode === 'inline') { ed.style.display = 'block'; mpScrollTo(ed); return; }
+  if (mode === 'inline') { ed.hidden = false; return; }
+  ed.hidden = false;
   if (!document.getElementById('mpveil')) {
     if (!ed._home) { ed._home = ed.parentNode; ed._next = ed.nextSibling; }
     const v = document.createElement('div');
@@ -328,7 +352,7 @@ function mpOpenEditor(mode){
 function mpCloseEditor(){
   const v = document.getElementById('mpveil'); if (!v) return;
   const ed = document.getElementById('editor');
-  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); }
+  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); ed.hidden = true; }
   v.remove();
 }
 
@@ -417,7 +441,7 @@ function fillSel(el, items, selId, ph) {
      actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
      barHtml: raw html                            controls (row 4) */
 function initHead(root, { title = '', nav = [], tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
-    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' style="display:none"' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
         : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;

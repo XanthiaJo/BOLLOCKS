@@ -37,7 +37,7 @@ function cmdFilter() {
     if (!cmdMatches.length) { $('cmdmenu').hidden = true; return; }
     cmdSel = Math.min(cmdSel, cmdMatches.length - 1);
     $('cmdmenu').innerHTML = cmdMatches.map((c, i) =>
-        `<div class="cmd${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
+        `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
     $('cmdmenu').hidden = false;
 }
 function pickCmd(i) {
@@ -61,13 +61,42 @@ function inKey(e) {
 }
 async function say() {
     const text = $('in').value.trim();
-    if (!text) return;
+    const image = imgPending;
+    if (!text && !image) return;
     $('cmdmenu').hidden = true;
     $('in').value = '';
     $('in').style.height = 'auto';
-    const m = await api('say', { room, cardId: persona?.id || null, text });
+    imgClear();
+    const m = await api('say', { room, cardId: persona?.id || null, text, image });
     if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); } // own message always snaps — SSE may be a dead socket
     else if (m?.error) alert(m.error);
+}
+// Image attach — staged locally, uploaded on pick, sent with the say.
+// The server's imgsettings drive the picker: uploads off — or no bound
+// caption worker (hasWorker) — hides the button,
+// the allowed types set the accept list, the cap sets the size error.
+let imgPending = null, imgCfg = null;
+get('imgsettings').then(c => {
+    imgCfg = c;
+    if (!c.on || !c.hasWorker) { const b = $('imgbtn'); if (b) b.hidden = true; }
+    const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+    const accept = (c.types || []).map(t => mime[t]).filter(Boolean).join(',');
+    if (accept) $('imgfile').accept = accept;
+}).catch(() => {});
+function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev').innerHTML = ''; }
+async function imgPicked(input) {
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    const maxB = Math.max(1, Number(imgCfg?.maxMB) || 4) * 1024 * 1024;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return alert('jpeg, png or webp only');
+    if (f.size > maxB) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
+    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+    const r = await api('msgimg', { img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext: f.type.split('/')[1] });
+    if (r.error) return alert(r.error);
+    imgPending = r.file;
+    $('imgprev').innerHTML = `<img src="${dataUrl}" alt="attachment"><button onclick="imgClear()" title="Remove">✕</button>`;
+    $('imgprev').hidden = false;
 }
 // NPC ▸ opens a picker of the room's AI members — explicit is friendlier
 // than server-picks-the-first, and much easier to hit on a phone.
@@ -77,8 +106,8 @@ function npcMenu() {
     $('emojimenu').hidden = true;
     const ais = roomMembers.filter(m => m.kind === 'ai' && m.cards_id_fk);
     el.innerHTML = ais.length
-        ? ais.map(m => `<div class="opt" onmousedown="pickNpc(${m.cards_id_fk});event.preventDefault()"><img src="/api/avatar?id=${m.cards_id_fk}" onerror="this.style.display='none'"><span>${m.card_name}</span></div>`).join('')
-        : '<div class="note">no AI members in this room</div>';
+        ? ais.map(m => `<div class="opt frow" onmousedown="pickNpc(${m.cards_id_fk});event.preventDefault()"><img class="av20" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.hidden=true"><span>${m.card_name}</span></div>`).join('')
+        : '<div class="opt note">no AI members in this room</div>';
     el.hidden = false;
     setTimeout(() => document.addEventListener('mousedown', function h(e) {
         if (!el.contains(e.target)) { el.hidden = true; document.removeEventListener('mousedown', h); }

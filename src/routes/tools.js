@@ -1,7 +1,8 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg } from '../lib/tools.js';
+import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns } from '../lib/tools.js';
+import { imgPrefs, setImgPrefs } from '../lib/vision.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const PARAM_RE = /^[\w-]{1,64}$/;
@@ -57,22 +58,25 @@ export default {
     'GET /api/tools': async (req, res, u) => {
         const profName = db.prepare('SELECT name FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
         const searchConns = searchBackends(u.users_id_pk)
-            .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key }));
+            .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key, spec: b.spec || null }));
         const ov = paramOverrides(u.users_id_pk);
         const tcfg = toolCfg(u.users_id_pk);
+        const conns = toolConns(u.users_id_pk);
         const pname = id => id ? profName.get(id, u.users_id_pk)?.name || null : null;
         send(res, 200, {
             tools: Object.entries(TOOLS).map(([name, t]) => ({
                 name, description: t.def?.function?.description || '',
                 parameters: withParamOverride(t.def, ov[name])?.function?.parameters || null,
                 overridden: !!ov[name],
+                conns: Array.isArray(conns[name]) ? conns[name] : [],
                 proc: tcfg[name] ? { profile_id: tcfg[name].proc_profile_id, profile_name: pname(tcfg[name].proc_profile_id), prompt: tcfg[name].proc_prompt } : null,
             })),
-            customTools: customToolsFor(u.users_id_pk),
+            customTools: customToolsFor(u.users_id_pk)
+                .map(t => ({ ...t, conns: Array.isArray(conns[t.name]) ? conns[t.name] : [] })),
+            img: imgPrefs(u.users_id_pk),
             backends: {
                 searchConns,
-                envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
-                envSearx: process.env.BOLLOCKS_SEARX_URL || '',
+                // No env fallbacks — the user's saved list is the whole chain.
             },
         });
     },
@@ -159,6 +163,32 @@ export default {
         setToolCfg(u.users_id_pk, map);
         send(res, 200, { ok: true });
     },
+    // Invocation gate — which api_profiles may call a tool (built-in or
+    // custom). {name, conns:[profileIds]}; an empty list unbinds it.
+    'POST /api/tools/conns': async (req, res, u) => {
+        const b = await readBody(req);
+        const name = String(b.name || '');
+        const known = TOOLS[name] || db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, name);
+        if (!known) return send(res, 404, { error: 'unknown tool' });
+        const ids = [...new Set((Array.isArray(b.conns) ? b.conns : []).map(Number).filter(Number.isInteger))];
+        const owns = db.prepare('SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=? AND api_profiles_id_pk=?');
+        if (ids.some(id => !owns.get(u.users_id_pk, id))) return send(res, 400, { error: 'unknown profile' });
+        const map = toolConns(u.users_id_pk);
+        if (ids.length) map[name] = ids; else delete map[name];
+        setToolConns(u.users_id_pk, map);
+        send(res, 200, { ok: true });
+    },
+    // Chat images — the user's caption worker (the connection paying for
+    // describe calls) + their describe-prompt override. Replaces
+    // api_profiles.is_vision.
+    'POST /api/tools/image': async (req, res, u) => {
+        const b = await readBody(req);
+        const owns = db.prepare('SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=? AND api_profiles_id_pk=?');
+        const worker = b.worker ? Number(b.worker) : null;
+        if (worker && !owns.get(u.users_id_pk, worker)) return send(res, 400, { error: 'unknown profile' });
+        setImgPrefs(u.users_id_pk, worker, b.prompt);
+        send(res, 200, { ok: true });
+    },
     'POST /api/tools/delete': async (req, res, u) => {
         const b = await readBody(req);
         db.prepare('DELETE FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
@@ -167,12 +197,41 @@ export default {
     // web_search backends — users.settings.search_backends [{name,url,key}].
     'POST /api/tools/backend': async (req, res, u) => {
         const b = await readBody(req);
+        // The url is a template for spec-backed backends ({{query}} etc.)
+        // — validate the *shape*, not literal parseability of a template.
         const url = String(b.apiUrl || b.url || '').trim();
         let U;
-        try { U = new URL(url); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
+        try { U = new URL(url.replace(/\{\{\w+\}\}/g, 'x')); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
         if (U.protocol !== 'http:' && U.protocol !== 'https:') return send(res, 400, { error: 'apiUrl must be http(s)' });
+        // spec opts the entry out of host-sniffing into the generic JSON
+        // runner — see lib/tools.js jsonBackend. results path is the one
+        // required key; every field must be a plain string.
+        let spec = null;
+        if (b.spec !== undefined) {
+            if (typeof b.spec !== 'object' || b.spec === null || Array.isArray(b.spec))
+                return send(res, 400, { error: 'spec must be an object' });
+            if (typeof b.spec.results !== 'string' || !/^[\w.]+$/.test(b.spec.results))
+                return send(res, 400, { error: 'spec.results must be a dotted path like "web.results"' });
+            spec = {};
+            for (const k of ['header', 'param', 'results', 'title', 'desc', 'link'])
+                if (b.spec[k] !== undefined) {
+                    if (typeof b.spec[k] !== 'string' || !/^[\w.-]*$/.test(b.spec[k]))
+                        return send(res, 400, { error: `spec.${k} must be a plain name` });
+                    if (b.spec[k]) spec[k] = b.spec[k];
+                }
+            if (b.spec.method !== undefined) {
+                const m = String(b.spec.method).toUpperCase();
+                if (m !== 'GET' && m !== 'POST') return send(res, 400, { error: 'spec.method must be GET or POST' });
+                spec.method = m;
+            }
+            if (b.spec.body !== undefined) {
+                if (typeof b.spec.body !== 'string' || !b.spec.body.trim())
+                    return send(res, 400, { error: 'spec.body must be a non-empty template string' });
+                spec.body = b.spec.body;
+            }
+        }
         const list = searchBackends(u.users_id_pk);
-        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || '') });
+        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || ''), ...(spec ? { spec } : {}) });
         setSearchBackends(u.users_id_pk, list);
         send(res, 200, { ok: true });
     },

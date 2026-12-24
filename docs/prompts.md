@@ -19,7 +19,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | `When asked to do something outside your scope, check the available tools you can use — call the use_tool function with no name to list them…` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
+| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -92,7 +92,7 @@ Threads: after the memory bullet, ALWAYS check the excerpt for a pending situati
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.
@@ -142,7 +142,10 @@ Periodic dedupe every `mem_sweep_every` extraction runs — merges true
 duplicates the scripted trigger-overlap sweep can't see (paraphrased
 retellings), and can propose retrospective threads. Runs on the **sweep
 connection** (`sweep_api_profiles_id_fk`), falling back to extraction.
-Not currently overridable.
+
+Override via the profile's `mem_sweep_prompt` — replaces the **whole**
+system prompt, including the arc suffix (so a custom sweep prompt drops
+retrospective thread proposals).
 
 ```text
 You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
@@ -170,19 +173,69 @@ Fires once when a thread closes (resolve/drop/API). Two sequential calls
 on the **arc connection** (`arc_api_profiles_id_fk`), falling back to the
 extraction connection; neither configured → consolidation is off.
 
-**1. Chronicler** — writes the arc's `summary` (the chapter headline)
-from the thread's message span:
+**1. Chronicler** (`MEM_CLOSE_PROMPT`) — writes the arc's `summary` (the
+chapter headline) from the thread's message span; override via
+`mem_close_prompt`:
 
 ```text
 You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.
 ```
 
 **2. Member selection** (`MEM_ARC_MEMBERS_PROMPT`) — names which
-candidate memories narrate beats of the thread; only those fold under it:
+candidate memories narrate beats of the thread; only those fold under
+it. Override via `mem_arc_members_prompt`:
 
 ```text
 You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".
 A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.
+```
+
+## Catch-up recap — `maybeTldr()` in `src/tldr.js`
+
+Fires when a user opens a room (`GET /api/room`) and they have a `user_tldr`
+subscription row for it — a per-room TLDR of everything since they last
+spoke. Runs on the subscription's own connection pick (the recap is a user
+feature, not a room feature, so the *user's* profile pays for it — a NULL or
+foreign pick disables it). The span: messages after the user's persona
+card's last line, floored at the subscription's watermark, minus prior
+`Catch-up for` lines and sys=1 mechanical noise (tool echoes, notices) —
+`image →` caption lines do count as content. The span is uncapped (the
+watermark advances to the last line actually summarized), and spans under
+the subscription's `min_msgs` (default 6) post nothing. The answer posts
+as a `Catch-up for <handle> — …` system line (sys=1).
+
+`{handle}` is the user's handle, `{ask}` comes from the `len` preset —
+`brief` "one sentence", `short` "two or three sentences", `detailed` "a
+compact paragraph", `bullets` "a short list of bullet points", all at
+temperature 0.3. The output cap is the
+subscription's own `max_tokens` setting — 0 sends no `max_tokens` at all
+(uncapped), which suits local models that pad; a `length` truncation
+retries once at double the cap:
+
+```text
+You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Preserve time qualifiers — when a line says something happened yesterday or last week, keep that. Address them by name once, plain and compact, no preamble.
+```
+
+The user message is the missed lines as `name: text`, one per line — image attachments append ` [image: <caption>]` like the memory excerpts do.
+
+---
+
+## Image caption — `describeImage()` in `src/lib/vision.js`
+
+Fires once per uploaded chat image, at upload time, through the
+*uploader's* bound caption worker (Tools → Chat images → `img_worker` in
+`users.settings`). The caption posts into the room as a grey
+`image → …` sys=1 line, cached in `messages.image_desc` — every model
+reads it as text; no `image_url` parts reach reply requests. User
+message = one text part (this prompt) + one `image_url` part (the file as
+a data URL), temperature 0.2, `max_tokens` 300, logged as `vision` rows.
+Override per user with `img_prompt` (Tools → Chat images → Caption
+prompt; blank = this default). "Describe only what is visible" is
+deliberate — captions asserting an *ongoing* project prime replies to
+ignore "last week"-style qualifiers in chat.
+
+```text
+Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
 ```
 
 ---
@@ -195,9 +248,12 @@ A memory belongs only if it recounts this specific situation — sharing charact
 | Scene state | (the extraction connection, resolved the same way) | none |
 | Sweep | `sweep_api_profiles_id_fk` | extraction |
 | Arc consolidation | `arc_api_profiles_id_fk` | extraction |
+| Catch-up recap | `user_tldr.api_profiles_id_fk` (the *user's* pick) | none — unset/foreign disables the sub |
 
 Every memory pass also requires the chosen API profile to be owned by the
-room owner — a profile owned by someone else is ignored, not used.
+room owner — a profile owned by someone else is ignored, not used. The
+recap is the mirror image: the profile must be owned by the *subscribing
+user*.
 
 Chat replies use the card's pinned API profile, else the owner's active
 API profile — memory profiles don't touch reply generation.

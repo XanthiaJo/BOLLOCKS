@@ -12,7 +12,7 @@ if (sttBtn) {
         .then(d => {
             if (!d?.enabled) return sttBtn.remove();
             // toolOn (app.js) — the Options → Composer toggle can hide it.
-            if (typeof toolOn !== 'function' || toolOn('mic')) sttBtn.style.display = '';
+            if (typeof toolOn !== 'function' || toolOn('mic')) sttBtn.hidden = false;
             // Mic capture needs a secure context (HTTPS/localhost) — over
             // plain HTTP keep the button as a hint instead of vanishing.
             if (!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder)) {

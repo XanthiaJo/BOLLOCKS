@@ -13,18 +13,19 @@ initHead($('pagehead'),{
   actions:[{id:'mpdel',label:'Delete',cls:'del',hidden:true,onclick:'delMP(selProf)'}],
   newBtn:{label:'+ New profile',onclick:'newMP()'},
 });
-let memProfiles=[];let defPrompt='';let defStatePrompt='';
+let memProfiles=[];let defPrompt='';let defStatePrompt='';let defSweepPrompt='';let defClosePrompt='';let defArcMembersPrompt='';
 async function load(){
   const [{profiles},mps]=await Promise.all([get('profiles'),get('memprofiles')]);
   memProfiles=mps?.profiles||[];defPrompt=mps?.defaultPrompt||'';defStatePrompt=mps?.defaultStatePrompt||'';
+  defSweepPrompt=mps?.defaultSweepPrompt||'';defClosePrompt=mps?.defaultClosePrompt||'';defArcMembersPrompt=mps?.defaultArcMembersPrompt||'';
   const profOpts='<option value="0">— none (extraction off) —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('set_profile').innerHTML=profOpts;
   $('set_sweepprofile').innerHTML='<option value="0">— same as extraction —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   fillSel('profsel',(memProfiles||[]).map(p=>({id:p.mem_profiles_id_pk,name:p.name})),selProf>0?selProf:0,'— pick a profile —');
   if(selProf>0&&!memProfiles.some(x=>x.mem_profiles_id_pk===selProf))setSelProf(0); // stale saved id
   const sp=selProf>0&&memProfiles.find(x=>x.mem_profiles_id_pk===selProf)||null;
-  $('mpdel').style.display=sp?'':'none';
-  $('profpanel').style.display=(sp||selProf===-1)?'block':'none';
+  $('mpdel').hidden=!sp;
+  $('profpanel').hidden=!(sp||selProf===-1);
   if(sp)fillProf(sp);else if(selProf===-1){fillProf(BLANK_PROF);$('edtitle').textContent='New profile';}
   if(!booted){booted=true;if(!selProf)newMP();} // landing on the page opens the new form
 }

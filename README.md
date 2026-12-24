@@ -34,6 +34,10 @@
 - **Prompt transparency** — per-block token inspector in the chat sidebar, and a per-room log of the last 50 prompts/responses actually sent to the LLM
 - **Swipes & edits** — regenerate an AI reply and keep the alternates; edit any message in place
 - **Slash commands** — `/roll` dice and owner-only `/ruling`, resolved server-side
+- **Chat images** — attach a picture to a message; it's captioned once by the sender's bound vision connection and posted as a grey `image → …` line every model can read
+- **Function tools** — built-in `web_search` and `get_time` plus your own HTTP tools, each bound to the connections allowed to call it; results post as system lines and can be distilled by a cheap model first
+- **Catch-up recaps** — subscribe a chat to a cheap connection; opening it posts a "Catch-up for you" summary of everything missed — from one line up to a paragraph or bullet points
+- **Spontaneous speech** — chat profiles let a quiet room's AI members speak unprompted on a cadence, with caps so they can't monologue forever
 - **Voice** — read-aloud (TTS) and dictation (STT) composer buttons
 - **Installable PWA + Android app** — per-room unread badges; the APK is a thin WebView shell ([docs/android.md](docs/android.md))
 
@@ -53,7 +57,6 @@ Environment overrides:
 | `BOLLOCKS_SEED=0` | Skip seeding demo users + example content |
 | `BOLLOCKS_DEV_USER` | Auto-log every request in as that handle — dev only, never in prod |
 | `BOLLOCKS_STT_URL` | Dictation backend (OpenAI-shaped `/v1/audio/transcriptions`, e.g. a Whisper server) |
-| `BOLLOCKS_SEARX_URL` / `BOLLOCKS_TAVILY_KEY` | `web_search` tool backend — SearXNG instance or Tavily key (search-kind connection profiles work too; nothing configured → the tool reports it plainly) |
 | `BOLLOCKS_CHATSWEEP_MS` | Spontaneous-speech sweep interval (default 60s) |
 | `BOLLOCKS_NO_OPEN` | Suppress the standalone exe's browser auto-open |
 | `GIT_SHA` | Commit hash shown in the version badge (set by docker/deploy builds) |
@@ -64,7 +67,7 @@ Dev commands: `npm test` (route + generation suites against mock LLMs), `npm run
 
 First run seeds a demo: four demo users (`admin` — the site admin — plus `alice`, `bob`, `carol`, all password `changeme`), a chat called *The House* with the character *Wren* seated in it, a linked lorebook, and some example memories — so there's something to click through straight away. Skip it with `BOLLOCKS_SEED=0` and register your own account instead.
 
-To actually generate replies, sign in and set up an API connection on the *Connection* page (any OpenAI-compatible endpoint works).
+To actually generate replies, sign in and set up an API connection under *Settings → Connections* (any OpenAI-compatible endpoint works).
 
 # The tour
 
@@ -76,7 +79,7 @@ Everything behind the login page is gated — no session, no app.
 
 ## Chat
 
-The room you're in, who's in it, and who's listening. The right sidebar holds the AI trigger mode, chat settings (linked world book, memory profile, context cap, background), the last memory the AI saved, prompt-token use and the prompt log. `NPC ▸` asks an AI member to reply; AI replies can be swiped for alternates and any message edited in place.
+The room you're in, who's in it, and who's listening. The right sidebar holds the AI trigger mode, chat settings (linked world book, memory profile, context cap, background), the last memory the AI saved, prompt-token use and the prompt log. `NPC ▸` asks an AI member to reply; AI replies can be swiped for alternates and any message edited in place. Attach a picture and it lands as a captioned `image → …` line; open a subscribed chat after time away and a catch-up recap tells you what you missed.
 
 ![Chat](docs/screenshots/chat.png)
 
@@ -104,21 +107,47 @@ Room-scoped story threads, Manual/Smart tabs again — opened by you or by extra
 
 ![Stories](docs/screenshots/stories.png)
 
+## Settings
+
+Everything server-side lives under one nav entry; **Overview** is the index, and the same tabs ride the top of every settings page.
+
+![Settings](docs/screenshots/settings.png)
+
+## Connections
+
+Two tabs. **Connection** is the OpenAI-compatible endpoint — URL, model, key (kept server-side), extra headers and body, context and response caps, a reasoning toggle, and optional grouping. **Injection** is prompt assembly: which blocks go into the system prompt and in what order.
+
+![Connection](docs/screenshots/connection.png)
+
 ## Memory profiles
 
-The dials for the extraction side: which connection profile does the reading, how often it runs, caps per memory type, injection budgets, thread tracking, scene-state snapshots, and dormancy pruning (consolidation runs before any cap retirement). Saved as named profiles a room can follow — following a profile is what switches smart memories on.
+The dials for the extraction side: which connection each pass runs on (extraction, sweep, thread close-out, member selection), how often it runs, caps per memory type, injection budgets, thread tracking, scene-state snapshots, dormancy pruning — and a prompt override for every LLM pass. Saved as named profiles a room can follow — following a profile is what switches smart memories on.
 
 ![Memory profiles](docs/screenshots/memsettings.png)
 
-## Connection
+## Chat profiles
 
-Two tabs. **Connection** is the OpenAI-compatible endpoint — URL, model, key (kept server-side), extra headers, context and response caps. **Injection** is prompt assembly: which blocks go into the system prompt and in what order.
+Chat-behavior presets a room can follow — today that's **spontaneous speech**: after a set lull the quietest room's AI members can volunteer a line on their own, with cadence and chain caps.
 
-![Connection](docs/screenshots/connection.png)
+![Chat profiles](docs/screenshots/chatsettings.png)
+
+## Tools
+
+Every tool a model can call: built-ins (`web_search`, `get_time`) and your own HTTP tools. Each tool lists the **connections allowed to call it** — binding is per-connection, so your cheap model never sees tools meant for the smart one. Params are tunable per user, raw results can be distilled through a cheap model before they reach the reply, and `web_search`'s backends (SearXNG / Tavily) chain per user. The **Chat images** panel at the bottom picks the vision connection that pays for captions and its describe prompt.
+
+![Tools](docs/screenshots/tools.png)
+
+## TLDR
+
+Catch-up recaps, per room: pick the cheap connection they run on, how long they run (one line, a few sentences, a paragraph, or bullet points), a token cap, and how many lines you must have missed before it's worth summarizing at all.
+
+![TLDR](docs/screenshots/tldr.png)
 
 ## Admin
 
 Admins only — the link appears in the nav when you're one. List users, create accounts, edit handle/email, reset passwords (old sessions die immediately), promote or demote other admins — and delete users with everything they own. The last admin can't be demoted, so you can't lock yourself out.
+
+![Admin](docs/screenshots/admin.png)
 
 # Nerdy details
 

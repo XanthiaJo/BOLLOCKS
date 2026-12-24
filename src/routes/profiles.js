@@ -1,8 +1,7 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
-import { db } from '../db.js';
+import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
-import { TOOLS } from '../lib/tools.js';
+import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
@@ -24,22 +23,17 @@ const MEM_VALS = {
     mem_readonly: b => b.readonly ? 1 : 0,
     mem_sweep: b => b.sweep ? 1 : 0, mem_sweep_every: b => b.sweepEvery ?? 5,
     sweep_api_profiles_id_fk: b => b.sweepProfileId || null,
+    mem_sweep_prompt: b => b.sweepPrompt || '',
+    mem_close_prompt: b => b.closePrompt || '',
+    mem_arc_members_prompt: b => b.arcMembersPrompt || '',
 };
 const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 
 // Connection groups live in users.settings.conn_groups — an ordered
 // name list so empty groups can exist and order/names persist even
 // when no profile currently carries the label.
-const connGroups = uid => {
-    try { return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').conn_groups || []; }
-    catch { return []; }
-};
-const setConnGroups = (uid, groups) => {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.conn_groups = groups;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
-};
+const connGroups = uid => userSettings(uid).conn_groups || [];
+const setConnGroups = (uid, groups) => setUserSetting(uid, 'conn_groups', groups);
 // Profiles may name a group nobody registered (typed freehand, or a
 // stale label after a rename raced) — keep the list a superset.
 const allGroups = uid => {
@@ -105,7 +99,7 @@ export default {
     },
 
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
         send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });
     },
     'POST /api/profiles': async (req, res, u) => {
@@ -121,8 +115,8 @@ export default {
         const b = await readBody(req);
         const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
         if (!p) return send(res, 404, { error: 'not found' });
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?)')
-            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.tools, p.grp || '').lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.grp || '').lastInsertRowid;
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
@@ -134,17 +128,6 @@ export default {
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
-        // Tools: JSON array of tool names offered on the reply path (e.g.
-        // ["web_search"]) — unknown names are dropped, [] stores '' (off).
-        if (b.tools !== undefined) {
-            let t = b.tools;
-            try { t = Array.isArray(t) ? t : JSON.parse(t || '[]'); } catch { t = []; }
-            // Registry names plus this user's custom tools.
-            const custom = new Set(db.prepare('SELECT name FROM custom_tools WHERE users_id_fk=?').all(u.users_id_pk).map(r => r.name));
-            const valid = t.filter(x => typeof x === 'string' && (TOOLS[x] || custom.has(x)));
-            sets.push('tools=?');
-            args.push(valid.length ? JSON.stringify(valid) : '');
-        }
         if (b.grp !== undefined) {
             const grp = String(b.grp || '').trim();
             sets.push('grp=?'); args.push(grp);
@@ -174,7 +157,8 @@ export default {
     // Smart-memory profiles: named presets of the mem_* room settings.
     'GET /api/memprofiles': async (req, res, u) => {
         const profiles = db.prepare('SELECT * FROM mem_profiles WHERE users_id_fk=? ORDER BY mem_profiles_id_pk').all(u.users_id_pk);
-        send(res, 200, { profiles, defaultPrompt: MEM_EXTRACT_PROMPT, defaultStatePrompt: MEM_STATE_PROMPT });
+        send(res, 200, { profiles, defaultPrompt: MEM_EXTRACT_PROMPT, defaultStatePrompt: MEM_STATE_PROMPT,
+            defaultSweepPrompt: MEM_SWEEP_PROMPT, defaultClosePrompt: MEM_CLOSE_PROMPT, defaultArcMembersPrompt: MEM_ARC_MEMBERS_PROMPT });
     },
     'POST /api/memprofiles': async (req, res, u) => {
         const b = await readBody(req);

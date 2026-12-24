@@ -19,15 +19,17 @@ function md(src) {
 }
 
 let newBelow = 0;
+// stype → who-column label for system lines (keys not here show as-is)
+const SYS_LABEL = { sys: 'System', tldr: 'TL;DR' };
 function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;
     b.textContent = `↓ ${newBelow} new`;
-    b.classList.add('on');
+    b.hidden=false;
 }
 function jumpLatest() {
     newBelow = 0;
-    $('newmsgs')?.classList.remove('on');
+    {const b=$('newmsgs');if(b)b.hidden=true;}
     $('msgs').scrollTop = 1e9;
 }
 function addMsg(m, stick) {
@@ -44,12 +46,16 @@ function msgEl(m) {
     li.dataset.mid = m.id;
     li.dataset.txt = m.text;
     li.className = 'mes' + (m.kind === 'ai' ? ' ai' : m.kind === 'sys' ? ' sys' : '');
-    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="mav" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
-        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+    // stype drives the per-device "show this sys type" toggles (Options →
+    // Tools) — hidden categories get .syshide (layout.css display:none).
+    if (m.stype) { li.dataset.stype = m.stype; if (sysHidden(m.stype)) li.classList.add('syshide'); }
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
-        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '');
-    li.querySelector('.n').textContent = m.name;
+        `</div></div>`;
+    li.querySelector('.n').textContent = SYS_LABEL[m.stype] || m.stype || m.name;
     if (m.send_date) {
         const d = new Date(m.send_date.replace(' ', 'T') + 'Z'); // stored UTC
         const hm = d.toTimeString().slice(0, 5);
@@ -60,6 +66,10 @@ function msgEl(m) {
         w.title = d.toLocaleString();
         li.querySelector('.who').append(w);
     }
+    const mid = document.createElement('span');
+    mid.className = 'mid';
+    mid.textContent = '#' + m.id;
+    li.querySelector('.who').append(mid);
     fillMsg(li, m);
     return li;
 }
@@ -100,8 +110,8 @@ function fillMsg(li, m) {
     li.dataset.raw = m.text;
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
-    t.innerHTML = md(m.text);
-    t.style.display = '';
+    t.innerHTML = md(m.text) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
+    t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
     const idx = Math.min(m.swipe_idx || 0, n - 1);
@@ -122,16 +132,16 @@ function editMsg(id) {
     ta.value = li.dataset.raw || '';
     ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
     const bar = document.createElement('div');
-    bar.className = 'edbar';
+    bar.className = 'edbar frow right mt4';
     bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
-    t.style.display = 'none';
+    t.hidden = true;
     t.after(ta, bar);
     ta.focus();
 }
 function cancelEdit(id) {
     const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
-    li.querySelector('.t').style.display = '';
+    li.querySelector('.t').hidden = false;
 }
 async function saveMsg(id) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
@@ -151,8 +161,32 @@ async function swipeMsg(id, dir) {
         btns?.forEach(b => b.disabled = false);
     }
 }
-async function delMsg(id, btn) {
-    if (!confirm('Delete this message?')) return;
+// Delete popover — anchored to the ✕, offers "this message" vs the ST-style
+// "this + everything after". Click-away / Escape closes without deleting.
+let delPop = null;
+function delPopClose() { delPop?.remove(); delPop = null; }
+function delMsg(id, btn) {
+    delPopClose();
+    delPop = document.createElement('div');
+    delPop.className = 'delpop';
+    delPop.innerHTML = `<button onclick="delMsgGo(${id},0,this)">This message</button>` +
+        `<button class="del" onclick="delMsgGo(${id},1,this)">This + everything after</button>`;
+    document.body.appendChild(delPop);
+    const r = btn.getBoundingClientRect();
+    delPop.style.left = Math.max(8, Math.min(r.right - delPop.offsetWidth, innerWidth - delPop.offsetWidth - 8)) + 'px';
+    if (r.bottom + delPop.offsetHeight + 8 > innerHeight) delPop.style.top = Math.max(8, r.top - delPop.offsetHeight - 6) + 'px';
+    else delPop.style.top = (r.bottom + 4) + 'px';
+    setTimeout(() => {
+        document.addEventListener('mousedown', function h(e) {
+            if (!delPop?.contains(e.target)) { delPopClose(); document.removeEventListener('mousedown', h); }
+        });
+        addEventListener('keydown', function k(e) {
+            if (e.key === 'Escape') { delPopClose(); removeEventListener('keydown', k); }
+        });
+    }, 0);
+}
+async function delMsgGo(id, after, btn) {
     btn.disabled = true;
-    await api('messages/delete', { id });
+    await api('messages/delete', { id, ...(after ? { after: true } : {}) });
+    delPopClose();
 }

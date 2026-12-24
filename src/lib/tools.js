@@ -1,35 +1,19 @@
 // Tool functions offered to tool-capable models on the reply path.
-// A connection opts in via api_profiles.tools (JSON array of names) —
-// extraction/state/sweep calls never see tools.
+// The owner binds a tool to the connections that may call it on the
+// Tools page — users.settings.tool_conns is {toolName: [api_profile
+// ids]}; extraction/state/sweep calls never see tools.
 //
-// web_search backends, first hit wins on error/empty:
-//   1. the connection owner's search_backends (users.settings — managed
-//      on the Tools page; api_url decides shape: *.tavily.com → keyed
-//      API, anything else → SearXNG base url)
-//   2. BOLLOCKS_TAVILY_KEY env
-//   3. BOLLOCKS_SEARX_URL env
-import { db } from '../db.js';
+// web_search backends: the connection owner's search_backends
+// (users.settings — managed on the Tools page), first hit wins on
+// error/empty. An entry's spec selects the generic JSON runner; without
+// one the entry is a SearXNG base url (formats:[json] in settings.yml).
+import { db, userSettings, setUserSetting } from '../db.js';
 import { llmCall } from './llm.js';
 
-const SEARX_URL = (process.env.BOLLOCKS_SEARX_URL || '').replace(/\/$/, '');
-const TAVILY_KEY = process.env.BOLLOCKS_TAVILY_KEY || '';
 const MAX_RESULTS = 5;
 
-// Tavily — keyed search API built for agents.
-async function tavily(query, key = TAVILY_KEY) {
-    const r = await fetch('https://api.tavily.com/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: key, query, max_results: MAX_RESULTS }),
-        signal: AbortSignal.timeout(10000),
-    });
-    if (!r.ok) throw new Error(`tavily ${r.status}`);
-    const d = await r.json();
-    return (d.results || []).map(x => `${x.title} — ${x.content || ''} (${x.url})`);
-}
-
 // SearXNG instance at `base` — needs formats:[json] in its settings.yml.
-async function searx(query, base = SEARX_URL) {
+async function searx(query, base) {
     const r = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`,
         { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`searxng ${r.status}`);
@@ -38,20 +22,67 @@ async function searx(query, base = SEARX_URL) {
         .map(x => `${x.title} — ${x.content || ''} (${x.url})`);
 }
 
+// A backend entry may carry a `spec` instead of matching a known host —
+// config, not code, so any JSON search API works without an adapter:
+//   url    — the template: {{query}}, {{count}} and {{key}} placeholders
+//            are filled per call
+//   spec   — { method, body, header, param, results, title, desc, link }
+//            method is GET (default) or POST; body is a request-body
+//            template filled the same way ({{…}} raw, not url-encoded —
+//            write JSON). header/param send the entry's key under a
+//            header name or a query-param name (either, neither, or
+//            both); results is the dotted path to the response's result
+//            array; title/desc/link name the per-item fields (defaults
+//            shown). Tavily, for example: POST + body
+//            '{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}'
+//            + results 'results' + desc 'content'.
+async function jsonBackend(p, query) {
+    const s = p.spec;
+    const fill = (t, esc) => String(t)
+        .replaceAll('{{query}}', esc ? encodeURIComponent(query) : query)
+        .replaceAll('{{count}}', String(MAX_RESULTS))
+        .replaceAll('{{key}}', esc ? encodeURIComponent(p.key || '') : (p.key || ''));
+    let url = fill(p.url || '', true);
+    if (s.param) url += `${url.includes('?') ? '&' : '?'}${s.param}=${encodeURIComponent(p.key || '')}`;
+    const method = (s.method || 'GET').toUpperCase();
+    const headers = s.header ? { [s.header]: p.key || '' } : {};
+    const body = method !== 'GET' && s.body ? fill(s.body, false) : undefined;
+    if (body) headers['Content-Type'] = 'application/json';
+    const r = await fetch(url, {
+        method, headers, ...(body !== undefined ? { body } : {}),
+        signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`${p.name || 'backend'} ${r.status}`);
+    const d = await r.json();
+    const items = s.results.split('.').reduce((o, k) => o?.[k], d);
+    if (!Array.isArray(items)) return [];
+    const T = s.title || 'title', D = s.desc || 'description', L = s.link || 'url';
+    return items.slice(0, MAX_RESULTS).map(x => `${x[T]} — ${x[D] || ''} (${x[L]})`);
+}
+
 // Search backends live in users.settings.search_backends — an ordered
-// [{name,url,key}] list managed on the Tools page (same pattern as
-// conn_groups). url decides the shape: tavily.com → keyed API, else a
-// SearXNG base url.
+// [{name,url,key,spec?}] list managed on the Tools page (same pattern as
+// conn_groups). A spec picks the generic JSON runner; without one the
+// entry is a SearXNG base url.
 export function searchBackends(uid) {
     try {
-        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends || [];
+        const b = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends;
+        return Array.isArray(b) ? b : [];
     } catch { return []; }
 }
 export function setSearchBackends(uid, list) {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.search_backends = list;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+    setUserSetting(uid, 'search_backends', list);
+}
+
+// Invocation gate: which api_profiles may call which tool —
+// users.settings.tool_conns is {toolName: [profileId,…]} for built-ins
+// AND custom tools (keyed by name), edited on the Tools page.
+export function toolConns(uid) {
+    const m = userSettings(uid).tool_conns;
+    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+}
+export function setToolConns(uid, map) {
+    setUserSetting(uid, 'tool_conns', map);
 }
 
 // Per-user parameter overrides for built-in tools, stored in
@@ -64,15 +95,12 @@ export function paramOverrides(uid) {
     } catch { return {}; }
 }
 export function setParamOverrides(uid, map) {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.tool_params = map;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+    setUserSetting(uid, 'tool_params', map);
 }
 
 // Fallback instruction when a processor profile is picked but no custom
 // prompt is written.
-export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep only what it needs to answer, drop anything else.';
+export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.';
 
 // Per-tool processor config for built-in tools, stored in
 // users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
@@ -83,10 +111,7 @@ export function toolCfg(uid) {
     } catch { return {}; }
 }
 export function setToolCfg(uid, map) {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.tool_cfg = map;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+    setUserSetting(uid, 'tool_cfg', map);
 }
 
 const OVR_TYPES = ['string', 'number', 'integer', 'boolean'];
@@ -110,20 +135,17 @@ export function withParamOverride(def, params) {
     return { type: 'function', function: { ...def.function, parameters: { type: 'object', properties, required } } };
 }
 
-// The connection owner's search backends → backend fns.
+// The connection owner's search backends → named backend fns (the name
+// reaches the AI in error lines so it can say *which* connection broke).
 function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
-    return searchBackends(conn.users_id_fk).map(p =>
-        /tavily\.com/i.test(p.url || '')
-            ? q => tavily(q, p.key || '')
-            : q => searx(q, p.url));
+    return searchBackends(conn.users_id_fk).map(p => ({
+        name: p.name || p.url || 'backend',
+        run: p.spec ? q => jsonBackend(p, q) : q => searx(q, p.url),
+    }));
 }
 
-const webSearchBackends = conn => [
-    ...searchConns(conn),
-    TAVILY_KEY && tavily,
-    SEARX_URL && searx,
-].filter(Boolean);
+const webSearchBackends = conn => searchConns(conn);
 
 export const TOOLS = {
     web_search: {
@@ -141,13 +163,21 @@ export const TOOLS = {
         },
         run: async ({ query = '' } = {}, conn) => {
             if (!query.trim()) return 'Error: empty query';
-            for (const b of webSearchBackends(conn)) {
+            const backends = webSearchBackends(conn);
+            if (!backends.length)
+                return 'Error: web_search is not set up — the profile owner adds a search backend on the Tools page. Tell the user.';
+            const fails = [];
+            for (const b of backends) {
                 try {
-                    const rows = await b(query);
+                    const rows = await b.run(query);
                     if (rows.length) return rows.join('\n');
-                } catch { /* next backend */ }
+                } catch (e) { fails.push(`${b.name}: ${e.message}`); }
             }
-            return 'No results.';
+            // All dead → say so plainly; mixed (some empty, some errored)
+            // → honest "no results" plus which backend is broken.
+            if (fails.length === backends.length)
+                return `Error: every search backend failed — ${fails.join('; ')}. The connection may need attention (bad key, unreachable URL) — tell the user.`;
+            return `No results.${fails.length ? ` (backend failed: ${fails.join('; ')})` : ''}`;
         },
     },
     get_time: {
@@ -227,19 +257,20 @@ const customDef = row => ({
     },
 });
 
-// Resolve a connection's opted-in tool names to [{name, def}] — registry
-// defs (with param overrides) plus the owner's custom tools.
+// Resolve the tools a connection may call to [{name, def}] — registry
+// defs (with param overrides) plus the owner's custom tools, gated by
+// the owner's tool_conns map (name → [api_profile ids]).
 function toolDefsFor(conn) {
-    let names = [];
-    try { names = JSON.parse(conn?.tools || '[]'); } catch { return []; }
-    if (!Array.isArray(names)) return [];
+    const uid = conn?.users_id_fk, pid = conn?.api_profiles_id_pk;
+    if (!uid || !pid) return [];
+    const conns = toolConns(uid);
     const custom = new Map();
-    if (conn?.users_id_fk)
-        for (const r of db.prepare('SELECT name,description,parameters FROM custom_tools WHERE users_id_fk=?').all(conn.users_id_fk))
-            custom.set(r.name, r);
-    const ov = conn?.users_id_fk ? paramOverrides(conn.users_id_fk) : {};
+    for (const r of db.prepare('SELECT name,description,parameters FROM custom_tools WHERE users_id_fk=?').all(uid))
+        custom.set(r.name, r);
+    const ov = paramOverrides(uid);
     const defs = [];
-    for (const n of names) {
+    for (const [n, ids] of Object.entries(conns)) {
+        if (!Array.isArray(ids) || !ids.includes(pid)) continue;
         if (TOOLS[n]) defs.push({ name: n, def: withParamOverride(TOOLS[n].def, ov[n]) });
         else if (custom.has(n)) defs.push({ name: n, def: customDef(custom.get(n)) });
     }
@@ -270,9 +301,9 @@ const USE_TOOL = {
     },
 };
 
-// Defs a connection opts into: its tools column (JSON array of names)
-// intersected with the registry + the owner's custom tools — collapsed
-// into the single use_tool def. Empty → no tools offered.
+// Defs a connection may call: the owner's tool_conns bindings resolved
+// against the registry + their custom tools — collapsed into the single
+// use_tool def. Empty → no tools offered.
 export function toolsFor(conn) {
     return toolDefsFor(conn).length ? [JSON.parse(JSON.stringify(USE_TOOL))] : [];
 }
@@ -303,7 +334,7 @@ async function processResult(proc, raw, conn, roomId) {
             { role: 'user', content: `${proc.prompt}\n\nTool output:\n${String(raw).slice(0, 12000)}` },
         ],
         temperature: 0.2,
-        max_tokens: 800,
+        max_tokens: 2000,
     }, { roomId, kind: 'tool-process' }).catch(() => null);
     return r?.ok && r.text ? r.text.slice(0, 3000) : null;
 }
@@ -353,6 +384,10 @@ export async function runTool(name, argsJson, conn, roomId = null) {
         ? db.prepare('SELECT * FROM custom_tools WHERE users_id_fk=? AND name=?').get(conn.users_id_fk, name)
         : null;
     if (!t && !custom) return `Unknown tool: ${name}`;
+    // A tool_call naming a real tool but emitted by a connection the tool
+    // isn't bound to is rejected — same gate the catalog applies.
+    if (conn?.users_id_fk && conn?.api_profiles_id_pk && !toolDefsFor(conn).some(d => d.name === name))
+        return `Unknown tool: ${name}. Available: ${toolDefsFor(conn).map(d => d.name).join(', ') || '(none)'}`;
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     try {

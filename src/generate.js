@@ -1,6 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
+import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
@@ -23,11 +24,28 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
+    // A say with an image fires its describe eagerly but doesn't block —
+    // the caption lands as its own sys line, so a reply triggered by that
+    // same say must wait for it or history reads a bare [image] marker.
+    await pendingDescribes(roomId);
     // `beforeId` bounds history for swipe regeneration: the reply being
     // replaced (and everything after it) must not appear in the prompt.
     const history = db.prepare(
         MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
+    // Chat images are caption-only: every image gets one describe call
+    // paid by the UPLOADER's bound vision connection (posted as a sys
+    // line), and models see text — direct image_url attach is a
+    // future feature.
+    for (const m of history) {
+        if (!m.image || m.image_desc) continue;
+        m.image_desc = (await describeImage(m, roomId).catch(() => null)) || null;
+    }
+    // History line text — a successful describe echoes into the room as
+    // its own sys line, so the marker stays bare [image]; image_desc is
+    // only the cache that stops a second describe call.
+    const imgNote = m => m.image ? ' [image]' : '';
+    const msgText = m => `${m.name}: ${m.text}${imgNote(m)}`;
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 
     // {{char}}/{{user}} macro substitution — ST cards are full of them.
@@ -280,7 +298,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         'Scene': sceneText,
         'Current Time': timeText,
         'Functions': blocks.tool_use,
-        'Chat History': history.map(m => `${m.name}: ${m.text}`).join('\n'),
+        'Chat History': history.map(msgText).join('\n'),
     };
 
     // Context cap: drop oldest history lines until the prompt fits.
@@ -297,8 +315,8 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         // trim the middle, keep the recent tail.
         while (history.length > 2 && overhead + histTok > maxCtx) {
             const m = history.splice(1, 1)[0];
-            histTok -= tok(m.name + ' ' + m.text);
-            dropped.push(`${m.name}: ${m.text}`);
+            histTok -= tok(msgText(m));
+            dropped.push(msgText(m));
         }
         parts['Chat History'] = histTok;
         parts['(capped)'] = maxCtx;
@@ -314,9 +332,11 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             ...(system ? [{ role: 'system', content: system }] : []),
             // The card's own past lines are its voice (assistant);
             // everyone else's lines are tagged context (user).
-            ...history.map(m => m.cards_id_fk === card.id
-                ? { role: 'assistant', content: m.text }
-                : { role: 'user', content: `${m.name}: ${m.text}` }),
+            ...history.map(m => {
+                return m.cards_id_fk === card.id
+                    ? { role: 'assistant', content: m.text + imgNote(m) }
+                    : { role: 'user', content: msgText(m) };
+            }),
             // Blocks ordered below 'history' land here — recent context the
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
@@ -328,16 +348,12 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
     };
-    // Tool calling: profiles that opt in (api_profiles.tools) get the
-    // registry's defs; the loop executes the model's tool_calls, feeds the
+    // Tool calling: connections the owner bound tools to (tool_conns)
+    // get the registry's defs; the loop executes the model's tool_calls, feeds the
     // results back as role:'tool' messages, and re-asks — capped so a model
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
-    // rooms.tool_msgs: post each tool result into the room as a system
-    // message (lands before the AI reply, like /roll output does).
-    const showTools = tools.length
-        && db.prepare('SELECT tool_msgs FROM rooms WHERE rooms_id_pk=?').get(roomId)?.tool_msgs;
     const MAX_TOOL_HOPS = 3;
     const toolLog = [];
     let data, text = '';
@@ -353,15 +369,17 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
             reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
             toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
-            if (showTools) {
-                // The model calls the umbrella `use_tool` def — the real
-                // tool name is inside its arguments.
-                let tname = c.function?.name;
-                if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
-                const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,?)')
-                    .run(roomId, `${tname} → ${out}`);
-                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
-            }
+            // Every tool result posts into the room as a system message
+            // (lands before the AI reply, like /roll output) — per-device
+            // display is the chat page's sys-line toggles; the old
+            // rooms.tool_msgs posting gate is gone (column kept for schema
+            // compat). The model calls the umbrella `use_tool` def — the
+            // real tool name is inside its arguments.
+            let tname = c.function?.name;
+            if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                .run(roomId, `${tname} → ${out}`);
+            push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }

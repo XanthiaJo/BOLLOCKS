@@ -1,17 +1,43 @@
 # Style & frontend conventions
 
-How the UI is built: one shared stylesheet, one shared helper script, and a
-small vocabulary of components reused on every page. *DRY is the rule* —
-before adding a class or a button pattern, check this doc: it almost
-certainly already exists.
+How the UI is built: one stylesheet (`public/css/layout.css`), one shared
+helper script, and a small vocabulary of components reused on every page.
+*DRY is the rule* — before adding a class or a button pattern, check this
+doc: it almost certainly already exists. `/styleguide.html` renders the
+whole thing live — tokens as swatches, every shared class's selector, and
+the scoped vs self-scoped split per page — parsed from `layout.css` at
+load so it can't drift.
 
-- All styles live in `public/css/layout.css`. There is no per-page CSS file.
-  A page may override a rule in its own `<style>` block when it genuinely
-  diverges (e.g. `characters.html` redefines `.card`'s grid columns).
+- `css/layout.css` — the only stylesheet. Order inside it: `:root` tokens,
+  global element defaults, shared components, the utility vocabulary
+  (below), shared named bits, then one `/* ===== <page>.html ===== */`
+  section per page that needs its own rules.
+- **Page rules live in `/* ===== <page>.html ===== */` sections** at the
+  bottom of the file — the section is just organization; most selectors
+  are plain names (`.mes`, `.wzprev`, `#bookView`) that are page-unique
+  anyway, so they can't leak.
+- **`body.pg-*` scoping is only for selectors that would leak**: styled
+  pages carry a `class="pg-*"` on `<body>` (`pg-chat`, `pg-chars`,
+  `pg-conn`, `pg-world`, `pg-profile`, `pg-tools`), and a page-section
+  selector gets the `.pg-*` prefix exactly when it has no page-unique
+  name — bare element leads (`main`, `textarea`), shared names (`.card`,
+  `#content`, `.member`, `#sidebar`), or multi-page ids (`#editor`). The
+  contract test enforces it. A page may restyle a shared class under its
+  scope — e.g. `.pg-chars .card` overrides `.card`'s grid columns for the
+  characters layout. world and profile currently need **no** page rules
+  at all — a page-section only exists when a page has rules the shared
+  vocabulary can't express.
+- **`<style>` blocks and `style="..."` attributes are banned** in page
+  markup and JS-built HTML — `test/style-contract.test.js` enforces it
+  (login.html is the exception: served without a session, it stays
+  self-contained). JS may still *set* `el.style.*` for runtime-computed
+  values (drag coordinates, textarea autogrow, popover positioning) —
+  never for show/hide or static styling.
 - All shared JS helpers live in `public/js/layout.js`, injected into every
   page. Pages talk to them via globals — no imports, no modules.
-- **Theme color** = CSS custom properties — *never hardcode hex* in markup
-  or page CSS; use the tokens below.
+- **Theme color** = CSS custom properties — *never hardcode hex/rgb* in
+  markup or CSS; use the tokens below. Tokens are defined only in the
+  `:root` block at the top of `layout.css`.
 
 ## Design tokens (`:root`, layout.css)
 
@@ -26,6 +52,52 @@ certainly already exists.
 
 `login.html` is self-contained and keeps its own `:root` copy of the
 palette — update both if colors change.
+
+## Utility vocabulary (layout.css)
+
+The sanctioned escape hatches — the *only* per-element adjustments markup
+may use. Needing more than a couple on one element = a named class.
+
+| Class(es) | Purpose |
+|---|---|
+| `hidden` attribute | show/hide — toggle via `el.hidden = bool` in JS, never `style.display`. `[hidden]` carries `display:none!important` |
+| `.voff` | `visibility:hidden` — hides without un-layouting (wizard back button, pending avatars) |
+| `.frow` (+`.fwrap .ftop .fend .between .right .g12`, `.grow`, `.shrink0`) | inline flex rows: `display:flex;gap:6px;align-items:center`; `.grow` = the flexing child |
+| `.fcol` | `display:flex;flex-direction:column;gap:6px` |
+| `.w<px>` (56/80/90/110/120/130/140/160/180/200/220/240/280/320), `.wfull`, `.wauto`, `.iw<px>` | widths — pick the nearest existing step instead of a new px |
+| `.txd .txm .txf .txp .txa .txn` | text tone → `--dim --muted --faint --pre --accent --neutral` |
+| `.dimmed`, `.phoff` | `opacity:.65`; `opacity:.45;pointer-events:none` (disabled-look) |
+| `.pre`, `.mono`, `.ellip`, `.nowrap` | pre-wrap blocks / mono / ellipsis / no-wrap |
+| `.mt<px> .mb<px>` (3–14), `.mt0`, `.nomargin`, `.ib`, `.db`, `.rel`, `.ptr`, `.strong`, `.fs80/.fs85/.fs90`, `.mw92` | spacing/display helpers |
+| `.ta-xs/.ta-s/.ta-m/.ta-l/.ta-xl/.ta-2xl/.ta-3xl` | textarea depths (44/60/90/120/180/220/280px) |
+| `.btn-xs` | compact button (`padding:2px 8px` — the ✕ in row lists) |
+| `.fsel` | `width:auto;flex:0 1 180px` — a form field that flexes but holds ~180px |
+| `.nolist` | `list-style:none;margin:0;padding:0` — stripped lists (add `.mt*`/`.mb*` for rhythm) |
+| `.narrow` | `max-width:520px` — a content column narrower than `main`'s 860px |
+| `.memsec` + `.cardtools` | relative anchor + absolute top-right action overlay on cards (delete-confirm swaps) |
+| `.defpre` | collapsed "show the built-in prompt" reveal block |
+| `.subh` | muted section divider heading inside a list |
+
+Number inputs inside `.settings` are 80px by convention — no class
+needed.
+
+### Shared component vocabulary
+
+These live in `layout.css` between the utilities and the page sections —
+any page may use them, no `.pg-*` needed:
+
+| Class(es) | Purpose |
+|---|---|
+| `.menu` + `.opt` (`.sel`, `.note`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` are all this + an id rule for position/size. `.opt code`/`.opt small` = usage + hint slots |
+| `.av` (+`.av20`, `.av60`) | the round avatar — 36/20/60px |
+| `.aimg` + `.w*` | square avatar image (rounded corner) — width sets both axes |
+| `.trow`/`.tcol`/`.ctlbtns` (`.trow.ftop`) | label+content left, button column right — the read/edit row pair |
+| `.gmode` + `button.on` | segmented control (Guided/Raw) — two equal options |
+| `.gshead` + `.gdesc`, `.gexbox` + `.gexcap`, `.gaxcustom` | guided-mode widgets — centred slider header, dashed example box, custom-axis input pair |
+| `.gchipx` | borderless × button — used inside `.gchip` and standalone |
+| `.glist`, `.gchip` + `.gchipx`, `.glist-add` | chip lists — one answer per chip, × removes |
+| `.grow-line` (`.sp` 120px label, `.tx` field) + `.grow-bar` | labelled input rows + button bar (guided mode) |
+| `button.gen` | primary action button — green (`--ok`), the Save/Generate confirm |
 
 ## Page skeleton
 
@@ -138,7 +210,9 @@ row would crowd the layout.
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
   (`'books'`/`'places'` — world page tab), `mp_conntab`
-  (`'api'`/`'inj'` — connection page tab), `mp_seen` (per-device read
+  (`'api'`/`'inj'` — connection page tab), `mp_sysshow` (JSON `{dice,tool,
+  tldr,image,sys}` — per-device sys-line visibility toggles, Options →
+  Tools; absent key = shown), `mp_seen` (per-device read
   cursor for unread counts/badges).
 - Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
   authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.
@@ -196,3 +270,15 @@ Esc to close; edge opens ignore touches starting in form fields). The
 the chat info panel is part of that same drawer — there is no separate right panel. Hover-only affordances need `display` fallbacks in the
 media query. Every page needs the viewport meta tag or media queries
 never fire.
+
+Below `--mob` the settings pages re-lay out: `.tabs` pill rows
+(settings subtabs, in-page mode pills) `flex-wrap` instead of bleeding
+right; `.settings .row` collapses to one column (label + hint, control
+below — checkboxes and number inputs keep their right-edge cell);
+direct-child text inputs/selects/textareas go `width:100%` (nested
+controls inside composite wrappers keep their own widths so inline
+combos like `number + unit select` stay intact), and all controls get a
+16px minimum font so iOS/Android don't zoom on focus. New settings rows
+therefore must live inside `.panel.settings > .row` and must not put
+fixed `width` on non-control last children — `max-width:100%` caps them
+but anything wider than the viewport still needs a wrap/scroll plan.

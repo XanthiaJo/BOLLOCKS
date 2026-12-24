@@ -46,7 +46,7 @@ function scorer(rows) {
     };
 }
 
-const mark = () => db.prepare('UPDATE memories SET superseded_by_memories_id_fk=? WHERE memories_id_pk=?');
+const mark = () => db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
 
 // Pairwise chain over a row set, newest wins: each row retires the
 // earlier rows it retells (rows just superseded stop being candidates).

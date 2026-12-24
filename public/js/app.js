@@ -2,6 +2,11 @@ let token = localStorage.mp_token || '';
 let me = '';
 let room = Number(localStorage.mp_room || 0);
 let es = null;
+// SSE liveness: the server sends a real hb event every 20s; esLastSeen is
+// the last time ANY stream event arrived. A suspended app can keep a dead
+// socket reporting OPEN (Android WebView, sleeping laptops) — the watchdog
+// below reconnects after ~75s of silence.
+let esLastSeen = 0, streamOpened = false;
 let roomIsOwner = false;
 let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 
@@ -34,7 +39,18 @@ initSidebar({
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
     ],
 });
-$('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" style="width:100%">
+// Sys-line visibility — Options → Tools sliders hide whole system-message
+// categories in this browser only (mp_sysshow; absent key = shown). msgEl
+// tags each sys li data-stype; hidden categories get .syshide (display:none).
+const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
+const sysHidden = k => sysShow[k] === false;
+function setSysMsg(k, on) {
+    sysShow[k] = on;
+    localStorage.mp_sysshow = JSON.stringify(sysShow);
+    document.querySelectorAll(`#msgs li[data-stype="${k}"]`).forEach(li => li.classList.toggle('syshide', !on));
+}
+$('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" class="wfull">
     <option value="manual">Manual only</option>
     <option value="all">Reply to every message</option>
     <option value="named">Only when named</option>
@@ -42,26 +58,27 @@ $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" st
 </select>`;
 $('optbox').innerHTML = `
     <div class="cap">World</div>
-    <select id="worldsel" onchange="setWorld(this.value)" style="width:100%"></select>
+    <select id="worldsel" onchange="setWorld(this.value)" class="wfull"></select>
     <div class="cap">Smart memory</div>
-    <select id="mprofsel" onchange="setMProf(this.value)" style="width:100%"></select>
+    <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select>
     <div class="cap">Chat profile</div>
-    <select id="cprofsel" onchange="setCProf(this.value)" style="width:100%"></select>
-    <div style="font-size:.8em;color:var(--dim);margin-top:8px" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
-    <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" style="width:100%">
-    <div class="cap">Tools</div>
-    <label class="cb"><input type="checkbox" id="toolmsgs" onchange="setToolMsgs(this.checked)" title="Post each tool call's result into the chat as a system message"> Show tool results in chat</label>
+    <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
+    <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
+    <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
     <div class="cap">Chat background</div>
-    <div style="display:flex;gap:6px">
-        <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" style="flex:1;font-size:.8em;min-width:0">
-        <button onclick="clearBg()" style="width:auto;margin:0">✕</button>
+    <div class="frow">
+        <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
+        <button onclick="clearBg()" class="wauto nomargin">✕</button>
     </div>
+    <div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
+    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Composer</div>
     <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
     <label class="cb"><input type="checkbox" id="tool_tts" onchange="setTool('tts',this.checked)"> Read-aloud button</label>
     <label class="cb"><input type="checkbox" id="tool_mic" onchange="setTool('mic',this.checked)"> Mic button (when available)</label>
-    <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>`;
+    <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
+    <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>`;
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
@@ -70,7 +87,7 @@ let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;
     document.querySelectorAll('#sidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
-    CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.style.display = CHAT_TAB_WRAPS[i].includes(id) ? '' : 'none'; });
+    CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.hidden = !CHAT_TAB_WRAPS[i].includes(id); });
     localStorage.mp_chatTab = i;
     if (i === 2) loadPlog();
 }
@@ -80,11 +97,11 @@ chatTab(Math.min(Number(localStorage.mp_chatTab) || 0, CHAT_TAB_WRAPS.length - 1
 // Options → Composer. mp_tools is a {emoji,mic,tts,npc:true/false} map;
 // absent key = on. stt.js/tts.js may still .remove() a button entirely
 // when the browser/backend can't support it.
-const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn' };
+const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn', img: 'imgbtn' };
 const toolOn = k => JSON.parse(localStorage.mp_tools || '{}')[k] !== false;
 function applyComposerTools() {
     for (const [k, id] of Object.entries(TOOL_BTNS)) {
-        const el = $(id); if (el) el.style.display = toolOn(k) ? '' : 'none';
+        const el = $(id); if (el) el.hidden = !toolOn(k);
     }
 }
 function setTool(k, on) {
@@ -121,14 +138,14 @@ async function loadRoom() {
         if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; return loadRoom(); }
         return;
     }
-    newBelow = 0; $('newmsgs')?.classList.remove('on');
+    newBelow = 0; {const b=$('newmsgs');if(b)b.hidden=true;}
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
     mpMarkSeen(room, r.messages?.at(-1)?.id);
     // Members split into AI / People groups — headers only when both exist.
     const memRow = m => `<div class="member">` +
-        `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.style.display='none'">` +
+        `<img class="av" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true">` +
         (m.kind === 'ai' && m.cards_id_fk
             ? `<span class="mname">${m.card_name}</span>` +
               `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +
@@ -140,7 +157,7 @@ async function loadRoom() {
     const mems = r.members || [], ais = mems.filter(m => m.kind === 'ai'), people = mems.filter(m => m.kind !== 'ai');
     const grp = (label, list) => (ais.length && people.length ? `<div class="cap">${label}</div>` : '') + list.map(memRow).join('');
     $('members').innerHTML = grp('AI', ais) + grp('People', people) +
-        `<div class="member" style="margin-top:6px"><select id="addpick" style="flex:1;font-size:.85em"></select>` +
+        `<div class="member mt6"><select id="addpick" class="grow fs85"></select>` +
         `<button class="fgen" title="Add" onclick="addMember()">+</button></div>`;
     renderLastMem(r.lastMem);
     roomMembers = r.members || [];
@@ -149,8 +166,18 @@ async function loadRoom() {
     allUsers = users || []; allCards = cards || [];
     fillAddPick();
     if (es) es.close();
+    streamOpened = false; esLastSeen = Date.now();
     es = new EventSource(`/api/stream?room=${room}&token=${token}`);
+    es.onopen = () => {
+        esLastSeen = Date.now();
+        // A re-opened stream only delivers NEW events — messages posted
+        // while it was down would stay missing until a manual reload.
+        // Refetch the newest page; addMsg dedupes by data-mid.
+        if (streamOpened) get(`messages?room=${room}`).then(r => (r?.messages || []).forEach(addMsg));
+        streamOpened = true;
+    };
     es.onmessage = e => {
+        esLastSeen = Date.now();
         const d = JSON.parse(e.data);
         if (d.type === 'message' && d.message.rooms_id_fk === room) {
             addMsg(d.message);
@@ -163,7 +190,10 @@ async function loadRoom() {
         }
         if (d.type === 'typing') noteTyping(d);
         if (d.type === 'update' && d.message.rooms_id_fk === room) updMsg(d.message);
-        if (d.type === 'delete') document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+        if (d.type === 'delete') {
+            if (d.after) document.querySelectorAll('li[data-mid]').forEach(li => { if (+li.dataset.mid >= d.after) li.remove(); });
+            else document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+        }
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
             if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }
@@ -183,7 +213,7 @@ async function loadRoom() {
     $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
-    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; $('toolmsgs').checked = !!rmeta.tool_msgs; renderMProf(rmeta); renderCProf(rmeta); }
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); renderCProf(rmeta); }
     $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
@@ -195,7 +225,7 @@ async function renderRooms(rooms) {
     sel._names = Object.fromEntries(items.map(i => [i.id, i.name]));
     fillSel('roomsel', items, room, '— pick a chat —');
     const meta = (rooms || []).find(r => r.id === room);
-    const acts = $('roomacts'); if (acts) acts.style.display = meta?.is_owner ? 'flex' : 'none';
+    const acts = $('roomacts'); if (acts) acts.hidden = !meta?.is_owner;
     mpPaintUnread();
 }
 function roomSel(s) {
@@ -203,7 +233,7 @@ function roomSel(s) {
     if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
 }
 function applyOwnerUI() {
-    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'toolmsgs', 'bgfile']) {
+    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'bgfile']) {
         const el = $(id); if (el) el.disabled = !roomIsOwner;
     }
     document.querySelectorAll('#members .talk').forEach(el => el.disabled = !(roomIsOwner || el.dataset.mine === '1'));
@@ -221,9 +251,18 @@ function fillAddPick() {
 function pick(id) { room = id; localStorage.mp_room = id; loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without
 // this, messages that streamed in while hidden stay unread forever.
+// It's also the zombie-socket check: after a suspend the stream may
+// report OPEN while dead (missed heartbeats) or never have reconnected —
+// reload the room rather than sit silently stale.
 document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+    if (document.hidden) return;
+    mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+    if (es && (es.readyState !== EventSource.OPEN || Date.now() - esLastSeen > 45e3)) loadRoom();
 });
+// Zombie-socket watchdog: OPEN + silent through ~4 heartbeats = dead.
+setInterval(() => {
+    if (!document.hidden && es?.readyState === EventSource.OPEN && Date.now() - esLastSeen > 75e3) loadRoom();
+}, 30000);
 async function renameRoom(id) {
     const n = prompt('Rename chat:', '');
     if (!n) return;
@@ -260,7 +299,7 @@ async function newRoom() {
 let persona = null;
 let meId = 0;
 function renderLastMem(m) {
-    $('lastmem').innerHTML = m ? `<div style="font-size:.8em;color:var(--muted);line-height:1.4">${m.text}</div>` : '<div style="font-size:.8em;color:var(--neutral)">none yet</div>';
+    $('lastmem').innerHTML = m ? `<div class="txm">${m.text}</div>` : '<div class="txn">none yet</div>';
 }
 async function start() {
     $('entersend').checked = localStorage.mp_entersend === undefined
@@ -272,7 +311,7 @@ async function start() {
         if (el.scrollTop < 40) loadOlder();
         if (newBelow && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
             newBelow = 0;
-            $('newmsgs')?.classList.remove('on');
+            {const b=$('newmsgs');if(b)b.hidden=true;}
         }
     });
     $('in').addEventListener('input', cmdFilter);
