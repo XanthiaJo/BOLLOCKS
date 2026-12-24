@@ -212,7 +212,7 @@ function mpUpdOpen(anchor) {
     const saved = localStorage.mp_updchan || 'stable';
     mpUpd.innerHTML = '<div class="updh">Check for updates</div>' +
         '<div class="updchans">' +
-        ['stable', 'beta', 'nightly'].map(c =>
+        ['stable', 'beta', 'nightly', 'branch'].map(c =>
             `<button${c === saved ? ' class="on"' : ''} onclick="mpUpdCheck('${c}')">${c[0].toUpperCase() + c.slice(1)}</button>`).join('') +
         '</div><div class="updres" id="mpupdres"></div>';
     mpUpd.classList.add('open');
@@ -229,8 +229,23 @@ function mpUpdRender(d) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     if (d.error) { res.textContent = d.error; return; }
-    const pull = ch => mpAdmin
-        ? `<br><button class="act" onclick="mpUpdPull('${ch}')">Pull &amp; update</button>` : '';
+    const pull = (ch, br) => mpAdmin
+        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
+    if (d.channel === 'branch') {
+        const sel = `<br><select onchange="mpUpdCheck('branch',this.value)">` +
+            `<option value="">— pick a branch —</option>` +
+            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${mpEsc(n)}</option>`).join('') +
+            '</select>';
+        if (!d.branch) { res.innerHTML = 'Track a specific origin branch:' + sel; mpUpdPlace(); return; }
+        if (!d.latest) { res.innerHTML = `No commits found on ${mpEsc(d.branch)}.` + sel; mpUpdPlace(); return; }
+        res.innerHTML = sel +
+            `<br>${mpEsc(d.branch)} tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
+            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
+            (d.update === true ? '<br><b>New commit available.</b>'
+                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
+            (d.update !== false ? pull('branch', d.branch) : '');
+        mpUpdPlace(); return;
+    }
     if (d.channel === 'nightly') {
         if (!d.latest) { res.textContent = 'No commits found on dev.'; return; }
         res.innerHTML = `Dev tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
@@ -249,7 +264,7 @@ function mpUpdRender(d) {
     mpUpdPlace();
 }
 
-function mpUpdCheck(ch) {
+function mpUpdCheck(ch, branch) {
     localStorage.mp_updchan = ch;
     for (const b of mpUpd.querySelectorAll('.updchans button'))
         b.classList.toggle('on', b.getAttribute('onclick') === `mpUpdCheck('${ch}')`);
@@ -257,7 +272,8 @@ function mpUpdCheck(ch) {
     if (!res) return;
     res.textContent = 'Checking…';
     mpUpdPlace();
-    fetch('/api/update?channel=' + ch, { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
+    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : ''),
+        { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
         .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
@@ -265,14 +281,14 @@ function mpUpdCheck(ch) {
 
 // Admin action: fast-forward the checkout to the channel's branch and let the
 // server restart itself; poll /api/version until the new build answers.
-function mpUpdPull(ch) {
+function mpUpdPull(ch, branch) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     res.textContent = 'Pulling…';
     fetch('/api/update/pull', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') },
-        body: JSON.stringify({ channel: ch }),
+        body: JSON.stringify({ channel: ch, branch }),
     })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => {
