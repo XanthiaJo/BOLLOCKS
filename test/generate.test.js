@@ -361,7 +361,7 @@ describe('generation (mock LLM)', () => {
         const vis = await mockLLM('Wren: I see a door.');
         try {
             const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
-            await s.post('tools/image', { worker: null, capable: [vprof] });
+            await s.post('tools/image', { worker: vprof, capable: [vprof] });
             const mroom = (await s.post('rooms', { name: 'Img room2' })).json.id;
             const wren = (await s.post('cards', { name: 'WrenVL', profileId: vprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
