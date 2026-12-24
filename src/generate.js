@@ -42,9 +42,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         if (vlDirect && fresh) continue;
         m.image_desc = (await describeImage(m, roomId).catch(() => null)) || null;
     }
-    // History line text — captions ride inline so the extractor and token
-    // accounting see them too; uncaptioned images degrade to a marker.
-    const imgNote = m => m.image_desc ? ` [image: ${m.image_desc}]` : m.image ? ' [image]' : '';
+    // History line text — a successful describe echoes into the room as
+    // its own sys line, so the marker stays bare [image]; image_desc is
+    // only the cache that stops a second describe call.
+    const imgNote = m => m.image ? ' [image]' : '';
     const msgText = m => `${m.name}: ${m.text}${imgNote(m)}`;
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 

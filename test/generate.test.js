@@ -329,10 +329,15 @@ describe('generation (mock LLM)', () => {
             await s.post('members', { room: mroom, cardId: wren });
             const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
+            // The caption echoes into the room as a grey sys=1 line.
+            const cap = await until(async () => (await s.get(`room?id=${mroom}`)).json.messages
+                .find(m => m.kind === 'sys' && m.text.includes('a red door')), 'caption sys line');
+            assert.match(cap.text, /^image → a red door set in a blue wall$/);
             await s.post('generate', { room: mroom, card: wren });
             await until(() => gen.requests.length >= 1 || null, 'reply call');
             const hist = JSON.parse(gen.requests.at(-1).body).messages.map(m => JSON.stringify(m.content)).join(' ');
-            assert.match(hist, /\[image: a red door set in a blue wall\]/);
+            // The replying text model sees the caption on its own sys line.
+            assert.match(hist, /sys: image → a red door set in a blue wall/);
             // The describe call went to the uploader's vision profile, once,
             // with a real image_url part.
             const d = JSON.parse(vis.requests.at(-1).body);
@@ -355,8 +360,11 @@ describe('generation (mock LLM)', () => {
             const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
             await s.post('generate', { room: mroom, card: wren });
-            await until(() => vis.requests.length >= 1 || null, 'vision reply');
-            const msgs = JSON.parse(vis.requests.at(-1).body).messages;
+            // vis also serves the describe call (worker==capable) — pick the
+            // request carrying history, not the single-message describe.
+            const reply = await until(() => vis.requests.map(r => JSON.parse(r.body))
+                .find(b => b.messages.length > 1), 'vision reply');
+            const msgs = reply.messages;
             const imgMsg = msgs.find(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
             assert.ok(imgMsg, 'a history message carried an image_url part');
             assert.equal(imgMsg.role, 'user');

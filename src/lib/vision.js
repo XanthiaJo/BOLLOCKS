@@ -5,9 +5,10 @@
 // reply.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, userSettings, setUserSetting } from '../db.js';
+import { db, MSG_SQL, userSettings, setUserSetting } from '../db.js';
 import { MSGIMG_DIR } from './files.js';
 import { llmCall } from './llm.js';
+import { push } from './sse.js';
 
 export const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 export const IMG_MAX_BYTES = 4 * 1024 * 1024;
@@ -58,25 +59,38 @@ export const imgCapable = conn =>
 // Ensure a caption exists for a message carrying an image. Returns the
 // caption or null when there's no usable vision profile — callers then
 // degrade to a bare [image] marker. Cached, so only the first generation
-// pass over the message spends the call.
+// pass over the message spends the call. A returned caption is also
+// echoed into the room as a grey sys=1 line — the image's "tool result"
+// everyone can see (extraction already gets it via image_desc).
+const inflight = new Set();
 export async function describeImage(msg, roomId) {
     if (!msg.image) return null;
     if (msg.image_desc) return msg.image_desc;
+    const mid = msg.messages_id_pk || msg.id;
+    if (inflight.has(mid)) return null;
     const cfg = imgSettings();
     if (!cfg.autoDescribe) return null;
     const owner = db.prepare('SELECT owner_users_id_fk AS o FROM cards WHERE cards_id_pk=?').get(msg.cards_id_fk)?.o;
     const conn = owner && visionProfile(owner);
     const dataUrl = imageDataUrl(msg.image);
     if (!conn || !dataUrl) return null;
-    const r = await llmCall(conn, {
-        model: conn.model || 'local',
-        messages: [{ role: 'user', content: [
-            { type: 'text', text: cfg.descPrompt || DESCRIBE },
-            { type: 'image_url', image_url: { url: dataUrl } },
-        ] }],
-        temperature: 0.2, max_tokens: 300,
-    }, { roomId, kind: 'vision' });
-    const desc = r.text?.trim();
-    if (desc) db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, msg.messages_id_pk || msg.id);
-    return desc || null;
+    inflight.add(mid);
+    try {
+        const r = await llmCall(conn, {
+            model: conn.model || 'local',
+            messages: [{ role: 'user', content: [
+                { type: 'text', text: cfg.descPrompt || DESCRIBE },
+                { type: 'image_url', image_url: { url: dataUrl } },
+            ] }],
+            temperature: 0.2, max_tokens: 300,
+        }, { roomId, kind: 'vision' });
+        const desc = r.text?.trim();
+        if (desc) {
+            db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, mid);
+            const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                .run(roomId, `image → ${desc}`);
+            push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+        }
+        return desc || null;
+    } finally { inflight.delete(mid); }
 }
