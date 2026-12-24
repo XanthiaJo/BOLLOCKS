@@ -86,6 +86,7 @@ function showEd(id,scroll=true){$('editor').style.display=id==='editor'?'block':
 
 function edit(id,scroll=true){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
+  modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;$('ed_vision').checked=!!p.is_vision;
   {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}setTools(Array.isArray(t)?t:[])}$('ed_grp').value=p.grp||'';
   showEd('editor',scroll)}
@@ -114,10 +115,12 @@ function renderOrder(){const el=$('order_list');if(!el)return;
 function moveOrder(i,d){const j=i+d;if(j<0||j>=orderKeys.length)return;
   [orderKeys[i],orderKeys[j]]=[orderKeys[j],orderKeys[i]];renderOrder()}
 
-// Model picker: the Models button lists what the endpoint offers in a real
-// dropdown under the input (a <datalist> never reliably opens on focus).
-// Typing filters the open list; click or Enter picks; Esc/blur closes.
-let modelList=[];
+// Model picker: the suggestion dropdown opens on focus — no Models click
+// needed. If the list isn't loaded yet and there's enough to ask the
+// endpoint (existing profile id, or a typed URL), focus auto-fetches once
+// per endpoint change — quietly (errors land in the menu, not an alert).
+// The Models ▾ button remains for manual refresh and does alert on error.
+let modelList=[], modelsTried=false;
 function renderModelMenu(filter){
   const q=filter?$('ed_model').value.trim().toLowerCase():'';
   const hits=modelList.filter(m=>m.toLowerCase().includes(q));
@@ -156,19 +159,36 @@ function reasonApply(on){
 }
 $('ed_noreason').addEventListener('change',e=>{if(!reasonApply(e.target.checked))e.target.checked=reasonRead()});
 $('ed_xbody').addEventListener('input',()=>{$('ed_noreason').checked=reasonRead()});
-async function fetchModels(){
+async function fetchModels(quiet){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;
   let r;
   try{
     r=await api('models',{profileId:$('ed_id').value?Number($('ed_id').value):null,
       apiUrl:$('ed_url').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}'});
-  }catch(e){$('modelmenu').hidden=true;return alert('Model list failed: '+(e?.message||e))}
-  if(r?.error){$('modelmenu').hidden=true;return alert(r.error)}
+  }catch(e){
+    if(quiet){$('modelmenu').innerHTML='<div class="opt note">model list failed — ' + esc(String(e?.message||e)) + '</div>';return}
+    $('modelmenu').hidden=true;return alert('Model list failed: '+(e?.message||e));
+  }
+  if(r?.error){
+    if(quiet){$('modelmenu').innerHTML='<div class="opt note">'+esc(r.error)+'</div>';return}
+    $('modelmenu').hidden=true;return alert(r.error);
+  }
   modelList=r?.models||[];
   if(!modelList.length){$('modelmenu').innerHTML='<div class="opt note">endpoint returned no models</div>';return}
-  $('ed_model').focus();
+  if(document.activeElement!==$('ed_model'))$('ed_model').focus();
   renderModelMenu(false);
 }
+// Focus opens the suggestion: cached list re-renders filtered; otherwise
+// auto-fetch once per endpoint change (existing profiles can use the
+// stored key, so profileId alone is enough to ask).
+$('ed_model').addEventListener('focus',()=>{
+  if(modelList.length)return renderModelMenu(true);
+  if(modelsTried)return;
+  if(!$('ed_id').value&&!$('ed_url').value.trim())return;
+  modelsTried=true;fetchModels(true);
+});
+// A new endpoint/headers/key means a different model list — drop the cache.
+for(const id of ['ed_url','ed_key','ed_headers'])$(id).addEventListener('input',()=>{modelList=[];modelsTried=false});
 $('ed_model').addEventListener('input',()=>{if(modelList.length)renderModelMenu(true)});
 $('ed_model').addEventListener('keydown',e=>{
   if($('modelmenu').hidden)return;
@@ -178,7 +198,7 @@ $('ed_model').addEventListener('keydown',e=>{
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
   localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';setTools([]);$('ed_grp').value='';
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';setTools([]);$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(scroll=true){clearEd();showEd(curTab==='inj'?'injeditor':'editor',scroll);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:!scroll})}
