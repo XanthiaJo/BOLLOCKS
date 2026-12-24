@@ -87,6 +87,25 @@ describe('catch-up recaps (tldr)', () => {
         await s.post('rooms/delete', { id: r4 });
     });
 
+    test('image captions reach the recap — sys=1 but real content', async () => {
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        const r5 = (await s.post('rooms', { name: 'Image room' })).json.id;
+        await s.post('members', { room: r5, cardId: kiraId });
+        await s.post('tools/image', { worker: profId }); // caption worker → same mock
+        await s.post('tldr', { room: r5, profileId: profId, len: 'short', minMsgs: 1 });
+        const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+        await s.post('say', { room: r5, cardId: kiraId, text: 'look at this', image: up.json.file });
+        // The caption lands async — poll /messages (room?id= would fire tldr early).
+        const mlist = async () => (await s.get(`messages?room=${r5}`)).json.messages;
+        await until(async () => (await mlist()).find(x => x.text?.startsWith('image →')) || null, 'caption line');
+        const n = ext.requests.length;
+        await s.get(`room?id=${r5}`);
+        await until(() => ext.requests.length > n || null, 'image recap');
+        const req = JSON.parse(ext.requests.at(-1).body);
+        assert.match(req.messages.at(-1).content, /image →/);
+        await s.post('rooms/delete', { id: r5 });
+    });
+
     test('subscribing mid-history does not recap the past; delete unsubscribes', async () => {
         const r3 = (await s.post('rooms', { name: 'Late join' })).json.id;
         await s.post('members', { room: r3, cardId: kiraId });
