@@ -84,13 +84,13 @@ function paramRowHtml(p={},defName='',locked=false){
   const nameCell=locked
     ?`<input class="tp-pname w90 dimmed" value="${esc(p.name)}" disabled title="built-in parameter names are fixed">`
     :`<input class="tp-pname w90" placeholder="param" value="${esc(p.name||defName)}">`;
-  return nameCell+
+  return `<div class="frow">`+nameCell+
     `<select class="tp-ptype w90">${['string','number','integer','boolean'].map(t=>`<option${t===(p.type||'string')?' selected':''}>${t}</option>`).join('')}</select>`+
     `<label class="cb nowrap"><input type="checkbox" class="tp-preq"${p.required?' checked':''}> req</label>`+
-    `<input class="tp-pdesc" placeholder="description" value="${esc(p.description||'')}" class="grow">`+
-    (locked?'':`<button class="del btn-xs" onclick="this.closest('.tprow').remove()">✕</button>`);
+    (locked?'':`<button class="del btn-xs" onclick="this.closest('.tprow').remove()">✕</button>`)+`</div>`+
+    `<input class="tp-pdesc wfull mt4" placeholder="description" value="${esc(p.description||'')}">`;
 }
-const tprowHtml=(inner)=>`<div class="tprow frow mt4 mb4">${inner}</div>`;
+const tprowHtml=(inner)=>`<div class="tprow mt4 mb4">${inner}</div>`;
 function paramsRows(t){
   const props=t.parameters?.properties||{},req=t.parameters?.required||[];
   return Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''}));
