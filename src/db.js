@@ -217,6 +217,8 @@ CREATE TABLE IF NOT EXISTS user_tldr (
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
     api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     len TEXT DEFAULT 'short',
+    max_tokens INTEGER DEFAULT 0,
+    min_msgs INTEGER DEFAULT 6,
     last_tldr_messages_id_fk INTEGER DEFAULT 0,
     PRIMARY KEY (users_id_fk, rooms_id_fk)
 );
@@ -421,10 +423,14 @@ export const MIGRATIONS = [
         api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
         len TEXT DEFAULT 'short',
         max_tokens INTEGER DEFAULT 0,
+        min_msgs INTEGER DEFAULT 6,
         last_tldr_messages_id_fk INTEGER DEFAULT 0,
         PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
     // Recap token budget per subscription — 0 sends no cap at all.
     ['user-tldr-tokens', () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')],
+    // Minimum missed lines before a recap fires — small gaps aren't
+    // worth a system line; you can just read those.
+    ['tldr-min-msgs', () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6')],
     // #150 — audit trail: edits stamp `updated`; provenance via the creating
     // user, backfilled to the linked room's (then card's) owner.
     ['memories-audit', () => {

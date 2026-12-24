@@ -22,7 +22,7 @@ after(async () => { await s.stop(); await ext.close(); });
 describe('catch-up recaps (tldr)', () => {
 
     test('subscription, firing on room open, and the incremental watermark', async () => {
-        assert.equal((await s.post('tldr', { room, profileId: profId, len: 'short' })).status, 200);
+        assert.equal((await s.post('tldr', { room, profileId: profId, len: 'short', minMsgs: 1 })).status, 200);
         await s.post('say', { room, cardId: kiraId, text: 'Wren moved the tin again.' });
         await s.get(`room?id=${room}`); // opening the room fires the pass
         const recap = await until(async () => (await msgs()).find(x => x.text?.includes('Catch-up for')) || null, 'recap line');
@@ -54,7 +54,7 @@ describe('catch-up recaps (tldr)', () => {
         const card = (await s.post('cards', { name: 'Self' })).json.id;
         await s.post('persona', { cardId: card });
         await s.post('members', { room: r2, cardId: card });
-        assert.equal((await s.post('tldr', { room: r2, profileId: profId, len: 'brief', maxTokens: 90 })).status, 200);
+        assert.equal((await s.post('tldr', { room: r2, profileId: profId, len: 'brief', maxTokens: 90, minMsgs: 1 })).status, 200);
         await s.post('say', { room: r2, text: 'I was here first.' });      // persona line
         await s.post('members', { room: r2, cardId: kiraId });
         await s.post('say', { room: r2, cardId: kiraId, text: 'Welcome back.' });   // missed
@@ -91,7 +91,7 @@ describe('catch-up recaps (tldr)', () => {
         const r3 = (await s.post('rooms', { name: 'Late join' })).json.id;
         await s.post('members', { room: r3, cardId: kiraId });
         await s.post('say', { room: r3, cardId: kiraId, text: 'Ancient history nobody missed.' });
-        await s.post('tldr', { room: r3, profileId: profId, len: 'short' });
+        await s.post('tldr', { room: r3, profileId: profId, len: 'short', minMsgs: 1 });
         const n = ext.requests.length;
         await s.get(`room?id=${r3}`);
         await new Promise(r => setTimeout(r, 300));
@@ -102,6 +102,25 @@ describe('catch-up recaps (tldr)', () => {
         await new Promise(r => setTimeout(r, 300));
         assert.equal(ext.requests.length, n);
         await s.post('rooms/delete', { id: r3 });
+    });
+
+    test('min missed lines gates the recap — small gaps stay silent', async () => {
+        const r5 = (await s.post('rooms', { name: 'Threshold room' })).json.id;
+        await s.post('members', { room: r5, cardId: kiraId });
+        // Default is 6 — two missed lines shouldn't be worth a recap.
+        assert.equal((await s.post('tldr', { room: r5, profileId: profId, len: 'short' })).status, 200);
+        assert.equal((await s.get('tldr')).json.subs.find(x => x.room === r5).minMsgs, 6);
+        for (const t of ['one.', 'two.']) await s.post('say', { room: r5, cardId: kiraId, text: t });
+        const n = ext.requests.length;
+        await s.get(`room?id=${r5}`);
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(ext.requests.length, n); // under threshold — silent
+        for (const t of ['three.', 'four.', 'five.', 'six.']) await s.post('say', { room: r5, cardId: kiraId, text: t });
+        await s.get(`room?id=${r5}`);
+        await until(() => ext.requests.length > n || null, 'threshold recap');
+        const req = JSON.parse(ext.requests.at(-1).body);
+        assert.match(req.messages.at(-1).content, /six\./);
+        await s.post('rooms/delete', { id: r5 });
     });
 
     test('an unknown or foreign profile refuses, a cleared profile disables', async () => {

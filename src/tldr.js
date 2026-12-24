@@ -40,7 +40,9 @@ export async function maybeTldr(userId, roomId) {
     const span = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>?
         AND m.sys!=1 AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
         ORDER BY m.messages_id_pk`).all(roomId, since);
-    if (!span.length) return;
+    // Below the room's min-lines threshold a missed tail isn't worth a
+    // system line — you can just read those.
+    if (span.length < (row.min_msgs ?? 6)) return;
     const ask = TLDR_LEN[row.len] || TLDR_LEN.short;
     const reqBody = {
         model: prof.model || 'local',
