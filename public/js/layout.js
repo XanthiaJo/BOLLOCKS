@@ -23,6 +23,7 @@
         ['Memory profiles', '/memsettings.html'],
         ['Chat profiles', '/chatsettings.html'],
         ['Tools', '/tools.html'],
+        ['TLDR', '/tldr.html'],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';

@@ -16,6 +16,7 @@ export function deleteRoomCascade(rid) {
     db.prepare('DELETE FROM room_memories WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM room_books WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM room_arcs WHERE rooms_id_fk=?').run(rid);
+    db.prepare('DELETE FROM user_tldr WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM rooms WHERE rooms_id_pk=?').run(rid);
 }
 
@@ -49,6 +50,7 @@ export function deleteUserCascade(uid) {
     db.prepare('DELETE FROM mem_profiles WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM chat_profiles WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM api_profiles WHERE users_id_fk=?').run(uid);
+    db.prepare('DELETE FROM user_tldr WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM sessions WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM users WHERE users_id_pk=?').run(uid);
 }

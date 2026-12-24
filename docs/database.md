@@ -76,6 +76,18 @@ erDiagram
     ROOMS ||--o{ MESSAGES : holds
     CARDS ||--o{ MESSAGES : speaks
     MESSAGES }o--o| MESSAGES : supersedes
+
+    USER_TLDR {
+        int users_id_fk PK,FK
+        int rooms_id_fk PK,FK
+        int api_profiles_id_fk FK "recap connection, null = off"
+        string len "brief|short|detailed"
+        int last_tldr_messages_id_fk FK "watermark"
+    }
+    USERS ||--o{ USER_TLDR : "subscribes"
+    ROOMS ||--o{ USER_TLDR : "recaps"
+    USER_TLDR }o--o| API_PROFILES : "summarizes via"
+    USER_TLDR }o--o| MESSAGES : "watermarks at"
 ```
 
 ### Memory & stories
@@ -235,9 +247,10 @@ erDiagram
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers. `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
+- **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed sizes the summary, `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a system line
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
 - **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
-- **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|state|sweep|mem-skip, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
+- **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|state|sweep|mem-skip|tldr, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms
 - **world_entries** — lore entries (`content`, `constant`, `enabled`, `ord`, `comment`)

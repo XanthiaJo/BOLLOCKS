@@ -1,0 +1,101 @@
+// Catch-up recaps (TLDR): a subscribed user opening a room gets a system
+// line summarizing what they missed — since they last spoke, incremental
+// via the stored watermark.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { boot, tmp, mockLLM, until } from './helpers.js';
+
+let s, ext, room, profId, kiraId;
+const msgs = async () => (await s.get(`room?id=${room}`)).json.messages;
+
+before(async () => {
+    s = await boot(tmp('data'));
+    ext = await mockLLM('You missed the dice win and the tin moved.');
+    await s.login('admin');
+    profId = (await s.post('profiles', { name: 'Cheap', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+    room = (await s.post('rooms', { name: 'TLDR room' })).json.id;
+    kiraId = (await s.post('cards', { name: 'Kira' })).json.id;
+    await s.post('members', { room, cardId: kiraId });
+});
+after(async () => { await s.stop(); await ext.close(); });
+
+describe('catch-up recaps (tldr)', () => {
+
+    test('subscription, firing on room open, and the incremental watermark', async () => {
+        assert.equal((await s.post('tldr', { room, profileId: profId, len: 'short' })).status, 200);
+        await s.post('say', { room, cardId: kiraId, text: 'Wren moved the tin again.' });
+        await s.get(`room?id=${room}`); // opening the room fires the pass
+        const recap = await until(async () => (await msgs()).find(x => x.text?.includes('Catch-up for')) || null, 'recap line');
+        assert.match(recap.text, /Catch-up for admin — You missed the dice win/);
+        assert.equal(recap.cards_id_fk, null); // a system line
+        const req = JSON.parse(ext.requests.at(-1).body);
+        assert.match(req.messages.at(-1).content, /moved the tin/);
+        assert.match(req.messages[0].content, /catch-up recaps/);
+
+        // Second open with nothing missed: no second call, no second line.
+        const n = ext.requests.length;
+        await s.get(`room?id=${room}`);
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(ext.requests.length, n);
+
+        // A later missed line re-fires — the span excludes the old recap.
+        await s.post('say', { room, cardId: kiraId, text: 'Then the kettle boiled.' });
+        await s.get(`room?id=${room}`);
+        await until(() => ext.requests.length > n || null, 'second recap');
+        const req2 = JSON.parse(ext.requests.at(-1).body);
+        assert.match(req2.messages.at(-1).content, /kettle boiled/);
+        assert.doesNotMatch(req2.messages.at(-1).content, /Catch-up for/);
+    });
+
+    test('the span starts at the user\'s own last line, not the subscription', async () => {
+        const r2 = (await s.post('rooms', { name: 'Spoke room' })).json.id;
+        const card = (await s.post('cards', { name: 'Self' })).json.id;
+        await s.post('persona', { cardId: card });
+        await s.post('members', { room: r2, cardId: card });
+        assert.equal((await s.post('tldr', { room: r2, profileId: profId, len: 'brief' })).status, 200);
+        await s.post('say', { room: r2, text: 'I was here first.' });      // persona line
+        await s.post('members', { room: r2, cardId: kiraId });
+        await s.post('say', { room: r2, cardId: kiraId, text: 'Welcome back.' });   // missed
+        await s.post('say', { room: r2, cardId: kiraId, text: 'The tin is gone.' }); // missed
+        const n = ext.requests.length;
+        await s.get(`room?id=${r2}`);
+        await until(() => ext.requests.length > n || null, 'recap call');
+        const req = JSON.parse(ext.requests.at(-1).body);
+        assert.doesNotMatch(req.messages.at(-1).content, /I was here first/);
+        assert.match(req.messages.at(-1).content, /tin is gone/);
+        assert.equal(req.max_tokens, 90); // 'brief' maps to the one-sentence budget
+        await s.post('rooms/delete', { id: r2 });
+        await s.post('persona', {}); // unpersona so later suites see none
+        await s.post('cards/delete', { id: card });
+    });
+
+    test('subscribing mid-history does not recap the past; delete unsubscribes', async () => {
+        const r3 = (await s.post('rooms', { name: 'Late join' })).json.id;
+        await s.post('members', { room: r3, cardId: kiraId });
+        await s.post('say', { room: r3, cardId: kiraId, text: 'Ancient history nobody missed.' });
+        await s.post('tldr', { room: r3, profileId: profId, len: 'short' });
+        const n = ext.requests.length;
+        await s.get(`room?id=${r3}`);
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(ext.requests.length, n); // watermark was set at subscribe
+        await s.post('tldr/delete', { room: r3 });
+        await s.post('say', { room: r3, cardId: kiraId, text: 'News after unsubscribing.' });
+        await s.get(`room?id=${r3}`);
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(ext.requests.length, n);
+        await s.post('rooms/delete', { id: r3 });
+    });
+
+    test('an unknown or foreign profile refuses, a cleared profile disables', async () => {
+        const r4 = (await s.post('rooms', { name: 'Guard room' })).json.id;
+        assert.equal((await s.post('tldr', { room: r4, profileId: 99999, len: 'short' })).status, 403);
+        assert.equal((await s.post('tldr', { room: r4, profileId: null, len: 'short' })).status, 200);
+        await s.post('members', { room: r4, cardId: kiraId });
+        await s.post('say', { room: r4, cardId: kiraId, text: 'Missed this too.' });
+        const n = ext.requests.length;
+        await s.get(`room?id=${r4}`);
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(ext.requests.length, n); // sub exists but no connection = off
+        await s.post('rooms/delete', { id: r4 });
+    });
+});

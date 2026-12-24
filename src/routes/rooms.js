@@ -11,6 +11,7 @@ import { send, readBody } from '../lib/util.js';
 import { roomOwnerOnly, roomMember } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
+import { maybeTldr } from '../tldr.js';
 
 export default {
     'POST /api/members': async (req, res, u) => {
@@ -108,6 +109,9 @@ export default {
         // Return the newest PAGE messages, not the whole log — loading a
         // room is constant-cost; scroll-up fetches older pages via
         // GET /api/messages?before=<id>.
+        // A subscribed member opening the room gets a catch-up recap of
+        // what they missed — fire-and-forget, SSE delivers it when ready.
+        maybeTldr(u.users_id_pk, roomId).catch(e => console.error('[tldr]', e.message));
         const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, MSG_PAGE).reverse();
         const hasMore = msgs.length
             ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, msgs[0].messages_id_pk)

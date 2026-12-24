@@ -185,6 +185,28 @@ You file stored memories under the story thread they belong to. Given a closed t
 A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.
 ```
 
+## Catch-up recap — `maybeTldr()` in `src/tldr.js`
+
+Fires when a user opens a room (`GET /api/room`) and they have a `user_tldr`
+subscription row for it — a per-room TLDR of everything since they last
+spoke. Runs on the subscription's own connection pick (the recap is a user
+feature, not a room feature, so the *user's* profile pays for it — a NULL or
+foreign pick disables it). The span: messages after the user's persona
+card's last line, floored at the subscription's watermark, minus prior
+`Catch-up for` lines and sys=1 mechanical noise (tool echoes, notices),
+capped at 60. The answer posts as a `Catch-up for <handle> — …` system
+line (sys=1) and the watermark advances to it.
+
+`{handle}` is the user's handle, `{ask}` comes from the `len` preset —
+`brief` "one sentence" (90 tok), `short` "two or three sentences" (180),
+`detailed` "a compact paragraph" (350), all at temperature 0.3:
+
+```text
+You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.
+```
+
+The user message is the missed lines as `name: text`, one per line — image attachments append ` [image: <caption>]` like the memory excerpts do.
+
 ---
 
 ## Which connection each pass uses
@@ -195,9 +217,12 @@ A memory belongs only if it recounts this specific situation — sharing charact
 | Scene state | (the extraction connection, resolved the same way) | none |
 | Sweep | `sweep_api_profiles_id_fk` | extraction |
 | Arc consolidation | `arc_api_profiles_id_fk` | extraction |
+| Catch-up recap | `user_tldr.api_profiles_id_fk` (the *user's* pick) | none — unset/foreign disables the sub |
 
 Every memory pass also requires the chosen API profile to be owned by the
-room owner — a profile owned by someone else is ignored, not used.
+room owner — a profile owned by someone else is ignored, not used. The
+recap is the mirror image: the profile must be owned by the *subscribing
+user*.
 
 Chat replies use the card's pinned API profile, else the owner's active
 API profile — memory profiles don't touch reply generation.
