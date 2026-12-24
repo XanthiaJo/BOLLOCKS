@@ -142,6 +142,19 @@ describe('catch-up recaps (tldr)', () => {
         await s.post('rooms/delete', { id: r5 });
     });
 
+    test('the bullets preset asks for bullet points', async () => {
+        const r6 = (await s.post('rooms', { name: 'Bullets room' })).json.id;
+        await s.post('members', { room: r6, cardId: kiraId });
+        await s.post('tldr', { room: r6, profileId: profId, len: 'bullets', minMsgs: 1 });
+        await s.post('say', { room: r6, cardId: kiraId, text: 'Something happened.' });
+        const n = ext.requests.length;
+        await s.get(`room?id=${r6}`);
+        await until(() => ext.requests.length > n || null, 'bullets recap');
+        const req = JSON.parse(ext.requests.at(-1).body);
+        assert.match(req.messages[0].content, /bullet points/);
+        await s.post('rooms/delete', { id: r6 });
+    });
+
     test('an unknown or foreign profile refuses, a cleared profile disables', async () => {
         const r4 = (await s.post('rooms', { name: 'Guard room' })).json.id;
         assert.equal((await s.post('tldr', { room: r4, profileId: 99999, len: 'short' })).status, 403);
