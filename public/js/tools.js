@@ -12,6 +12,11 @@ function connPanel(title, inner, badge){
   return `<div class="acc"><div class="acc-h"><div class="acc-t">${title}${badge?` <span class="badge">${badge}</span>`:''}</div>`+
     `<span class="arrow">▸</span></div><div class="acc-b">${inner}</div></div>`;
 }
+// Editor sections sit in static .acc boxes (no toggle) — the caption text
+// is the header, the fields the always-open body.
+const secPanel=(title,inner,hint='')=>
+  `<div class="acc"><div class="acc-h acc-static"><div class="acc-t">${title}${hint?`<span class="hint">${hint}</span>`:''}</div></div>`+
+  `<div class="acc-b open">${inner}</div></div>`;
 
 // web_search backend chain — each backend is its own expandable panel.
 function backendsHtml(){
@@ -22,7 +27,7 @@ function backendsHtml(){
       (c.spec?`<div class="cap">Spec</div><div class="m mb10"><code>${esc(JSON.stringify(c.spec))}</code></div>`:'')+
       `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button>`,'search')),
   ];
-  return `<div class="cap mt10">Backends — tried in order, first hit wins</div>`+panels.join('')+
+  return secPanel('Backends',panels.join('')+
     `<div class="hint mt8">Add one — a SearXNG base URL (no key), or any JSON search API with a spec.</div>`+
     `<div class="mt6"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
     `<div id="sb_form" class="fcol mt6" hidden>`+
@@ -35,7 +40,7 @@ function backendsHtml(){
     `<div class="grow-line"><span class="sp">Spec</span><input id="sb_spec" placeholder='optional — {"header":"…","results":"a.b"}' class="tx"></div>`+
     `<div class="hint">Spec keys: <code>results</code> (dotted path to the array), <code>title</code>/<code>desc</code>/<code>link</code> field names, <code>header</code>/<code>param</code> where the key goes, <code>method</code> + <code>body</code> for POST APIs. <code>{{query}}</code>/<code>{{count}}</code>/<code>{{key}}</code> fill per call.</div>`+
     `<div class="frow g12"><button onclick="addSearchBackend()">Add</button>`+
-    `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div></div>`;
+    `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div></div>`,'tried in order, first hit wins');
 }
 
 // Provider presets — picking one autofills the URL + spec fields (still
@@ -112,11 +117,11 @@ function paramsRows(t){
 }
 function paramsBlock(t){
   const locked=!!t.builtin;
-  return `<div class="cap mt10">Parameters the model fills in</div>`+
+  return secPanel('Parameters the model fills in',
     `<div id="tp_params">${paramsRows(t).map(p=>tprowHtml(paramRowHtml(p,'',locked))).join('')||'<div class="hint">None — the model calls this with no arguments.</div>'}</div>`+
     (locked
       ?(t.overridden?`<button class="sec mt4" onclick="resetParams('${t.name}')">Reset to defaults</button>`:'')
-      :`<button class="sec mt4" onclick="addParam()">+ parameter</button>`);
+      :`<button class="sec mt4" onclick="addParam()">+ parameter</button>`));
 }
 function addParam(p={}){
   $('tp_params').insertAdjacentHTML('beforeend',tprowHtml(paramRowHtml(p,toolName())));
@@ -138,10 +143,10 @@ async function resetParams(name){
 // Invocation gate — which connections may call a tool; saved via
 // POST /api/tools/conns.
 function connsBlock(t){
-  return `<div class="cap mt10">Usable by — connections that may call this tool</div>`+
+  return secPanel('Usable by',
     `<div id="tc_conns" class="fcol mt4">`+
     (connProfiles.map(p=>`<label class="cb fs90"><input type="checkbox" data-pid="${p.id}"${(t.conns||[]).includes(p.id)?' checked':''}> ${esc(p.name)}</label>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>')+
-    `</div>`;
+    `</div>`,'connections that may call this tool');
 }
 
 // Result processing — a cheap model distills the raw tool result before
@@ -151,10 +156,10 @@ const profOpts=(pid,noneLabel='none')=>`<option value="">${noneLabel}</option>`+
   connProfiles.map(p=>`<option value="${p.id}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('');
 function procBlock(t){
   const p=t.proc||{};
-  return `<div class="cap mt10">Result processing — a cheap model distills the raw response</div>`+
+  return secPanel('Result processing',
     `<div class="fcol mt4">`+
     `<select id="pc_prof" class="wfull">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
-    `<input id="pc_prompt" placeholder="instruction — blank uses the default" value="${esc(p.prompt||'')}" class="wfull"></div>`;
+    `<input id="pc_prompt" placeholder="instruction — blank uses the default" value="${esc(p.prompt||'')}" class="wfull"></div>`,'a cheap model distills the raw response');
 }
 
 // --- the editor ---
@@ -198,13 +203,13 @@ function renderEditor(){
       `<div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" class="wfull" placeholder="Get the current weather for a city" value="${esc(t?.description||'')}"></div>`+
       connsBlock(t||{conns:[]})+
       paramsBlock(t||{parameters:{}})+
-      `<div class="cap mt10">Endpoint</div>`+
+      secPanel('Endpoint',
       `<div class="row"><span class="lbl">Method</span><select id="tp_method" class="w110">${['GET','POST','PUT','PATCH','DELETE'].map(m=>`<option${m===(c.method||'GET').toUpperCase()?' selected':''}>${m}</option>`).join('')}</select></div>`+
       `<div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}" value="${esc(c.url||'')}"></div>`+
       `<div><div class="lbl">Headers <small>(optional, JSON object)</small></div><textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' class="ta-xs mono">${esc(c.headers?JSON.stringify(c.headers,null,1):'')}</textarea></div>`+
       `<div><div class="lbl">Body template <small>(optional)</small></div>`+
       `<span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>`+
-      `<textarea id="tp_body" placeholder='{"city":"{{city}}"}' class="ta-s mono">${esc(c.body||'')}</textarea></div>`+
+      `<textarea id="tp_body" placeholder='{"city":"{{city}}"}' class="ta-s mono">${esc(c.body||'')}</textarea></div>`)+
       procBlock(t||{});
   } else {
     $('tedtitle').textContent=`Edit ${t.name}`;
@@ -214,7 +219,7 @@ function renderEditor(){
       connsBlock(t)+paramsBlock(t)+procBlock(t)+
       (t.name==='web_search'?backendsHtml():'');
   }
-  document.querySelectorAll('#tedit .acc-h').forEach(h=>h.onclick=()=>{
+  document.querySelectorAll('#tedit .acc-h:not(.acc-static)').forEach(h=>h.onclick=()=>{
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
 }
