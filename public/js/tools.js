@@ -159,7 +159,7 @@ function procBlock(t){
   return secPanel('Result processing',
     `<div class="fcol mt4">`+
     `<select id="pc_prof" class="wfull">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
-    `<input id="pc_prompt" placeholder="instruction — blank uses the default" value="${esc(p.prompt||'')}" class="wfull"></div>`,'a cheap model distills the raw response');
+    `<textarea id="pc_prompt" placeholder="instruction — blank uses the default" class="ta-s wfull">${esc(p.prompt||'')}</textarea></div>`,'a cheap model distills the raw response');
 }
 
 // --- the editor ---
