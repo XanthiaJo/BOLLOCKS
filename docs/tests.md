@@ -187,6 +187,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; each tool result posts as a sys message unconditionally (per-device display is the chat-page sys toggles)
 - [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
+- [x] spec-backed search backends: `{{query}}`/`{{count}}` URL template + auth header + dotted results path resolve any JSON search API (validation + end-to-end reply loop)
 - [x] `web_search` resolves the owner's stored search backend with no env vars set
 - [x] `web_search` names its failure: no backends → "not set up" (points at Tools page / env vars); every backend dead → error listing each by name; mixed → honest `No results.` plus which backend failed
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags

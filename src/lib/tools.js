@@ -3,34 +3,17 @@
 // Tools page — users.settings.tool_conns is {toolName: [api_profile
 // ids]}; extraction/state/sweep calls never see tools.
 //
-// web_search backends, first hit wins on error/empty:
-//   1. the connection owner's search_backends (users.settings — managed
-//      on the Tools page; api_url decides shape: *.tavily.com → keyed
-//      API, anything else → SearXNG base url)
-//   2. BOLLOCKS_TAVILY_KEY env
-//   3. BOLLOCKS_SEARX_URL env
+// web_search backends: the connection owner's search_backends
+// (users.settings — managed on the Tools page), first hit wins on
+// error/empty. An entry's spec selects the generic JSON runner; without
+// one the entry is a SearXNG base url (formats:[json] in settings.yml).
 import { db, userSettings, setUserSetting } from '../db.js';
 import { llmCall } from './llm.js';
 
-const SEARX_URL = (process.env.BOLLOCKS_SEARX_URL || '').replace(/\/$/, '');
-const TAVILY_KEY = process.env.BOLLOCKS_TAVILY_KEY || '';
 const MAX_RESULTS = 5;
 
-// Tavily — keyed search API built for agents.
-async function tavily(query, key = TAVILY_KEY) {
-    const r = await fetch('https://api.tavily.com/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: key, query, max_results: MAX_RESULTS }),
-        signal: AbortSignal.timeout(10000),
-    });
-    if (!r.ok) throw new Error(`tavily ${r.status}`);
-    const d = await r.json();
-    return (d.results || []).map(x => `${x.title} — ${x.content || ''} (${x.url})`);
-}
-
 // SearXNG instance at `base` — needs formats:[json] in its settings.yml.
-async function searx(query, base = SEARX_URL) {
+async function searx(query, base) {
     const r = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`,
         { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`searxng ${r.status}`);
@@ -39,10 +22,48 @@ async function searx(query, base = SEARX_URL) {
         .map(x => `${x.title} — ${x.content || ''} (${x.url})`);
 }
 
+// A backend entry may carry a `spec` instead of matching a known host —
+// config, not code, so any JSON search API works without an adapter:
+//   url    — the template: {{query}}, {{count}} and {{key}} placeholders
+//            are filled per call
+//   spec   — { method, body, header, param, results, title, desc, link }
+//            method is GET (default) or POST; body is a request-body
+//            template filled the same way ({{…}} raw, not url-encoded —
+//            write JSON). header/param send the entry's key under a
+//            header name or a query-param name (either, neither, or
+//            both); results is the dotted path to the response's result
+//            array; title/desc/link name the per-item fields (defaults
+//            shown). Tavily, for example: POST + body
+//            '{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}'
+//            + results 'results' + desc 'content'.
+async function jsonBackend(p, query) {
+    const s = p.spec;
+    const fill = (t, esc) => String(t)
+        .replaceAll('{{query}}', esc ? encodeURIComponent(query) : query)
+        .replaceAll('{{count}}', String(MAX_RESULTS))
+        .replaceAll('{{key}}', esc ? encodeURIComponent(p.key || '') : (p.key || ''));
+    let url = fill(p.url || '', true);
+    if (s.param) url += `${url.includes('?') ? '&' : '?'}${s.param}=${encodeURIComponent(p.key || '')}`;
+    const method = (s.method || 'GET').toUpperCase();
+    const headers = s.header ? { [s.header]: p.key || '' } : {};
+    const body = method !== 'GET' && s.body ? fill(s.body, false) : undefined;
+    if (body) headers['Content-Type'] = 'application/json';
+    const r = await fetch(url, {
+        method, headers, ...(body !== undefined ? { body } : {}),
+        signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`${p.name || 'backend'} ${r.status}`);
+    const d = await r.json();
+    const items = s.results.split('.').reduce((o, k) => o?.[k], d);
+    if (!Array.isArray(items)) return [];
+    const T = s.title || 'title', D = s.desc || 'description', L = s.link || 'url';
+    return items.slice(0, MAX_RESULTS).map(x => `${x[T]} — ${x[D] || ''} (${x[L]})`);
+}
+
 // Search backends live in users.settings.search_backends — an ordered
-// [{name,url,key}] list managed on the Tools page (same pattern as
-// conn_groups). url decides the shape: tavily.com → keyed API, else a
-// SearXNG base url.
+// [{name,url,key,spec?}] list managed on the Tools page (same pattern as
+// conn_groups). A spec picks the generic JSON runner; without one the
+// entry is a SearXNG base url.
 export function searchBackends(uid) {
     try {
         const b = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends;
@@ -120,17 +141,11 @@ function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
     return searchBackends(conn.users_id_fk).map(p => ({
         name: p.name || p.url || 'backend',
-        run: /tavily\.com/i.test(p.url || '')
-            ? q => tavily(q, p.key || '')
-            : q => searx(q, p.url),
+        run: p.spec ? q => jsonBackend(p, q) : q => searx(q, p.url),
     }));
 }
 
-const webSearchBackends = conn => [
-    ...searchConns(conn),
-    TAVILY_KEY && { name: 'tavily (env)', run: tavily },
-    SEARX_URL && { name: 'searxng (env)', run: searx },
-].filter(Boolean);
+const webSearchBackends = conn => searchConns(conn);
 
 export const TOOLS = {
     web_search: {
@@ -150,7 +165,7 @@ export const TOOLS = {
             if (!query.trim()) return 'Error: empty query';
             const backends = webSearchBackends(conn);
             if (!backends.length)
-                return 'Error: web_search is not set up — the profile owner adds a search connection on the Tools page, or the host sets BOLLOCKS_TAVILY_KEY / BOLLOCKS_SEARX_URL. Tell the user.';
+                return 'Error: web_search is not set up — the profile owner adds a search backend on the Tools page. Tell the user.';
             const fails = [];
             for (const b of backends) {
                 try {

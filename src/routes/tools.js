@@ -58,7 +58,7 @@ export default {
     'GET /api/tools': async (req, res, u) => {
         const profName = db.prepare('SELECT name FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
         const searchConns = searchBackends(u.users_id_pk)
-            .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key }));
+            .map((b, i) => ({ id: i, name: b.name, url: b.url, has_key: !!b.key, spec: b.spec || null }));
         const ov = paramOverrides(u.users_id_pk);
         const tcfg = toolCfg(u.users_id_pk);
         const conns = toolConns(u.users_id_pk);
@@ -76,8 +76,7 @@ export default {
             img: imgPrefs(u.users_id_pk),
             backends: {
                 searchConns,
-                envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
-                envSearx: process.env.BOLLOCKS_SEARX_URL || '',
+                // No env fallbacks — the user's saved list is the whole chain.
             },
         });
     },
@@ -198,12 +197,41 @@ export default {
     // web_search backends — users.settings.search_backends [{name,url,key}].
     'POST /api/tools/backend': async (req, res, u) => {
         const b = await readBody(req);
+        // The url is a template for spec-backed backends ({{query}} etc.)
+        // — validate the *shape*, not literal parseability of a template.
         const url = String(b.apiUrl || b.url || '').trim();
         let U;
-        try { U = new URL(url); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
+        try { U = new URL(url.replace(/\{\{\w+\}\}/g, 'x')); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
         if (U.protocol !== 'http:' && U.protocol !== 'https:') return send(res, 400, { error: 'apiUrl must be http(s)' });
+        // spec opts the entry out of host-sniffing into the generic JSON
+        // runner — see lib/tools.js jsonBackend. results path is the one
+        // required key; every field must be a plain string.
+        let spec = null;
+        if (b.spec !== undefined) {
+            if (typeof b.spec !== 'object' || b.spec === null || Array.isArray(b.spec))
+                return send(res, 400, { error: 'spec must be an object' });
+            if (typeof b.spec.results !== 'string' || !/^[\w.]+$/.test(b.spec.results))
+                return send(res, 400, { error: 'spec.results must be a dotted path like "web.results"' });
+            spec = {};
+            for (const k of ['header', 'param', 'results', 'title', 'desc', 'link'])
+                if (b.spec[k] !== undefined) {
+                    if (typeof b.spec[k] !== 'string' || !/^[\w.-]*$/.test(b.spec[k]))
+                        return send(res, 400, { error: `spec.${k} must be a plain name` });
+                    if (b.spec[k]) spec[k] = b.spec[k];
+                }
+            if (b.spec.method !== undefined) {
+                const m = String(b.spec.method).toUpperCase();
+                if (m !== 'GET' && m !== 'POST') return send(res, 400, { error: 'spec.method must be GET or POST' });
+                spec.method = m;
+            }
+            if (b.spec.body !== undefined) {
+                if (typeof b.spec.body !== 'string' || !b.spec.body.trim())
+                    return send(res, 400, { error: 'spec.body must be a non-empty template string' });
+                spec.body = b.spec.body;
+            }
+        }
         const list = searchBackends(u.users_id_pk);
-        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || '') });
+        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || ''), ...(spec ? { spec } : {}) });
         setSearchBackends(u.users_id_pk, list);
         send(res, 200, { ok: true });
     },

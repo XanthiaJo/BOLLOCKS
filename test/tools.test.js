@@ -1,11 +1,11 @@
 // Tool-calling: profile opts in via tools=[web_search]; generateReply runs
 // the model's tool_calls through the registry and re-asks. The search
-// backend is stubbed with a tiny SearXNG-shaped mock (BOLLOCKS_SEARX_URL).
+// backend is stubbed with a tiny SearXNG-shaped mock.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot, tmp, mockLLM, asUser } from './helpers.js';
-import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns } from '../src/lib/tools.js';
+import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
@@ -118,8 +118,10 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
                 { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"earl grey tea"}}' } },
             ] });
-        s = await boot(tmp('tools'), { BOLLOCKS_SEARX_URL: searxUrl });
+        s = await boot(tmp('tools'));
         await s.login('admin');
+        // The only backend is the in-app one — no env fallbacks exist.
+        await s.post('tools/backend', { apiUrl: searxUrl });
     });
     after(async () => { await s.stop(); await llm.close(); searx.close(); });
 
@@ -211,6 +213,82 @@ describe('search backends (users.settings)', () => {
         assert.match(toolMsg.content, /From the in-app connection/);
     });
 
+    test('a spec-backed backend resolves any JSON search API — no adapter needed', async () => {
+        // Brave-shaped endpoint: key rides a header, results nested under
+        // web.results with description/url field names — reachable only
+        // via spec, since the URL sniffs to neither tavily nor searx.
+        const seen = [];
+        const brave = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', d => { body += d; });
+            req.on('end', () => {
+                seen.push({ url: req.url, token: req.headers['x-subscription-token'], body });
+                res.setHeader('Content-Type', 'application/json');
+                // Both paths carry the row — the GET spec reads web.results,
+                // the POST spec reads top-level results.
+                const item = { title: 'Spec hit', description: 'mapped from a nested array', content: 'mapped from a nested array', url: 'https://x.example/r' };
+                res.end(JSON.stringify({ web: { results: [item] }, results: [item] }));
+            });
+        });
+        await new Promise(r => brave.listen(0, '127.0.0.1', r));
+        try {
+            const base = `http://127.0.0.1:${brave.address().port}`;
+            // Spec validation: object with a required results path.
+            assert.equal((await s.post('tools/backend', { apiUrl: base, spec: 'nope' })).status, 400);
+            assert.equal((await s.post('tools/backend', { apiUrl: base, spec: {} })).status, 400);
+            assert.equal((await s.post('tools/backend', { apiUrl: base, spec: { results: 'bad path!' } })).status, 400);
+            // The earlier searx backend answers first — clear it so the
+            // spec backend is the only one in the chain.
+            assert.equal((await s.post('tools/backend/delete', { index: 0 })).status, 200);
+            const add = await s.post('tools/backend', {
+                name: 'Brave-ish',
+                apiUrl: `${base}/res/v1/web/search?q={{query}}&count={{count}}`,
+                key: 'BSAK-test',
+                spec: { header: 'x-subscription-token', results: 'web.results' },
+            });
+            assert.equal(add.status, 200);
+            const profId = (await s.post('profiles', { name: 'SpecGen', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('tools/conns', { name: 'web_search', conns: [profId] });
+            const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+            const room = (await s.post('rooms', { name: 'Spec room' })).json.id;
+            await s.post('members', { room, cardId: card });
+            await s.post('say', { room, text: 'Search' });
+            const reqBefore = llm.requests.length; // earlier tests' tool msgs accumulate
+            const r = await s.post('generate', { room, card });
+            assert.equal(r.status, 200);
+            const toolMsg = llm.requests.slice(reqBefore).map(x => JSON.parse(x.body)).flatMap(b => b.messages).find(m => m.role === 'tool');
+            assert.match(toolMsg.content, /Spec hit — mapped from a nested array \(https:\/\/x\.example\/r\)/);
+            // The key rode the named header; query + count filled the template.
+            assert.equal(seen[0].token, 'BSAK-test');
+            assert.match(seen[0].url, /q=anything/);
+            assert.match(seen[0].url, /count=5/);
+            // GET exposes the spec for the settings panel.
+            assert.equal((await s.get('tools')).json.backends.searchConns
+                .find(c => c.name === 'Brave-ish').spec.results, 'web.results');
+            // A POST spec — key/query ride a JSON body template (Tavily
+            // shape) — resolves without any adapter too.
+            assert.equal((await s.post('tools/backend/delete', { index: 0 })).status, 200);
+            assert.equal((await s.post('tools/backend', {
+                name: 'Tavily-ish', apiUrl: `${base}/search`,
+                key: 'tvly-test',
+                spec: { method: 'POST', body: '{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}', results: 'results', desc: 'content' },
+            })).status, 200);
+            // runTool reads the test-process db — bind in-process like
+            // the registry tests do (the HTTP add above only covers the
+            // route's validation).
+            const uid = createUser('specpost_' + Date.now(), 'pw');
+            setSearchBackends(uid, [{ name: 'Tavily-ish', url: `${base}/search`, key: 'tvly-test',
+                spec: { method: 'POST', body: '{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}', results: 'results', desc: 'content' } }]);
+            const conn = boundConn(uid, 8, { web_search: [8] });
+            const out = await runTool('web_search', '{"query":"post shape"}', conn);
+            assert.match(out, /Spec hit — mapped from a nested array/);
+            assert.match(seen.at(-1).body, /"api_key":"tvly-test"/);
+            assert.match(seen.at(-1).body, /"query":"post shape"/);
+            await s.post('rooms/delete', { id: room });
+            await s.post('cards/delete', { id: card });
+        } finally { brave.close(); }
+    });
+
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
@@ -219,8 +297,7 @@ describe('search backends (users.settings)', () => {
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
         assert.ok(r.json.backends.searchConns.every(c => c.url));
-        assert.equal(r.json.backends.envTavily, false);
-        assert.equal(r.json.backends.envSearx, '');
+        // No env fallbacks — the saved list is the whole chain.
     });
 
     test('tools/conns binds a tool to connections — the invocation gate', async () => {

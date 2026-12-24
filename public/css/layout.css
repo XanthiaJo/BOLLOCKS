@@ -435,7 +435,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 
 /* labelled input rows — fixed-width speaker/label left, field right */
 .grow-line{display:flex;gap:6px;align-items:center;margin:4px 0}
-.grow-line .sp{width:120px;flex:0 0 120px}
+.grow-line .sp{width:120px;flex:0 0 120px;font-size:.9em;color:var(--text)}
 .grow-line .tx{flex:1}
 .grow-line button,.grow-bar button{flex:none;margin:0}
 .grow-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
