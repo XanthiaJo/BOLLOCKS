@@ -82,8 +82,8 @@ async function addSearchBackend(){
 
 function paramRowHtml(p={},defName='',locked=false){
   const nameCell=locked
-    ?`<input class="tp-pname" value="${esc(p.name)}" disabled title="built-in parameter names are fixed" class="w130 dimmed">`
-    :`<input class="tp-pname" placeholder="param" value="${esc(p.name||defName)}" class="w130">`;
+    ?`<input class="tp-pname w90 dimmed" value="${esc(p.name)}" disabled title="built-in parameter names are fixed">`
+    :`<input class="tp-pname w90" placeholder="param" value="${esc(p.name||defName)}">`;
   return nameCell+
     `<select class="tp-ptype w90">${['string','number','integer','boolean'].map(t=>`<option${t===(p.type||'string')?' selected':''}>${t}</option>`).join('')}</select>`+
     `<label class="cb nowrap"><input type="checkbox" class="tp-preq"${p.required?' checked':''}> req</label>`+
