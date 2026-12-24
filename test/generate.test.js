@@ -9,9 +9,11 @@ import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
 
 let s;
 let llm;
+let dataDir;
 const asKarima = fn => asUser(s, 'alice')(fn);
 before(async () => {
-    s = await boot(tmp('data'));
+    dataDir = tmp('data');
+    s = await boot(dataDir);
     llm = await mockLLM('Kira: Mock reply!');
     await s.login('admin');
     // Point admin' active profile at the mock.
@@ -351,7 +353,12 @@ describe('generation (mock LLM)', () => {
         let extCalls = 0;
         const ext = await mockLLM(body => {
             const sys = JSON.parse(body).messages[0].content;
-            if (sys.includes('file stored memories')) return 'Members: 1';
+            if (sys.includes('file stored memories')) {
+                // Candidates come back numbered newest-first — pick by
+                // content, not position.
+                const pick = JSON.parse(body).messages[1].content.match(/^(\d+)\).*poison/im);
+                return 'Members: ' + (pick ? pick[1] : 'none');
+            }
             if (sys.includes('chronicler')) return 'Wren hid the poison in the tin.';
             // Extraction calls: first writes the on-thread memory, later
             // ones an unrelated memory in the same span window.
@@ -453,6 +460,69 @@ describe('generation (mock LLM)', () => {
             await s.post('say', { room: mroom, text: 'Wren still owes me.' });
             await until(() => ext.requests.length >= 2 || null, 'second extraction');
             assert.match(extSys(), /Currently open threads: The tea debt/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('extraction files the run\'s memory under the arc line that follows it', async () => {
+        const ext = await mockLLM('- [event] Karima discovered her boots are missing. (triggers: boots)\n- [arc-open] The missing boots — Karima needs them for the outing');
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcLink', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcLink', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Arc link room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'where are my boots?' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs?.[0];
+                return a?.mems?.length ? a : null;
+            }, 'memory folded under the new thread');
+            assert.equal(arc.title, 'The missing boots');
+            assert.equal(arc.status, 'open');
+            assert.match(arc.mems[0].content, /boots are missing/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('close consolidation never folds a memory dated after the close anchor', async () => {
+        let extCalls = 0;
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: 1';
+            if (sys.includes('chronicler')) return 'It ended.';
+            return ++extCalls === 1 ? 'On-thread beat. (triggers: beat)' : '';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcBound', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcBound', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Bound room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The Bound Thread' })).json.id;
+            await s.post('say', { room: mroom, text: 'something happened' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length ? m : null;
+            }, 'on-thread memory');
+            // A memory future-dated past the close anchor can never be a
+            // beat of the thread — the candidate pool must exclude it.
+            const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+            ldb.exec('PRAGMA busy_timeout=5000');
+            const mid = ldb.prepare("INSERT INTO memories (content,type,origin,created) VALUES (?,?,?,datetime('now','+2 days'))")
+                .run('Post-close news.', 'fact', 'smart').lastInsertRowid;
+            ldb.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(mroom, mid);
+            ldb.prepare('INSERT INTO memory_triggers (memories_id_fk,word) VALUES (?,?)').run(mid, 'news');
+            ldb.close();
+            await s.post('arcs/resolve', { id: arcId });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.mems?.length ? a : null;
+            }, 'consolidated fold');
+            // 'Members: 1' with newest-first ordering would name the
+            // future-dated row if the bound were missing.
+            assert.equal(arc.mems.length, 1);
+            assert.equal(arc.mems[0].content, 'On-thread beat.');
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            const future = mems.find(m => m.id === mid);
+            assert.equal(future.room_arcs_id_fk, null);
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
     });
