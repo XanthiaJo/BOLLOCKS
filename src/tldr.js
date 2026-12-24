@@ -13,6 +13,7 @@ export const TLDR_LEN = {
     brief: 'one sentence',
     short: 'two or three sentences',
     detailed: 'a compact paragraph',
+    bullets: 'a short list of bullet points',
 };
 
 export async function maybeTldr(userId, roomId) {
