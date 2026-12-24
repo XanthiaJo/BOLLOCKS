@@ -52,7 +52,7 @@ function msgEl(m) {
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
         (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '');
-    li.querySelector('.n').textContent = m.stype || m.name;
+    li.querySelector('.n').textContent = m.stype === 'sys' ? 'System' : m.stype || m.name;
     if (m.send_date) {
         const d = new Date(m.send_date.replace(' ', 'T') + 'Z'); // stored UTC
         const hm = d.toTimeString().slice(0, 5);
