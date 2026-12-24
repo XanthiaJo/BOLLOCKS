@@ -61,7 +61,7 @@ describe('generation (mock LLM)', () => {
     });
 
     test('prompt_logs keeps the newest 500 per room; promptlog n reaches back to 500', async () => {
-        // Seed old rows straight into the server's DB — next server-side
+        // Seed old rows straight into the server's DB ï¿½ next server-side
         // logPrompt insert runs the retention trim.
         const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
         ldb.exec('PRAGMA busy_timeout=5000');
@@ -321,7 +321,8 @@ describe('generation (mock LLM)', () => {
         const vis = await mockLLM('a red door set in a blue wall');
         const gen = await mockLLM('Wren: I see a door.');
         try {
-            await s.post('profiles', { name: 'Vision', apiUrl: `${vis.url}/v1`, model: 'mock-vl', isVision: true });
+            const vprof = (await s.post('profiles', { name: 'Vision', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
+            await s.post('tools/image', { worker: vprof, capable: [] });
             const gprof = (await s.post('profiles', { name: 'Gen', apiUrl: `${gen.url}/v1`, model: 'mock-7b' })).json.id;
             const mroom = (await s.post('rooms', { name: 'Img room' })).json.id;
             const wren = (await s.post('cards', { name: 'Wrenbot', profileId: gprof })).json.id;
@@ -346,7 +347,8 @@ describe('generation (mock LLM)', () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         const vis = await mockLLM('Wren: I see a door.');
         try {
-            const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl', isVision: true })).json.id;
+            const vprof = (await s.post('profiles', { name: 'Vision2', apiUrl: `${vis.url}/v1`, model: 'mock-vl' })).json.id;
+            await s.post('tools/image', { worker: null, capable: [vprof] });
             const mroom = (await s.post('rooms', { name: 'Img room2' })).json.id;
             const wren = (await s.post('cards', { name: 'WrenVL', profileId: vprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });

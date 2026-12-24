@@ -4,7 +4,7 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-let tools=[],customTools=[],backends={},connProfiles=[],selTool=0;
+let tools=[],customTools=[],backends={},connProfiles=[],selTool=0,imgPrefs={worker:null,capable:[]};
 
 const paramsText=t=>Object.entries(t.parameters?.properties||{})
   .map(([k,v])=>`${k}: ${v.type||'?'}${(t.parameters?.required||[]).includes(k)?' (required)':''}${v.description?' — '+v.description:''}`).join('\n');
@@ -74,7 +74,7 @@ function toolHead(t,builtin){
 // Params render read-only; Edit swaps in rows. Built-ins lock param names
 // (run() destructures them) — only type/required/description are editable,
 // saved as a per-user override. Custom tools edit the full schema.
-let allTools=[],editingParams=null,editingProc=null;
+let allTools=[],editingParams=null,editingProc=null,editingConns=null;
 const paramKey=t=>t.builtin?'b:'+t.name:'c:'+t.id;
 const procKey=t=>'b:'+t.name;
 
@@ -148,6 +148,51 @@ function procEditHtml(t){
 }
 function editProc(key){editingProc=key;renderList()}
 function cancelProc(){editingProc=null;renderList()}
+
+// Invocation gate — which connections may call a tool. Name-keyed for
+// built-ins and customs alike; saved via POST /api/tools/conns.
+function connsReadHtml(t){
+  const bound=(t.conns||[]).map(id=>connProfiles.find(p=>p.id===id)?.name||('profile #'+id));
+  return `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">`+
+    `<div style="flex:1;min-width:0"><div class="cap" style="margin:0 0 2px">Usable by</div>`+
+    `<div class="m" style="margin:0;font-size:.85em">${bound.length?esc(bound.join(', ')):'<i>no connections — nothing can call it</i>'}</div></div>`+
+    `<span style="flex-shrink:0"><button class="sec" onclick="editConns('${esc(t.name)}')">Edit</button></span></div>`;
+}
+function connsEditHtml(t){
+  return `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px">`+
+    `<div style="flex:1;min-width:0">`+
+    `<div class="cap" style="margin:0 0 2px">Usable by — connections that may call this tool</div>`+
+    `<div id="tc_conns" style="display:flex;flex-direction:column;gap:2px;margin:2px 0 6px">`+
+    (connProfiles.map(p=>`<label class="cb" style="font-size:.9em"><input type="checkbox" data-pid="${p.id}"${(t.conns||[]).includes(p.id)?' checked':''}> ${esc(p.name)}</label>`).join('')||'<div class="hint">No connections yet — make one on the Connections tab.</div>')+
+    `</div></div>`+
+    `<span style="flex-shrink:0;display:flex;flex-direction:column;gap:4px;padding-top:2px">`+
+    `<button class="sec" onclick="saveConns('${esc(t.name)}')">Save</button>`+
+    `<button class="sec" onclick="cancelConns()">Cancel</button></span></div>`;
+}
+function editConns(name){editingConns=name;renderList()}
+function cancelConns(){editingConns=null;renderList()}
+async function saveConns(name){
+  const conns=[...document.querySelectorAll('#tc_conns input:checked')].map(i=>Number(i.dataset.pid));
+  const r=await api('tools/conns',{name,conns});
+  if(r?.error)return alert(r.error);
+  editingConns=null;mpFlashSaved();load();
+}
+
+// Chat images — the user's vision bindings (users.settings.img_worker /
+// img_capable). The caption worker pays for describes; capable
+// connections see uploaded images as real picture parts.
+function renderImg(){
+  $('img_worker').innerHTML=profOpts(imgPrefs.worker,'none — uploads arrive as a bare [image] marker');
+  $('img_capable').innerHTML=connProfiles.map(p=>
+    `<label class="cb" style="font-size:.9em"><input type="checkbox" data-pid="${p.id}"${imgPrefs.capable.includes(p.id)?' checked':''}> ${esc(p.name)}</label>`).join('')
+    ||'<small style="color:var(--faint)">No connections yet — make one on the Connections tab.</small>';
+}
+async function saveImgPrefs(){
+  const r=await api('tools/image',{worker:Number($('img_worker').value)||null,
+    capable:[...$('img_capable').querySelectorAll('input:checked')].map(i=>Number(i.dataset.pid))});
+  if(r?.error)return alert(r.error);
+  mpFlashSaved();load();
+}
 async function saveProc(key){
   const t=allTools.find(x=>procKey(x)===key);if(!t)return;
   const r=await api('tools/config',{tool:t.name,procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value});
@@ -164,11 +209,12 @@ async function resetProc(name){
 // .acc panel that expands to show its details.
 function renderList(){
   const rows=allTools=[
-    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden,proc:t.proc})),
-    ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id})),
+    ...tools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,builtin:true,overridden:t.overridden,proc:t.proc,conns:t.conns})),
+    ...customTools.map(t=>({name:t.name,description:t.description,parameters:t.parameters,config:t.config,id:t.id,conns:t.conns})),
   ];
   $('toollist').innerHTML=rows.map(t=>{
     let body=toolHead(t,!!t.builtin);
+    body+=editingConns===t.name?connsEditHtml(t):connsReadHtml(t);
     body+=editingParams===paramKey(t)?paramsEditHtml(t):paramsReadHtml(t);
     if(t.builtin)body+=editingProc===procKey(t)?procEditHtml(t):procReadHtml(t);
     body+=ENABLE_HINT;
@@ -263,9 +309,10 @@ $('tp_name').addEventListener('input',()=>{for(const r of paramRows()){const i=r
 async function load(){
   const [r,pr]=await Promise.all([get('tools'),get('profiles')]);
   if(!r)return;
-  const {tools:tl=[],customTools:ct=[],backends:b={}}=r;
+  const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
   tools=tl;customTools=ct;backends=b;
+  imgPrefs={worker:im.worker||null,capable:Array.isArray(im.capable)?im.capable:[]};
   connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
-  renderList();
+  renderList();renderImg();
 }
 load();

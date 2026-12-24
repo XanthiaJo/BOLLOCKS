@@ -1,8 +1,7 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
-import { db } from '../db.js';
+import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
-import { TOOLS } from '../lib/tools.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
@@ -30,16 +29,8 @@ const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 // Connection groups live in users.settings.conn_groups — an ordered
 // name list so empty groups can exist and order/names persist even
 // when no profile currently carries the label.
-const connGroups = uid => {
-    try { return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').conn_groups || []; }
-    catch { return []; }
-};
-const setConnGroups = (uid, groups) => {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.conn_groups = groups;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
-};
+const connGroups = uid => userSettings(uid).conn_groups || [];
+const setConnGroups = (uid, groups) => setUserSetting(uid, 'conn_groups', groups);
 // Profiles may name a group nobody registered (typed freehand, or a
 // stale label after a rename raced) — keep the list a superset.
 const allGroups = uid => {
@@ -105,15 +96,15 @@ export default {
     },
 
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp,is_vision,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
         send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });
     },
     'POST /api/profiles': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
         const first = !db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,grp,is_vision) VALUES (?,?,?,?,?,?,?,?,?)')
-            .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1, b.grp || '', b.isVision ? 1 : 0).lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,grp) VALUES (?,?,?,?,?,?,?,?)')
+            .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1, b.grp || '').lastInsertRowid;
         if (b.grp) { const g = connGroups(u.users_id_pk); if (!g.includes(b.grp)) setConnGroups(u.users_id_pk, [...g, b.grp]); }
         send(res, 200, { id });
     },
@@ -121,8 +112,8 @@ export default {
         const b = await readBody(req);
         const p = db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.id, u.users_id_pk);
         if (!p) return send(res, 404, { error: 'not found' });
-        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,tools,grp,is_vision) VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?,?)')
-            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.tools, p.grp || '', p.is_vision || 0).lastInsertRowid;
+        const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?)')
+            .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.grp || '').lastInsertRowid;
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
@@ -134,23 +125,11 @@ export default {
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
-        // Tools: JSON array of tool names offered on the reply path (e.g.
-        // ["web_search"]) — unknown names are dropped, [] stores '' (off).
-        if (b.tools !== undefined) {
-            let t = b.tools;
-            try { t = Array.isArray(t) ? t : JSON.parse(t || '[]'); } catch { t = []; }
-            // Registry names plus this user's custom tools.
-            const custom = new Set(db.prepare('SELECT name FROM custom_tools WHERE users_id_fk=?').all(u.users_id_pk).map(r => r.name));
-            const valid = t.filter(x => typeof x === 'string' && (TOOLS[x] || custom.has(x)));
-            sets.push('tools=?');
-            args.push(valid.length ? JSON.stringify(valid) : '');
-        }
         if (b.grp !== undefined) {
             const grp = String(b.grp || '').trim();
             sets.push('grp=?'); args.push(grp);
             if (grp) { const g = connGroups(u.users_id_pk); if (!g.includes(grp)) setConnGroups(u.users_id_pk, [...g, grp]); }
         }
-        if (b.isVision !== undefined) { sets.push('is_vision=?'); args.push(b.isVision ? 1 : 0); }
         if (b.key) { sets.push('key=?'); args.push(b.key); }
         args.push(b.id || b.world_books_id_pk, u.users_id_pk);
         db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);

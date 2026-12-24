@@ -5,7 +5,7 @@
 // reply.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db } from '../db.js';
+import { db, userSettings, setUserSetting } from '../db.js';
 import { MSGIMG_DIR } from './files.js';
 import { llmCall } from './llm.js';
 
@@ -31,12 +31,29 @@ export const imageDataUrl = file => {
     return `data:${IMG_MIME[ext]};base64,${fs.readFileSync(abs).toString('base64')}`;
 };
 
-// The uploader's vision-capable connection (their flagged profile; the
-// most recently active one wins if several are flagged).
+// Per-user vision bindings in users.settings, edited on the Tools page:
+//   img_worker  — the profile id that pays for describe calls
+//   img_capable — [profile ids] whose models see images directly
+// (replaces api_profiles.is_vision, migrated at boot).
+export function imgPrefs(uid) {
+    const s = userSettings(uid);
+    return { worker: s.img_worker || null, capable: Array.isArray(s.img_capable) ? s.img_capable : [] };
+}
+export function setImgPrefs(uid, worker, capable) {
+    setUserSetting(uid, 'img_worker', worker || null);
+    setUserSetting(uid, 'img_capable', Array.isArray(capable) ? capable : []);
+}
+
+// The uploader's bound vision connection (Tools → Chat images).
 export const visionProfile = userId => {
-    const p = db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE users_id_fk=? AND is_vision=1 AND api_url!=\'\' ORDER BY active DESC, api_profiles_id_pk LIMIT 1').get(userId);
-    return p ? { ...p, apiUrl: p.api_url } : null;
+    const id = imgPrefs(userId).worker;
+    const p = id && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(id, userId);
+    return p?.api_url ? { ...p, apiUrl: p.api_url } : null;
 };
+
+// A connection is image-capable when its owner lists it in img_capable.
+export const imgCapable = conn =>
+    !!(conn?.users_id_fk && conn?.api_profiles_id_pk && imgPrefs(conn.users_id_fk).capable.includes(conn.api_profiles_id_pk));
 
 // Ensure a caption exists for a message carrying an image. Returns the
 // caption or null when there's no usable vision profile — callers then

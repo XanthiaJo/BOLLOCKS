@@ -1,7 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
-import { describeImage, imageDataUrl, imgSettings } from './lib/vision.js';
+import { describeImage, imageDataUrl, imgSettings, imgCapable } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
@@ -29,11 +29,12 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const history = db.prepare(
         MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
-    // Chat images: a vision-flagged profile sees recent image messages as
-    // real image_url parts (recency-bound so a stale image isn't re-billed
-    // on every reply); every other model gets the cached caption instead —
-    // one describe call per image, paid by the UPLOADER's vision profile.
-    const vlDirect = !!conn.is_vision;
+    // Chat images: an image-capable connection (Tools → Chat images) sees
+    // recent image messages as real image_url parts (recency-bound so a
+    // stale image isn't re-billed on every reply); every other model gets
+    // the cached caption instead — one describe call per image, paid by
+    // the UPLOADER's bound vision connection.
+    const vlDirect = imgCapable(conn);
     const IMG_RECENT = Math.max(0, Number(imgSettings().directAttachN ?? 3));
     for (const m of history) {
         if (!m.image || m.image_desc) continue;
@@ -351,8 +352,8 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
     };
-    // Tool calling: profiles that opt in (api_profiles.tools) get the
-    // registry's defs; the loop executes the model's tool_calls, feeds the
+    // Tool calling: connections the owner bound tools to (tool_conns)
+    // get the registry's defs; the loop executes the model's tool_calls, feeds the
     // results back as role:'tool' messages, and re-asks — capped so a model
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);

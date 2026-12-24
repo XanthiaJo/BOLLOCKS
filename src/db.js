@@ -292,6 +292,19 @@ export function activeProfile(userId) {
     return s.apiUrl ? s : null;
 }
 
+/** users.settings is one JSON blob — the read/write pair every settings
+ *  sub-key shares (tool_conns, tool_cfg, search_backends, conn_groups…). */
+export function userSettings(userId) {
+    try {
+        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(userId)?.settings || '{}') || {};
+    } catch { return {}; }
+}
+export function setUserSetting(userId, key, value) {
+    const s = userSettings(userId);
+    s[key] = value;
+    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), userId);
+}
+
 
 /** Schema touch-ups for existing DBs as a named-step chain.
  *  The CREATE TABLE block above is the baseline for fresh installs;
@@ -407,6 +420,31 @@ export const MIGRATIONS = [
         len TEXT DEFAULT 'short',
         last_tldr_messages_id_fk INTEGER DEFAULT 0,
         PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
+    // Tools/vision bindings moved off api_profiles onto the tools:
+    // api_profiles.tools (names the conn may call) inverts to
+    // settings.tool_conns {name:[profileIds]}; is_vision inverts to
+    // settings.img_capable [profileIds] + img_worker (most-active flagged).
+    // The api_profiles columns stay, dormant — nothing reads them now.
+    ['tool-conns', () => {
+        const byUser = new Map();
+        for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
+            const e = byUser.get(p.users_id_fk) || { conns: {}, capable: [], worker: 0, rank: -1 };
+            let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
+            if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
+            if (p.is_vision) {
+                e.capable.push(p.id);
+                if (p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
+            }
+            byUser.set(p.users_id_fk, e);
+        }
+        for (const [uid, e] of byUser) {
+            const s = userSettings(uid);
+            if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
+            if (e.capable.length && !s.img_capable) s.img_capable = e.capable;
+            if (e.worker && !s.img_worker) s.img_worker = e.worker;
+            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+        }
+    }],
 ];
 
 export function migrateSchema() {
