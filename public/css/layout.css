@@ -509,6 +509,7 @@ button.gen{background:var(--ok)}
 .mes .t h2,.mes .t h3,.mes .t h4,.mes .t h5{margin:.3em 0}
 .mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
 .mes.ai .n{color:var(--ai)}
+.mes.sys .n{text-transform:capitalize}
 .mes.sys .t{color:var(--dim);font-style:italic}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}

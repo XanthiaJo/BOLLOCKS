@@ -19,6 +19,8 @@ function md(src) {
 }
 
 let newBelow = 0;
+// stype → who-column label for system lines (keys not here show as-is)
+const SYS_LABEL = { sys: 'System', tldr: 'TL;DR' };
 function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;
@@ -53,7 +55,7 @@ function msgEl(m) {
         (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
         `</div></div>`;
-    li.querySelector('.n').textContent = m.name;
+    li.querySelector('.n').textContent = SYS_LABEL[m.stype] || m.stype || m.name;
     if (m.send_date) {
         const d = new Date(m.send_date.replace(' ', 'T') + 'Z'); // stored UTC
         const hm = d.toTimeString().slice(0, 5);
