@@ -24,14 +24,10 @@ function backendsHtml(){
       `<div class="cap">Key</div><div class="m ${c.spec?'mb6':'mb10'}">${c.has_key?'set':'none'}</div>`+
       (c.spec?`<div class="cap">Spec</div><div class="m mb10"><code>${esc(JSON.stringify(c.spec))}</code></div>`:'')+
       `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button>`,'search')),
-    ...(b.envTavily?[connPanel('BOLLOCKS_TAVILY_KEY',
-      `<div class="m">Tavily API key from the server environment — tried after saved backends.</div>`,'env')]:[]),
-    ...(b.envSearx?[connPanel('BOLLOCKS_SEARX_URL',
-      `<div class="m">SearXNG base URL from the server environment: <code>${esc(b.envSearx)}</code> — tried after saved backends.</div>`,'env')]:[]),
   ];
   return `<div class="cap">Backends — tried in order, first hit wins</div>`+panels.join('')+
-    `<div class="hint mt8">Add one — <code>https://api.tavily.com</code> + key for Tavily, a Brave URL + key, or a SearXNG base URL (no key). Saved backends run before the env fallbacks.</div>`+
-    `<div class="hint mt4">Any other JSON search API works too — put <code>{{query}}</code> in the URL and give a spec like <code>{"header":"x-subscription-token","results":"web.results"}</code> (key → that header, results = path to the array; <code>title</code>/<code>desc</code>/<code>link</code> override the field names, <code>"param":"api_key"</code> sends the key as a query param instead).</div>`+
+    `<div class="hint mt8">Add one — a SearXNG base URL (no key), or any JSON search API with a spec.</div>`+
+    `<div class="hint mt4">Any other JSON search API works too — put <code>{{query}}</code> in the URL and give a spec like <code>{"header":"x-subscription-token","results":"web.results"}</code> (key → that header, results = path to the array; <code>title</code>/<code>desc</code>/<code>link</code> override the field names, <code>"param":"api_key"</code> sends the key as a query param instead, <code>"method":"POST"</code> + <code>"body":"{…{{query}}…}"</code> for POST APIs like Tavily).</div>`+
     `<div class="mt6"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
     `<div id="sb_form" class="frow fwrap mt6" hidden>`+
     `<input id="sb_name" placeholder="name (optional)" class="w130">`+

@@ -76,8 +76,7 @@ export default {
             img: imgPrefs(u.users_id_pk),
             backends: {
                 searchConns,
-                envTavily: !!process.env.BOLLOCKS_TAVILY_KEY,
-                envSearx: process.env.BOLLOCKS_SEARX_URL || '',
+                // No env fallbacks — the user's saved list is the whole chain.
             },
         });
     },
@@ -220,6 +219,16 @@ export default {
                         return send(res, 400, { error: `spec.${k} must be a plain name` });
                     if (b.spec[k]) spec[k] = b.spec[k];
                 }
+            if (b.spec.method !== undefined) {
+                const m = String(b.spec.method).toUpperCase();
+                if (m !== 'GET' && m !== 'POST') return send(res, 400, { error: 'spec.method must be GET or POST' });
+                spec.method = m;
+            }
+            if (b.spec.body !== undefined) {
+                if (typeof b.spec.body !== 'string' || !b.spec.body.trim())
+                    return send(res, 400, { error: 'spec.body must be a non-empty template string' });
+                spec.body = b.spec.body;
+            }
         }
         const list = searchBackends(u.users_id_pk);
         list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || ''), ...(spec ? { spec } : {}) });

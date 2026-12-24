@@ -1,11 +1,11 @@
 // Tool-calling: profile opts in via tools=[web_search]; generateReply runs
 // the model's tool_calls through the registry and re-asks. The search
-// backend is stubbed with a tiny SearXNG-shaped mock (BOLLOCKS_SEARX_URL).
+// backend is stubbed with a tiny SearXNG-shaped mock.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot, tmp, mockLLM, asUser } from './helpers.js';
-import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns } from '../src/lib/tools.js';
+import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
@@ -118,8 +118,10 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
                 { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"earl grey tea"}}' } },
             ] });
-        s = await boot(tmp('tools'), { BOLLOCKS_SEARX_URL: searxUrl });
+        s = await boot(tmp('tools'));
         await s.login('admin');
+        // The only backend is the in-app one — no env fallbacks exist.
+        await s.post('tools/backend', { apiUrl: searxUrl });
     });
     after(async () => { await s.stop(); await llm.close(); searx.close(); });
 
@@ -217,11 +219,16 @@ describe('search backends (users.settings)', () => {
         // via spec, since the URL sniffs to neither tavily nor searx.
         const seen = [];
         const brave = http.createServer((req, res) => {
-            seen.push({ url: req.url, token: req.headers['x-subscription-token'] });
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ web: { results: [
-                { title: 'Spec hit', description: 'mapped from a nested array', url: 'https://x.example/r' },
-            ] } }));
+            let body = '';
+            req.on('data', d => { body += d; });
+            req.on('end', () => {
+                seen.push({ url: req.url, token: req.headers['x-subscription-token'], body });
+                res.setHeader('Content-Type', 'application/json');
+                // Both paths carry the row — the GET spec reads web.results,
+                // the POST spec reads top-level results.
+                const item = { title: 'Spec hit', description: 'mapped from a nested array', content: 'mapped from a nested array', url: 'https://x.example/r' };
+                res.end(JSON.stringify({ web: { results: [item] }, results: [item] }));
+            });
         });
         await new Promise(r => brave.listen(0, '127.0.0.1', r));
         try {
@@ -258,6 +265,25 @@ describe('search backends (users.settings)', () => {
             // GET exposes the spec for the settings panel.
             assert.equal((await s.get('tools')).json.backends.searchConns
                 .find(c => c.name === 'Brave-ish').spec.results, 'web.results');
+            // A POST spec — key/query ride a JSON body template (Tavily
+            // shape) — resolves without any adapter too.
+            assert.equal((await s.post('tools/backend/delete', { index: 0 })).status, 200);
+            assert.equal((await s.post('tools/backend', {
+                name: 'Tavily-ish', apiUrl: `${base}/search`,
+                key: 'tvly-test',
+                spec: { method: 'POST', body: '{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}', results: 'results', desc: 'content' },
+            })).status, 200);
+            // runTool reads the test-process db — bind in-process like
+            // the registry tests do (the HTTP add above only covers the
+            // route's validation).
+            const uid = createUser('specpost_' + Date.now(), 'pw');
+            setSearchBackends(uid, [{ name: 'Tavily-ish', url: `${base}/search`, key: 'tvly-test',
+                spec: { method: 'POST', body: '{"api_key":"{{key}}","query":"{{query}}","max_results":{{count}}}', results: 'results', desc: 'content' } }]);
+            const conn = boundConn(uid, 8, { web_search: [8] });
+            const out = await runTool('web_search', '{"query":"post shape"}', conn);
+            assert.match(out, /Spec hit — mapped from a nested array/);
+            assert.match(seen.at(-1).body, /"api_key":"tvly-test"/);
+            assert.match(seen.at(-1).body, /"query":"post shape"/);
             await s.post('rooms/delete', { id: room });
             await s.post('cards/delete', { id: card });
         } finally { brave.close(); }
@@ -271,8 +297,7 @@ describe('search backends (users.settings)', () => {
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
         assert.ok(r.json.backends.searchConns.every(c => c.url));
-        assert.equal(r.json.backends.envTavily, false);
-        assert.equal(r.json.backends.envSearx, '');
+        // No env fallbacks — the saved list is the whole chain.
     });
 
     test('tools/conns binds a tool to connections — the invocation gate', async () => {
