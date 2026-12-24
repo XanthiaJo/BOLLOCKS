@@ -196,3 +196,15 @@ Esc to close; edge opens ignore touches starting in form fields). The
 the chat info panel is part of that same drawer — there is no separate right panel. Hover-only affordances need `display` fallbacks in the
 media query. Every page needs the viewport meta tag or media queries
 never fire.
+
+Below `--mob` the settings pages re-lay out: `.tabs` pill rows
+(settings subtabs, in-page mode pills) `flex-wrap` instead of bleeding
+right; `.settings .row` collapses to one column (label + hint, control
+below — checkboxes and number inputs keep their right-edge cell);
+direct-child text inputs/selects/textareas go `width:100%` (nested
+controls inside composite wrappers keep their own widths so inline
+combos like `number + unit select` stay intact), and all controls get a
+16px minimum font so iOS/Android don't zoom on focus. New settings rows
+therefore must live inside `.panel.settings > .row` and must not put
+fixed `width` on non-control last children — `max-width:100%` caps them
+but anything wider than the viewport still needs a wrap/scroll plan.
