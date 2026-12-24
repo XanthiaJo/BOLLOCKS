@@ -73,6 +73,7 @@ describe('messages and SSE', () => {
     test('/roll posts a server-resolved system message; the command is never stored', async () => {
         const msg = await s.post('say', { room: 1, text: '/roll 2d6+1' });
         assert.equal(msg.json.kind, 'sys');
+        assert.equal(msg.json.stype, 'dice'); // classified for the chat-page sys toggles
         assert.match(msg.json.text, /rolls 2d6\+1 → \d+ \(\d, \d \+ 1\)/);
         assert.ok(!(await s.get('room?id=1')).json.messages.some(m => m.text === '/roll 2d6+1'));
         const vs = await s.post('say', { room: 1, text: '/roll 1d20+5 vs 15' });

@@ -138,7 +138,9 @@ row would crowd the layout.
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
   (`'books'`/`'places'` — world page tab), `mp_conntab`
-  (`'api'`/`'inj'` — connection page tab), `mp_seen` (per-device read
+  (`'api'`/`'inj'` — connection page tab), `mp_sysshow` (JSON `{dice,tool,
+  tldr,image,sys}` — per-device sys-line visibility toggles, Options →
+  Tools; absent key = shown), `mp_seen` (per-device read
   cursor for unread counts/badges).
 - Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
   authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.
