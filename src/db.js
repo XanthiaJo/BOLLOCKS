@@ -204,6 +204,14 @@ CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_jitter INTEGER DEFAULT 120,
     chat_max_chain INTEGER DEFAULT 3
 );
+CREATE TABLE IF NOT EXISTS user_tldr (
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+    rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+    len TEXT DEFAULT 'short',
+    last_tldr_messages_id_fk INTEGER DEFAULT 0,
+    PRIMARY KEY (users_id_fk, rooms_id_fk)
+);
 CREATE TABLE IF NOT EXISTS prompt_profiles (
     prompt_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
@@ -381,6 +389,13 @@ export const MIGRATIONS = [
         db.exec('UPDATE messages SET sys=1 WHERE cards_id_fk IS NULL');
         db.exec("UPDATE messages SET sys=2 WHERE cards_id_fk IS NULL AND (text LIKE 'Ruling:%' OR text LIKE '% rolls %')");
     }],
+    ['user-tldr', () => db.exec(`CREATE TABLE IF NOT EXISTS user_tldr (
+        users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+        rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+        api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+        len TEXT DEFAULT 'short',
+        last_tldr_messages_id_fk INTEGER DEFAULT 0,
+        PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
 ];
 
 export function migrateSchema() {

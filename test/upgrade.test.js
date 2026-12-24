@@ -92,6 +92,7 @@ async function populate(s) {
     const roomMem = (await ok('memories', { room, content: 'The house has a red door.', triggers: 'door' }))?.id;
     await ok('memories/update', { id: roomMem, origin: 'smart' });
     await ok('say', { room, text: 'Hello there.' });
+    await ok('tldr', { room, profileId: profile, len: 'short' });
     return { room, card, book, cardMem, roomMem, failed, user };
 }
 

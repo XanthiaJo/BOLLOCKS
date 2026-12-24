@@ -107,6 +107,13 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `/api/models` proxies the connection; bad URL → 502; missing URL → 400
 - [x] Memory profile CRUD; room assignment; deletion re-points rooms at another profile
 
+**`test/tldr.test.js` — catch-up recaps**
+
+- [x] Subscribing then opening the room posts a `Catch-up for <handle>` system line (cards_id_fk NULL) summarizing missed messages; the request goes out on the subscription's connection
+- [x] Repeat opens with nothing new do not re-fire (watermark); a later missed line re-fires once and prior recap lines are excluded from the span
+- [x] The span starts at the user's persona card's last line — lines they said themselves are not recapped; `brief` maps to the 90-token budget
+- [x] Subscribing mid-history recaps nothing (watermark seeds at subscribe); `tldr/delete` unsubscribes; unknown/foreign profile → 403; a cleared (NULL) profile disables the sub without error
+
 **`test/generate.test.js` — generation (mock OpenAI-compatible endpoint)**
 
 - [x] `/api/generate` assembles and posts the prompt: system message, `{{char}}` macro substitution, trailing `Name:` nudge
