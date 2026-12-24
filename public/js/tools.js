@@ -37,7 +37,7 @@ function backendsHtml(){
     `<div class="grow-line"><span class="sp">Name</span><input id="sb_name" placeholder="optional" class="tx"></div>`+
     `<div class="grow-line"><span class="sp">API URL</span><input id="sb_url" placeholder="may contain {{query}}" class="tx"></div>`+
     `<div class="grow-line"><span class="sp">Key</span><input id="sb_key" placeholder="usually required — blank only for self-hosted" class="tx"></div>`+
-    `<div class="grow-line"><span class="sp">Spec</span><input id="sb_spec" placeholder='optional — {"header":"…","results":"a.b"}' class="tx"></div>`+
+    `<div class="grow-line"><span class="sp">Spec</span><textarea id="sb_spec" placeholder='optional — {"header":"…","results":"a.b"}' class="tx ta-xs mono"></textarea></div>`+
     `<div class="hint">Spec keys: <code>results</code> (dotted path to the array), <code>title</code>/<code>desc</code>/<code>link</code> field names, <code>header</code>/<code>param</code> where the key goes, <code>method</code> + <code>body</code> for POST APIs. <code>{{query}}</code>/<code>{{count}}</code>/<code>{{key}}</code> fill per call.</div>`+
     `<div class="frow g12"><button onclick="addSearchBackend()">Add</button>`+
     `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div></div>`,'tried in order, first hit wins');
