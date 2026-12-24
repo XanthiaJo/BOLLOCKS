@@ -208,7 +208,7 @@ function openWizard(){
   wz={step:0,name:'',nicks:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
   $('editor').hidden=true;$('refs').hidden=true;
   $('wizard').hidden=false;
-  wzRender();mpScrollTo($('wizard'));
+  wzRender();
 }
 function wzCancel(){$('wizard').hidden=true;wz=null;avTarget='ed';clearDirty()}
 function wzStep(d){
@@ -248,7 +248,7 @@ function wzRender(){
     $('wz_name').oninput=e=>wz.name=e.target.value;
     $('wz_nicks').oninput=e=>wz.nicks=e.target.value;
     $('wz_profile').onchange=e=>wz.profileId=e.target.value;
-    $('wz_name').focus();
+    $('wz_name').focus({preventScroll:true});
   }else if(wz.step===1){
     b.innerHTML=`
       <label class="cap">Description — who they are, how they look, their place in the world</label>

@@ -232,7 +232,6 @@ function editTool(id){
   const req=t?.parameters?.required||[];
   const ps=Object.keys(props).length?Object.entries(props).map(([n,v])=>({name:n,type:v.type,required:req.includes(n),description:v.description||''})):[{}];
   ps.forEach(addParam);
-  $('toolpanel').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function cancelTool(){if(selTool>0){const t=customTools.find(x=>x.id===selTool);if(t)editTool(t.id);return}$('toolpanel').hidden=true;selTool=0}
 async function saveTool(){

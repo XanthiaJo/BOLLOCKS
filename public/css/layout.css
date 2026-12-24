@@ -487,25 +487,24 @@ button.gen{background:var(--ok)}
 #morebtn{text-align:center;padding:4px 0 10px}
 #newmsgs{position:absolute;top:64px;right:22px;z-index:2;padding:5px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--text);cursor:pointer;box-shadow:0 4px 14px var(--veil-soft);font-size:.82em}
 .mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
-.mes .body{flex:1;min-width:0;align-self:center}
-.mes .delm,.mes .spk,.mes .editm{display:block;position:absolute;right:6px;top:8px;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px}
-.mes .spk{right:26px}
-.mes .editm{right:46px}
+.mes .body{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column}
+.mes .macts{display:flex;justify-content:flex-end;align-items:center;gap:2px;margin-top:auto}
+.mes .delm,.mes .spk,.mes .editm{display:block;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px;margin:0}
 .mes .delm:hover{color:var(--err-hi)}
 .mes .spk:hover{color:var(--accent)}
 .mes .editm:hover{color:var(--text)}
 #micbtn.rec{color:var(--err-hi)}
 #micbtn:disabled{opacity:.4}
-.mes .sw{display:flex;position:absolute;right:66px;top:9px;align-items:center;color:var(--dim)}
+.mes .sw{display:flex;align-items:center;color:var(--dim)}
 .mes .sw button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:14px;padding:0 3px;line-height:1}
 .mes .sw button:disabled{opacity:.3;cursor:default}
 .mes .sw .swi{font-size:.72em;color:var(--dim);min-width:26px;text-align:center}
 .mes.syshide{display:none}
-.mes .edta{margin-top:24px;resize:vertical;font:inherit}
+.mes .edta{margin-top:6px;resize:vertical;font:inherit}
 .mes .who{width:60px;flex:none;text-align:center}
 .mes .n{font-weight:600;color:var(--muted);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}
 .mes .when{display:block;font-size:.62em;color:var(--dim);margin-top:2px;line-height:1.2}
-.mes .t{white-space:pre-wrap;display:block;margin-top:24px}
+.mes .t{white-space:pre-wrap;display:block}
 .mes .t i{color:var(--it)}
 .mes .t h2,.mes .t h3,.mes .t h4,.mes .t h5{margin:.3em 0}
 .mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}

@@ -77,7 +77,7 @@ function retSearch(q){retQ=q;const nq=q.trim().toLowerCase();
   for(const el of document.querySelectorAll('#retlist .rcard'))
     el.hidden=!!(nq&&!el.textContent.toLowerCase().includes(nq))}
 function histToggle(id){histId=histId===id?0:id;renderList()}
-function editMem(id){editId=editId===id?0:id;renderList();document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'nearest'})}
+function editMem(id){editId=editId===id?0:id;renderList()}
 function editForm(m){
   const types=[...new Set(['fact','event','relationship','preference',m.type||'fact'])]; // keep exotic types (state) selectable so editing can't clobber them
   const scopeOpts=`<option value="0"${!m.cards_id_fk?' selected':''}>${esc(roomName||'This chat')} (shared)</option>`+
@@ -131,7 +131,7 @@ async function dedupeMems(){
   $('dedupe_hint').textContent=n?`retired ${n} retold ${n===1?'version':'versions'} — see history on the latest telling`:'no retellings found';
   load();
 }
-function newMem(){$('newbox').hidden=false;$('newmem').focus()}
+function newMem(){$('newbox').hidden=false;$('newmem').focus({preventScroll:true})}
 function cancelNew(){$('newmem').value='';$('newtrig').value='';$('newbox').hidden=true}
 async function saveNew(){const t=$('newmem').value.trim();if(!t)return;$('newmem').value='';await api('memories',{cardId,room:ROOM,content:t,type:$('newtype').value,triggers:$('newtrig').value.trim()});$('newtrig').value='';mpFlashSaved();load()}
 // Every version a row superseded — walk superseded_by backwards.
