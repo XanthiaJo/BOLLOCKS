@@ -163,8 +163,18 @@ function newTool(){
 function renderEditor(){
   const t=selTool(),isNew=selKey==='new';
   $('tool_del').hidden=!(t&&!t.builtin);
-  if(!t&&!isNew){$('toolpanel').hidden=true;return}
+  if(!t&&!isNew&&selKey!=='img'){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
+  if(selKey==='img'){
+    $('tedtitle').textContent='Edit Chat images';
+    $('tedit').innerHTML=
+      `<div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
+      `<div class="row"><span class="lbl">Caption worker</span><span class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</span><select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — uploads arrive as a bare [image] marker')}</select></div>`+
+      `<div class="lbl">Caption prompt</div>`+
+      `<div class="hint">Instruction sent with the describe call — steer what the caption notices (characters, setting, mood). Blank uses the built-in default.</div>`+
+      `<textarea id="img_prompt" class="ta-m" placeholder="Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble.">${esc(imgPrefs.prompt||'')}</textarea>`;
+    return;
+  }
   if(isNew||!t.builtin){
     const c=t?.config||{};
     $('tedtitle').textContent=isNew?'New tool':`Edit ${t.name}`;
@@ -196,6 +206,11 @@ function renderEditor(){
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
+  if(selKey==='img'){
+    const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value});
+    if(r?.error)return alert(r.error);
+    mpFlashSaved();load();return;
+  }
   if(!t&&!isNew)return;
   const conns=[...document.querySelectorAll('#tc_conns input:checked')].map(i=>Number(i.dataset.pid));
   if(isNew||!t.builtin){
@@ -238,19 +253,9 @@ async function delTool(){
   load();
 }
 
-// Chat images — the user's caption worker + describe prompt
-// (users.settings.img_worker/img_prompt). The caption lands as a sys
-// line every model sees.
-function renderImg(){
-  $('img_worker').innerHTML=profOpts(imgPrefs.worker,'none — uploads arrive as a bare [image] marker');
-  $('img_prompt').value=imgPrefs.prompt||'';
-}
-async function saveImgPrefs(){
-  const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value});
-  if(r?.error)return alert(r.error);
-  mpFlashSaved();load();
-}
-
+// Chat images rides the picker as a pseudo-entry ('img') — its editor is
+// the caption worker + describe prompt (users.settings.img_worker/
+// img_prompt), saved by the same edhead Save via tools/image.
 async function load(){
   const [r,pr]=await Promise.all([get('tools'),get('profiles')]);
   if(!r)return;
@@ -262,9 +267,10 @@ async function load(){
     ...tools.map(t=>({...t,builtin:true})),
     ...customTools.map(t=>({...t,builtin:false})),
   ];
-  if(selKey&&selKey!=='new'&&!selTool())selKey=null;
+  if(selKey&&selKey!=='new'&&selKey!=='img'&&!selTool())selKey=null;
   if(!selKey&&allTools.length)selKey=paramKey(allTools[0]);
-  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')})),selKey,'— pick a tool —');
-  renderEditor();renderImg();
+  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
+    .concat({id:'img',name:'Chat images (built-in)'}),selKey,'— pick a tool —');
+  renderEditor();
 }
 load();
