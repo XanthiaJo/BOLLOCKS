@@ -101,7 +101,7 @@ function fillMsg(li, m) {
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
     t.innerHTML = md(m.text) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
-    t.style.display = '';
+    t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
     const idx = Math.min(m.swipe_idx || 0, n - 1);
@@ -124,14 +124,14 @@ function editMsg(id) {
     const bar = document.createElement('div');
     bar.className = 'edbar';
     bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
-    t.style.display = 'none';
+    t.hidden = true;
     t.after(ta, bar);
     ta.focus();
 }
 function cancelEdit(id) {
     const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
-    li.querySelector('.t').style.display = '';
+    li.querySelector('.t').hidden = false;
 }
 async function saveMsg(id) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;

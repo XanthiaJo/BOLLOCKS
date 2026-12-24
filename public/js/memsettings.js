@@ -23,8 +23,8 @@ async function load(){
   fillSel('profsel',(memProfiles||[]).map(p=>({id:p.mem_profiles_id_pk,name:p.name})),selProf>0?selProf:0,'— pick a profile —');
   if(selProf>0&&!memProfiles.some(x=>x.mem_profiles_id_pk===selProf))setSelProf(0); // stale saved id
   const sp=selProf>0&&memProfiles.find(x=>x.mem_profiles_id_pk===selProf)||null;
-  $('mpdel').style.display=sp?'':'none';
-  $('profpanel').style.display=(sp||selProf===-1)?'block':'none';
+  $('mpdel').hidden=!sp;
+  $('profpanel').hidden=!(sp||selProf===-1);
   if(sp)fillProf(sp);else if(selProf===-1){fillProf(BLANK_PROF);$('edtitle').textContent='New profile';}
   if(!booted){booted=true;if(!selProf)newMP();} // landing on the page opens the new form
 }

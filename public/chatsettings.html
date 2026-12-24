@@ -15,9 +15,9 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel settings" id="profpanel" style="display:none">
+  <div class="panel settings" id="profpanel" hidden>
     <div class="edhead" data-save="saveCProf" data-cancel="cancelCProf"><h3 id="edtitle"></h3></div>
-    <div><label class="lbl" style="display:block">Profile name</label><input id="pf_name" style="width:240px;margin:2px 0"></div>
+    <div><label class="lbl">Profile name</label><input id="pf_name" class="w240"></div>
 
     <div class="pgroup" id="pg_spont">
       <div class="pgt">Spontaneous speech</div>
@@ -25,12 +25,12 @@
 
       <h4>Cadence</h4>
       <span class="hint">How long the room must be quiet before anyone may volunteer a line.</span>
-      <div class="row"><span class="lbl" title="How long a room must be quiet before it becomes eligible for a spontaneous message.">Speak up after</span><span class="hint">A quiet room waits this long before the dice roll. Default: 5 minutes.</span><span><input type="number" id="set_after_n" min="1" value="5" style="width:56px;display:inline-block"> <select id="set_after_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
-      <div class="row"><span class="lbl" title="Random extra time added to each roll so it doesn't fire like a metronome.">Random jitter</span><span class="hint">Up to this much extra time is added each time — banter shouldn't arrive on a schedule. Default: 2 minutes.</span><span><input type="number" id="set_jitter_n" min="0" value="2" style="width:56px;display:inline-block"> <select id="set_jitter_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
+      <div class="row"><span class="lbl" title="How long a room must be quiet before it becomes eligible for a spontaneous message.">Speak up after</span><span class="hint">A quiet room waits this long before the dice roll. Default: 5 minutes.</span><span><input type="number" id="set_after_n" min="1" value="5" class="iw56"> <select id="set_after_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
+      <div class="row"><span class="lbl" title="Random extra time added to each roll so it doesn't fire like a metronome.">Random jitter</span><span class="hint">Up to this much extra time is added each time — banter shouldn't arrive on a schedule. Default: 2 minutes.</span><span><input type="number" id="set_jitter_n" min="0" value="2" class="iw56"> <select id="set_jitter_u"><option value="60" selected>minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>
 
       <h4>Guards</h4>
       <span class="hint">What stops the AIs talking to each other forever.</span>
-      <div class="row"><span class="lbl" title="Max consecutive AI messages with no human line between them.">Max AI chain</span><span class="hint">After this many AI messages without a human word, spontaneous speech pauses until someone human speaks. Default: 3.</span><input type="number" id="set_maxchain" min="1" max="50" value="3" style="width:80px;display:inline-block"></div>
+      <div class="row"><span class="lbl" title="Max consecutive AI messages with no human line between them.">Max AI chain</span><span class="hint">After this many AI messages without a human word, spontaneous speech pauses until someone human speaks. Default: 3.</span><input type="number" id="set_maxchain" min="1" max="50" value="3" class="iw80"></div>
     </div>
 
     <div class="pgroup" id="pg_tbi">
@@ -39,8 +39,8 @@
 
       <h4>Quiet hours</h4>
       <div class="ph">
-        <div class="row"><span class="lbl" title="Start of the daily window where spontaneous speech is paused.">Quiet from</span><input value="23:00" disabled style="width:80px"></div>
-        <div class="row"><span class="lbl" title="End of the daily quiet window.">Quiet until</span><input value="07:00" disabled style="width:80px"></div>
+        <div class="row"><span class="lbl" title="Start of the daily window where spontaneous speech is paused.">Quiet from</span><input value="23:00" disabled class="w80"></div>
+        <div class="row"><span class="lbl" title="End of the daily quiet window.">Quiet until</span><input value="07:00" disabled class="w80"></div>
       </div>
 
       <h4>Banter</h4>

@@ -1,0 +1,10 @@
+/* Page-specific styles — loaded only by its page (see docs/style.md). */
+
+/* ----- tools page ----- */
+/* the read/edit row pair — label+content left, button column right */
+.trow{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.trow.ftop{align-items:flex-start}
+.trow>.tcol{flex:1;min-width:0}
+.ctlbtns{flex:none;display:flex;flex-direction:column;gap:4px;padding-top:2px}
+#toollist .toolh{color:var(--text);margin:18px 0 4px;font-size:.9em}
+#toollist .toolh:first-child{margin-top:0}

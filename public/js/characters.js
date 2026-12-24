@@ -36,7 +36,7 @@ async function load(){
 const selCardId=()=>Number($('ed_id').value)||0;
 function syncCharBar(c){
   const mine=c&&c.owner===me;
-  $('charpersona').style.display=mine?'':'none';$('chardel').style.display=mine?'':'none';
+  $('charpersona').hidden=$('chardel').hidden=!mine;
   if(mine){$('charpersona').className=c.is_persona?'act':'sec';$('charpersona').textContent=c.is_persona?'★ Persona':'★';}
 }
 function pickChar(id){
@@ -58,7 +58,7 @@ async function loadProfs(){
 
 function editIdx(i){edit(allCards[i])}
 async function loadRefs(id){
-  $('refs').style.display='';
+  $('refs').hidden=false;
   $('refs_body').innerHTML='<div class="hint">loading…</div>';
   const r=await get('cards/refs?id='+id);
   if(r.error){$('refs_body').innerHTML=`<div class="hint">${esc(r.error)}</div>`;return}
@@ -82,10 +82,10 @@ function setPMode(mode,init){
   if(mode==='guided'){
     if(!init)edGP=gpParse($('ed_personality').value);
     buildPersonalityUI($('g_personality'),edGP);
-    $('g_personality').style.display='';$('ed_personality').style.display='none';
+    $('g_personality').hidden=false;$('ed_personality').hidden=true;
   }else{
     if(!init)$('ed_personality').value=gpCompile(edGP);
-    $('g_personality').style.display='none';$('ed_personality').style.display='';
+    $('g_personality').hidden=true;$('ed_personality').hidden=false;
   }
   edPMode=mode;
   $('p_guided').className=mode==='guided'?'on':'';
@@ -97,10 +97,10 @@ function setMMode(mode,init){
   if(mode==='rows'){
     if(!init)edGM=gmParse($('ed_mesex').value);
     buildRowsUI($('g_mesex'),edGM);
-    $('g_mesex').style.display='';$('ed_mesex').style.display='none';
+    $('g_mesex').hidden=false;$('ed_mesex').hidden=true;
   }else{
     if(!init)$('ed_mesex').value=gmCompile(edGM);
-    $('g_mesex').style.display='none';$('ed_mesex').style.display='';
+    $('g_mesex').hidden=true;$('ed_mesex').hidden=false;
   }
   edMMode=mode;
   $('m_rows').className=mode==='rows'?'on':'';
@@ -120,7 +120,7 @@ function edit(c){
   loadRefs(c.id);
   const mine=c.owner===me;
   edRO=!mine;
-  $('wizard').style.display='none';
+  $('wizard').hidden=true;
   $('edtitle').textContent=(mine?'Edit ':'')+c.name+(mine?'':` (${c.owner})`);
   $('ed_av').src=c.avatar?'/api/avatar?id='+c.id+'&t='+Date.now():'';
   $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_nicks').value=JSON.parse(c.nicknames||'[]').join(', ');
@@ -144,7 +144,7 @@ function openCrop(img){
   $('cropimg').src=img.src;$('cropimg').width=img.width*cropScale;$('cropimg').height=img.height*cropScale;
   cropSize=Math.min($('cropimg').width,$('cropimg').height)*0.9;cropX=cropY=0;
   const box=$('cropbox');box.style.width=box.style.height=cropSize+'px';box.style.left=box.style.top='0px';
-  $('cropmodal').style.display='flex';
+  $('cropmodal').hidden=false;
 }
 function cropResize(pct){
   const maxS=Math.min($('cropimg').width,$('cropimg').height);
@@ -160,15 +160,15 @@ function cropConfirm(){
   const cv=document.createElement('canvas');cv.width=cv.height=512;
   cv.getContext('2d').drawImage(cropImg,sx,sy,ss,ss,0,0,512,512);
   const url=cv.toDataURL('image/png'),b64=url.split(',')[1],id=$('ed_id').value;
-  $('cropmodal').style.display='none';
-  if(avTarget==='wz'){wz.pendingAv=b64;$('wz_av').src=url;$('wz_av').style.visibility='visible';avTarget='ed';return}
+  $('cropmodal').hidden=true;
+  if(avTarget==='wz'){wz.pendingAv=b64;$('wz_av').src=url;$('wz_av').classList.remove('voff');avTarget='ed';return}
   if(id)api('cards/avatar',{id:Number(id),png_b64:b64}).then(r=>{
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').style.display='none';$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;localStorage.mp_char=0;syncCharBar(null);initGuided()}
+function clearEd(){$('refs').hidden=true;$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;localStorage.mp_char=0;syncCharBar(null);initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
-function newCard(){edRO=false;clearEd();$('wizard').style.display='none';document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
+function newCard(){edRO=false;clearEd();$('wizard').hidden=true;document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
 
 async function saveCard(){
   const id=$('ed_id').value;
@@ -206,11 +206,11 @@ let wz=null;
 function openWizard(){
   clearEd();
   wz={step:0,name:'',nicks:'',profileId:'',desc:'',scenario:'',first:'',pendingAv:'',gp:gpParse(''),gm:gmParse('')};
-  $('editor').style.display='none';$('refs').style.display='none';
-  $('wizard').style.display='block';
+  $('editor').hidden=true;$('refs').hidden=true;
+  $('wizard').hidden=false;
   wzRender();mpScrollTo($('wizard'));
 }
-function wzCancel(){$('wizard').style.display='none';wz=null;avTarget='ed';clearDirty()}
+function wzCancel(){$('wizard').hidden=true;wz=null;avTarget='ed';clearDirty()}
 function wzStep(d){
   if(d>0&&wz.step===0&&!wz.name.trim())return alert('needs a name');
   if(d>0&&wz.step===WZ_STEPS.length-1)return wzFinish();
@@ -228,22 +228,22 @@ function wzRender(){
     };
     $('wzsteps').append(s);
   });
-  $('wzback').style.visibility=wz.step?'visible':'hidden';
+  $('wzback').classList.toggle('voff',!wz.step);
   $('wznextbtn').textContent=wz.step===WZ_STEPS.length-1?'Create character':'Next';
   const b=$('wzbody');
   if(wz.step===0){
     b.innerHTML=`
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
-        <img id="wz_av" src="" style="width:120px;height:120px;object-fit:cover;border-radius:10px;background:var(--surface2);visibility:hidden">
-        <div><div class="cap" style="margin-top:0">Picture <small>— optional</small></div>
-        <button onclick="wzPickAv()" style="padding:6px 12px">Choose image</button></div>
+      <div class="frow mb6">
+        <img id="wz_av" src="" class="voff">
+        <div><div class="cap mt0">Picture <small>— optional</small></div>
+        <button onclick="wzPickAv()">Choose image</button></div>
       </div>
       <label class="cap">Name</label><input id="wz_name" value="${esc(wz.name)}">
       <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label><input id="wz_nicks" value="${esc(wz.nicks)}">
       <label class="cap">API profile <small>— uses default unless changed</small></label>
-      <select id="wz_profile" style="width:100%;padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px">${$('ed_profile').innerHTML}</select>
-      <div class="hint" style="margin-top:10px">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
-    if(wz.pendingAv){$('wz_av').src='data:image/png;base64,'+wz.pendingAv;$('wz_av').style.visibility='visible';}
+      <select id="wz_profile" class="wfull">${$('ed_profile').innerHTML}</select>
+      <div class="hint mt10">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
+    if(wz.pendingAv){$('wz_av').src='data:image/png;base64,'+wz.pendingAv;$('wz_av').classList.remove('voff');}
     $('wz_profile').value=wz.profileId;
     $('wz_name').oninput=e=>wz.name=e.target.value;
     $('wz_nicks').oninput=e=>wz.nicks=e.target.value;
@@ -264,7 +264,7 @@ function wzRender(){
     b.innerHTML=`
       <label class="cap">First message — what they say when the chat opens</label>
       <textarea id="wz_first">${esc(wz.first)}</textarea>
-      <label class="cap" style="margin-top:10px;display:block">Example dialogue — short exchanges that show their voice</label>
+      <label class="cap db mt10">Example dialogue — short exchanges that show their voice</label>
       <div id="wz_gm"></div>
       <div class="hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>`;
     $('wz_first').oninput=e=>wz.first=e.target.value;
@@ -279,7 +279,7 @@ function wzRender(){
       const blocks=[['Description',wz.desc],['Personality',gpCompile(wz.gp)],['Scenario',wz.scenario],['Example dialogue',gmCompile(wz.gm)]]
         .filter(([,v])=>v.trim()).map(([k,v])=>k+':\n'+v.trim()).join('\n\n');
       b.innerHTML=tog
-        +`<pre class="wzprev" style="max-height:380px">${esc(blocks)||'— nothing to send yet —'}</pre>`
+        +`<pre class="wzprev">${esc(blocks)||'— nothing to send yet —'}</pre>`
         +`<div class="hint">This exact text lands in every reply prompt; {{char}}/{{user}} get substituted at generation. The first message isn't in the prompt — it posts as the opening chat line.</div>`;
     }else{
       const cap=s=>s[0].toUpperCase()+s.slice(1);
@@ -290,7 +290,7 @@ function wzRender(){
         ?`<div class="wzbrk">· · · new example · · ·</div>`
         :`<div class="wzline"><b>${esc(r.speaker||'{{char}}')}:</b> ${esc(r.text)}</div>`).join('');
       b.innerHTML=tog+`
-        <h4 style="margin-top:6px">${esc(wz.name.trim()||'(unnamed)')}</h4>
+        <h4 class="mt6">${esc(wz.name.trim()||'(unnamed)')}</h4>
         <div class="hint">${wz.desc.trim()?esc(wz.desc.trim()):'no description'}</div>
         ${wz.scenario.trim()?`<label class="cap">Scenario</label><div class="wzlist">${esc(wz.scenario.trim())}</div>`:''}
         <label class="cap">Traits — your slider positions</label>
@@ -312,7 +312,7 @@ function wzAdvanced(){
   $('ed_name').value=w.name;$('ed_nicks').value=w.nicks;$('ed_profile').value=w.profileId;
   $('ed_desc').value=w.desc;$('ed_scenario').value=w.scenario;$('ed_first').value=w.first;
   $('ed_personality').value=gpCompile(w.gp);$('ed_mesex').value=gmCompile(w.gm);
-  if(w.pendingAv){$('ed_av').src='data:image/png;base64,'+w.pendingAv;$('ed_av').dataset.pending=w.pendingAv;$('ed_av').style.visibility='visible';}
+  if(w.pendingAv){$('ed_av').src='data:image/png;base64,'+w.pendingAv;$('ed_av').dataset.pending=w.pendingAv;$('ed_av').classList.remove('voff');}
   initGuided();
 }
 async function wzFinish(){
@@ -321,7 +321,7 @@ async function wzFinish(){
   const r=await api('cards',b);
   if(r.error)return alert(r.error);
   if(wz.pendingAv)await api('cards/avatar',{id:r.id,png_b64:wz.pendingAv});
-  $('wizard').style.display='none';wz=null;clearDirty();
+  $('wizard').hidden=true;wz=null;clearDirty();
   mpFlashSaved('Character created');load();
 }
 setupAcc(document.getElementById('editor'), 'mp_card_acc', ['Basics', 'Description']);

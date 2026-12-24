@@ -103,7 +103,7 @@ nav a.on{background:var(--accent);color:var(--white)}
 .mp-upd .updres{color:var(--muted);line-height:1.45}
 .mp-upd .updres a{color:var(--ai)}
 .mp-upd .updres button{width:100%;margin-top:8px;font-size:.85em}
-.mp-scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}
+.mp-scrim{display:none;position:fixed;inset:0;background:var(--veil-soft);z-index:35}
 .mp-scrim.on{display:block}
 /* sidebar picker row — one pattern for all selectable list items:
    .txt (name+caption) flexes, optional thumb <img> and .btns sit beside it.
@@ -258,9 +258,76 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .acc-ph .acc-h{opacity:.65}
 .acc-h.acc-static{cursor:default}
 /* Tools page — tool names are headings; connections under them are .acc panels */
-#toollist .toolh{color:var(--text);margin:18px 0 4px;font-size:.9em}
-#toollist .toolh:first-child{margin-top:0}
 .acc-t .toolurl{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:400}
+
+
+.settings input[type=number]{width:80px}
+
+/* ===== utilities — the sanctioned escape hatches ===== */
+/* These are the ONLY per-element adjustments markup may use. Anything
+   more specific is a named class below, in its page section. */
+[hidden]{display:none!important}
+
+/* inline rows: .frow for display:flex;gap:6px;align-items:center —
+   modifiers .fwrap .ftop .fend .between .right; .grow = the flexing child */
+.frow{display:flex;gap:6px;align-items:center}
+.frow button{margin:0}
+.frow.fwrap{flex-wrap:wrap}
+.frow.ftop{align-items:flex-start}
+.frow.fend{align-items:flex-end}
+.frow.g12{gap:12px}
+.frow.between{justify-content:space-between}
+.frow.right{justify-content:flex-end}
+.frow.mt6{margin-top:6px}.frow.mt10{margin-top:10px}
+.fcol{display:flex;flex-direction:column;gap:6px}
+.grow{flex:1;min-width:0}
+.shrink0{flex:none}
+
+/* widths — pick the nearest existing step instead of a new px */
+.wfull{width:100%}
+.wauto{width:auto!important}
+.w56{width:56px}.w80{width:80px}.w90{width:90px}.w110{width:110px}
+.w120{width:120px}.w130{width:130px}.w140{width:140px}.w160{width:160px}
+.w180{width:180px}.w200{width:200px}.w220{width:220px}.w240{width:240px}
+.w280{width:280px}.w320{width:320px}
+.iw56{display:inline-block;width:56px}
+.iw80{display:inline-block;width:80px}
+.iw130{display:inline-block;width:130px}
+.iw220{display:inline-block;width:220px}
+
+/* text tone */
+.txd{color:var(--dim)}.txm{color:var(--muted)}.txf{color:var(--faint)}
+.txp{color:var(--pre)}.txn{color:var(--neutral)}.txa{color:var(--accent)}
+.dimmed{opacity:.65}
+.phoff{opacity:.45;pointer-events:none}
+
+/* pre-ish / mono text blocks */
+.pre{white-space:pre-wrap;word-break:break-word;color:var(--pre);font-size:.82em}
+.mono{font-family:monospace;font-size:.85em}
+.ellip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nowrap{white-space:nowrap}
+
+/* spacing helpers — a component that needs more than one of these is
+   really a named class */
+.mt0{margin-top:0}
+.ib{display:inline-block}
+.db{display:block}
+.rel{position:relative}
+.ptr{cursor:pointer}
+.voff{visibility:hidden}
+.strong{font-weight:600}
+.fs80{font-size:.8em}.fs85{font-size:.85em}.fs90{font-size:.9em}
+.mw92{min-width:92px}
+.mt4{margin-top:4px}.mt6{margin-top:6px}.mt8{margin-top:8px}
+.mt10{margin-top:10px}.mt12{margin-top:12px}.mt14{margin-top:14px}
+.mb3{margin-bottom:3px}.mb4{margin-bottom:4px}.mb6{margin-bottom:6px}.mb8{margin-bottom:8px}
+.mb10{margin-bottom:10px}.mb14{margin-bottom:14px}
+.nomargin{margin:0}
+.btn-xs{padding:2px 8px}
+
+/* textarea depths — small / medium / large; not a per-page px value */
+.ta-xs{min-height:44px}.ta-s{min-height:60px}.ta-m{min-height:90px}
+.ta-l{min-height:120px}.ta-xl{min-height:180px}
 
 /* Nav link strip — transparent wrapper on desktop (display:contents keeps
    nav's gap applying to the links); on mobile it hides and the ☰ menu's
@@ -308,3 +375,17 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
      zoom the page on focus, which is the main pain editing on a phone. */
   input,textarea,select{font-size:16px}
 }
+
+/* ----- shared named bits ----- */
+/* hidden default-prompt reveal blocks (memsettings / tools) */
+.defpre{white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px}
+#pf_name{margin:2px 0}
+
+/* ----- memories / stories page ----- */
+/* "Closed (n)" divider inside the stories list */
+.subh{margin:12px 0 4px;color:var(--dim);font-size:.85em}
+/* hover action row pinned to a card's top-right (per-annotation tools) */
+.memsec{position:relative;display:flex;justify-content:flex-end}
+.cardtools{position:absolute;right:0;top:0;display:flex;gap:6px;white-space:nowrap}
+.fsel{width:auto;flex:0 1 180px}
+

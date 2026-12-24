@@ -10,34 +10,28 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/layout.css">
-<style>
-textarea{min-height:220px;font-family:inherit}
-#pl_content{min-height:60px;opacity:.75}
-.itemrow{display:flex;gap:6px;margin:3px 0}
-.itemrow input{flex:1}
-.itemrow .del{margin:0;padding:2px 8px}
-</style>
+<link rel="stylesheet" href="css/world.css">
 </head>
 <body>
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel" id="bookPanel" style="display:none">
+  <div class="panel" id="bookPanel" hidden>
     <div class="edhead" data-save="saveBook" data-cancel="cancelBook"><h3 id="booktitle">New book</h3></div>
     <input id="book_name" placeholder="Book name">
     <small class="hint" id="book_meta"></small>
-    <div style="display:flex;gap:6px;margin-top:10px">
+    <div class="frow mt10">
       <button class="imp" id="book_impbtn" onclick="document.getElementById('imp').click()">Import ST book…</button>
-      <button class="del" id="book_del" onclick="delBook(selBook)" style="display:none">Delete book</button>
+      <button class="del" id="book_del" onclick="delBook(selBook)" hidden>Delete book</button>
     </div>
-    <input type="file" id="imp" accept=".json" style="display:none" onchange="importBook(this)">
+    <input type="file" id="imp" accept=".json" hidden onchange="importBook(this)">
   </div>
-  <div id="bookView" style="display:none">
-    <div class="panel" id="editor" style="display:none"></div>
+  <div id="bookView" hidden>
+    <div class="panel" id="editor" hidden></div>
     <div class="panel" id="elist"></div>
   </div>
-  <div id="placesView" style="display:none">
-    <div class="panel" id="placeEditor" style="display:none"></div>
+  <div id="placesView" hidden>
+    <div class="panel" id="placeEditor" hidden></div>
     <div class="panel" id="plist"></div>
   </div>
 </main>
@@ -108,19 +102,19 @@ async function load(){
   const ed=allEntries.find(x=>x.id===selEntry);if(ed){fillEnt(ed);if(draft)fillFields(draft)}
 }
 
-function showPanel(p){$('bookPanel').style.display=p==='book'?'block':'none';$('bookView').style.display=p==='view'?'block':'none'}
-function showBooks(){localStorage.mp_worldtab='books';$('placesView').style.display='none';renderHead();showPanel(selBook?'view':'book')}
-function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').style.display='none';$('bookView').style.display='none';$('placesView').style.display='block';load()}
+function showPanel(p){$('bookPanel').hidden=p!=='book';$('bookView').hidden=p!=='view'}
+function showBooks(){localStorage.mp_worldtab='books';$('placesView').hidden=true;renderHead();showPanel(selBook?'view':'book')}
+function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;load()}
 
 /* books */
 function fillBook(b){
   $('booktitle').textContent=b?'Edit book: '+b.name:'New book';
   $('book_name').value=b?.name||'';
   $('book_meta').textContent=b?`#${b.id} · ${b.cnt||0} entries · ${b.owner||'shared'}`:'';
-  $('book_del').style.display=b?'':'none';
-  $('book_impbtn').style.display=b?'none':'';
+  $('book_del').hidden=!b;
+  $('book_impbtn').hidden=!!b;
 }
-function pickBook(id){if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').style.display='none';showPanel('view');load()}
+function pickBook(id){if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
 function renameBook(){fillBook(books.find(b=>b.id===selBook));showPanel('book')}
 function newBookPanel(){setSelBook(0);$('booksel').value=0;fillBook(null);showPanel('book');$('book_name').focus()}
 function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null)}
@@ -155,17 +149,17 @@ function fillEnt(e){
   $('edtitle').textContent=e?'Edit entry #'+e.id:'New entry';
   fillFields({ed_id:e?.id||'',ed_comment:e?.comment||'',ed_keys:e?JSON.parse(e.keys||'[]').join(', '):'',ed_keys2:e?JSON.parse(e.keysecondary||'[]').join(', '):'',ed_content:e?.content||'',ed_const:!!e?.constant,ed_enabled:e?!!e.enabled:true,ed_ord:e?.ord||0});
 }
-function newEntry(){selEntry=0;$('editor').innerHTML=entryForm();initEdHeads($('editor'));fillEnt(null);$('editor').style.display='block';mpScrollTo($('editor'));load()}
+function newEntry(){selEntry=0;$('editor').innerHTML=entryForm();initEdHeads($('editor'));fillEnt(null);$('editor').hidden=false;mpScrollTo($('editor'));load()}
 function editIdx(i){edit(allEntries[i])}
-async function edit(e){selEntry=e.id;$('editor').innerHTML='';$('editor').style.display='none';await load();document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'start'})}
-function cancelEd(){selEntry=0;$('editor').innerHTML='';$('editor').style.display='none';load()}
+async function edit(e){selEntry=e.id;$('editor').innerHTML='';$('editor').hidden=true;await load();document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'start'})}
+function cancelEd(){selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;load()}
 async function saveEnt(){
   const id=$('ed_id').value;
   const b={book:selBook,comment:$('ed_comment').value.trim(),keys:$('ed_keys').value,keysecondary:$('ed_keys2').value,content:$('ed_content').value,constant:$('ed_const').checked,enabled:$('ed_enabled').checked,ord:Number($('ed_ord').value)||0};
   if(!b.content.trim())return alert('needs content');
   if(id)await api('world/update',{id:Number(id),...b});
   else await api('world',b);
-  selEntry=0;$('editor').innerHTML='';$('editor').style.display='none';
+  selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;
   mpFlashSaved();load();
 }
 async function toggle(id,en){await api('world/update',{id,enabled:!!en});load()}
@@ -185,7 +179,7 @@ function placeForm(){return `
   <input type="hidden" id="pl_id">
   <input id="pl_name" placeholder="Place — e.g. Living Room">
   <div id="pl_items"></div>
-  <button class="sec" style="margin:6px 0" onclick="addItemRow()">+ Add item</button>
+  <button class="sec mt6 mb6" onclick="addItemRow()">+ Add item</button>
   <textarea id="pl_content" readonly title="This exact text reaches the AI when a keyword matches"></textarea>
   <select id="pl_book" title="Which book this place lives in — the book must be linked to a chat room to reach the AI"></select>`}
 function addItemRow(v=''){
@@ -234,8 +228,8 @@ function renderPlaces(){
   const p=places.find(x=>x.id===selPlace);if(p)fillPlace(p);
 }
 function pickPlace(id){selPlace=id;load().then(()=>document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'start'}))}
-function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHeads($('placeEditor'));fillPlace(null);$('placeEditor').style.display='block';$('pl_name').focus()}
-function cancelPlace(){selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').style.display='none';load()}
+function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHeads($('placeEditor'));fillPlace(null);$('placeEditor').hidden=false;$('pl_name').focus()}
+function cancelPlace(){selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;load()}
 async function savePlace(){
   const id=$('pl_id').value,name=$('pl_name').value.trim();
   if(!name)return alert('needs a place name');
@@ -248,7 +242,7 @@ async function savePlace(){
   const b={book,comment:name,content,keys,place:true,enabled:true};
   if(id)await api('world/update',{id:Number(id),...b});
   else await api('world',b);
-  selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').style.display='none';
+  selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;
   mpFlashSaved();load();
 }
 async function delPlace(id){if(confirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}

@@ -1,17 +1,27 @@
 # Style & frontend conventions
 
-How the UI is built: one shared stylesheet, one shared helper script, and a
-small vocabulary of components reused on every page. *DRY is the rule* —
-before adding a class or a button pattern, check this doc: it almost
-certainly already exists.
+How the UI is built: shared stylesheets under `public/css/`, one shared
+helper script, and a small vocabulary of components reused on every page.
+*DRY is the rule* — before adding a class or a button pattern, check this
+doc: it almost certainly already exists.
 
-- All styles live in `public/css/layout.css`. There is no per-page CSS file.
-  A page may override a rule in its own `<style>` block when it genuinely
-  diverges (e.g. `characters.html` redefines `.card`'s grid columns).
+- `css/layout.css` — tokens, global element defaults, shared components
+  and the utility vocabulary (below). Every page links it.
+- `css/<page>.css` — page-specific rules, linked only by that page. A page
+  file may restyle shared classes for its own needs (e.g. `characters.css`
+  redefines `.card`'s grid columns) — the file only loads there, so the
+  override can't leak.
+- **`<style>` blocks and `style="..."` attributes are banned** in page
+  markup and JS-built HTML — `test/style-contract.test.js` enforces it
+  (login.html is the exception: served without a session, it stays
+  self-contained). JS may still *set* `el.style.*` for runtime-computed
+  values (drag coordinates, textarea autogrow, popover positioning) —
+  never for show/hide or static styling.
 - All shared JS helpers live in `public/js/layout.js`, injected into every
   page. Pages talk to them via globals — no imports, no modules.
-- **Theme color** = CSS custom properties — *never hardcode hex* in markup
-  or page CSS; use the tokens below.
+- **Theme color** = CSS custom properties — *never hardcode hex/rgb* in
+  markup or CSS; use the tokens below. Tokens are defined only in
+  `layout.css`; page files consume them via `var()`.
 
 ## Design tokens (`:root`, layout.css)
 
@@ -26,6 +36,34 @@ certainly already exists.
 
 `login.html` is self-contained and keeps its own `:root` copy of the
 palette — update both if colors change.
+
+## Utility vocabulary (layout.css)
+
+The sanctioned escape hatches — the *only* per-element adjustments markup
+may use. Needing more than a couple on one element = a named class.
+
+| Class(es) | Purpose |
+|---|---|
+| `hidden` attribute | show/hide — toggle via `el.hidden = bool` in JS, never `style.display`. `[hidden]` carries `display:none!important` |
+| `.voff` | `visibility:hidden` — hides without un-layouting (wizard back button, pending avatars) |
+| `.frow` (+`.fwrap .ftop .fend .between .right .g12`, `.grow`, `.shrink0`) | inline flex rows: `display:flex;gap:6px;align-items:center`; `.grow` = the flexing child |
+| `.fcol` | `display:flex;flex-direction:column;gap:6px` |
+| `.w<px>` (56/80/90/110/120/130/140/160/180/200/220/240/280/320), `.wfull`, `.wauto`, `.iw<px>` | widths — pick the nearest existing step instead of a new px |
+| `.txd .txm .txf .txp .txa .txn` | text tone → `--dim --muted --faint --pre --accent --neutral` |
+| `.dimmed`, `.phoff` | `opacity:.65`; `opacity:.45;pointer-events:none` (disabled-look) |
+| `.pre`, `.mono`, `.ellip`, `.nowrap` | pre-wrap blocks / mono / ellipsis / no-wrap |
+| `.mt<px> .mb<px>` (3–14), `.mt0`, `.nomargin`, `.ib`, `.db`, `.rel`, `.ptr`, `.strong`, `.fs80/.fs85/.fs90`, `.mw92` | spacing/display helpers |
+| `.ta-xs/.ta-s/.ta-m/.ta-l/.ta-xl` | textarea depths |
+| `.btn-xs` | compact button (`padding:2px 8px` — the ✕ in row lists) |
+| `.fsel` | `width:auto;flex:0 1 180px` — a form field that flexes but holds ~180px |
+| `.memsec` + `.cardtools` | relative anchor + absolute top-right action overlay on cards (delete-confirm swaps) |
+| `.defpre` | collapsed "show the built-in prompt" reveal block |
+| `.subh` | muted section divider heading inside a list |
+
+Bigger named classes stay in their page's css file — e.g. `.trow`/`.tcol`/
+`.ctlbtns` (the label-left/button-column-right read+edit row pair) live in
+`css/tools.css`. Number inputs inside `.settings` are 80px by convention —
+no class needed.
 
 ## Page skeleton
 

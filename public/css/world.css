@@ -1,0 +1,9 @@
+/* Page-specific styles — loaded only by its page (see docs/style.md). */
+
+/* ----- world page ----- */
+
+#bookView textarea,#placesView textarea{min-height:220px;font-family:inherit}
+#pl_content{min-height:60px;opacity:.75}
+.itemrow{display:flex;gap:6px;margin:3px 0}
+.itemrow input{flex:1}
+.itemrow .del{margin:0;padding:2px 8px}

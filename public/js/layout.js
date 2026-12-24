@@ -42,7 +42,7 @@
         NAV.map(([label, href]) =>
             `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
-        '<span style="flex:1"></span>' +
+        '<span class="grow"></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
         (window.BOLLOCKS ? '<span class="usermenu">' +
@@ -332,7 +332,8 @@ function mpScrollTo(el){
 }
 function mpOpenEditor(mode){
   const ed = document.getElementById('editor'); if (!ed) return;
-  if (mode === 'inline') { ed.style.display = 'block'; mpScrollTo(ed); return; }
+  if (mode === 'inline') { ed.hidden = false; mpScrollTo(ed); return; }
+  ed.hidden = false;
   if (!document.getElementById('mpveil')) {
     if (!ed._home) { ed._home = ed.parentNode; ed._next = ed.nextSibling; }
     const v = document.createElement('div');
@@ -345,7 +346,7 @@ function mpOpenEditor(mode){
 function mpCloseEditor(){
   const v = document.getElementById('mpveil'); if (!v) return;
   const ed = document.getElementById('editor');
-  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); }
+  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); ed.hidden = true; }
   v.remove();
 }
 
@@ -434,7 +435,7 @@ function fillSel(el, items, selId, ph) {
      actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
      barHtml: raw html                            controls (row 4) */
 function initHead(root, { title = '', nav = [], tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
-    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' style="display:none"' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
         : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;

@@ -1,0 +1,6 @@
+/* Page-specific styles — loaded only by its page (see docs/style.md). */
+
+/* ----- profile page ----- */
+
+main{max-width:520px}
+.panel input{width:100%}

@@ -154,8 +154,8 @@ function buildPersonalityUI(container, st) {
         const addBtn = document.createElement('button');
         addBtn.className = 'sec'; addBtn.textContent = '+ Add a trait slider';
         const pick = document.createElement('div'); pick.className = 'gaxpick';
-        addBtn.onclick = () => { pick.style.display = pick.style.display === 'none' ? '' : 'none'; };
-        pick.style.display = 'none';
+        addBtn.onclick = () => { pick.hidden = !pick.hidden; };
+        pick.hidden = true;
         for (const ax of AXIS_POOL) {
             if (st.axes.some(a => a.l === ax.l && a.r === ax.r)) continue;
             const b = document.createElement('button'); b.className = 'sec';

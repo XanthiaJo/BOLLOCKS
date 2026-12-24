@@ -11,17 +11,17 @@ initHead($('pagehead'),{
 });
 
 function row(u){
-    if(editId===u.id) return `<div class="rprof" style="display:block">
+    if(editId===u.id) return `<div class="rprof db">
         <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit ${esc(u.handle)}</h3></div>
-        <div class="row"><span class="lbl">Handle</span><input id="edhandle" value="${esc(u.handle)}" style="width:200px"></div>
-        <div class="row"><span class="lbl">Email</span><input id="edemail" value="${esc(u.email)}" type="email" style="width:240px"></div>
-        <div class="row"><span class="lbl">New password <small>(blank = unchanged)</small></span><input id="edpass" type="password" placeholder="leave blank to keep" style="width:200px"></div>
+        <div class="row"><span class="lbl">Handle</span><input id="edhandle" value="${esc(u.handle)}" class="w200"></div>
+        <div class="row"><span class="lbl">Email</span><input id="edemail" value="${esc(u.email)}" type="email" class="w240"></div>
+        <div class="row"><span class="lbl">New password <small>(blank = unchanged)</small></span><input id="edpass" type="password" placeholder="leave blank to keep" class="w200"></div>
     </div>`;
     const soleAdmin=u.admin&&users.filter(x=>x.admin).length===1;
-    return `<div class="rprof"><div class="txt"><div class="n">${esc(u.handle)}${u.admin?' <small style="color:var(--accent)">admin</small>':''}</div>
+    return `<div class="rprof"><div class="txt"><div class="n">${esc(u.handle)}${u.admin?' <small class="txa">admin</small>':''}</div>
         <div class="m">${u.email?esc(u.email)+' · ':''}${u.persona_name?'persona '+esc(u.persona_name):'no persona'}</div></div>
         <div class="btns">
-            <label class="cb" style="margin:0" title="${soleAdmin?'the last admin cannot be demoted':'site admin'}">
+            <label class="cb nomargin" title="${soleAdmin?'the last admin cannot be demoted':'site admin'}">
               <input type="checkbox"${u.admin?' checked':''}${soleAdmin?' disabled':''} onchange="setAdmin(${u.id},this.checked)"> admin</label>
             <button class="sec" onclick="editUser(${u.id})">Edit</button>
             ${u.admin?'':`<button class="sec" onclick="delUser(${u.id},'${esc(u.handle)}')">Delete</button>`}
@@ -32,8 +32,8 @@ async function load(){
     $('list').innerHTML=users.map(row).join('')||'<div class="hint">no users</div>';
     initEdHeads($('list'));
 }
-function newUser(){$('newbox').style.display=$('newbox').style.display==='none'?'block':'none'}
-function cancelNew(){$('newbox').style.display='none';for(const i of['newhandle','newemail','newpass'])$(i).value=''}
+function newUser(){$('newbox').hidden=!$('newbox').hidden}
+function cancelNew(){$('newbox').hidden=true;for(const i of['newhandle','newemail','newpass'])$(i).value=''}
 async function saveNew(){
     const handle=$('newhandle').value.trim(),password=$('newpass').value,email=$('newemail').value.trim();
     if(!handle||!password)return alert('handle and password required');
