@@ -198,8 +198,11 @@ capped at 60. The answer posts as a `Catch-up for <handle> — …` system
 line (sys=1) and the watermark advances to it.
 
 `{handle}` is the user's handle, `{ask}` comes from the `len` preset —
-`brief` "one sentence" (90 tok), `short` "two or three sentences" (180),
-`detailed` "a compact paragraph" (350), all at temperature 0.3:
+`brief` "one sentence", `short` "two or three sentences", `detailed` "a
+compact paragraph", all at temperature 0.3. The output cap is the
+subscription's own `max_tokens` setting — 0 sends no `max_tokens` at all
+(uncapped), which suits local models that pad; a `length` truncation
+retries once at double the cap:
 
 ```text
 You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Address them by name once, plain and compact, no preamble.
