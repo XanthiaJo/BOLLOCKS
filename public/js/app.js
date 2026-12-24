@@ -2,6 +2,11 @@ let token = localStorage.mp_token || '';
 let me = '';
 let room = Number(localStorage.mp_room || 0);
 let es = null;
+// SSE liveness: the server sends a real hb event every 20s; esLastSeen is
+// the last time ANY stream event arrived. A suspended app can keep a dead
+// socket reporting OPEN (Android WebView, sleeping laptops) — the watchdog
+// below reconnects after ~75s of silence.
+let esLastSeen = 0, streamOpened = false;
 let roomIsOwner = false;
 let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 
@@ -150,8 +155,18 @@ async function loadRoom() {
     allUsers = users || []; allCards = cards || [];
     fillAddPick();
     if (es) es.close();
+    streamOpened = false; esLastSeen = Date.now();
     es = new EventSource(`/api/stream?room=${room}&token=${token}`);
+    es.onopen = () => {
+        esLastSeen = Date.now();
+        // A re-opened stream only delivers NEW events — messages posted
+        // while it was down would stay missing until a manual reload.
+        // Refetch the newest page; addMsg dedupes by data-mid.
+        if (streamOpened) get(`messages?room=${room}`).then(r => (r?.messages || []).forEach(addMsg));
+        streamOpened = true;
+    };
     es.onmessage = e => {
+        esLastSeen = Date.now();
         const d = JSON.parse(e.data);
         if (d.type === 'message' && d.message.rooms_id_fk === room) {
             addMsg(d.message);
@@ -222,9 +237,18 @@ function fillAddPick() {
 function pick(id) { room = id; localStorage.mp_room = id; loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without
 // this, messages that streamed in while hidden stay unread forever.
+// It's also the zombie-socket check: after a suspend the stream may
+// report OPEN while dead (missed heartbeats) or never have reconnected —
+// reload the room rather than sit silently stale.
 document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+    if (document.hidden) return;
+    mpMarkSeen(room, Number(document.querySelector('#msgs li:last-child')?.dataset.mid));
+    if (es && (es.readyState !== EventSource.OPEN || Date.now() - esLastSeen > 45e3)) loadRoom();
 });
+// Zombie-socket watchdog: OPEN + silent through ~4 heartbeats = dead.
+setInterval(() => {
+    if (!document.hidden && es?.readyState === EventSource.OPEN && Date.now() - esLastSeen > 75e3) loadRoom();
+}, 30000);
 async function renameRoom(id) {
     const n = prompt('Rename chat:', '');
     if (!n) return;

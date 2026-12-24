@@ -38,10 +38,11 @@ export default {
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
         streams.get(roomId).add(res);
-        // Heartbeat — a comment line EventSource ignores. Without it a dead
-        // socket looks alive to the browser forever after a restart, and
-        // pushes silently stop arriving until the page is refreshed.
-        const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch { clearInterval(hb); } }, 20000);
+        // Heartbeat — a real event (a comment would be invisible to the
+        // client). The chat page watches for ~75s of silence to catch the
+        // zombie-socket case where a suspended app's stream reports OPEN
+        // but nothing arrives (Android WebView, sleeping laptops).
+        const hb = setInterval(() => { try { res.write('data:{"type":"hb"}\n\n'); } catch { clearInterval(hb); } }, 20000);
         req.on('close', () => { clearInterval(hb); streams.get(roomId)?.delete(res); });
     },
     // Chat-image upload (say attachment) — same shape as card avatars:
