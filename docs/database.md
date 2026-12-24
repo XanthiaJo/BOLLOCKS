@@ -124,6 +124,8 @@ erDiagram
         int superseded_by_memories_id_fk FK "null = live"
         int last_fired_messages_id_fk "fired watermark"
         int user_sorted "hand-arranged"
+        string updated "last semantic write (not firing)"
+        int owner_users_id_fk FK "creator; smart = room owner"
     }
     MEMORY_TRIGGERS {
         int memories_id_fk PK,FK

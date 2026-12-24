@@ -134,7 +134,8 @@ export async function maybeSummarize(roomId) {
     const text = r.text;
     if (!text) return;
     let added = 0;
-    const ins = db.prepare("INSERT INTO memories (content,type,origin) VALUES (?,?, 'smart')");
+    const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk) VALUES (?,?, 'smart',?)");
+    const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
     const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
     const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
     const findArc = db.prepare("SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND status='open' AND LOWER(title)=LOWER(?)");
@@ -183,7 +184,7 @@ export async function maybeSummarize(roomId) {
             else if (ex) { if (summary) upArc.run(summary, lastId, ex.id); arcId = ex.id; }
             else arcId = insArc.run(roomId, title, summary, lastId).lastInsertRowid;
             if (arcId && addedId && !memLinked) {
-                db.prepare('UPDATE memories SET room_arcs_id_fk=? WHERE memories_id_pk=?').run(arcId, addedId);
+                db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, addedId);
                 memLinked = true;
             }
             continue;
@@ -202,14 +203,14 @@ export async function maybeSummarize(roomId) {
                 console.warn(`[mem] extraction dropped a keyless memory in room ${roomId}`);
                 continue;
             }
-            const mid = ins.run(fact, type).lastInsertRowid;
+            const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid); added++; addedId = mid;
             // [supersede N]: the new memory retires list entry N — marked, not
             // deleted, so the audit trail survives (FK SET NULL revives the
             // original if the replacement is ever deleted).
             const target = supersedes && supersedable[supersedes - 1];
-            if (target) db.prepare('UPDATE memories SET superseded_by_memories_id_fk=? WHERE memories_id_pk=?')
+            if (target) db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?")
                 .run(mid, target.id);
             // Untagged retellings of a still-live event chain the same way —
             // the writer saw the duplicates and didn't tag, so the script
@@ -253,7 +254,7 @@ export async function maybeSummarize(roomId) {
     for (const [type, col] of [['fact','mem_max_fact'],['event','mem_max_event'],['relationship','mem_max_relationship'],['preference','mem_max_preference']]) {
         const cap = mem[col] || 0;
         if (cap <= 0) continue;
-        db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk WHERE origin='smart' AND type=? AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
+        db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type=? AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
             (SELECT m.memories_id_pk FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
              WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type=? AND m.superseded_by_memories_id_fk IS NULL AND m.room_arcs_id_fk IS NULL
              AND m.memories_id_pk NOT IN
@@ -263,7 +264,7 @@ export async function maybeSummarize(roomId) {
     }
     // Global cap (mem_max) as a safety net across all types.
     if (totalCap > 0) {
-        db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk WHERE origin='smart' AND type!='state' AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
+        db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type!='state' AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
             (SELECT m.memories_id_pk FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
              WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.superseded_by_memories_id_fk IS NULL AND m.room_arcs_id_fk IS NULL
              AND m.memories_id_pk NOT IN
@@ -280,7 +281,7 @@ export async function maybeSummarize(roomId) {
     if (pruneMsgs > 0) {
         const wm = db.prepare('SELECT messages_id_pk AS id, send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1 OFFSET ?')
             .get(roomId, pruneMsgs);
-        if (wm) db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk
+        if (wm) db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now')
             WHERE origin='smart' AND superseded_by_memories_id_fk IS NULL AND room_arcs_id_fk IS NULL AND type!='state'
               AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=memories.memories_id_pk)
               AND memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
@@ -471,20 +472,21 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
                 });
                 return cands.length === 1 ? cands[0] : undefined;
             };
-            const ins = db.prepare("INSERT INTO memories (content,type,origin,state_key) VALUES (?, 'state', 'smart', ?)");
+            const ins = db.prepare("INSERT INTO memories (content,type,origin,state_key,owner_users_id_fk) VALUES (?, 'state', 'smart', ?, ?)");
+            const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
             const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
-            const sup = db.prepare('UPDATE memories SET superseded_by_memories_id_fk=? WHERE memories_id_pk=?');
+            const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
             for (const [subject, val] of entries) {
                 const content = `${subject} — ${val}`;
                 const ex = byKey.get(subject.toLowerCase()) ?? fuzzy(norm(subject));
-                if (!ex) { linkRoom.run(roomId, ins.run(content, subject).lastInsertRowid); continue; }
+                if (!ex) { linkRoom.run(roomId, ins.run(content, subject, roomOwner).lastInsertRowid); continue; }
                 seen.add(ex.id);
                 if (ex.content === content) continue;
-                const nid = ins.run(content, subject).lastInsertRowid;
+                const nid = ins.run(content, subject, roomOwner).lastInsertRowid;
                 linkRoom.run(roomId, nid);
                 sup.run(nid, ex.id);
             }
-            const tomb = db.prepare('UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk WHERE memories_id_pk=?');
+            const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
             for (const r of rows) if (!seen.has(r.id)) tomb.run(r.id);
             db.exec('COMMIT');
             if (mem.mem_activity) console.log(`[mem] activity: state snapshot refreshed for room ${roomId} (${entries.length} entries)`);
@@ -532,10 +534,11 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'sweep' });
         const text = r.text;
         if (!text) return;
-        const ins = db.prepare("INSERT INTO memories (content,type,origin) VALUES (?,?, 'smart')");
+        const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk) VALUES (?,?, 'smart',?)");
+    const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
         const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
         const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
-        const sup = db.prepare('UPDATE memories SET superseded_by_memories_id_fk=? WHERE memories_id_pk=?');
+        const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         // Thread proposals: [arc-open N,M] names a still-pending situation;
         // [arc-done N,M] names a completed one — it lands as a resolved
         // chapter with the cited members folded under it.
@@ -546,7 +549,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
             WHERE room_arcs_id_pk=?`);
         const insArc = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,summary,opened_messages_id_fk,origin) VALUES (?,?,?,?,'smart')");
         const insDoneArc = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,summary,opened_messages_id_fk,closed_messages_id_fk,status,origin) VALUES (?,?,?,?,?,'resolved','smart')");
-        const foldMem = db.prepare('UPDATE memories SET room_arcs_id_fk=? WHERE memories_id_pk=?');
+        const foldMem = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         const retired = new Set();
         let merged = 0;
         for (const line of text.split('\n')) {
@@ -609,7 +612,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
                 console.warn(`[mem] sweep dropped a keyless merge line in room ${roomId}`);
                 continue;
             }
-            const mid = ins.run(fact, type).lastInsertRowid;
+            const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid);
             for (const t of targets) { sup.run(mid, t.id); retired.add(t.id); }
@@ -693,7 +696,7 @@ export async function consolidateArc(roomId, arcId) {
         if (!pick) {
             console.log(`[mem] arc ${arcId} close: member selection returned nothing parseable (${cands.length} candidates) — nothing folded`);
         } else {
-            const fold = db.prepare('UPDATE memories SET room_arcs_id_fk=? WHERE memories_id_pk=?');
+            const fold = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
             const picked = [];
             for (const n of (typeof pick === 'string' ? pick : pick[1]).match(/\d+/g) || []) {
                 const m = cands[+n - 1];

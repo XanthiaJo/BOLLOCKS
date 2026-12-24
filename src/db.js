@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS memories (
     superseded_by_memories_id_fk INTEGER REFERENCES memories(memories_id_pk) ON DELETE SET NULL,
     last_fired_messages_id_fk INTEGER,
     last_fired_at TEXT,
-    user_sorted INTEGER DEFAULT 0
+    user_sorted INTEGER DEFAULT 0,
+    updated TEXT,
+    owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE TABLE IF NOT EXISTS memory_triggers (
     memories_id_fk INTEGER NOT NULL REFERENCES memories(memories_id_pk) ON DELETE CASCADE,
@@ -420,6 +422,17 @@ export const MIGRATIONS = [
         PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
     // Recap token budget per subscription — 0 sends no cap at all.
     ['user-tldr-tokens', () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')],
+    // #150 — audit trail: edits stamp `updated`; provenance via the creating
+    // user, backfilled to the linked room's (then card's) owner.
+    ['memories-audit', () => {
+        addCol('memories', 'updated', 'TEXT');
+        addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+        db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
+        db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
+            (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
+            (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
+            WHERE owner_users_id_fk IS NULL`);
+    }],
 ];
 
 export function migrateSchema() {
