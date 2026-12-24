@@ -45,6 +45,13 @@ describe('messages and SSE', () => {
 
     test('msgimg: upload caps + mime, member-only serve, say carries it, delete unlinks', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        // No caption worker bound → uploads refused outright (undescribed
+        // images would arrive as a bare "[image]" marker for everyone).
+        assert.equal((await s.get('imgsettings')).json.hasWorker, false);
+        assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'png' })).status, 403);
+        const vpid = (await s.post('profiles', { name: 'Msgimg Vis', apiUrl: 'http://x/v1', model: 'mock-vl' })).json.id;
+        await s.post('tools/image', { worker: vpid });
+        assert.equal((await s.get('imgsettings')).json.hasWorker, true);
         assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'gif' })).status, 400);
         assert.equal((await s.post('msgimg', { img_b64: 'AAAA', ext: 'png' })).status, 400); // magic sniff
         const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
@@ -66,6 +73,15 @@ describe('messages and SSE', () => {
         assert.equal(r.status, 403);
         await s.post('messages/delete', { id: msg.json.id });
         assert.equal((await s.get(`msgimg?id=${msg.json.id}`)).status, 404);
+    });
+
+    test('imgsettings: members read caps; POST is gone (policy is fixed)', async () => {
+        const cfg = (await s.get('imgsettings')).json;
+        assert.equal(cfg.on, 1);
+        assert.ok(cfg.types.includes('.png'));
+        assert.equal(cfg.hasWorker, true); // bound in the msgimg test above
+        // The write route no longer exists — caps are constants.
+        assert.equal((await s.post('imgsettings', { on: false })).status, 404);
     });
 
     test('stream requires auth and fans out message/delete events', async () => {
@@ -123,7 +139,9 @@ describe('message edit and swipes', () => {
     let room, card, llm, variant = 0;
     before(async () => {
         llm = await mockLLM(() => `Variant ${++variant}`);
-        await s.post('profiles', { name: 'Mock', apiUrl: `${llm.url}/v1`, model: 'mock-7b' });
+        const pid = (await s.post('profiles', { name: 'Mock', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        // Pin it active — earlier describes may have created a profile first.
+        await s.post('profiles/activate', { id: pid });
         room = (await s.post('rooms', { name: 'Swipe Room' })).json.id;
         card = (await s.post('cards', { name: 'Kira', description: 'Kira.' })).json.id;
         await s.post('members', { room, cardId: card });

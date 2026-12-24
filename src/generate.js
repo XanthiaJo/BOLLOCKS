@@ -1,7 +1,7 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
-import { describeImage, imageDataUrl } from './lib/vision.js';
+import { describeImage } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
@@ -29,21 +29,18 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const history = db.prepare(
         MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
-    // Chat images: a vision-flagged profile sees recent image messages as
-    // real image_url parts (recency-bound so a stale image isn't re-billed
-    // on every reply); every other model gets the cached caption instead —
-    // one describe call per image, paid by the UPLOADER's vision profile.
-    const vlDirect = !!conn.is_vision;
-    const IMG_RECENT = 3;
+    // Chat images are caption-only: every image gets one describe call
+    // paid by the UPLOADER's bound vision connection (posted as a sys
+    // line), and models see text — direct image_url attach is a
+    // future feature.
     for (const m of history) {
         if (!m.image || m.image_desc) continue;
-        const fresh = history.indexOf(m) >= history.length - IMG_RECENT;
-        if (vlDirect && fresh) continue;
         m.image_desc = (await describeImage(m, roomId).catch(() => null)) || null;
     }
-    // History line text — captions ride inline so the extractor and token
-    // accounting see them too; uncaptioned images degrade to a marker.
-    const imgNote = m => m.image_desc ? ` [image: ${m.image_desc}]` : m.image ? ' [image]' : '';
+    // History line text — a successful describe echoes into the room as
+    // its own sys line, so the marker stays bare [image]; image_desc is
+    // only the cache that stops a second describe call.
+    const imgNote = m => m.image ? ' [image]' : '';
     const msgText = m => `${m.name}: ${m.text}${imgNote(m)}`;
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 
@@ -331,11 +328,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             ...(system ? [{ role: 'system', content: system }] : []),
             // The card's own past lines are its voice (assistant);
             // everyone else's lines are tagged context (user).
-            ...history.map((m, i) => {
-                if (vlDirect && m.image && i >= history.length - IMG_RECENT && m.cards_id_fk !== card.id) {
-                    const url = imageDataUrl(m.image);
-                    if (url) return { role: 'user', content: [{ type: 'text', text: msgText(m) }, { type: 'image_url', image_url: { url } }] };
-                }
+            ...history.map(m => {
                 return m.cards_id_fk === card.id
                     ? { role: 'assistant', content: m.text + imgNote(m) }
                     : { role: 'user', content: msgText(m) };
@@ -351,8 +344,8 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
     };
-    // Tool calling: profiles that opt in (api_profiles.tools) get the
-    // registry's defs; the loop executes the model's tool_calls, feeds the
+    // Tool calling: connections the owner bound tools to (tool_conns)
+    // get the registry's defs; the loop executes the model's tool_calls, feeds the
     // results back as role:'tool' messages, and re-asks — capped so a model
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
