@@ -14,17 +14,19 @@ load so it can't drift.
   section per page that needs its own rules.
 - **Page rules live in `/* ===== <page>.html ===== */` sections** at the
   bottom of the file — the section is just organization; most selectors
-  are plain names (`.gmode`, `.trow`, `#bookView`) that are page-unique
+  are plain names (`.mes`, `.wzprev`, `#bookView`) that are page-unique
   anyway, so they can't leak.
-- **`body.pg-*` scoping is only for selectors that would leak**: the six
-  styled pages carry `class="pg-chat"` / `pg-chars` / `pg-conn` /
-  `pg-world` / `pg-profile` / `pg-tools` on `<body>`, and a page-section
+- **`body.pg-*` scoping is only for selectors that would leak**: styled
+  pages carry a `class="pg-*"` on `<body>` (`pg-chat`, `pg-chars`,
+  `pg-conn`, `pg-world`, `pg-profile`, `pg-tools`), and a page-section
   selector gets the `.pg-*` prefix exactly when it has no page-unique
   name — bare element leads (`main`, `textarea`), shared names (`.card`,
   `#content`, `.member`, `#sidebar`), or multi-page ids (`#editor`). The
   contract test enforces it. A page may restyle a shared class under its
   scope — e.g. `.pg-chars .card` overrides `.card`'s grid columns for the
-  characters layout.
+  characters layout. world and profile currently need **no** page rules
+  at all — a page-section only exists when a page has rules the shared
+  vocabulary can't express.
 - **`<style>` blocks and `style="..."` attributes are banned** in page
   markup and JS-built HTML — `test/style-contract.test.js` enforces it
   (login.html is the exception: served without a session, it stays
@@ -67,17 +69,32 @@ may use. Needing more than a couple on one element = a named class.
 | `.dimmed`, `.phoff` | `opacity:.65`; `opacity:.45;pointer-events:none` (disabled-look) |
 | `.pre`, `.mono`, `.ellip`, `.nowrap` | pre-wrap blocks / mono / ellipsis / no-wrap |
 | `.mt<px> .mb<px>` (3–14), `.mt0`, `.nomargin`, `.ib`, `.db`, `.rel`, `.ptr`, `.strong`, `.fs80/.fs85/.fs90`, `.mw92` | spacing/display helpers |
-| `.ta-xs/.ta-s/.ta-m/.ta-l/.ta-xl` | textarea depths |
+| `.ta-xs/.ta-s/.ta-m/.ta-l/.ta-xl/.ta-2xl/.ta-3xl` | textarea depths (44/60/90/120/180/220/280px) |
 | `.btn-xs` | compact button (`padding:2px 8px` — the ✕ in row lists) |
 | `.fsel` | `width:auto;flex:0 1 180px` — a form field that flexes but holds ~180px |
+| `.nolist` | `list-style:none;margin:0;padding:0` — stripped lists (add `.mt*`/`.mb*` for rhythm) |
+| `.narrow` | `max-width:520px` — a content column narrower than `main`'s 860px |
 | `.memsec` + `.cardtools` | relative anchor + absolute top-right action overlay on cards (delete-confirm swaps) |
 | `.defpre` | collapsed "show the built-in prompt" reveal block |
 | `.subh` | muted section divider heading inside a list |
 
-Bigger named classes live in the page's `.pg-*` section — e.g.
-`.trow`/`.tcol`/`.ctlbtns` (the label-left/button-column-right read+edit
-row pair) under `pg-tools`. Number inputs inside `.settings` are 80px by
-convention — no class needed.
+Number inputs inside `.settings` are 80px by convention — no class
+needed.
+
+### Shared component vocabulary
+
+These live in `layout.css` between the utilities and the page sections —
+any page may use them, no `.pg-*` needed:
+
+| Class(es) | Purpose |
+|---|---|
+| `.menu` + `.opt` (`.sel`, `.note`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` are all this + an id rule for position/size. `.opt code`/`.opt small` = usage + hint slots |
+| `.av` (+`.av20`, `.av60`) | the round avatar — 36/20/60px |
+| `.trow`/`.tcol`/`.ctlbtns` (`.trow.ftop`) | label+content left, button column right — the read/edit row pair |
+| `.gmode` + `button.on` | segmented control (Guided/Raw) — two equal options |
+| `.glist`, `.gchip` + `.gchipx`, `.glist-add` | chip lists — one answer per chip, × removes |
+| `.grow-line` (`.sp` 120px label, `.tx` field) + `.grow-bar` | labelled input rows + button bar (guided mode) |
+| `button.gen` | primary action button — green (`--ok`), the Save/Generate confirm |
 
 ## Page skeleton
 

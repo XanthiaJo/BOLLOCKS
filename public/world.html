@@ -140,7 +140,7 @@ function entryForm(){return `
   <input id="ed_comment" placeholder="Title / comment (for your reference)">
   <input id="ed_keys" placeholder="Keywords — comma separated (any match triggers)">
   <input id="ed_keys2" placeholder="Secondary keywords — ALL must also match">
-  <textarea id="ed_content" placeholder="Content — lore, location details, rules"></textarea>
+  <textarea id="ed_content" class="ta-2xl" placeholder="Content — lore, location details, rules"></textarea>
   <label class="cb"><input type="checkbox" id="ed_const"> Always active (no keyword needed)</label>
   <label class="cb"><input type="checkbox" id="ed_enabled" checked> Enabled</label>
   <input id="ed_ord" type="number" placeholder="Order (0 = first)" value="0">`}
@@ -180,11 +180,11 @@ function placeForm(){return `
   <input id="pl_name" placeholder="Place — e.g. Living Room">
   <div id="pl_items"></div>
   <button class="sec mt6 mb6" onclick="addItemRow()">+ Add item</button>
-  <textarea id="pl_content" readonly title="This exact text reaches the AI when a keyword matches"></textarea>
+  <textarea id="pl_content" class="ta-s dimmed" readonly title="This exact text reaches the AI when a keyword matches"></textarea>
   <select id="pl_book" title="Which book this place lives in — the book must be linked to a chat room to reach the AI"></select>`}
 function addItemRow(v=''){
-  const d=document.createElement('div');d.className='itemrow';
-  d.innerHTML=`<input class="plitem" placeholder="Item — e.g. the beanbag"><button class="del" title="Remove" onclick="this.parentElement.remove();updatePlacePreview()">×</button>`;
+  const d=document.createElement('div');d.className='frow mb3';
+  d.innerHTML=`<input class="plitem grow" placeholder="Item — e.g. the beanbag"><button class="del btn-xs" title="Remove" onclick="this.parentElement.remove();updatePlacePreview()">×</button>`;
   d.querySelector('input').value=v;$('pl_items').appendChild(d);
 }
 function updatePlacePreview(){

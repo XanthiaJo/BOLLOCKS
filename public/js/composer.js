@@ -37,7 +37,7 @@ function cmdFilter() {
     if (!cmdMatches.length) { $('cmdmenu').hidden = true; return; }
     cmdSel = Math.min(cmdSel, cmdMatches.length - 1);
     $('cmdmenu').innerHTML = cmdMatches.map((c, i) =>
-        `<div class="cmd${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
+        `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
     $('cmdmenu').hidden = false;
 }
 function pickCmd(i) {
@@ -95,8 +95,8 @@ function npcMenu() {
     $('emojimenu').hidden = true;
     const ais = roomMembers.filter(m => m.kind === 'ai' && m.cards_id_fk);
     el.innerHTML = ais.length
-        ? ais.map(m => `<div class="opt" onmousedown="pickNpc(${m.cards_id_fk});event.preventDefault()"><img src="/api/avatar?id=${m.cards_id_fk}" onerror="this.hidden=true"><span>${m.card_name}</span></div>`).join('')
-        : '<div class="note">no AI members in this room</div>';
+        ? ais.map(m => `<div class="opt frow" onmousedown="pickNpc(${m.cards_id_fk});event.preventDefault()"><img class="av20" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.hidden=true"><span>${m.card_name}</span></div>`).join('')
+        : '<div class="opt note">no AI members in this room</div>';
     el.hidden = false;
     setTimeout(() => document.addEventListener('mousedown', function h(e) {
         if (!el.contains(e.target)) { el.hidden = true; document.removeEventListener('mousedown', h); }

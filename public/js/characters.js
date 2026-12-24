@@ -252,7 +252,7 @@ function wzRender(){
   }else if(wz.step===1){
     b.innerHTML=`
       <label class="cap">Description — who they are, how they look, their place in the world</label>
-      <textarea id="wz_desc">${esc(wz.desc)}</textarea>
+      <textarea id="wz_desc" class="ta-xl">${esc(wz.desc)}</textarea>
       <label class="cap">Scenario <small>— optional; the situation the chat starts in</small></label>
       <textarea id="wz_scen">${esc(wz.scenario)}</textarea>`;
     $('wz_desc').oninput=e=>wz.desc=e.target.value;
@@ -263,7 +263,7 @@ function wzRender(){
   }else if(wz.step===3){
     b.innerHTML=`
       <label class="cap">First message — what they say when the chat opens</label>
-      <textarea id="wz_first">${esc(wz.first)}</textarea>
+      <textarea id="wz_first" class="ta-xl">${esc(wz.first)}</textarea>
       <label class="cap db mt10">Example dialogue — short exchanges that show their voice</label>
       <div id="wz_gm"></div>
       <div class="hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>`;

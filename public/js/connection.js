@@ -106,7 +106,7 @@ const openBlocks=new Set();
 function toggleBlock(k){openBlocks.has(k)?openBlocks.delete(k):openBlocks.add(k);renderOrder()}
 function renderOrder(){const el=$('order_list');if(!el)return;
   el.innerHTML=orderKeys.map((k,i)=>{const b=promptBlocks.find(x=>x.key===k);const open=openBlocks.has(k);
-    return `<li class="ordli"><div>`+
+    return `<li class="ordli"><div class="frow">`+
       `<span class="grow fs90 ptr" onclick="toggleBlock('${k}')">${open?'▾':'▸'} ${b?b.label:k}</span>`+
       `<button onclick="moveOrder(${i},-1)"${i?'':' disabled'}>&uarr;</button>`+
       `<button onclick="moveOrder(${i},1)"${i<orderKeys.length-1?'':' disabled'}>&darr;</button></div>`+
@@ -125,7 +125,7 @@ function renderModelMenu(filter){
   const q=filter?$('ed_model').value.trim().toLowerCase():'';
   const hits=modelList.filter(m=>m.toLowerCase().includes(q));
   $('modelmenu').innerHTML=(hits.length?hits:modelList).slice(0,200)
-    .map(m=>`<div class="opt" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
+    .map(m=>`<div class="opt ellip fs85" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
     ||'<div class="opt note">no matches</div>';
   $('modelmenu').hidden=false;
 }

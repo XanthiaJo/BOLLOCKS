@@ -53,18 +53,18 @@
     <input type="file" id="imp" accept=".png,.json" hidden onchange="importCard(this)">
     </div>
     <h4>Description</h4>
-    <textarea id="ed_desc"></textarea>
+    <textarea class="ta-3xl" id="ed_desc"></textarea>
     <h4>Personality</h4>
     <div class="gmode">
       <button type="button" id="p_guided" class="on" onclick="setPMode('guided')">Guided</button>
       <button type="button" id="p_raw" onclick="setPMode('raw')">Raw text</button>
     </div>
     <div id="g_personality"></div>
-    <textarea id="ed_personality" hidden></textarea>
+    <textarea class="ta-2xl" id="ed_personality" hidden></textarea>
     <h4>Scenario</h4>
-    <textarea id="ed_scenario"></textarea>
+    <textarea class="ta-xl" id="ed_scenario"></textarea>
     <h4>First message (greeting)</h4>
-    <textarea id="ed_first"></textarea>
+    <textarea class="ta-2xl" id="ed_first"></textarea>
     <h4>Example dialogue</h4>
     <div class="gmode">
       <button type="button" id="m_rows" class="on" onclick="setMMode('rows')">Rows</button>
@@ -72,12 +72,12 @@
     </div>
     <div id="g_mesex"></div>
     <div class="hint" id="mesex_hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>
-    <textarea id="ed_mesex" hidden></textarea>
+    <textarea class="ta-2xl" id="ed_mesex" hidden></textarea>
     <h4>Overrides <small>— optional</small></h4>
     <label class="cap">System prompt</label>
-    <textarea id="ed_sysp"></textarea>
+    <textarea class="ta-l" id="ed_sysp"></textarea>
     <label class="cap">Post-history instructions</label>
-    <textarea id="ed_phi"></textarea>
+    <textarea class="ta-l" id="ed_phi"></textarea>
   </div>
   <div id="wizard" data-dirty hidden>
     <div class="edhead"><h3 id="wztitle">New character</h3><span class="edbtns"><button class="sec" onclick="wzCancel()">Cancel</button></span></div>

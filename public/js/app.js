@@ -129,7 +129,7 @@ async function loadRoom() {
     mpMarkSeen(room, r.messages?.at(-1)?.id);
     // Members split into AI / People groups — headers only when both exist.
     const memRow = m => `<div class="member">` +
-        `<img class="mav" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true">` +
+        `<img class="av" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true">` +
         (m.kind === 'ai' && m.cards_id_fk
             ? `<span class="mname">${m.card_name}</span>` +
               `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +

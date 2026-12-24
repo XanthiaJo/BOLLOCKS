@@ -20,7 +20,7 @@
     <p class="cap">Everything above the page sections is global — these are the shared classes markup may use. Live examples, selectors under each.</p>
     <div id="comps"></div></div>
   <div class="panel"><h4>Page-scoped styling</h4>
-    <p class="cap">Each styled page's rules live in a labelled section at the bottom of <code>layout.css</code>, and its <code>&lt;body&gt;</code> carries a <code>.pg-*</code> class. Most selectors don't need it — a name only that page uses (<code>.mes</code>, <code>.trow</code>) can't match anywhere else, so it's a plain global. The <b>scoped</b> rules below are the exceptions: each is prefixed <code>.pg-*</code> because it would otherwise change other pages, with the reason on the right. Demos run inside a <code>.pg-*</code> wrapper.</p>
+    <p class="cap">A page's remaining rules live in a labelled section at the bottom of <code>layout.css</code>, and its <code>&lt;body&gt;</code> carries a <code>.pg-*</code> class. Most selectors don't need it — a name only that page uses (<code>.mes</code>, <code>#bookView</code>) can't match anywhere else, so it's a plain global. The <b>scoped</b> rules below are the exceptions: each is prefixed <code>.pg-*</code> because it would otherwise change other pages, with the reason on the right. Pages with no section (world, profile) use only the shared vocabulary. Demos run inside a <code>.pg-*</code> wrapper.</p>
     <div id="pages" class="sg-grid"></div></div>
 </main>
 </div>
@@ -78,7 +78,14 @@ const DEMOS=[
  ['.w56',`<div class="frow fwrap">${[56,80,120,160,200,240,320].map(w=>`<div class="w${w} card txf">.w${w}</div>`).join('')}</div>`],
  ['.txd',`<div class="frow fwrap"><span class="txd">.txd</span><span class="txm">.txm</span><span class="txf">.txf</span><span class="txp">.txp</span><span class="txa">.txa</span><span class="txn">.txn</span><span class="dimmed">.dimmed</span><span class="phoff">.phoff</span></div>`],
  ['.pre',`<div class="pre card">.pre — white-space:pre-wrap</div><span class="mono">.mono text</span> <span class="ellip w120 card">.ellip — truncates a long line like this one</span>`],
- ['.ta-xs',`<div class="frow ftop"><textarea class="ta-xs w120">.ta-xs</textarea><textarea class="ta-m w120">.ta-m</textarea><textarea class="ta-xl w120">.ta-xl</textarea></div>`],
+ ['.ta-xs',`<div class="frow ftop"><textarea class="ta-xs w120">.ta-xs</textarea><textarea class="ta-m w120">.ta-m</textarea><textarea class="ta-xl w120">.ta-xl</textarea><textarea class="ta-3xl w120">.ta-3xl</textarea></div>`],
+ ['.menu',`<div class="menu w280"><div class="opt"><code>/cmd</code> <small>a popover row</small></div><div class="opt frow"><img class="av20" src="${AV}"><span>row with avatar</span></div><div class="opt sel">.opt.sel — keyboard-picked</div><div class="opt note">.opt.note — greyed info row</div></div><p class="cap">#cmdmenu / #npcmenu / #emojimenu / #modelmenu are all this shell + an id rule for position &amp; size.</p>`],
+ ['.av',`<div class="frow"><img class="av" src="${AV}"><img class="av av20" src="${AV}"><img class="av av60" src="${AV}"><span class="txf">.av (36) / .av20 / .av60</span></div>`],
+ ['.trow',`<div class="trow ftop"><div class="tcol"><div class="cap">.trow/.tcol + .ctlbtns</div><div class="txf">label+content left, buttons right</div></div><span class="ctlbtns"><button class="btn-xs">Edit</button></span></div>`],
+ ['.gmode',`<span class="gmode"><button class="on">Guided</button><button>Raw</button></span>`],
+ ['.glist',`<div class="glist"><span class="gchip">chip<button class="gchipx">×</button></span><span class="gchip">another<button class="gchipx">×</button></span><input class="glist-add" placeholder=".glist-add"></div>`],
+ ['.grow-line',`<div class="grow-line"><input class="sp" value=".sp — 120px label"><input class="tx" placeholder=".tx — the field"><button class="btn-xs">×</button></div>`],
+ ['.nolist',`<div class="frow g12"><ul class="nolist"><li>.nolist li</li><li>no bullets/padding</li></ul><span class="txf">.narrow caps content at 520px (profile's main)</span></div>`],
  ['[hidden]',`<span hidden>you can't see this</span><span class="voff">.voff — takes space, invisible</span><span class="txf">← hidden / .voff</span>`],
  ['.memsec',`<div class="card"><div class="memsec"><span class="cardtools"><button class="btn-xs">✎</button><button class="btn-xs">✕</button></span></div><div><div class="name">.memsec + .cardtools</div><div class="desc">hover action overlay on a card's top-right</div></div></div>`],
  ['.defpre',`<div class="defpre">.defpre — the collapsed "show the built-in prompt" reveal block</div>`],
@@ -88,14 +95,14 @@ const DEMOS=[
 
 // ---- page-section live demos, wrapped in the page's pg-* class ---------
 const PAGEDEMOS={
- 'pg-chat':`<div class="member"><img class="mav" src="${AV}"><span class="mname">Wren</span><input type="range" class="talk" value="30"><span class="tv">30%</span><button class="fgen">⚙</button><button class="frem">✕</button></div>
-   <div class="mes"><span class="who"><img class="mav" src="${AV}"><span class="n">Wren</span><span class="when">12:34</span></span><span class="body"><span class="t">.mes — a chat line. Also: .plog, #composer, #cmdmenu, .sw swipe controls…</span></span></div>`,
- 'pg-chars':`<div class="card"><img class="mav" src="${AV}"><div><div class="name">Card grid — 64px avatar column</div><div class="desc">.pg-chars .card overrides the shared card's columns</div></div><div class="btns"><button class="btn-xs">✕</button></div></div>
-   <div class="frow"><span class="gmode"><button class="on">Guided</button><button>Raw</button></span><span class="gchip">chip<button class="gchipx">×</button></span></div>`,
- 'pg-conn':`<ul id="order_list"><li class="ordli"><div><span class="grow">prompt block row</span><button class="btn-xs">✕</button></div><pre class="ordex">.ordex — example preview</pre></li></ul>`,
- 'pg-world':`<div class="itemrow"><input value=".itemrow input"><button class="del">✕</button></div>`,
- 'pg-profile':`<div class="panel"><input value=".pg-profile .panel input — width:100%"></div>`,
- 'pg-tools':`<div class="trow ftop"><div class="tcol"><div class="cap">.trow/.tcol + .ctlbtns</div><div class="txf">label+content left, buttons right</div></div><span class="ctlbtns"><button class="btn-xs">Edit</button></span></div>`,
+ 'pg-chat':`<div class="member"><img class="av" src="${AV}"><span class="mname">Wren</span><input type="range" class="talk" value="30"><span class="tv">30%</span><button class="fgen">⚙</button><button class="frem">✕</button></div>
+   <div class="mes"><span class="who"><img class="av av60" src="${AV}"><span class="n">Wren</span><span class="when">12:34</span></span><span class="body"><span class="t">.mes — a chat line. Also: .plog, #composer, #cmdmenu, .sw swipe controls…</span></span></div>`,
+ 'pg-chars':`<div class="card"><img src="${AV}"><div><div class="name">Card grid — 64px avatar column</div><div class="desc">.pg-chars .card overrides the shared card's columns</div></div><div class="btns"><button class="btn-xs">✕</button></div></div>
+   <div class="gslider"><div class="gsbody"><div class="gshead"><span>calm</span><span class="gdesc">.gslider/.gshead — centred descriptor</span><span>intense</span></div><input class="wfull" type="range"></div><button class="gax">×</button></div>
+   <div class="gexbox"><span class="gexcap">.gexbox/.gexcap — greyed guided example</span></div>`,
+ 'pg-conn':`<ul id="order_list" class="nolist"><li class="ordli"><div class="frow"><span class="grow">prompt block row</span><button class="btn-xs">✕</button></div><pre class="ordex">.ordex — example preview</pre></li></ul>
+   <div class="rel"><input class="w240" value=".rel + .menu →"><div id="modelmenu" class="menu"><div class="opt ellip fs85">a-model-id-that-is-far-too-long-to-fit</div><div class="opt note">.opt.note</div></div></div>`,
+ 'pg-tools':`<div id="toollist"><h4 class="toolh">tool_name <span class="badge">built-in</span></h4><div class="txf">#toollist .toolh — the tool heading</div></div>`,
 };
 
 // ---- render ------------------------------------------------------------
@@ -109,7 +116,7 @@ const demoFor=s=>{const d=DEMOS.find(([k])=>!usedDemo.has(k)&&(s===k||s.startsWi
 const sharedNames=new Set([...css.split('/* ===== ')[0].matchAll(/[.#]([\w-]+)/g)].map(m=>m[1]));
 const scopedWhy=s=>{
   const rest=s.replace(/^\.pg-[\w-]+\s*/,'');
-  const lead=rest.split(/[\s>+~]/)[0];
+  const lead=rest.split(/[\s>+~]/)[0].split(/[:.#[\]]/)[0];
   if(/^[a-z][\w-]*$/i.test(lead))return `bare <${lead}> — would restyle every one`;
   const hit=[...rest.matchAll(/([.#])([\w-]+)/g)].find(m=>sharedNames.has(m[2]));
   if(hit)return `${hit[0]} is shared — this restyles it`;

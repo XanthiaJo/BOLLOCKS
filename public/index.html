@@ -26,7 +26,7 @@
     <button id="newmsgs" onclick="jumpLatest()">↓ New</button>
     <div id="typing"></div>
     <div id="composer">
-      <div id="cmdmenu" hidden></div>
+      <div id="cmdmenu" class="menu" hidden></div>
       <div id="imgprev" hidden></div>
       <textarea id="in" placeholder="Type a message — / for commands" autofocus rows="1" onkeydown="inKey(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"></textarea>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp" hidden onchange="imgPicked(this)">
@@ -36,8 +36,8 @@
       <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
       <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" hidden>🎤</button>
       <button id="npcbtn" class="gen" onclick="npcMenu()">NPC ▸</button>
-      <div id="npcmenu" hidden></div>
-      <div id="emojimenu" hidden></div>
+      <div id="npcmenu" class="menu" hidden></div>
+      <div id="emojimenu" class="menu" hidden></div>
     </div>
   </div>
 </div>
