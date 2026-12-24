@@ -72,12 +72,13 @@ async function say() {
     else if (m?.error) alert(m.error);
 }
 // Image attach — staged locally, uploaded on pick, sent with the say.
-// The server's imgsettings drive the picker: uploads off hides the button,
+// The server's imgsettings drive the picker: uploads off — or no bound
+// caption worker (hasWorker) — hides the button,
 // the allowed types set the accept list, the cap sets the size error.
 let imgPending = null, imgCfg = null;
 get('imgsettings').then(c => {
     imgCfg = c;
-    if (!c.on) { const b = $('imgbtn'); if (b) b.style.display = 'none'; }
+    if (!c.on || !c.hasWorker) { const b = $('imgbtn'); if (b) b.style.display = 'none'; }
     const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
     const accept = (c.types || []).map(t => mime[t]).filter(Boolean).join(',');
     if (accept) $('imgfile').accept = accept;

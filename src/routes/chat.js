@@ -10,7 +10,7 @@ import { rollDice, formatRoll } from '../lib/dice.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
 import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, imgSettings } from '../lib/vision.js';
+import { IMG_MIME, imgSettings, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -49,7 +49,7 @@ export default {
     // Image-upload policy — meta-backed, tuned on /imagesettings.html.
     // GET is open to every member (the composer reads caps for its picker);
     // POST is admin-only since the caps police the host's disk.
-    'GET /api/imgsettings': (req, res, u) => send(res, 200, imgSettings()),
+    'GET /api/imgsettings': (req, res, u) => send(res, 200, { ...imgSettings(), hasWorker: !!visionProfile(u.users_id_pk) }),
     'POST /api/imgsettings': async (req, res, u) => {
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
         const b = await readBody(req);
@@ -72,6 +72,9 @@ export default {
         const b = await readBody(req);
         const cfg = imgSettings();
         if (!cfg.on) return send(res, 403, { error: 'image uploads are off' });
+        // No caption worker bound → every upload would arrive undescribed;
+        // refuse before a file lands on the host's disk.
+        if (!visionProfile(u.users_id_pk)) return send(res, 403, { error: 'no caption worker — pick one under Tools → Chat images' });
         const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
         const buf = Buffer.from(b.img_b64 || '', 'base64');
         if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
@@ -126,8 +129,9 @@ export default {
             // Image attachment: path must be a basename from /api/msgimg
             // uploads — never trust a caller-supplied path. Attachments
             // also honor the server-wide uploads switch (can't attach a
-            // previously uploaded file while uploads are off).
-            const img = imgSettings().on && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
+            // previously uploaded file while uploads are off — and the
+            // uploader must still have a caption worker bound.
+            const img = imgSettings().on && visionProfile(u.users_id_pk) && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
                 && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
