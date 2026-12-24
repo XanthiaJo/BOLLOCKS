@@ -21,7 +21,8 @@ function backendsHtml(){
   const b=backends,panels=[
     ...(b.searchConns||[]).map(c=>connPanel(esc(c.name),
       `<div class="cap">Endpoint</div><div class="m mb6">${esc(c.url)}</div>`+
-      `<div class="cap">Key</div><div class="m mb10">${c.has_key?'set':'none'}</div>`+
+      `<div class="cap">Key</div><div class="m ${c.spec?'mb6':'mb10'}">${c.has_key?'set':'none'}</div>`+
+      (c.spec?`<div class="cap">Spec</div><div class="m mb10"><code>${esc(JSON.stringify(c.spec))}</code></div>`:'')+
       `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button>`,'search')),
     ...(b.envTavily?[connPanel('BOLLOCKS_TAVILY_KEY',
       `<div class="m">Tavily API key from the server environment — tried after saved backends.</div>`,'env')]:[]),
@@ -29,12 +30,14 @@ function backendsHtml(){
       `<div class="m">SearXNG base URL from the server environment: <code>${esc(b.envSearx)}</code> — tried after saved backends.</div>`,'env')]:[]),
   ];
   return `<div class="cap">Backends — tried in order, first hit wins</div>`+panels.join('')+
-    `<div class="hint mt8">Add one — <code>https://api.tavily.com</code> + key for Tavily, or a SearXNG base URL (no key). Saved backends run before the env fallbacks.</div>`+
+    `<div class="hint mt8">Add one — <code>https://api.tavily.com</code> + key for Tavily, a Brave URL + key, or a SearXNG base URL (no key). Saved backends run before the env fallbacks.</div>`+
+    `<div class="hint mt4">Any other JSON search API works too — put <code>{{query}}</code> in the URL and give a spec like <code>{"header":"x-subscription-token","results":"web.results"}</code> (key → that header, results = path to the array; <code>title</code>/<code>desc</code>/<code>link</code> override the field names, <code>"param":"api_key"</code> sends the key as a query param instead).</div>`+
     `<div class="mt6"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
     `<div id="sb_form" class="frow fwrap mt6" hidden>`+
     `<input id="sb_name" placeholder="name (optional)" class="w130">`+
-    `<input id="sb_url" placeholder="API URL" class="grow">`+
+    `<input id="sb_url" placeholder="API URL (may contain {{query}})" class="grow">`+
     `<input id="sb_key" placeholder="key (optional)" class="w140">`+
+    `<input id="sb_spec" placeholder='spec JSON (optional) — {"header":"…","results":"a.b"}' class="wfull mt4">`+
     `<button onclick="addSearchBackend()">Add</button>`+
     `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div>`;
 }
@@ -48,9 +51,12 @@ function toggleBackendForm(){
 }
 async function addSearchBackend(){
   const url=$('sb_url').value.trim();if(!url)return alert('API URL required');
-  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim()});
+  let spec;
+  const specText=$('sb_spec').value.trim();
+  if(specText){try{spec=JSON.parse(specText)}catch{return alert('Spec must be JSON')}}
+  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim(),...(spec?{spec}:{})});
   if(r?.error)return alert(r.error);
-  $('sb_name').value=$('sb_url').value=$('sb_key').value='';
+  $('sb_name').value=$('sb_url').value=$('sb_key').value=$('sb_spec').value='';
   mpFlashSaved();load();
 }
 

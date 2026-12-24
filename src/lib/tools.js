@@ -5,8 +5,9 @@
 //
 // web_search backends, first hit wins on error/empty:
 //   1. the connection owner's search_backends (users.settings — managed
-//      on the Tools page; api_url decides shape: *.tavily.com → keyed
-//      API, anything else → SearXNG base url)
+//      on the Tools page; an entry's spec selects the generic JSON
+//      runner, else api_url sniffs: tavily.com → keyed POST,
+//      search.brave.com → keyed GET, anything else → SearXNG base url)
 //   2. BOLLOCKS_TAVILY_KEY env
 //   3. BOLLOCKS_SEARX_URL env
 import { db, userSettings, setUserSetting } from '../db.js';
@@ -29,6 +30,16 @@ async function tavily(query, key = TAVILY_KEY) {
     return (d.results || []).map(x => `${x.title} — ${x.content || ''} (${x.url})`);
 }
 
+// Brave — keyed GET, X-Subscription-Token header + a nested results path.
+async function brave(query, key = '') {
+    const r = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${MAX_RESULTS}`,
+        { headers: { 'X-Subscription-Token': key, Accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`brave ${r.status}`);
+    const d = await r.json();
+    return (d.web?.results || []).slice(0, MAX_RESULTS)
+        .map(x => `${x.title} — ${x.description || ''} (${x.url})`);
+}
+
 // SearXNG instance at `base` — needs formats:[json] in its settings.yml.
 async function searx(query, base = SEARX_URL) {
     const r = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`,
@@ -39,10 +50,39 @@ async function searx(query, base = SEARX_URL) {
         .map(x => `${x.title} — ${x.content || ''} (${x.url})`);
 }
 
+// A backend entry may carry a `spec` instead of matching a known host —
+// config, not code, so any JSON search API works without an adapter:
+//   url    — the template: {{query}}, {{count}} and {{key}} placeholders
+//            are filled per call
+//   spec   — { header, param, results, title, desc, link }
+//            header/param send the entry's key under a header name or a
+//            query-param name (either, neither, or both); results is the
+//            dotted path to the response's result array; title/desc/link
+//            name the per-item fields (defaults shown).
+async function jsonBackend(p, query) {
+    const s = p.spec;
+    let url = (p.url || '')
+        .replaceAll('{{query}}', encodeURIComponent(query))
+        .replaceAll('{{count}}', String(MAX_RESULTS))
+        .replaceAll('{{key}}', encodeURIComponent(p.key || ''));
+    if (s.param) url += `${url.includes('?') ? '&' : '?'}${s.param}=${encodeURIComponent(p.key || '')}`;
+    const r = await fetch(url, {
+        headers: s.header ? { [s.header]: p.key || '' } : {},
+        signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`${p.name || 'backend'} ${r.status}`);
+    const d = await r.json();
+    const items = s.results.split('.').reduce((o, k) => o?.[k], d);
+    if (!Array.isArray(items)) return [];
+    const T = s.title || 'title', D = s.desc || 'description', L = s.link || 'url';
+    return items.slice(0, MAX_RESULTS).map(x => `${x[T]} — ${x[D] || ''} (${x[L]})`);
+}
+
 // Search backends live in users.settings.search_backends — an ordered
-// [{name,url,key}] list managed on the Tools page (same pattern as
-// conn_groups). url decides the shape: tavily.com → keyed API, else a
-// SearXNG base url.
+// [{name,url,key,spec?}] list managed on the Tools page (same pattern as
+// conn_groups). A spec picks the generic JSON runner; without one the
+// url decides: tavily.com → keyed POST, search.brave.com → keyed GET,
+// else a SearXNG base url.
 export function searchBackends(uid) {
     try {
         const b = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends;
@@ -120,8 +160,9 @@ function searchConns(conn) {
     if (!conn?.users_id_fk) return [];
     return searchBackends(conn.users_id_fk).map(p => ({
         name: p.name || p.url || 'backend',
-        run: /tavily\.com/i.test(p.url || '')
-            ? q => tavily(q, p.key || '')
+        run: p.spec ? q => jsonBackend(p, q)
+            : /tavily\.com/i.test(p.url || '') ? q => tavily(q, p.key || '')
+            : /search\.brave\.com/i.test(p.url || '') ? q => brave(q, p.key || '')
             : q => searx(q, p.url),
     }));
 }

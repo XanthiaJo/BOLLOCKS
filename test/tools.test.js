@@ -211,6 +211,58 @@ describe('search backends (users.settings)', () => {
         assert.match(toolMsg.content, /From the in-app connection/);
     });
 
+    test('a spec-backed backend resolves any JSON search API — no adapter needed', async () => {
+        // Brave-shaped endpoint: key rides a header, results nested under
+        // web.results with description/url field names — reachable only
+        // via spec, since the URL sniffs to neither tavily nor searx.
+        const seen = [];
+        const brave = http.createServer((req, res) => {
+            seen.push({ url: req.url, token: req.headers['x-subscription-token'] });
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ web: { results: [
+                { title: 'Spec hit', description: 'mapped from a nested array', url: 'https://x.example/r' },
+            ] } }));
+        });
+        await new Promise(r => brave.listen(0, '127.0.0.1', r));
+        try {
+            const base = `http://127.0.0.1:${brave.address().port}`;
+            // Spec validation: object with a required results path.
+            assert.equal((await s.post('tools/backend', { apiUrl: base, spec: 'nope' })).status, 400);
+            assert.equal((await s.post('tools/backend', { apiUrl: base, spec: {} })).status, 400);
+            assert.equal((await s.post('tools/backend', { apiUrl: base, spec: { results: 'bad path!' } })).status, 400);
+            // The earlier searx backend answers first — clear it so the
+            // spec backend is the only one in the chain.
+            assert.equal((await s.post('tools/backend/delete', { index: 0 })).status, 200);
+            const add = await s.post('tools/backend', {
+                name: 'Brave-ish',
+                apiUrl: `${base}/res/v1/web/search?q={{query}}&count={{count}}`,
+                key: 'BSAK-test',
+                spec: { header: 'x-subscription-token', results: 'web.results' },
+            });
+            assert.equal(add.status, 200);
+            const profId = (await s.post('profiles', { name: 'SpecGen', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('tools/conns', { name: 'web_search', conns: [profId] });
+            const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+            const room = (await s.post('rooms', { name: 'Spec room' })).json.id;
+            await s.post('members', { room, cardId: card });
+            await s.post('say', { room, text: 'Search' });
+            const reqBefore = llm.requests.length; // earlier tests' tool msgs accumulate
+            const r = await s.post('generate', { room, card });
+            assert.equal(r.status, 200);
+            const toolMsg = llm.requests.slice(reqBefore).map(x => JSON.parse(x.body)).flatMap(b => b.messages).find(m => m.role === 'tool');
+            assert.match(toolMsg.content, /Spec hit — mapped from a nested array \(https:\/\/x\.example\/r\)/);
+            // The key rode the named header; query + count filled the template.
+            assert.equal(seen[0].token, 'BSAK-test');
+            assert.match(seen[0].url, /q=anything/);
+            assert.match(seen[0].url, /count=5/);
+            // GET exposes the spec for the settings panel.
+            assert.equal((await s.get('tools')).json.backends.searchConns
+                .find(c => c.name === 'Brave-ish').spec.results, 'web.results');
+            await s.post('rooms/delete', { id: room });
+            await s.post('cards/delete', { id: card });
+        } finally { brave.close(); }
+    });
+
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
