@@ -10,7 +10,7 @@ import { rollDice, formatRoll } from '../lib/dice.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
 import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, imgSettings, visionProfile } from '../lib/vision.js';
+import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -137,6 +137,9 @@ export default {
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            // Caption it now — posts its own grey sys line when the worker
+            // answers; fire-and-forget so say doesn't block on the call.
+            if (img) describeImage(msg, roomId).catch(() => {});
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);
