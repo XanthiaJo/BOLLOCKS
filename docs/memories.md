@@ -319,7 +319,7 @@ the cached caption. Every excerpt builder (`maybeSummarize`, the scene-state
 pass, arc consolidation) appends ` [image: <image_desc>]` to a message line
 when a caption exists, and the token-count that gates extraction counts it.
 Captions only materialise when some text model needed one — in a room where
-every replying profile is `is_vision`, no describe call ever runs and the
+every replying connection is `img_capable`, no describe call ever runs and the
 extractor sees the message's text alone.
 
 ### Schema

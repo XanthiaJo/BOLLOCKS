@@ -20,18 +20,7 @@ initHead($('pagehead'),{
   barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolDefs=[],toolSel=[];
-// Tools checklist — registry + the user's custom tools, checked per the
-// profile's saved list. Saved names with no matching tool still render
-// (tagged stale) so a deleted custom tool isn't silently dropped.
-get('tools').then(r=>{toolDefs=[...(r?.tools||[]),...(r?.customTools||[])];renderToolChecks()}).catch(()=>{});
-function renderToolChecks(){const el=$('ed_tools');if(!el)return;
-  const known=new Set(toolDefs.map(t=>t.name));
-  const stale=toolSel.filter(n=>!known.has(n));
-  el.innerHTML=toolDefs.map(t=>`<label class="cb fs90" title="${esc(t.description||'')}"><input type="checkbox" data-tool="${esc(t.name)}"${toolSel.includes(t.name)?' checked':''}> ${esc(t.name)}</label>`).join('')
-    +stale.map(n=>`<label class="cb fs90 txf" title="Saved but no such tool exists"><input type="checkbox" data-tool="${esc(n)}" checked> ${esc(n)}</label>`).join('')
-    ||'<small class="txf">no tools — create some on the Tools tab</small>';}
-function setTools(arr){toolSel=arr;renderToolChecks()}
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf(false)}
 
 async function load(){
@@ -87,8 +76,8 @@ function showEd(id,scroll=true){$('editor').hidden=id!=='editor';$('injeditor').
 function edit(id,scroll=true){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
-  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;$('ed_vision').checked=!!p.is_vision;
-  {let t=[];try{t=JSON.parse(p.tools||'[]')}catch{}setTools(Array.isArray(t)?t:[])}$('ed_grp').value=p.grp||'';
+  $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
+  $('ed_grp').value=p.grp||'';
   showEd('editor',scroll)}
 function editInj(id,scroll=true){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
@@ -198,7 +187,7 @@ $('ed_model').addEventListener('keydown',e=>{
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
   localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';setTools([]);$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(scroll=true){clearEd();showEd(curTab==='inj'?'injeditor':'editor',scroll);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:!scroll})}
@@ -216,7 +205,7 @@ async function saveProf(){
   }
   const id=$('ed_id').value;
   const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
-    tools:[...$('ed_tools').querySelectorAll('input[data-tool]:checked')].map(c=>c.dataset.tool),grp:$('ed_grp').value.trim(),isVision:$('ed_vision').checked};
+    grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers!=='{}'){
     try{JSON.parse(b.headers)}

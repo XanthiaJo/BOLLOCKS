@@ -1,6 +1,7 @@
 // Tool functions offered to tool-capable models on the reply path.
-// A connection opts in via api_profiles.tools (JSON array of names) —
-// extraction/state/sweep calls never see tools.
+// The owner binds a tool to the connections that may call it on the
+// Tools page — users.settings.tool_conns is {toolName: [api_profile
+// ids]}; extraction/state/sweep calls never see tools.
 //
 // web_search backends, first hit wins on error/empty:
 //   1. the connection owner's search_backends (users.settings — managed
@@ -8,7 +9,7 @@
 //      API, anything else → SearXNG base url)
 //   2. BOLLOCKS_TAVILY_KEY env
 //   3. BOLLOCKS_SEARX_URL env
-import { db } from '../db.js';
+import { db, userSettings, setUserSetting } from '../db.js';
 import { llmCall } from './llm.js';
 
 const SEARX_URL = (process.env.BOLLOCKS_SEARX_URL || '').replace(/\/$/, '');
@@ -49,10 +50,18 @@ export function searchBackends(uid) {
     } catch { return []; }
 }
 export function setSearchBackends(uid, list) {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.search_backends = list;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+    setUserSetting(uid, 'search_backends', list);
+}
+
+// Invocation gate: which api_profiles may call which tool —
+// users.settings.tool_conns is {toolName: [profileId,…]} for built-ins
+// AND custom tools (keyed by name), edited on the Tools page.
+export function toolConns(uid) {
+    const m = userSettings(uid).tool_conns;
+    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+}
+export function setToolConns(uid, map) {
+    setUserSetting(uid, 'tool_conns', map);
 }
 
 // Per-user parameter overrides for built-in tools, stored in
@@ -65,10 +74,7 @@ export function paramOverrides(uid) {
     } catch { return {}; }
 }
 export function setParamOverrides(uid, map) {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.tool_params = map;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+    setUserSetting(uid, 'tool_params', map);
 }
 
 // Fallback instruction when a processor profile is picked but no custom
@@ -84,10 +90,7 @@ export function toolCfg(uid) {
     } catch { return {}; }
 }
 export function setToolCfg(uid, map) {
-    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid);
-    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-    s.tool_cfg = map;
-    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+    setUserSetting(uid, 'tool_cfg', map);
 }
 
 const OVR_TYPES = ['string', 'number', 'integer', 'boolean'];
@@ -239,19 +242,20 @@ const customDef = row => ({
     },
 });
 
-// Resolve a connection's opted-in tool names to [{name, def}] — registry
-// defs (with param overrides) plus the owner's custom tools.
+// Resolve the tools a connection may call to [{name, def}] — registry
+// defs (with param overrides) plus the owner's custom tools, gated by
+// the owner's tool_conns map (name → [api_profile ids]).
 function toolDefsFor(conn) {
-    let names = [];
-    try { names = JSON.parse(conn?.tools || '[]'); } catch { return []; }
-    if (!Array.isArray(names)) return [];
+    const uid = conn?.users_id_fk, pid = conn?.api_profiles_id_pk;
+    if (!uid || !pid) return [];
+    const conns = toolConns(uid);
     const custom = new Map();
-    if (conn?.users_id_fk)
-        for (const r of db.prepare('SELECT name,description,parameters FROM custom_tools WHERE users_id_fk=?').all(conn.users_id_fk))
-            custom.set(r.name, r);
-    const ov = conn?.users_id_fk ? paramOverrides(conn.users_id_fk) : {};
+    for (const r of db.prepare('SELECT name,description,parameters FROM custom_tools WHERE users_id_fk=?').all(uid))
+        custom.set(r.name, r);
+    const ov = paramOverrides(uid);
     const defs = [];
-    for (const n of names) {
+    for (const [n, ids] of Object.entries(conns)) {
+        if (!Array.isArray(ids) || !ids.includes(pid)) continue;
         if (TOOLS[n]) defs.push({ name: n, def: withParamOverride(TOOLS[n].def, ov[n]) });
         else if (custom.has(n)) defs.push({ name: n, def: customDef(custom.get(n)) });
     }
@@ -282,9 +286,9 @@ const USE_TOOL = {
     },
 };
 
-// Defs a connection opts into: its tools column (JSON array of names)
-// intersected with the registry + the owner's custom tools — collapsed
-// into the single use_tool def. Empty → no tools offered.
+// Defs a connection may call: the owner's tool_conns bindings resolved
+// against the registry + their custom tools — collapsed into the single
+// use_tool def. Empty → no tools offered.
 export function toolsFor(conn) {
     return toolDefsFor(conn).length ? [JSON.parse(JSON.stringify(USE_TOOL))] : [];
 }
@@ -365,6 +369,10 @@ export async function runTool(name, argsJson, conn, roomId = null) {
         ? db.prepare('SELECT * FROM custom_tools WHERE users_id_fk=? AND name=?').get(conn.users_id_fk, name)
         : null;
     if (!t && !custom) return `Unknown tool: ${name}`;
+    // A tool_call naming a real tool but emitted by a connection the tool
+    // isn't bound to is rejected — same gate the catalog applies.
+    if (conn?.users_id_fk && conn?.api_profiles_id_pk && !toolDefsFor(conn).some(d => d.name === name))
+        return `Unknown tool: ${name}. Available: ${toolDefsFor(conn).map(d => d.name).join(', ') || '(none)'}`;
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     try {
