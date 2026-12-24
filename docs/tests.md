@@ -73,6 +73,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 
 - [x] `say` posts as the caller's persona (`kind:'say'`); messages appear in `/api/room`
 - [x] Message delete removes and broadcasts; re-delete 404s
+- [x] `messages/delete` with `after:true` drops the message + every later room message (member-gated, image files unlinked per row) and broadcasts one `{type:'delete',after:id}` range event
 - [x] `messages/update` rewrites text (empty 400); sys lines 400, non-members 403
 - [x] `messages/swipe` regenerates an AI reply past the last variant (bounded history — the replaced message stays out of the prompt), flips back without a new LLM call, refuses say/sys messages and the first-variant boundary
 - [x] Editing a swiped message updates the active variant's stored text

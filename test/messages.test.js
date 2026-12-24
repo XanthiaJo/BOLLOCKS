@@ -20,6 +20,29 @@ describe('messages and SSE', () => {
         assert.ok(!(await s.get('room?id=1')).json.messages.some(m => m.id === msg.json.id));
     });
 
+    test('delete after:true removes the message and the whole tail, member-gated', async () => {
+        const keep = await s.post('say', { room: 1, text: 'before the cut' });
+        const mid = await s.post('say', { room: 1, text: 'first of the tail' });
+        const tail = await s.post('say', { room: 1, text: 'last of the tail' });
+        // A stranger can't scope-delete either.
+        const handle = 'tailstranger' + Date.now();
+        await s.post('register', { handle, password: 'pw123456' });
+        const token = (await s.post('login', { handle, password: 'pw123456' })).json.token;
+        const r = await fetch(s.base + '/api/messages/delete', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: 'mp_token=' + token }, body: JSON.stringify({ id: mid.json.id, after: true }) });
+        assert.equal(r.status, 403);
+        // One event carries the range; rows at/after the cut go, earlier stay.
+        const st = await openStream(s, 1);
+        assert.equal((await s.post('messages/delete', { id: mid.json.id, after: true })).status, 200);
+        const ev = await st.readFor('"type":"delete"', 'delete event');
+        assert.ok(ev.includes(`"after":${mid.json.id}`));
+        await st.cancel();
+        const msgs = (await s.get('room?id=1')).json.messages;
+        assert.ok(msgs.some(m => m.id === keep.json.id));
+        assert.ok(!msgs.some(m => m.id === mid.json.id || m.id === tail.json.id));
+        // Single delete still works with the field absent.
+        assert.equal((await s.post('messages/delete', { id: keep.json.id })).status, 200);
+    });
+
     test('msgimg: upload caps + mime, member-only serve, say carries it, delete unlinks', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'gif' })).status, 400);

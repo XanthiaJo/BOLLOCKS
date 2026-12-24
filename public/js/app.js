@@ -190,7 +190,10 @@ async function loadRoom() {
         }
         if (d.type === 'typing') noteTyping(d);
         if (d.type === 'update' && d.message.rooms_id_fk === room) updMsg(d.message);
-        if (d.type === 'delete') document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+        if (d.type === 'delete') {
+            if (d.after) document.querySelectorAll('li[data-mid]').forEach(li => { if (+li.dataset.mid >= d.after) li.remove(); });
+            else document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+        }
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
             if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }

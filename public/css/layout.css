@@ -104,6 +104,9 @@ nav a.on{background:var(--accent);color:var(--white)}
 .mp-upd .updres a{color:var(--ai)}
 .mp-upd .updres button{width:100%;margin-top:8px;font-size:.85em}
 .mp-scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}
+/* message-delete popover — anchored to the row's ✕, offers single vs tail delete */
+.delpop{position:fixed;z-index:60;display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:6px;box-shadow:0 8px 24px var(--veil-soft);font-size:.85em}
+.delpop button{margin:0;padding:5px 10px;font-size:.95em;text-align:left;background:var(--neutral);color:var(--white)}
 .mp-scrim.on{display:block}
 /* sidebar picker row — one pattern for all selectable list items:
    .txt (name+caption) flexes, optional thumb <img> and .btns sit beside it.
