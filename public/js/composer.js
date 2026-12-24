@@ -78,7 +78,7 @@ async function say() {
 let imgPending = null, imgCfg = null;
 get('imgsettings').then(c => {
     imgCfg = c;
-    if (!c.on || !c.hasWorker) { const b = $('imgbtn'); if (b) b.style.display = 'none'; }
+    if (!c.on || !c.hasWorker) { const b = $('imgbtn'); if (b) b.hidden = true; }
     const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
     const accept = (c.types || []).map(t => mime[t]).filter(Boolean).join(',');
     if (accept) $('imgfile').accept = accept;

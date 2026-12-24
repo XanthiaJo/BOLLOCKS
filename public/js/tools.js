@@ -153,19 +153,19 @@ function cancelProc(){editingProc=null;renderList()}
 // built-ins and customs alike; saved via POST /api/tools/conns.
 function connsReadHtml(t){
   const bound=(t.conns||[]).map(id=>connProfiles.find(p=>p.id===id)?.name||('profile #'+id));
-  return `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">`+
-    `<div style="flex:1;min-width:0"><div class="cap" style="margin:0 0 2px">Usable by</div>`+
-    `<div class="m" style="margin:0;font-size:.85em">${bound.length?esc(bound.join(', ')):'<i>no connections — nothing can call it</i>'}</div></div>`+
-    `<span style="flex-shrink:0"><button class="sec" onclick="editConns('${esc(t.name)}')">Edit</button></span></div>`;
+  return `<div class="frow g12 mb8">`+
+    `<div class="grow"><div class="cap mt0">Usable by</div>`+
+    `<div class="m fs85">${bound.length?esc(bound.join(', ')):'<i>no connections — nothing can call it</i>'}</div></div>`+
+    `<span class="shrink0"><button class="sec" onclick="editConns('${esc(t.name)}')">Edit</button></span></div>`;
 }
 function connsEditHtml(t){
-  return `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px">`+
-    `<div style="flex:1;min-width:0">`+
-    `<div class="cap" style="margin:0 0 2px">Usable by — connections that may call this tool</div>`+
-    `<div id="tc_conns" style="display:flex;flex-direction:column;gap:2px;margin:2px 0 6px">`+
-    (connProfiles.map(p=>`<label class="cb" style="font-size:.9em"><input type="checkbox" data-pid="${p.id}"${(t.conns||[]).includes(p.id)?' checked':''}> ${esc(p.name)}</label>`).join('')||'<div class="hint">No connections yet — make one on the Connections tab.</div>')+
+  return `<div class="frow ftop g12 mb8">`+
+    `<div class="grow">`+
+    `<div class="cap mt0">Usable by — connections that may call this tool</div>`+
+    `<div id="tc_conns" class="fcol mt4 mb6">`+
+    (connProfiles.map(p=>`<label class="cb fs90"><input type="checkbox" data-pid="${p.id}"${(t.conns||[]).includes(p.id)?' checked':''}> ${esc(p.name)}</label>`).join('')||'<div class="hint">No connections yet — make one on the Connections tab.</div>')+
     `</div></div>`+
-    `<span style="flex-shrink:0;display:flex;flex-direction:column;gap:4px;padding-top:2px">`+
+    `<span class="shrink0 fcol">`+
     `<button class="sec" onclick="saveConns('${esc(t.name)}')">Save</button>`+
     `<button class="sec" onclick="cancelConns()">Cancel</button></span></div>`;
 }

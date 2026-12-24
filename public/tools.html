@@ -54,11 +54,11 @@
   <div class="panel" id="timepanel"></div>
   <div class="panel settings" id="imgpanel">
     <h4 class="toolh">Chat images <span class="badge">built-in</span></h4>
-    <div class="m" style="margin-bottom:8px">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>
-    <div class="row"><span class="lbl">Caption worker</span><span class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</span><select id="img_worker" style="width:240px"></select></div>
+    <div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>
+    <div class="row"><span class="lbl">Caption worker</span><span class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</span><select id="img_worker" class="w240"></select></div>
     <div class="lbl">Caption prompt</div>
     <div class="hint">Instruction sent with the describe call — steer what the caption notices (characters, setting, mood). Blank uses the built-in default.</div>
-    <textarea id="img_prompt" style="width:100%;min-height:90px;font-family:inherit" placeholder="Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble."></textarea>
+    <textarea id="img_prompt" class="ta-m" placeholder="Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble."></textarea>
     <button class="sec" onclick="saveImgPrefs()">Save</button>
   </div>
 </main>
