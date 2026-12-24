@@ -300,7 +300,9 @@ precedence order:
 
 1. **Rulings win.** `/ruling <decision>` (room owner only) posts a system
    message `Ruling: …` that extraction and the scene-state pass treat as
-   authoritative.
+   authoritative. System lines carry a `sys` flag: mechanical echoes (tool
+   results, notices — `sys=1`) are skipped by every extraction window, while
+   adjudication (`sys=2` — rulings and roll results) stays in.
 2. **Rolls settle contests.** `/roll NdS±K [vs TARGET]` is resolved by the
    server (`node:crypto`, not the model) and posted as a system message like
    `Blake rolls 1d20+5 → 17 (12 + 5) vs 15 — success`. The command line

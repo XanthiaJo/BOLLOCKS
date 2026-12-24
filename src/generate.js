@@ -358,7 +358,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
                 // tool name is inside its arguments.
                 let tname = c.function?.name;
                 if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
-                const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,?)')
+                const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
                     .run(roomId, `${tname} → ${out}`);
                 push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
             }

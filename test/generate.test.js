@@ -60,6 +60,25 @@ describe('generation (mock LLM)', () => {
         assert.equal(logs[0].request.messages.at(-1).content, 'Kira:');
     });
 
+    test('prompt_logs keeps the newest 500 per room; promptlog n reaches back to 500', async () => {
+        // Seed old rows straight into the server's DB � next server-side
+        // logPrompt insert runs the retention trim.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        const ins = ldb.prepare("INSERT INTO prompt_logs (rooms_id_fk,kind,request,response) VALUES (?,?,?,?)");
+        for (let i = 0; i < 505; i++) ins.run(room, 'sweep', '{}', `stale ${i}`);
+        ldb.close();
+        await s.post('generate', { room, card });
+        const all = (await s.get(`promptlog?room=${room}&n=9999`)).json.logs;
+        assert.equal(all.length, 500); // capped, not 506
+        assert.equal(all[0].kind, 'reply'); // newest kept
+        assert.ok(!all.some(l => l.response === 'stale 0')); // oldest trimmed
+        const page = (await s.get(`promptlog?room=${room}&n=200`)).json.logs;
+        assert.equal(page.length, 200); // deep fetch works past the old 100 cap
+        const dflt = (await s.get(`promptlog?room=${room}`)).json.logs;
+        assert.equal(dflt.length, 25); // the page default is unchanged
+    });
+
     test('replies drop lines the model wrote for other room members', async () => {
         const ext = await mockLLM('The pork is fine.\nBuddy: *watches the fan.*\nAs Buddy says, hush.\nBud: *waves.*\n\nBuddy: *stretches.*');
         try {
@@ -278,6 +297,25 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('extraction skips mechanical system lines but keeps rolls/rulings', async () => {
+        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: Biscuits)');
+        try {
+            const profId = (await s.post('profiles', { name: 'Extract', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Ext', auto: true, every: 1, profileId: profId })).json.id;
+            // The seeded room's welcome line is sys=1 — skipped; a roll is
+            // sys=2 adjudication — kept.
+            const mroom = (await s.get('rooms')).json.rooms.find(r => r.name === 'The House').id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: '/roll 1d20' });
+            await s.post('say', { room: mroom, text: 'Wren checked the tin for biscuits.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            await new Promise(r => setTimeout(r, 500)); // settle a second in-flight pass
+            const bodies = ext.requests.map(r => JSON.parse(r.body).messages.at(-1).content).join('\n');
+            assert.doesNotMatch(bodies, /Welcome to BOLLOCKS/);
+            assert.match(bodies, /rolls 1d20/i);
+        } finally { await ext.close(); }
+    });
+
     test('extraction hard-drops a keyless memory — smart memories are never canon', async () => {
         const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin.');
         try {
@@ -417,6 +455,10 @@ describe('generation (mock LLM)', () => {
                 return a?.mems?.length === 1 ? a : null;
             }, 'folded member');
             assert.equal(arcNow.mems[0].content, 'Wren hid the poison in the tin.');
+            // The memories endpoint names the story a folded row lives under
+            // — the Memories tab renders it as a 'story ▸' link.
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.equal(mems.find(m => m.content === 'Wren hid the poison in the tin.').arc_title, 'The Poisoning');
             // The off-thread memory stayed top-level and injects standalone.
             await s.post('say', { room: mroom, text: 'what about the curtains?' });
             assert.match(await sysOf(), /Karima admired the new curtains/);

@@ -72,8 +72,11 @@ export async function maybeSummarize(roomId) {
     const interval = mem.mem_every || 10;
     const threshold = mem.mem_context_threshold || 80;
     const maxCtx = room.max_context || 6400;
-    // Messages since last extraction.
-    const since = db.prepare('SELECT text FROM messages WHERE rooms_id_fk=? AND messages_id_pk>?').all(roomId, room.mem_last_messages_id_fk);
+    // Messages since last extraction — mechanical system lines (tool echoes,
+    // notices; sys=1) are meta, not speech: they neither count toward the
+    // interval nor enter the windows below. Rolls/rulings (sys=2) stay —
+    // adjudication is scene content.
+    const since = db.prepare('SELECT text FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND sys!=1').all(roomId, room.mem_last_messages_id_fk);
     const sinceTokens = since.reduce((a, m) => a + tok(m.text), 0);
     const contextPct = maxCtx > 0 ? (sinceTokens / maxCtx) * 100 : 0;
     const intervalMet = lastId - room.mem_last_messages_id_fk >= interval;
@@ -84,7 +87,7 @@ export async function maybeSummarize(roomId) {
     }
     lastSkip.delete(roomId);
     const excerpt = db.prepare(
-        MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? ORDER BY m.messages_id_pk LIMIT 30')
+        MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND m.sys!=1 ORDER BY m.messages_id_pk LIMIT 30')
         .all(roomId, room.mem_last_messages_id_fk);
     if (!excerpt.length) return;
     if (mem.mem_activity) push(roomId, { type: 'mem', phase: 'start' });
@@ -369,7 +372,7 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
     if (!force && (room.mem_extract_count || 0) % every !== 0) return;
     // State describes NOW — take the tail of the conversation, not the
     // extraction watermark window.
-    const excerpt = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT 30')
+    const excerpt = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.sys!=1 ORDER BY m.messages_id_pk DESC LIMIT 30')
         .all(roomId).reverse();
     if (!excerpt.length) return;
     // The live set, keyed by subject — shown to the model so unchanged
@@ -643,7 +646,7 @@ export async function consolidateArc(roomId, arcId) {
     const spanStart = dateOf(arc.opened_messages_id_fk) || arc.created;
     const closeDate = dateOf(arc.closed_messages_id_fk);
     const lastMsgId = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
-    const span = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk BETWEEN ? AND ? ORDER BY m.messages_id_pk')
+    const span = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk BETWEEN ? AND ? AND m.sys!=1 ORDER BY m.messages_id_pk')
         .all(roomId, arc.opened_messages_id_fk || 0, arc.closed_messages_id_fk || lastMsgId);
     if (span.length) {
         // Long spans: head (setup) + tail (resolution) matter most.
