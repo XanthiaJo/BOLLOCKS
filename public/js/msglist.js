@@ -66,6 +66,10 @@ function msgEl(m) {
         w.title = d.toLocaleString();
         li.querySelector('.who').append(w);
     }
+    const mid = document.createElement('span');
+    mid.className = 'mid';
+    mid.textContent = '#' + m.id;
+    li.querySelector('.who').append(mid);
     fillMsg(li, m);
     return li;
 }
