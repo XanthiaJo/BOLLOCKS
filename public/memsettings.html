@@ -52,6 +52,14 @@
       <span class="hint">Story arcs tracked per chat — managed on the Stories page, or opened/closed automatically by extraction. 0 = extraction ignores threads.</span>
       <div>
         <div class="row"><span class="lbl" title="How many open story threads are tracked at once. Oldest-touched threads drop first." title="How many open story threads are tracked at once. Oldest-touched threads drop first.">Max tracked arcs</span><input type="number" id="set_max_arcs" min="0" max="100" value="10" style="width:80px"></div>
+        <div class="lbl" title="The instruction sent when a thread closes — writes its one-to-two-sentence ending. Leave blank for default.">Thread close prompt</div>
+        <span class="hint">Custom instructions for the thread chronicler. Leave blank for the built-in prompt — <a href="#" onclick="toggleDefPrompt(this,'def_closeprompt',defClosePrompt);return false" style="color:var(--muted)">show it</a>.</span>
+        <pre id="def_closeprompt" style="display:none;white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px"></pre>
+        <textarea id="set_closeprompt" placeholder="(default thread-close prompt)" style="min-height:60px"></textarea>
+        <div class="lbl" title="The instruction sent when a closed thread picks which memories to fold. Leave blank for default.">Thread members prompt</div>
+        <span class="hint">Custom instructions for the member-selection pass on thread close. Leave blank for the built-in prompt — <a href="#" onclick="toggleDefPrompt(this,'def_arcmembersprompt',defArcMembersPrompt);return false" style="color:var(--muted)">show it</a>.</span>
+        <pre id="def_arcmembersprompt" style="display:none;white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px"></pre>
+        <textarea id="set_arcmembersprompt" placeholder="(default member-selection prompt)" style="min-height:60px"></textarea>
       </div>
 
       <h4>Scene state</h4>
@@ -118,6 +126,10 @@
         <label class="row cbrow"><span class="lbl" title="Every N extraction runs, the model reviews live memories and merges true duplicates.">Sweep with the LLM</span><span class="hint">The model reads the room's live memories and merges entries that say the same thing in different words. Hand-arranged chains are never touched.</span><input type="checkbox" id="set_sweep"></label>
         <div class="row"><span class="lbl" title="Run the LLM sweep every N extraction runs.">Sweep every N extractions</span><span class="hint">How often the model reviews stored memories for merges. 1 = every extraction run; higher = fewer calls. Default: 5.</span><input type="number" id="set_sweep_every" min="1" max="500" value="5" style="width:80px;display:inline-block"></div>
         <div class="row"><span class="lbl" title="Which API profile runs the sweep — falls back to the extraction profile when unset.">Sweep profile (optional)</span><span class="hint">API connection for the sweep — a small/cheap model is usually plenty. Leave unset to reuse the extraction profile.</span><select id="set_sweepprofile" style="width:220px"></select></div>
+        <div class="lbl" title="The instruction sent to the sweep LLM — how it judges duplicates. Leave blank for default.">Sweep prompt template</div>
+        <span class="hint">Custom instructions for the dedupe sweep — replaces the built-in prompt entirely, including its thread-proposal rules. Leave blank for the built-in prompt — <a href="#" onclick="toggleDefPrompt(this,'def_sweepprompt',defSweepPrompt);return false" style="color:var(--muted)">show it</a>.</span>
+        <pre id="def_sweepprompt" style="display:none;white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px"></pre>
+        <textarea id="set_sweepprompt" placeholder="(default sweep prompt)" style="min-height:60px"></textarea>
       </div>
     </div>
 

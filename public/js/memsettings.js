@@ -13,10 +13,11 @@ initHead($('pagehead'),{
   actions:[{id:'mpdel',label:'Delete',cls:'del',hidden:true,onclick:'delMP(selProf)'}],
   newBtn:{label:'+ New profile',onclick:'newMP()'},
 });
-let memProfiles=[];let defPrompt='';let defStatePrompt='';
+let memProfiles=[];let defPrompt='';let defStatePrompt='';let defSweepPrompt='';let defClosePrompt='';let defArcMembersPrompt='';
 async function load(){
   const [{profiles},mps]=await Promise.all([get('profiles'),get('memprofiles')]);
   memProfiles=mps?.profiles||[];defPrompt=mps?.defaultPrompt||'';defStatePrompt=mps?.defaultStatePrompt||'';
+  defSweepPrompt=mps?.defaultSweepPrompt||'';defClosePrompt=mps?.defaultClosePrompt||'';defArcMembersPrompt=mps?.defaultArcMembersPrompt||'';
   const profOpts='<option value="0">— none (extraction off) —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('set_profile').innerHTML=profOpts;
   $('set_sweepprofile').innerHTML='<option value="0">— same as extraction —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');

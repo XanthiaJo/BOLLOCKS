@@ -199,7 +199,10 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_prune_messages INTEGER DEFAULT 0,
     mem_sweep INTEGER DEFAULT 0,
     mem_sweep_every INTEGER DEFAULT 5,
-    sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL
+    sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+    mem_sweep_prompt TEXT DEFAULT '',
+    mem_close_prompt TEXT DEFAULT '',
+    mem_arc_members_prompt TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -432,6 +435,13 @@ export const MIGRATIONS = [
             (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
             (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
             WHERE owner_users_id_fk IS NULL`);
+    }],
+    // #96 — the last uncovered prompts: dedupe sweep, thread close-out
+    // summary, and thread member-selection all take profile overrides.
+    ['memprofile-prompt-dials', () => {
+        addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
+        addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
+        addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
     }],
 ];
 

@@ -142,7 +142,10 @@ Periodic dedupe every `mem_sweep_every` extraction runs — merges true
 duplicates the scripted trigger-overlap sweep can't see (paraphrased
 retellings), and can propose retrospective threads. Runs on the **sweep
 connection** (`sweep_api_profiles_id_fk`), falling back to extraction.
-Not currently overridable.
+
+Override via the profile's `mem_sweep_prompt` — replaces the **whole**
+system prompt, including the arc suffix (so a custom sweep prompt drops
+retrospective thread proposals).
 
 ```text
 You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
@@ -170,15 +173,17 @@ Fires once when a thread closes (resolve/drop/API). Two sequential calls
 on the **arc connection** (`arc_api_profiles_id_fk`), falling back to the
 extraction connection; neither configured → consolidation is off.
 
-**1. Chronicler** — writes the arc's `summary` (the chapter headline)
-from the thread's message span:
+**1. Chronicler** (`MEM_CLOSE_PROMPT`) — writes the arc's `summary` (the
+chapter headline) from the thread's message span; override via
+`mem_close_prompt`:
 
 ```text
 You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.
 ```
 
 **2. Member selection** (`MEM_ARC_MEMBERS_PROMPT`) — names which
-candidate memories narrate beats of the thread; only those fold under it:
+candidate memories narrate beats of the thread; only those fold under
+it. Override via `mem_arc_members_prompt`:
 
 ```text
 You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".

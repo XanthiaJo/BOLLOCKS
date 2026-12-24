@@ -11,7 +11,7 @@ import { arcNames, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE,
-    MEM_ARC_MEMBERS_PROMPT, memProfileFor,
+    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor,
 } from './lib/memprompts.js';
 
 // Scene-state subjects that can never stay true — a snapshot of "now" is
@@ -525,7 +525,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
     const reqBody = {
         model: conn.model || 'local',
         messages: [
-            { role: 'system', content: MEM_SWEEP_PROMPT + (arcsOn ? MEM_SWEEP_ARCS_SUFFIX : '') },
+            { role: 'system', content: mem.mem_sweep_prompt?.trim() || (MEM_SWEEP_PROMPT + (arcsOn ? MEM_SWEEP_ARCS_SUFFIX : '')) },
             { role: 'user', content: 'Live memories (numbered):\n' + rows.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') },
         ],
         temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
@@ -658,7 +658,7 @@ export async function consolidateArc(roomId, arcId) {
         const reqBody = {
             model: conn.model || 'local',
             messages: [
-                { role: 'system', content: 'You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.' },
+                { role: 'system', content: mem.mem_close_prompt?.trim() || MEM_CLOSE_PROMPT },
                 { role: 'user', content: `Thread: ${arc.title}${arc.summary ? '\nNotes: ' + arc.summary : ''}\n\nExcerpt:\n${text}` },
             ],
             temperature: 0.3, max_tokens: 300,
@@ -685,7 +685,7 @@ export async function consolidateArc(roomId, arcId) {
         const reqBody = {
             model: conn.model || 'local',
             messages: [
-                { role: 'system', content: MEM_ARC_MEMBERS_PROMPT },
+                { role: 'system', content: mem.mem_arc_members_prompt?.trim() || MEM_ARC_MEMBERS_PROMPT },
                 { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
             ],
             temperature: 0.2, max_tokens: 100,
