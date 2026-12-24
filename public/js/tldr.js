@@ -12,15 +12,11 @@ const LEN_LABEL={brief:'One line',short:'Short',detailed:'Detailed'};
 function render(){
   $('roomlist').innerHTML=rooms.length?rooms.map(r=>{
     const s=subs[r.id];
-    return `<div class="rprof" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--edge)">
-      <b style="min-width:160px">${esc(r.name)}</b>
-      <select id="tp_${r.id}"><option value="">— no recap —</option>${profiles.map(p=>`<option value="${p.id}"${s&&s.profileId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
-      <select id="tl_${r.id}">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select>
-      <span class="hint" style="margin-left:auto" title="Max tokens the recap may use. Local models often need the room — 0 sends no cap at all.">Max tokens (0 = no cap)</span>
-      <input type="number" id="tt_${r.id}" min="0" step="50" value="${s?s.maxTokens:0}" style="width:80px;text-align:right" title="Max tokens the recap may use. 0 = no cap.">
-      <button onclick="saveSub(${r.id})">Save</button>
-      ${s?`<button class="del" onclick="delSub(${r.id})">Off</button>`:''}
-    </div>`;
+    return `<h4>${esc(r.name)}</h4>
+      <div class="row"><span class="lbl" title="The connection the recap runs on — must be one of yours.">Connection</span><span class="hint">Pick the cheap profile this room's recaps run on, or "no recap" to pause them.</span><select id="tp_${r.id}"><option value="">— no recap —</option>${profiles.map(p=>`<option value="${p.id}"${s&&s.profileId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+      <div class="row"><span class="lbl" title="One line, short, or a compact paragraph.">Recap length</span><span class="hint">How much the recap says — the prose shape, not the token cap.</span><select id="tl_${r.id}">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select></div>
+      <div class="row"><span class="lbl" title="Max tokens the recap may use.">Max tokens</span><span class="hint">0 = no cap — local models often need the room.</span><input type="number" id="tt_${r.id}" min="0" step="50" value="${s?s.maxTokens||0:0}"></div>
+      <div class="row"><span class="lbl">Status</span><span class="hint">${s?'Recap fires when you open this chat.':'No recap configured.'}</span><span style="display:flex;gap:6px"><button onclick="saveSub(${r.id})">Save</button>${s?`<button class="del" onclick="delSub(${r.id})">Off</button>`:''}</span></div>`;
   }).join(''):'<div class="hint">You are not in any chats.</div>';
 }
 
