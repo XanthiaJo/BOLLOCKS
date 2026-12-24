@@ -122,7 +122,7 @@ async function loadRoom() {
         if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; return loadRoom(); }
         return;
     }
-    newBelow = 0; $('newmsgs')?.classList.remove('on');
+    newBelow = 0; {const b=$('newmsgs');if(b)b.hidden=true;}
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
@@ -273,7 +273,7 @@ async function start() {
         if (el.scrollTop < 40) loadOlder();
         if (newBelow && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
             newBelow = 0;
-            $('newmsgs')?.classList.remove('on');
+            {const b=$('newmsgs');if(b)b.hidden=true;}
         }
     });
     $('in').addEventListener('input', cmdFilter);

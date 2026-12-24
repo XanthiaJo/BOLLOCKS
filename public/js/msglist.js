@@ -23,11 +23,11 @@ function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;
     b.textContent = `↓ ${newBelow} new`;
-    b.classList.add('on');
+    b.hidden=false;
 }
 function jumpLatest() {
     newBelow = 0;
-    $('newmsgs')?.classList.remove('on');
+    {const b=$('newmsgs');if(b)b.hidden=true;}
     $('msgs').scrollTop = 1e9;
 }
 function addMsg(m, stick) {
@@ -122,7 +122,7 @@ function editMsg(id) {
     ta.value = li.dataset.raw || '';
     ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
     const bar = document.createElement('div');
-    bar.className = 'edbar';
+    bar.className = 'edbar frow right mt4';
     bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
     t.hidden = true;
     t.after(ta, bar);

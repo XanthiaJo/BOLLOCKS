@@ -21,12 +21,12 @@ async function loadPlog() {
         const toks = l.prompt_tokens != null || l.completion_tokens != null
             ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
         return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
-            `<div class="ph"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''} <b>${esc(cardName(l.cards_id_fk))}</b>` +
+            `<div class="frow"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''} <b>${esc(cardName(l.cards_id_fk))}</b>` +
             `<span class="meta">${hm}${toks ? ' · ' + toks : ''}</span></div>` +
             `<div class="plb"${plogOpen.has(l.prompt_logs_id_pk) ? '' : ' hidden'}>` +
-            `<div class="cap">response</div><pre>${esc(l.response || '(empty)')}</pre>` +
+            `<div class="cap">response</div><pre class="defpre">${esc(l.response || '(empty)')}</pre>` +
             `<div class="cap">request · ${msgs.length} messages${l.request?.model ? ' · ' + esc(l.request.model) : ''}</div>` +
-            msgs.map(m => `<div class="role">${esc(m.role)}</div><pre>${esc(m.content)}</pre>`).join('') +
+            msgs.map(m => `<div class="role">${esc(m.role)}</div><pre class="defpre">${esc(m.content)}</pre>`).join('') +
             `</div></div>`;
     }).join('');
 }

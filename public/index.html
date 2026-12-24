@@ -15,7 +15,7 @@
 <body class="pg-chat">
 <aside id="sidebar">
   <select id="roomsel" class="hd-select" onchange="roomSel(this)"></select>
-  <div id="roomacts" hidden><button onclick="renameRoom(room)">Rename</button><button class="del" onclick="delRoom(room)">Delete</button></div>
+  <div id="roomacts" class="frow mt6" hidden><button onclick="renameRoom(room)">Rename</button><button class="del" onclick="delRoom(room)">Delete</button></div>
   <button onclick="newRoom()">+ New chat</button>
 </aside>
 
@@ -23,7 +23,7 @@
   <div id="chat">
     <div class="cvhead"><h2 id="chatname">Chat</h2></div>
     <ul id="msgs"></ul>
-    <button id="newmsgs" onclick="jumpLatest()">↓ New</button>
+    <button id="newmsgs" onclick="jumpLatest()" hidden>↓ New</button>
     <div id="typing"></div>
     <div id="composer">
       <div id="cmdmenu" class="menu" hidden></div>
