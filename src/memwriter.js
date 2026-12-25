@@ -40,6 +40,15 @@ const STATE_ON_RE = /\b(?:seats?|seating|supports?|carries|carrying|cradles?|bea
 // reason-change so "why no extraction" is answerable from the UI. The map
 // dedupes (maybeSummarize runs after every AI reply) and clears once a
 // pass actually reaches the LLM.
+// mem_activity notices also land as sys=1 lines in the room — mechanical
+// meta (excluded from extraction), classed 'mem' for the per-device
+// sys-line toggles, same shape as tool echoes.
+const memNote = (roomId, text) => {
+    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+        .run(roomId, `memory → ${text}`);
+    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+};
+
 const lastSkip = new Map(); // roomId -> reason category
 const skip = (roomId, reason, detail = reason) => {
     // Dedupe on the stable reason — changing diagnostics (message counts,
@@ -230,6 +239,7 @@ export async function maybeSummarize(roomId) {
     if (mem.mem_state) await maybeUpdateState(roomId, mem, conn);
     if (mem.mem_activity) {
         console.log(`[mem] activity: extraction ran for room ${roomId} (${intervalMet ? 'interval' : 'context threshold'})`);
+        memNote(roomId, `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}`);
     }
     // Always signal completion — clients refresh lastmem on done even when
     // activity notifications (the flash) are disabled.
@@ -497,10 +507,10 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
             const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
             for (const r of rows) if (!seen.has(r.id)) tomb.run(r.id);
             db.exec('COMMIT');
-            if (mem.mem_activity) console.log(`[mem] activity: state snapshot refreshed for room ${roomId} (${entries.length} entries)`);
+            if (mem.mem_activity) { console.log(`[mem] activity: state snapshot refreshed for room ${roomId} (${entries.length} entries)`); memNote(roomId, `scene state refreshed (${entries.length} entries)`); }
         } catch (e) { db.exec('ROLLBACK'); throw e; }
     } catch (e) {
-        if (mem.mem_activity) console.log(`[mem] activity: state snapshot failed for room ${roomId} (${e.message})`);
+        if (mem.mem_activity) { console.log(`[mem] activity: state snapshot failed for room ${roomId} (${e.message})`); memNote(roomId, `scene state failed (${e.message})`); }
     }
 }
 
@@ -639,9 +649,9 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
             for (const t of targets) { sup.run(mid, t.id); retired.add(t.id); }
             merged++;
         }
-        if (mem.mem_activity && merged) console.log(`[mem] activity: llm sweep merged ${merged} group(s) in room ${roomId}`);
+        if (mem.mem_activity && merged) { console.log(`[mem] activity: llm sweep merged ${merged} group(s) in room ${roomId}`); memNote(roomId, `sweep merged ${merged} group(s)`); }
     } catch (e) {
-        if (mem.mem_activity) console.log(`[mem] activity: llm sweep failed for room ${roomId} (${e.message})`);
+        if (mem.mem_activity) { console.log(`[mem] activity: llm sweep failed for room ${roomId} (${e.message})`); memNote(roomId, `sweep failed (${e.message})`); }
     }
 }
 
