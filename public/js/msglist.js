@@ -15,8 +15,11 @@ function md(src) {
         .replace(/\*\*\*([^*]+)\*\*\*/g, '<b><i>$1</i></b>')
         .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
         .replace(/\*([^*\n]+)\*/g, '<i>$1</i>')
-        .replace(/__([^_]+)__/g, '<b>$1</b>')
-        .replace(/_([^_\n]+)_/g, '<i>$1</i>')
+        // Underscore emphasis needs word boundaries (CommonMark): intra-
+        // word _ never marks up — snake_case identifiers (tool names like
+        // web_search, code refs) render literally, _word_ still italics.
+        .replace(/(?<!\w)__([^_\n]+?)__(?!\w)/g, '<b>$1</b>')
+        .replace(/(?<!\w)_([^_\n]+?)_(?!\w)/g, '<i>$1</i>')
         .replace(/~~([^~]+)~~/g, '<s>$1</s>');
 }
 
