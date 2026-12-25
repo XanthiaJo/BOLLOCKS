@@ -89,7 +89,20 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
     'arc_api_profiles_id_fk', 'mem_state', 'mem_state_every', 'mem_max_state', 'mem_prune_messages',
     'mem_state_budget', 'mem_state_prompt', 'mem_readonly',
     'mem_sweep', 'mem_sweep_every', 'sweep_api_profiles_id_fk',
+    'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt', 'mem_prompt_append'];
+
+// The prompt-template fields — each replaces its built-in default, or
+// rides after it when the field is listed in the profile's
+// mem_prompt_append (JSON array of field names).
+export const MEM_PROMPT_FIELDS = ['mem_extraction_prompt', 'mem_state_prompt',
     'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt'];
+export function memPrompt(mem, field, def) {
+    const custom = String(mem?.[field] || '').trim();
+    if (!custom) return def;
+    let app = [];
+    try { app = JSON.parse(mem.mem_prompt_append || '[]'); } catch { /* bad json = no appends */ }
+    return app.includes(field) ? `${def}\n\n${custom}` : custom;
+}
 
 // Named system-prompt sections in cache-optimal order (stable content first —
 // see the assembly comment in generateReply). The user's active

@@ -375,6 +375,33 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('promptAppend rides a custom prompt after the built-in instead of replacing it', async () => {
+        const ext = await mockLLM('- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'Extract4', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'AppP', every: 1, profileId: profId,
+                extractionPrompt: 'EXTRA RULE: only remember humming.',
+                promptAppend: ['mem_extraction_prompt'] })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Append room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            let sys = JSON.parse(ext.requests.at(-1).body).messages[0].content;
+            // Built-in stays in force and the custom text rides after it.
+            assert.match(sys, /You extract lasting memories/);
+            assert.match(sys, /EXTRA RULE: only remember humming\./);
+            assert.ok(sys.indexOf('You extract lasting memories') < sys.indexOf('EXTRA RULE'));
+            // Without the flag the same box replaces the default outright.
+            await s.post('memprofiles/update', { id: mp, name: 'AppP', every: 1, profileId: profId,
+                extractionPrompt: 'EXTRA RULE: only remember humming.', promptAppend: [] });
+            ext.requests.length = 0;
+            await s.post('say', { room: mroom, text: 'Wren hummed again.' });
+            await until(() => ext.requests.length >= 1 || null, 'second extraction');
+            sys = JSON.parse(ext.requests.at(-1).body).messages[0].content;
+            assert.equal(sys, 'EXTRA RULE: only remember humming.');
+        } finally { await ext.close(); }
+    });
+
     test('chat image: non-vision model gets the uploader-funded caption bridge', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         const vis = await mockLLM('a red door set in a blue wall');

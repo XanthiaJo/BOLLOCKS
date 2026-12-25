@@ -44,6 +44,7 @@
         <span class="hint">Custom instructions for the memory-writer (e.g. focus on plot, ignore OOC). Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this);return false">show it</a>.</span>
         <pre id="def_prompt" class="defpre" hidden></pre>
         <textarea id="set_prompt" placeholder="(default extraction prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_prompt_app"> Append to the built-in prompt — the text above is added after it instead of replacing it</label>
         <div class="row"><span class="lbl" title="Summarize early when context usage exceeds this percent." title="Summarize early when context usage exceeds this percent.">Context threshold (%)</span><span class="hint">Also run extraction early once the chat fills this % of the model's context — so nothing important is lost before old messages get trimmed. Default: 80.</span><input type="number" id="set_ctx" min="10" max="100"></div>
         <div class="row"><span class="lbl" title="Max tokens for the summarizer response." title="Max tokens for the summarizer response.">Response length (tokens)</span><span class="hint">Fallback reply length — only used when the generation budget above is unset. Usually safe to leave alone. Default: 2000.</span><input type="number" id="set_resplen" min="256" max="8192"></div>
       </div>
@@ -56,10 +57,12 @@
         <span class="hint">Custom instructions for the thread chronicler. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_closeprompt',defClosePrompt);return false">show it</a>.</span>
         <pre id="def_closeprompt" class="defpre" hidden></pre>
         <textarea id="set_closeprompt" placeholder="(default thread-close prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_closeprompt_app"> Append to the built-in prompt</label>
         <div class="lbl" title="The instruction sent when a closed thread picks which memories to fold. Leave blank for default.">Thread members prompt</div>
         <span class="hint">Custom instructions for the member-selection pass on thread close. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_arcmembersprompt',defArcMembersPrompt);return false">show it</a>.</span>
         <pre id="def_arcmembersprompt" class="defpre" hidden></pre>
         <textarea id="set_arcmembersprompt" placeholder="(default member-selection prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_arcmembersprompt_app"> Append to the built-in prompt</label>
       </div>
 
       <h4>Scene state</h4>
@@ -72,6 +75,7 @@
         <span class="hint">Custom instructions for the scene tracker. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_stateprompt',defStatePrompt);return false">show it</a>.</span>
         <pre id="def_stateprompt" class="defpre" hidden></pre>
         <textarea id="set_stateprompt" placeholder="(default scene-state prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_stateprompt_app"> Append to the built-in prompt</label>
       </div>
 
     </div>
@@ -130,6 +134,7 @@
         <span class="hint">Custom instructions for the dedupe sweep — replaces the built-in prompt entirely, including its thread-proposal rules. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_sweepprompt',defSweepPrompt);return false">show it</a>.</span>
         <pre id="def_sweepprompt" class="defpre" hidden></pre>
         <textarea id="set_sweepprompt" placeholder="(default sweep prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_sweepprompt_app"> Append to the built-in prompt — keeps the thread-proposal rules too</label>
       </div>
     </div>
 

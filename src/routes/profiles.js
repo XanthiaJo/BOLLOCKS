@@ -1,7 +1,7 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
 import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
+import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, MEM_PROMPT_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
@@ -26,6 +26,8 @@ const MEM_VALS = {
     mem_sweep_prompt: b => b.sweepPrompt || '',
     mem_close_prompt: b => b.closePrompt || '',
     mem_arc_members_prompt: b => b.arcMembersPrompt || '',
+    mem_prompt_append: b => JSON.stringify((Array.isArray(b.promptAppend) ? b.promptAppend : [])
+        .filter(f => MEM_PROMPT_FIELDS.includes(f))),
 };
 const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 

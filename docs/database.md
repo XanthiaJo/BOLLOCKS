@@ -116,6 +116,7 @@ erDiagram
         string mem_sweep_prompt "sweep override"
         string mem_close_prompt "thread-close override"
         string mem_arc_members_prompt "member-selection override"
+        string mem_prompt_append "JSON list of prompt fields in append mode"
     }
     MEMORIES {
         int memories_id_pk PK
@@ -239,7 +240,7 @@ erDiagram
 ```
 ## Table guide
 
-- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key,spec?}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt}}` — built-in result processing on a cheap model; `POST /api/tools/config`)
+- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key,spec?}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt, proc_append}}` — built-in result processing on a cheap model; `POST /api/tools/config`)
 - **sessions** — bearer tokens (`sessions_token_pk`)
 - **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles. `tools`/`is_vision` are dormant (superseded by `users.settings.tool_conns`/`img_worker` — the `tool-conns` migration ported existing values)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
@@ -255,7 +256,7 @@ erDiagram
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a system line
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
-- **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
+- **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` (+`proc_append`) route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
 - **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|arc-summary|arc-members|state|sweep|mem-skip|tldr, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms

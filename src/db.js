@@ -202,7 +202,8 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_sweep_prompt TEXT DEFAULT '',
     mem_close_prompt TEXT DEFAULT '',
-    mem_arc_members_prompt TEXT DEFAULT ''
+    mem_arc_members_prompt TEXT DEFAULT '',
+    mem_prompt_append TEXT DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -485,6 +486,12 @@ export const MIGRATIONS = [
             if (e.worker && !s.img_worker) s.img_worker = e.worker;
             db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
         }
+    }],
+    // Prompt overrides gain an append mode — mem_prompt_append is a JSON
+    // list of the mem_*_prompt fields whose stored text rides after the
+    // built-in default instead of replacing it.
+    ['mem-prompt-append', () => {
+        addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
     }],
 ];
 

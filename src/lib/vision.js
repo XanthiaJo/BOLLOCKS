@@ -13,7 +13,7 @@ import { push } from './sse.js';
 export const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 export const IMG_MAX_BYTES = 4 * 1024 * 1024;
 
-const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
+export const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
 
 // Server-wide image policy — plain constants now (the Images settings
 // page is gone; caps aren't host-tunable until there's a reason).
@@ -30,15 +30,17 @@ export const imageDataUrl = file => {
 
 // Per-user vision binding in users.settings, edited on the Tools page:
 //   img_worker — the profile id that pays for describe calls
-//   img_prompt — override for the describe-call prompt (blank = DESCRIBE)
+//   img_prompt — override for the describe-call prompt (blank = DESCRIBE;
+//     img_prompt_append rides it after the default instead of replacing)
 // (replaces api_profiles.is_vision, migrated at boot).
 export function imgPrefs(uid) {
     const s = userSettings(uid);
-    return { worker: s.img_worker || null, prompt: s.img_prompt || '' };
+    return { worker: s.img_worker || null, prompt: s.img_prompt || '', append: !!s.img_prompt_append };
 }
-export function setImgPrefs(uid, worker, prompt) {
+export function setImgPrefs(uid, worker, prompt, append) {
     setUserSetting(uid, 'img_worker', worker || null);
     setUserSetting(uid, 'img_prompt', String(prompt || '').slice(0, 2000));
+    setUserSetting(uid, 'img_prompt_append', append ? 1 : 0);
 }
 
 // The uploader's bound vision connection (Tools → Chat images).
@@ -80,7 +82,8 @@ export function describeImage(msg, roomId) {
             const r = await llmCall(conn, {
                 model: conn.model || 'local',
                 messages: [{ role: 'user', content: [
-                    { type: 'text', text: prefs?.prompt || DESCRIBE },
+                    { type: 'text', text: !prefs?.prompt ? DESCRIBE
+                        : prefs.append ? `${DESCRIBE}\n\n${prefs.prompt}` : prefs.prompt },
                     { type: 'image_url', image_url: { url: dataUrl } },
                 ] }],
                 temperature: 0.2, max_tokens: 300,
