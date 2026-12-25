@@ -6,14 +6,16 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { boot, tmp, pub, asUser } from './helpers.js';
-import { cmpVersion, overlayDir } from '../src/routes/update.js';
+import { cmpVersion, overlayDir, seaAsset, seaSwapScript, stageSeaUpdate } from '../src/routes/update.js';
+import { unzipEntry } from '../src/lib/unzip.mjs';
+import { zipStore } from '../scripts/lib/zip.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const RUNNING_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // Minimal GitHub API stand-in: canned payloads per path family.
-function mockGH({ latest = null, releases = [], commits = [] } = {}) {
+function mockGH({ latest = null, releases = [], commits = [], branches = [] } = {}) {
     const srv = http.createServer((req, res) => {
         res.setHeader('Content-Type', 'application/json');
         if (req.url.endsWith('/releases/latest')) {
@@ -21,6 +23,7 @@ function mockGH({ latest = null, releases = [], commits = [] } = {}) {
             return res.end(JSON.stringify(latest));
         }
         if (req.url.includes('/releases?')) return res.end(JSON.stringify(releases));
+        if (req.url.includes('/branches?')) return res.end(JSON.stringify(branches));
         if (req.url.includes('/commits')) return res.end(JSON.stringify(commits));
         res.statusCode = 404;
         res.end('{}');
@@ -103,6 +106,32 @@ test('nightly channel: dev tip compared against the running sha', async () => {
     } finally { await s.stop(); await gh.close(); }
 });
 
+test('branch channel: lists origin branches, then reports a named ref\'s tip', async () => {
+    const gh = await mockGH({
+        branches: [{ name: 'dev' }, { name: 'feat/thing' }],
+        commits: [commit('b'.repeat(40), 'feat: branch tip')],
+    });
+    const s = await boot(tmp('update-branch'), { BOLLOCKS_GH_API: gh.url });
+    try {
+        await s.login('admin');
+        // No branch param → the picker's list, no tip yet.
+        let r = await s.get('update?channel=branch');
+        assert.equal(r.status, 200);
+        assert.equal(r.json.channel, 'branch');
+        assert.deepEqual(r.json.branches, ['dev', 'feat/thing']);
+        assert.equal(r.json.branch, null);
+        // Named branch → tip + the list rides along so the picker stays.
+        r = await s.get('update?channel=branch&branch=' + encodeURIComponent('feat/thing'));
+        assert.equal(r.json.branch, 'feat/thing');
+        assert.equal(r.json.latest.sha, 'bbbbbbb');
+        assert.equal(r.json.latest.message, 'feat: branch tip');
+        assert.deepEqual(r.json.branches, ['dev', 'feat/thing']);
+        // Junk refs never reach git or the GitHub path.
+        for (const bad of ['../x', 'a..b', '-delete', 'a b', 'a@{1}', 'x.lock', 'dev/'])
+            assert.equal((await s.get('update?channel=branch&branch=' + encodeURIComponent(bad))).status, 400, bad);
+    } finally { await s.stop(); await gh.close(); }
+});
+
 test('unknown channel falls back to stable; unauthenticated requests are 401', async () => {
     const gh = await mockGH({ latest: rel('v1.0.0') });
     const s = await boot(tmp('update-gate'), { BOLLOCKS_GH_API: gh.url });
@@ -148,6 +177,10 @@ test('update/pull: admin-only, valid channel required', async () => {
     try {
         await s.login('admin');
         assert.equal((await s.post('update/pull', { channel: 'bogus' })).status, 400);
+        // branch channel: needs a well-formed branch name.
+        assert.equal((await s.post('update/pull', { channel: 'branch' })).status, 400);
+        assert.equal((await s.post('update/pull', { channel: 'branch', branch: '../x' })).status, 400);
+        assert.equal((await s.post('update/pull', { channel: 'branch', branch: 'a b' })).status, 400);
         await asUser(s, 'alice')(async () => {
             const r = await s.post('update/pull', { channel: 'nightly' });
             assert.equal(r.status, 403);
@@ -156,4 +189,94 @@ test('update/pull: admin-only, valid channel required', async () => {
         const p = pub(s);
         assert.equal((await p.post('update/pull', { channel: 'stable' })).status, 401);
     } finally { await s.stop(); await gh.close(); }
+});
+
+// --- Standalone-exe self-update -------------------------------------------
+// seaAsset picks the platform binary from a release's asset list;
+// stageSeaUpdate downloads it (unzipping when the binary ships in one) and
+// stages <exe>.new + the swap script. The spawn-and-exit step is route-only.
+
+test('unzipEntry reads store entries from a zip', () => {
+    const zip = zipStore([
+        { name: 'bollocks', buf: Buffer.from('#!fake-binary\x00\x01') },
+        { name: 'README.txt', buf: Buffer.from('hi') },
+    ]);
+    assert.equal(unzipEntry(zip, 'bollocks').toString('binary'), '#!fake-binary\x00\x01');
+    assert.equal(unzipEntry(zip, 'nope'), null);
+    assert.equal(unzipEntry(Buffer.from('not a zip'), 'bollocks'), null);
+});
+
+test('unzipEntry reads deflated entries', async () => {
+    // Hand-roll a one-entry deflate zip: local header + raw-deflate data +
+    // central directory + EOCD (mirrors what Info-ZIP writes for artifacts).
+    const { deflateRawSync } = await import('node:zlib');
+    const { crc32 } = await import('node:zlib');
+    const raw = Buffer.from('deflated binary payload');
+    const def = deflateRawSync(raw), nm = Buffer.from('bollocks');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);                       // method: deflate
+    local.writeUInt32LE(crc32(raw), 14);
+    local.writeUInt32LE(def.length, 18); local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nm.length, 26);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(20, 4); cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(8, 10); cd.writeUInt32LE(crc32(raw), 16);
+    cd.writeUInt32LE(def.length, 20); cd.writeUInt32LE(raw.length, 24);
+    cd.writeUInt16LE(nm.length, 28);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10);
+    eocd.writeUInt32LE(cd.length + nm.length, 12);
+    eocd.writeUInt32LE(30 + nm.length + def.length, 16);
+    const zip = Buffer.concat([local, nm, def, cd, nm, eocd]);
+    assert.equal(unzipEntry(zip, 'bollocks').toString(), 'deflated binary payload');
+});
+
+test('seaAsset matches the platform binary among release assets', () => {
+    const asset = n => ({ name: n, browser_download_url: `https://x/${n}` });
+    const release = { assets: [
+        asset('bollocks-server-0.9.9-docker-bundle.zip'), asset('bollocks-server-0.9.9-source.zip'),
+        asset('bollocks-client-0.9.9-android.apk'), asset('bollocks-server-0.9.9-android.apk'),
+        asset('bollocks-server-0.9.9-windows-x64-console.exe'), asset('bollocks-server-0.9.9-windows-desktop.zip'),
+        asset('bollocks-server-0.9.9-linux-x64-console.zip'), asset('bollocks-server-0.9.9-linux-desktop.zip'),
+        asset('bollocks-server-0.9.9-macos-arm64-console.zip'), asset('bollocks-server-0.9.9-macos-arm64-desktop.zip'),
+        asset('bollocks-server-0.9.9-macos-x64-console.zip'), asset('bollocks-server-0.9.9-macos-x64-desktop.zip'),
+    ]};
+    const want = process.platform === 'win32' ? 'bollocks-server-0.9.9-windows-x64-console.exe'
+        : process.platform === 'linux' ? 'bollocks-server-0.9.9-linux-x64-console.zip'
+        : `bollocks-server-0.9.9-macos-${process.arch}-console.zip`;
+    assert.equal(seaAsset(release)?.name, want);
+    // Pre-rename releases used -<platform>.<ext> without -console — still
+    // matched so old releases stay updatable.
+    const oldWant = process.platform === 'win32' ? 'bollocks-0.9.9-windows-x64.exe'
+        : process.platform === 'linux' ? 'bollocks-0.9.9-linux-x64.zip'
+        : `bollocks-0.9.9-macos-${process.arch}.zip`;
+    assert.equal(seaAsset({ assets: [asset(oldWant)] })?.name, oldWant);
+    assert.equal(seaAsset({ assets: [] }), null);
+    assert.equal(seaAsset({}), null);
+});
+
+test('seaSwapScript moves <exe>.new over the exe and relaunches it', () => {
+    const s = seaSwapScript('/dir/my exe', 1234);
+    assert.match(s, /my exe/);
+    assert.match(s, /\.new/);
+    if (process.platform === 'win32') assert.match(s, /start "" ".*my exe"/);
+    else { assert.match(s, /kill -0 1234/); assert.match(s, /mv -f/); assert.match(s, /nohup/); }
+});
+
+test('stageSeaUpdate downloads the asset and stages exe.new + swap script', async () => {
+    const bin = Buffer.from('FAKE-NEW-EXE\x00');
+    const zipped = process.platform !== 'win32';   // linux/macos assets are zips
+    const payload = zipped ? zipStore([{ name: 'bollocks', buf: bin }]) : bin;
+    const srv = http.createServer((req, res) => res.end(payload));
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    try {
+        const exe = path.join(tmp('sea-stage'), 'bollocks' + (process.platform === 'win32' ? '.exe' : ''));
+        fs.mkdirSync(path.dirname(exe), { recursive: true });
+        const asset = { name: `bollocks-0.9.9-x${zipped ? '.zip' : '.exe'}`, browser_download_url: `http://127.0.0.1:${srv.address().port}/asset` };
+        const sw = await stageSeaUpdate(asset, exe);
+        assert.deepEqual(fs.readFileSync(exe + '.new'), bin);
+        assert.match(fs.readFileSync(sw.file, 'utf8'), /\.new/);
+    } finally { srv.close(); }
 });

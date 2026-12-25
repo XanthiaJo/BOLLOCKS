@@ -3,11 +3,12 @@ const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringif
 const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let ROOM=Number(localStorage.mp_room||1);
-initSidebar({
-  tabs:[{id:'t_manual',label:'Manual',on:true,onclick:"tab('user')"},{id:'t_smart',label:'Smart',onclick:"tab('smart')"}],
-  sections:[{title:'Rooms',id:'rchat'},{title:'Characters',id:'rcards',wrap:'cardssec'}],
-  footer:'Memory-writer profiles live on the <a href="/memsettings.html" style="color:var(--muted)">Memory profiles</a> page. Story threads have their own <a href="/stories.html" style="color:var(--muted)">Stories</a> page.',
+let ROOM=Number(localStorage.mp_room||0);
+initHead($('pagehead'),{
+  title:'Memories',
+  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
+  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>'
+    +'<label class="cb nomargin"><input type="checkbox" id="memsw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart memories</label>',
 });
 let cardId=0,scopeName='',curTab=localStorage.mp_memtab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allMems=[],roomCards=[],memProfiles=[],editId=0,permPickId=0,histId=0,delPickId=0,retQ='',roomName='';
@@ -16,13 +17,17 @@ function tab(t){curTab=t;editId=0;permPickId=0;localStorage.mp_memtab=t;
   if(t==='smart'&&cardId!==0){cardId=0;scopeName='';}// smart memories are room-scoped
   load();
 }
+// State rows store 'subject — state' in content with the subject in
+// state_key — the UI splits them back into key + value fields.
+const stateVal=m=>{if(!m.state_key)return m.content;
+  const p=m.state_key.toLowerCase();
+  return m.content.toLowerCase().startsWith(p)?m.content.slice(p.length).replace(/^\s*[—–:-]\s*/,''):m.content;};
+
 function renderList(){
-  $('t_manual').classList.toggle('on',curTab==='user');
-  $('t_smart').classList.toggle('on',curTab==='smart');
-  if($('cardssec')) $('cardssec').style.display=curTab==='user'?'block':'none';
-  $('smartbar').style.display=curTab==='smart'?'block':'none';
-  $('btn_new').style.display=curTab==='user'?'':'none';
-  if(curTab!=='user')$('newbox').style.display='none';
+  $('memsw').checked=curTab==='smart';
+  $('smartbar').hidden=curTab!=='smart';
+  $('btn_new').hidden=curTab!=='user';
+  if(curTab!=='user')$('newbox').hidden=true;
   const mems = allMems.filter(m=>(m.origin||m.source||'user')===curTab);
   // Group by type — every type renders as an accordion section, even empty.
   // The h4 carries just the type name (the .acc persistence key); the count
@@ -45,52 +50,57 @@ function renderList(){
   // visually 'former', still clickable for delete/un-retract.
   const supTag=m=>m.superseded_by_memories_id_fk===m.id?''
     :(m.superseded_by_memories_id_fk?' <span class="mtag" title="Superseded — replaced by a newer memory, no longer injected">superseded</span>':'');
-  const draft=editId?draftFields(['em_content_'+editId,'em_type_'+editId,'em_scope_'+editId,'em_trig_'+editId]):null;
+  const draft=editId?draftFields(['em_content_'+editId,'em_type_'+editId,'em_scope_'+editId,'em_trig_'+editId,'em_key_'+editId]):null;
   const memRow=m=>{const n=chainBehind(m.id).length,tomb=m.superseded_by_memories_id_fk===m.id;
     return `
-    <div><div class="card"${m.superseded_by_memories_id_fk===m.id?' style="opacity:.65" title="Retracted — no longer in the live set"':' draggable="true" data-mid="'+m.id+'" title="Drag onto another card to link them as retellings — the newest telling stays live"'}>
-      <div><div class="comment">${esc(m.content)}</div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span>${m.room_arcs_id_fk?' <span class="mtag" title="Folded under a story thread — injects via the thread, not standalone">folded</span>':''}${supTag(m)}${!m.triggers&&m.type!=='state'?' <span class="mtag" title="Always injected into the prompt">canon</span>':''} ${m.triggers?esc(trigList(m.triggers)):''}</div><div class="meta">#${m.id} · ${m.created||''} · ${curTab==='user'?esc(memScope(m.cards_id_fk)):'shared'}${m.last_fired_at?` · fired ${m.last_fired_at}`:(m.origin==='smart'&&m.triggers?' · never fired':'')}</div></div>
+    <div><div class="card"${m.superseded_by_memories_id_fk===m.id?' class="dimmed" title="Retracted — no longer in the live set"':' draggable="true" data-mid="'+m.id+'" title="Drag onto another card to link them as retellings — the newest telling stays live"'}>
+      <div><div class="comment">${m.type==='state'&&m.state_key?`<b>${esc(m.state_key)}</b> — ${esc(stateVal(m))}`:esc(m.content)}</div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span>${m.room_arcs_id_fk?` <a class="mtag" href="stories.html" title="Folded under a story thread — injects via the thread, not standalone">story ▸ ${esc(m.arc_title||'untitled')}</a>`:''}${supTag(m)}${!m.triggers&&m.type!=='state'?' <span class="mtag" title="Always injected into the prompt">canon</span>':''} ${m.triggers?esc(trigList(m.triggers)):''}</div><div class="meta">#${m.id} · ${m.created||''} · ${curTab==='user'?esc(memScope(m.cards_id_fk)):'shared'}${m.last_fired_at?` · fired ${m.last_fired_at}`:(m.origin==='smart'&&m.triggers?' · never fired':'')}</div></div>
       <div class="btns">${histOf(m).length?`<button onclick="histToggle(${m.id})">${histId===m.id?'history ▾':'history ▸'} (${histOf(m).length})</button>`:''}<button onclick="editMem(${m.id})">Edit</button>${curTab==='smart'?`<button onclick="permPick(${m.id})">&rarr; manual</button>`:''}${delPickId===m.id
-        ?`<div style="position:relative;display:flex;justify-content:flex-end"><button style="visibility:hidden" tabindex="-1">Cancel</button><div style="position:absolute;right:0;top:0;display:flex;gap:6px;white-space:nowrap"><button class="del" style="min-width:92px" title="${tomb?'Delete — un-retracts the previous version as current':n?'Delete — restores the previous version as current':'Delete this memory'}" onclick="delConfirm(${m.id},0)">Delete</button>${n?`<button class="del" style="min-width:92px" title="Delete this and its ${n} earlier version${n>1?'s':''}" onclick="delConfirm(${m.id},1)">Delete +${n}</button>`:''}<button onclick="delPick(${m.id})" style="min-width:92px">Cancel</button></div></div>`
+        ?`<div class="memsec"><button class="voff" tabindex="-1">Cancel</button><div class="cardtools"><button class="del mw92" title="${tomb?'Delete — un-retracts the previous version as current':n?'Delete — restores the previous version as current':'Delete this memory'}" onclick="delConfirm(${m.id},0)">Delete</button>${n?`<button class="del mw92" title="Delete this and its ${n} earlier version${n>1?'s':''}" onclick="delConfirm(${m.id},1)">Delete +${n}</button>`:''}<button class="mw92" onclick="delPick(${m.id})">Cancel</button></div></div>`
         :`<button class="del" onclick="del(${m.id})">Delete</button>`}</div>
-    </div>${histId===m.id?histOf(m).map(h=>`<div class="card" style="opacity:.65" draggable="true" data-uid="${h.id}" title="Drag out to restore this version as a live memory — or onto another card to move it under that chain"><div><div class="comment">${esc(h.content)}</div><div class="meta">#${h.id} · ${h.created||''} · replaced</div></div></div>`).join(''):''}${permPicker(m)}</div>`};
+    </div>${histId===m.id?histOf(m).map(h=>`<div class="card dimmed" draggable="true" data-uid="${h.id}" title="Drag out to restore this version as a live memory — or onto another card to move it under that chain"><div><div class="comment">${esc(h.content)}</div><div class="meta">#${h.id} · ${h.created||''} · replaced</div></div></div>`).join(''):''}${permPicker(m)}</div>`};
   // Live set = superseded_by NULL for every type (tombstones live in the
   // Retracted section instead). The search hides .rcard wrappers directly
   // — no re-render, so the input keeps focus while typing.
-  const ret=mems.filter(m=>m.superseded_by_memories_id_fk===m.id);
+  const ret=mems.filter(m=>m.superseded_by_memories_id_fk===m.id).sort((a,b)=>b.id-a.id);
   $('list').innerHTML=TYPE_ORDER.map(t=>{
-    const rows=groups[t]||[];
+    const rows=(groups[t]||[]).sort((a,b)=>b.id-a.id);
     const show=rows.filter(m=>!m.superseded_by_memories_id_fk);
     return `<h4>${esc(t[0].toUpperCase()+t.slice(1))}</h4><span class="hint">${show.length}</span>${show.length?show.map(m=>editId===m.id?editForm(m):memRow(m)).join(''):'<small>None</small>'}`;
   }).join('')+`<h4>Retracted</h4><span class="hint">${ret.length}</span>${ret.length
-    ?`<input id="retq" placeholder="search retracted…" value="${esc(retQ)}" oninput="retSearch(this.value)" style="margin:4px 0 8px;width:100%;box-sizing:border-box"><div id="retlist">${ret.map(m=>`<div class="rcard">${memRow(m)}</div>`).join('')}</div>`
+    ?`<input id="retq" placeholder="search retracted…" value="${esc(retQ)}" oninput="retSearch(this.value)" class="mt4 mb8"><div id="retlist">${ret.map(m=>`<div class="rcard">${memRow(m)}</div>`).join('')}</div>`
     :'<small>None</small>'}`;
   setupAcc($('list'),'mp_mem_acc',TYPE_ORDER.map(t=>t[0].toUpperCase()+t.slice(1)).concat('Retracted'));
   initEdHeads($('list'));if(draft&&editId)fillFields(draft);if(retQ)retSearch(retQ);
 }
 function retSearch(q){retQ=q;const nq=q.trim().toLowerCase();
   for(const el of document.querySelectorAll('#retlist .rcard'))
-    el.style.display=!nq||el.textContent.toLowerCase().includes(nq)?'':'none'}
+    el.hidden=!!(nq&&!el.textContent.toLowerCase().includes(nq))}
 function histToggle(id){histId=histId===id?0:id;renderList()}
-function editMem(id){editId=editId===id?0:id;renderList();document.querySelector('.card.editing')?.scrollIntoView({behavior:'smooth',block:'nearest'})}
+function editMem(id){editId=editId===id?0:id;renderList()}
 function editForm(m){
   const types=[...new Set(['fact','event','relationship','preference',m.type||'fact'])]; // keep exotic types (state) selectable so editing can't clobber them
   const scopeOpts=`<option value="0"${!m.cards_id_fk?' selected':''}>${esc(roomName||'This chat')} (shared)</option>`+
     roomCards.map(c=>`<option value="${c.id}"${m.cards_id_fk===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
   return `<div class="card editing">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
-    <textarea id="em_content_${m.id}" style="min-height:110px;width:100%">${esc(m.content)}</textarea>
-    <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
-      <select id="em_type_${m.id}" style="width:auto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
-      ${curTab==='user'?`<select id="em_scope_${m.id}" style="width:auto">${scopeOpts}</select>`:''}
+    <div class="frow fwrap mb6">
+      ${m.type==='state'?`<input id="em_key_${m.id}" placeholder="subject — what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates">`:''}
+      <select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
+      ${curTab==='user'?`<select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select>`:''}
     </div>
-    <input id="em_trig_${m.id}" placeholder="trigger keywords — empty = canon (always in the prompt)" value="${esc(trigList(m.triggers))}" style="width:100%;margin-top:6px;font-size:.85em">
+    <textarea id="em_content_${m.id}" class="ta-l wfull"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
+    <input id="em_trig_${m.id}" placeholder="trigger keywords — empty = canon (always in the prompt)" value="${esc(trigList(m.triggers))}" class="wfull mt6 fs85">
   </div>`;
 }
 function cancelEdit(){editId=0;renderList()}
 async function saveEdit(){
   const id=editId;const m=allMems.find(x=>x.id===id);if(!m)return;
-  await api('memories/update',{id,content:$('em_content_'+id).value,type:$('em_type_'+id).value,triggers:$('em_trig_'+id).value});
+  const keyEl=$('em_key_'+id);
+  const body={id,type:$('em_type_'+id).value,triggers:$('em_trig_'+id).value};
+  body.content=keyEl?(keyEl.value.trim()?keyEl.value.trim()+' — ':'')+$('em_content_'+id).value:$('em_content_'+id).value;
+  if(keyEl)body.stateKey=keyEl.value;
+  await api('memories/update',body);
   if(curTab==='user'){
     const scope=Number($('em_scope_'+id).value)||0;
     if(scope!==(m.cards_id_fk||0)) await api('memories/move',{id,cardId:scope||null});
@@ -102,23 +112,18 @@ async function load(){
   const [{cards},{rooms},mps]=await Promise.all([get('cards'),get('rooms'),get('memprofiles')]);
   roomCards=cards||[];
   memProfiles=mps?.profiles||[];
-  if ((rooms||[]).length && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=rooms[0].id; localStorage.mp_room=ROOM; }
+  if (ROOM && !(rooms||[]).some(r=>r.id===ROOM)) { ROOM=0; localStorage.removeItem('mp_room'); }
   const rm=(rooms||[]).find(r=>r.id===ROOM);
   roomName=rm?.name||'Chat';
   renderMprofPicker(rm,memProfiles);
-  $('rchat').innerHTML=(rooms||[]).map(r=>
-    rprofRow({name:esc(r.name),meta:'shared memories',sel:r.id===ROOM,onclick:`pickRoom(${r.id})`})
-    ).join('')||'<small>None</small>';
-  $('rcards').innerHTML=(cards||[]).map(c=>
-      rprofRow({img:`<img src="/api/avatar?id=${c.id}" onerror="this.style.visibility='hidden'">`,name:esc(c.name),meta:esc(c.owner||'?'),sel:c.id===cardId,onclick:`pick(${c.id},'${esc(c.name).replace(/'/g,"\\'")}')`})
-    ).join('')||'<small>None</small>';
+  fillSel('roomsel',rooms,ROOM,'— pick a room —');
+  if(!ROOM){$('list').innerHTML='<small>Pick a room above to see its memories.</small>';return}
   if(cardId<0)cardId=0;
   allMems=(await get(`memories?card=${cardId}&room=${ROOM}`)).memories||[];
-  $('title').textContent=`${scopeName||roomName||'Memories'} — ${curTab==='smart'?'smart ':''}memories`;
+  // The room select shows the scope — the h2 stays "Memories".
   renderList();
 }
-function pick(id,name){cardId=id;scopeName=name;load()}
-function pickRoom(id){ROOM=id;localStorage.mp_room=ROOM;cardId=0;scopeName='';load()}
+function pickRoom(id){ROOM=Number(id);ROOM?localStorage.mp_room=ROOM:localStorage.removeItem('mp_room');cardId=0;scopeName='';load()}
 async function pickMProf(v){await api('room/memsettings',{room:ROOM,memProfile:Number(v)||0});load()}
 async function dedupeMems(){
   const r=await api('memories/dedupe',{room:ROOM});
@@ -126,8 +131,8 @@ async function dedupeMems(){
   $('dedupe_hint').textContent=n?`retired ${n} retold ${n===1?'version':'versions'} — see history on the latest telling`:'no retellings found';
   load();
 }
-function newMem(){$('newbox').style.display='block';$('newmem').focus()}
-function cancelNew(){$('newmem').value='';$('newtrig').value='';$('newbox').style.display='none'}
+function newMem(){$('newbox').hidden=false;$('newmem').focus({preventScroll:true})}
+function cancelNew(){$('newmem').value='';$('newtrig').value='';$('newbox').hidden=true}
 async function saveNew(){const t=$('newmem').value.trim();if(!t)return;$('newmem').value='';await api('memories',{cardId,room:ROOM,content:t,type:$('newtype').value,triggers:$('newtrig').value.trim()});$('newtrig').value='';mpFlashSaved();load()}
 // Every version a row superseded — walk superseded_by backwards.
 function chainBehind(id){const out=[],seen=new Set([id]),q=[id];
@@ -141,7 +146,7 @@ async function delConfirm(id,chain){delPickId=0;await api('memories/delete',{id,
 function permPick(id){permPickId=permPickId===id?0:id;renderList()}
 function permPicker(m){if(permPickId!==m.id)return'';
   const cards=roomCards.map(c=>`<button onclick="moveToPerm(${m.id},${c.id})">${esc(c.name)}</button>`).join('');
-  return `<div class="card editing"><div class="desc">Move to manual — pick a scope:</div><div class="btns" style="flex-direction:row;flex-wrap:wrap"><button onclick="moveToPerm(${m.id},0)">${esc(roomName||'This chat')}</button>${cards}</div></div>`}
+  return `<div class="card editing"><div class="desc">Move to manual — pick a scope:</div><div class="btns frow fwrap"><button onclick="moveToPerm(${m.id},0)">${esc(roomName||'This chat')}</button>${cards}</div></div>`}
 async function moveToPerm(id,cid){const m=allMems.find(x=>x.id===id);if(!m)return;
   await api('memories',{content:m.content,type:m.type||'fact',triggers:m.triggers||'',room:ROOM,cardId:cid||0});
   await api('memories/delete',{id});permPickId=0;load()}
@@ -219,4 +224,5 @@ const endTouch=async e=>{
 $('list').addEventListener('touchend',endTouch);
 $('list').addEventListener('touchcancel',endTouch);
 $('list').addEventListener('contextmenu',e=>{if(td)e.preventDefault()}); // long-press menu would fight the pickup
+setupAcc($('smartbar'),'mp_mem_acc_prof',['Memory profile for this chat']);
 load();

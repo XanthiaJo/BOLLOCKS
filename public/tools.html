@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Tools</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
+
+</head>
+<body class="pg-tools">
+<div id="content">
+<main>
+  <div id="pagehead"></div>
+  <div class="panel settings" id="toolpanel" hidden>
+
+    <div class="edhead" data-save="saveToolEd" data-cancel="cancelToolEd"><h3 id="tedtitle"></h3></div>
+    <div id="tedit"></div>
+
+  </div>
+</main>
+</div>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script>
+  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),
+    select:{id:'toolsel',onchange:'pickTool(this.value)'},
+    actions:[{id:'tool_del',label:'Delete',cls:'del',hidden:true,onclick:'delTool()'}],
+    newBtn:{label:'+ New tool',onclick:'newTool()'}});
+</script>
+<script src="js/tools.js"></script>
+</body>
+</html>

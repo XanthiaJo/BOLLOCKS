@@ -12,15 +12,14 @@
 <link rel="stylesheet" href="css/layout.css">
 </head>
 <body>
-<aside id="rsidebar"></aside>
 <div id="content">
 <main>
-  <div class="cvhead"><h2>Memory profiles</h2></div>
-  <div class="panel settings" id="profpanel" style="display:none">
+  <div id="pagehead"></div>
+  <div class="panel settings" id="profpanel" hidden>
     <div class="edhead" data-save="saveProf" data-cancel="cancelProf"><h3 id="edtitle"></h3></div>
-    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
-      <div><label class="lbl" style="display:block">Profile name</label><input id="pf_name" style="width:240px;margin:2px 0"></div>
-      <label class="cb" style="margin:0 0 4px"><span>Read-only mode — protect memories</span><input type="checkbox" id="set_readonly"></label>
+    <div class="frow fend between fwrap g12">
+      <div><label class="lbl db">Profile name</label><input id="pf_name" class="w240"></div>
+      <label class="row cbrow grow"><span class="lbl">Read-only mode</span><span class="hint">Protect memories</span><input type="checkbox" id="set_readonly"></label>
     </div>
 
     <div class="pgroup" id="pg_ext">
@@ -29,42 +28,54 @@
 
       <h4>Memory LLM</h4>
       <span class="hint">A second AI that reads new chat and decides what to store. These settings control how it runs.</span>
-      <div class="row"><span class="lbl" title="Which API profile runs memory extraction — smart memories stay off until the room owner picks one.">Extraction profile (required)</span><span class="hint">Which API connection the memory-writer uses (set up under Connection). Smart memory can't run until you pick one — a small/cheap model is usually plenty.</span><select id="set_profile" style="width:220px"></select></div>
+      <div class="row"><span class="lbl" title="Which API profile runs memory extraction — smart memories stay off until the room owner picks one.">Extraction profile (required)</span><span class="hint">Which API connection the memory-writer uses (set up under Connection). Smart memory can't run until you pick one — a small/cheap model is usually plenty.</span><select id="set_profile" class="w220"></select></div>
       <div>
-        <div class="row"><span class="lbl" title="Max tokens the memory LLM may use per extraction call. Unlimited (0) warns it may be slow/costly.">Generation budget (tokens)</span><span class="hint">How much the memory-writer may write per run. ~4 characters ≈ 1 token. Default: 2000. 0 = unlimited — can be slow or expensive on paid APIs.</span><input type="number" id="set_genbudget" min="0" max="32768" value="2000" style="width:80px;display:inline-block"></div>
+        <div class="row"><span class="lbl" title="Max tokens the memory LLM may use per extraction call. Unlimited (0) warns it may be slow/costly.">Generation budget (tokens)</span><span class="hint">How much the memory-writer may write per run. ~4 characters ≈ 1 token. Default: 2000. 0 = unlimited — can be slow or expensive on paid APIs.</span><input type="number" id="set_genbudget" min="0" max="32768" value="2000"></div>
         <label class="row cbrow"><span class="lbl">Show activity indicator</span><span class="hint">Show a snackbar in the chat when the memory-writer runs — handy to see it's working.</span><input type="checkbox" id="set_activity"></label>
-        <label class="row cbrow"><span class="lbl">Generate contextual triggers</span><span class="hint">The writer tags each memory with keywords; a memory is only added to the prompt when a keyword appeared in the last few messages. Cheaper prompts, occasionally misses context.</span><input type="checkbox" id="set_triggers"></label>
-        <label class="row cbrow" style="opacity:.45;pointer-events:none"><span class="lbl">Auto-tune budgets</span><span class="hint">Automatically raise the injection token budget (below) if stored memories keep getting cut off. Temporarily disabled while the design gets reworked.</span><input type="checkbox" id="set_autotune" disabled></label>
+        <div class="row"><span class="lbl">Contextual triggers</span><span class="hint">Always on: the writer tags each memory with keywords, and a memory is only added to the prompt when a keyword appeared in the last few messages. A memory without keywords is refused.</span></div>
+        <label class="row cbrow phoff"><span class="lbl">Auto-tune budgets</span><span class="hint">Automatically raise the injection token budget (below) if stored memories keep getting cut off. Temporarily disabled while the design gets reworked.</span><input type="checkbox" id="set_autotune" disabled></label>
       </div>
 
       <h4>Extraction</h4>
       <span class="hint">When and how new chat gets turned into stored memories.</span>
-      <div class="row"><span class="lbl" title="How many new messages before the extractor summarizes them." title="How many new messages before the extractor summarizes them.">Extract after every N new messages</span><span class="hint">How often the memory-writer runs. Smaller = more up-to-date but more API calls. Default: 10.</span><input type="number" id="set_every" min="2" max="100" style="width:80px;display:inline-block"></div>
+      <div class="row"><span class="lbl" title="How many new messages before the extractor summarizes them." title="How many new messages before the extractor summarizes them.">Extract after every N new messages</span><span class="hint">How often the memory-writer runs. Smaller = more up-to-date but more API calls. Default: 10.</span><input type="number" id="set_every" min="2" max="100"></div>
       <div>
         <div class="lbl" title="The instruction sent to the memory LLM when summarizing chat into memories. Leave blank for default.">Extraction prompt template</div>
-        <span class="hint">Custom instructions for the memory-writer (e.g. focus on plot, ignore OOC). Leave blank for the built-in prompt — <a href="#" onclick="toggleDefPrompt(this);return false" style="color:var(--muted)">show it</a>.</span>
-        <pre id="def_prompt" style="display:none;white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px"></pre>
-        <textarea id="set_prompt" placeholder="(default extraction prompt)" style="min-height:60px"></textarea>
-        <div class="row"><span class="lbl" title="Summarize early when context usage exceeds this percent." title="Summarize early when context usage exceeds this percent.">Context threshold (%)</span><span class="hint">Also run extraction early once the chat fills this % of the model's context — so nothing important is lost before old messages get trimmed. Default: 80.</span><input type="number" id="set_ctx" min="10" max="100" style="width:80px;display:inline-block"></div>
-        <div class="row"><span class="lbl" title="Max tokens for the summarizer response." title="Max tokens for the summarizer response.">Response length (tokens)</span><span class="hint">Fallback reply length — only used when the generation budget above is unset. Usually safe to leave alone. Default: 2000.</span><input type="number" id="set_resplen" min="256" max="8192" style="width:80px;display:inline-block"></div>
+        <span class="hint">Custom instructions for the memory-writer (e.g. focus on plot, ignore OOC). Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this);return false">show it</a>.</span>
+        <pre id="def_prompt" class="defpre" hidden></pre>
+        <textarea id="set_prompt" placeholder="(default extraction prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_prompt_app"> Append to the built-in prompt — the text above is added after it instead of replacing it</label>
+        <div class="row"><span class="lbl" title="Summarize early when context usage exceeds this percent." title="Summarize early when context usage exceeds this percent.">Context threshold (%)</span><span class="hint">Also run extraction early once the chat fills this % of the model's context — so nothing important is lost before old messages get trimmed. Default: 80.</span><input type="number" id="set_ctx" min="10" max="100"></div>
+        <div class="row"><span class="lbl" title="Max tokens for the summarizer response." title="Max tokens for the summarizer response.">Response length (tokens)</span><span class="hint">Fallback reply length — only used when the generation budget above is unset. Usually safe to leave alone. Default: 2000.</span><input type="number" id="set_resplen" min="256" max="8192"></div>
       </div>
 
       <h4>Active threads</h4>
       <span class="hint">Story arcs tracked per chat — managed on the Stories page, or opened/closed automatically by extraction. 0 = extraction ignores threads.</span>
       <div>
-        <div class="row"><span class="lbl" title="How many open story threads are tracked at once. Oldest-touched threads drop first." title="How many open story threads are tracked at once. Oldest-touched threads drop first.">Max tracked arcs</span><input type="number" id="set_max_arcs" min="0" max="100" value="10" style="width:80px"></div>
+        <div class="row"><span class="lbl" title="How many open story threads are tracked at once. Oldest-touched threads drop first." title="How many open story threads are tracked at once. Oldest-touched threads drop first.">Max tracked arcs</span><input type="number" id="set_max_arcs" min="0" max="100" value="10"></div>
+        <div class="lbl" title="The instruction sent when a thread closes — writes its one-to-two-sentence ending. Leave blank for default.">Thread close prompt</div>
+        <span class="hint">Custom instructions for the thread chronicler. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_closeprompt',defClosePrompt);return false">show it</a>.</span>
+        <pre id="def_closeprompt" class="defpre" hidden></pre>
+        <textarea id="set_closeprompt" placeholder="(default thread-close prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_closeprompt_app"> Append to the built-in prompt</label>
+        <div class="lbl" title="The instruction sent when a closed thread picks which memories to fold. Leave blank for default.">Thread members prompt</div>
+        <span class="hint">Custom instructions for the member-selection pass on thread close. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_arcmembersprompt',defArcMembersPrompt);return false">show it</a>.</span>
+        <pre id="def_arcmembersprompt" class="defpre" hidden></pre>
+        <textarea id="set_arcmembersprompt" placeholder="(default member-selection prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_arcmembersprompt_app"> Append to the built-in prompt</label>
       </div>
 
       <h4>Scene state</h4>
       <span class="hint">A "what is true right now" snapshot — locations, held objects, ongoing conditions. The memory-writer refreshes it wholesale (the old snapshot is discarded); it always injects when present.</span>
       <div>
         <label class="row cbrow"><span class="lbl">Track scene state</span><span class="hint">Refresh a live scene snapshot each memory-writer run — who is where, holding what, doing what.</span><input type="checkbox" id="set_state"></label>
-        <div class="row"><span class="lbl" title="Refresh the snapshot every N extraction runs.">Refresh every N extractions</span><span class="hint">1 = refresh every extraction run; higher = cheaper but staler. Default: 1.</span><input type="number" id="set_state_every" min="1" max="50" value="1" style="width:80px"></div>
-        <div class="row"><span class="lbl" title="Cap on live snapshot lines kept per chat.">Max scene entries</span><span class="hint">Cap on snapshot lines kept per chat — the memory-writer's output is trimmed to this. Default: 30.</span><input type="number" id="set_max_state" min="0" max="200" value="30" style="width:80px"></div>
+        <div class="row"><span class="lbl" title="Refresh the snapshot every N extraction runs.">Refresh every N extractions</span><span class="hint">1 = refresh every extraction run; higher = cheaper but staler. Default: 1.</span><input type="number" id="set_state_every" min="1" max="50" value="1"></div>
+        <div class="row"><span class="lbl" title="Cap on live snapshot lines kept per chat.">Max scene entries</span><span class="hint">Cap on snapshot lines kept per chat — the memory-writer's output is trimmed to this. Default: 30.</span><input type="number" id="set_max_state" min="0" max="200" value="30"></div>
         <div class="lbl" title="The instruction sent to the memory LLM for the scene-state pass. Leave blank for default.">Scene-state prompt template</div>
-        <span class="hint">Custom instructions for the scene tracker. Leave blank for the built-in prompt — <a href="#" onclick="toggleDefPrompt(this,'def_stateprompt',defStatePrompt);return false" style="color:var(--muted)">show it</a>.</span>
-        <pre id="def_stateprompt" style="display:none;white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px"></pre>
-        <textarea id="set_stateprompt" placeholder="(default scene-state prompt)" style="min-height:60px"></textarea>
+        <span class="hint">Custom instructions for the scene tracker. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_stateprompt',defStatePrompt);return false">show it</a>.</span>
+        <pre id="def_stateprompt" class="defpre" hidden></pre>
+        <textarea id="set_stateprompt" placeholder="(default scene-state prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_stateprompt_app"> Append to the built-in prompt</label>
       </div>
 
     </div>
@@ -76,10 +87,10 @@
       <h4>Budgets</h4>
       <span class="hint">Token caps on each block of memory text added to a reply's prompt — the totals at the bottom are the worst case and the average per turn.</span>
       <div id="budgets">
-        <div class="row"><span class="lbl" title="Max tokens of memory content injected into each generation prompt.">Memory injection budget</span><span class="hint">Max memory text added to each reply's prompt — beyond this, newer memories are left out (oldest are kept). Injects every Nth reply (see refresh rate). Default: 800.</span><input type="number" id="set_budget" min="50" max="4000" value="800" style="width:80px;display:inline-block"></div>
-        <div class="row"><span class="lbl" title="Token cap for canon (always-true world facts) in prompts." title="Token cap for canon (always-true world facts) in prompts.">Canon injection budget</span><span class="hint">Canon memories (no trigger keywords) inject every turn at full value — immune to the refresh rate. Default: 800.</span><input type="number" id="set_canonbudget" min="0" max="4000" value="800" style="width:80px"></div>
-        <div class="row"><span class="lbl" title="Token cap for open-threads context in prompts." title="Token cap for open-threads context in prompts.">Thread injection budget</span><span class="hint">Cap on open story-thread context — only spent while threads are open, every turn. Default: 700.</span><input type="number" id="set_arcbudget" min="0" max="4000" value="700" style="width:80px"></div>
-        <div class="row" data-enable="set_state"><span class="lbl" title="Token cap for the Scene block in prompts." title="Token cap for the Scene block in prompts.">Scene injection budget</span><span class="hint">Cap on the live scene-state snapshot — injects every turn while tracking is on. Default: 400.</span><input type="number" id="set_statebudget" min="0" max="4000" value="400" style="width:80px"></div>
+        <div class="row"><span class="lbl" title="Max tokens of memory content injected into each generation prompt.">Memory injection budget</span><span class="hint">Max memory text added to each reply's prompt — beyond this, newer memories are left out (oldest are kept). Injects every Nth reply (see refresh rate). Default: 800.</span><input type="number" id="set_budget" min="50" max="4000" value="800"></div>
+        <div class="row"><span class="lbl" title="Token cap for canon (always-true world facts) in prompts." title="Token cap for canon (always-true world facts) in prompts.">Canon injection budget</span><span class="hint">Canon memories (no trigger keywords) inject every turn at full value — immune to the refresh rate. Default: 800.</span><input type="number" id="set_canonbudget" min="0" max="4000" value="800"></div>
+        <div class="row"><span class="lbl" title="Token cap for open-threads context in prompts." title="Token cap for open-threads context in prompts.">Thread injection budget</span><span class="hint">Cap on open story-thread context — only spent while threads are open, every turn. Default: 700.</span><input type="number" id="set_arcbudget" min="0" max="4000" value="700"></div>
+        <div class="row" data-enable="set_state"><span class="lbl" title="Token cap for the Scene block in prompts." title="Token cap for the Scene block in prompts.">Scene injection budget</span><span class="hint">Cap on the live scene-state snapshot — injects every turn while tracking is on. Default: 400.</span><input type="number" id="set_statebudget" min="0" max="4000" value="400"></div>
         <div class="row btotal"><span class="lbl">Peak per turn</span><span class="hint">Sum of the enabled budgets — the most memory text a single reply can add.</span><output id="budget_total"></output></div>
         <div class="row"><span class="lbl">Average per turn</span><span class="hint">The memory block only injects every Nth reply (its refresh rate) — canon, threads and scene inject every turn.</span><output id="budget_avg"></output></div>
       </div>
@@ -88,14 +99,11 @@
       <span class="hint">How the memory block reaches the prompt.</span>
       <div>
         <label class="row cbrow"><span class="lbl">Unified injection</span><span class="hint">On: memories reach the AI as one "Memories:" block. Off: split into "what happened here" (shared) and "what this character remembers" (personal).</span><input type="checkbox" id="set_unified"></label>
-        <div class="row"><span class="lbl" title="How often the injected memory block is rebuilt. 1 = every generation.">Injection refresh every N AI messages</span><span class="hint">Only add memories to the prompt every Nth reply — saves tokens on the replies in between. 1 = every reply (default).</span><input type="number" id="set_refresh" min="1" max="50" value="1" style="width:80px;display:inline-block"></div>
+        <div class="row"><span class="lbl" title="How often the injected memory block is rebuilt. 1 = every generation.">Injection refresh every N AI messages</span><span class="hint">Only add memories to the prompt every Nth reply — saves tokens on the replies in between. 1 = every reply (default).</span><input type="number" id="set_refresh" min="1" max="50" value="1"></div>
       </div>
 
       <h4>Canon</h4>
-      <span class="hint">Memories with no trigger keywords are canon — injected every turn, immune to refresh decay.</span>
-      <div>
-        <div class="ph"><div class="lbl" title="Format canon facts are injected with.">Canon template</div><textarea disabled placeholder="(not implemented yet)" style="min-height:50px"></textarea></div>
-      </div>
+      <span class="hint">Memories with no trigger keywords are canon — injected every turn, immune to refresh decay. Only user memories can be canon; smart extraction always requires keywords.</span>
 
     </div>
 
@@ -105,61 +113,33 @@
 
       <h4>Caps</h4>
       <span class="hint">How many live smart memories a room may hold — overflow retires oldest-first after consolidation.</span>
-      <div class="row"><span class="lbl" title="Cap on auto-extracted memories (total); oldest are retired.">Max stored smart memories (total)</span><span class="hint">Overall cap across all types — oldest are retired first. 0 = unlimited. Default: 50.</span><input type="number" id="set_max" min="0" max="5000" style="width:80px;display:inline-block"></div>
+      <div class="row"><span class="lbl" title="Cap on auto-extracted memories (total); oldest are retired.">Max stored smart memories (total)</span><span class="hint">Overall cap across all types — oldest are retired first. 0 = unlimited. Default: 50.</span><input type="number" id="set_max" min="0" max="5000"></div>
       <span class="hint">Caps per memory type — the oldest of that type retire first. 0 = no per-type limit (the total cap still applies). Default: 15 each.</span>
-      <div class="row"><span class="lbl">Max per type — fact</span><span class="hint">things that are true</span><input type="number" id="set_max_fact" min="0" max="500" style="width:80px;display:inline-block"></div>
-      <div class="row"><span class="lbl">Max per type — event</span><span class="hint">things that happened</span><input type="number" id="set_max_event" min="0" max="500" style="width:80px;display:inline-block"></div>
-      <div class="row"><span class="lbl">Max per type — relationship</span><span class="hint">how characters feel about each other</span><input type="number" id="set_max_rel" min="0" max="500" style="width:80px;display:inline-block"></div>
-      <div class="row"><span class="lbl">Max per type — preference</span><span class="hint">likes and dislikes</span><input type="number" id="set_max_pref" min="0" max="500" style="width:80px;display:inline-block"></div>
+      <div class="row"><span class="lbl">Max per type — fact</span><span class="hint">things that are true</span><input type="number" id="set_max_fact" min="0" max="500"></div>
+      <div class="row"><span class="lbl">Max per type — event</span><span class="hint">things that happened</span><input type="number" id="set_max_event" min="0" max="500"></div>
+      <div class="row"><span class="lbl">Max per type — relationship</span><span class="hint">how characters feel about each other</span><input type="number" id="set_max_rel" min="0" max="500"></div>
+      <div class="row"><span class="lbl">Max per type — preference</span><span class="hint">likes and dislikes</span><input type="number" id="set_max_pref" min="0" max="500"></div>
 
       <h4>Dormancy</h4>
       <span class="hint">A memory earns its slot by being injected — these settings retire the ones that stopped mattering.</span>
-      <div class="row"><span class="lbl" title="Retire triggered smart memories whose keywords haven't brought them back into a prompt within the last N room messages.">Prune dormant after N messages</span><span class="hint">A smart memory that hasn't fired within the last N messages retires itself. Canon (no keywords) is exempt. 0 = off (default 50).</span><input type="number" id="set_prune_msgs" min="0" max="5000" value="50" style="width:80px;display:inline-block"></div>
+      <div class="row"><span class="lbl" title="Retire triggered smart memories whose keywords haven't brought them back into a prompt within the last N room messages.">Prune dormant after N messages</span><span class="hint">A smart memory that hasn't fired within the last N messages retires itself. Canon (no keywords) is exempt. 0 = off (default 50).</span><input type="number" id="set_prune_msgs" min="0" max="5000" value="50"></div>
 
       <h4>LLM sweep</h4>
       <span class="hint">A periodic pass by the language model that merges duplicate memories — it catches paraphrased retellings the scripted overlap sweep can't see. The scripted sweep still runs whenever a cap is exceeded.</span>
       <div>
         <label class="row cbrow"><span class="lbl" title="Every N extraction runs, the model reviews live memories and merges true duplicates.">Sweep with the LLM</span><span class="hint">The model reads the room's live memories and merges entries that say the same thing in different words. Hand-arranged chains are never touched.</span><input type="checkbox" id="set_sweep"></label>
-        <div class="row"><span class="lbl" title="Run the LLM sweep every N extraction runs.">Sweep every N extractions</span><span class="hint">How often the model reviews stored memories for merges. 1 = every extraction run; higher = fewer calls. Default: 5.</span><input type="number" id="set_sweep_every" min="1" max="500" value="5" style="width:80px;display:inline-block"></div>
-        <div class="row"><span class="lbl" title="Which API profile runs the sweep — falls back to the extraction profile when unset.">Sweep profile (optional)</span><span class="hint">API connection for the sweep — a small/cheap model is usually plenty. Leave unset to reuse the extraction profile.</span><select id="set_sweepprofile" style="width:220px"></select></div>
+        <div class="row"><span class="lbl" title="Run the LLM sweep every N extraction runs.">Sweep every N extractions</span><span class="hint">How often the model reviews stored memories for merges. 1 = every extraction run; higher = fewer calls. Default: 5.</span><input type="number" id="set_sweep_every" min="1" max="500" value="5"></div>
+        <div class="row"><span class="lbl" title="Which API profile runs the sweep — falls back to the extraction profile when unset.">Sweep profile (optional)</span><span class="hint">API connection for the sweep — a small/cheap model is usually plenty. Leave unset to reuse the extraction profile.</span><select id="set_sweepprofile" class="w220"></select></div>
+        <div class="lbl" title="The instruction sent to the sweep LLM — how it judges duplicates. Leave blank for default.">Sweep prompt template</div>
+        <span class="hint">Custom instructions for the dedupe sweep — replaces the built-in prompt entirely, including its thread-proposal rules. Leave blank for the built-in prompt — <a href="#" class="txm" onclick="toggleDefPrompt(this,'def_sweepprompt',defSweepPrompt);return false">show it</a>.</span>
+        <pre id="def_sweepprompt" class="defpre" hidden></pre>
+        <textarea id="set_sweepprompt" placeholder="(default sweep prompt)" class="ta-s"></textarea>
+        <label class="cb mt4"><input type="checkbox" id="set_sweepprompt_app"> Append to the built-in prompt — keeps the thread-proposal rules too</label>
       </div>
     </div>
 
-    <div class="pgroup" id="pg_tbi">
-      <div class="pgt">To be implemented</div>
-      <span class="hint">Planned features — these controls are placeholders and don't save yet.</span>
 
-      <h4>Session memory</h4>
-      <div class="ph">
-        <div class="row"><span class="lbl" title="How many AI replies pass before a memory extraction runs." title="How many AI replies pass before a memory extraction runs.">Extract after every N AI messages</span><input value="10" disabled style="width:80px"></div>
-        <div class="row"><span class="lbl" title="Cap on session-scoped (temporary) memories; oldest drop off." title="Cap on session-scoped (temporary) memories; oldest drop off.">Max session memories</span><input value="30" disabled style="width:80px"></div>
-      </div>
-
-      <h4>Profiles</h4>
-      <div class="ph">
-        <div class="row"><span class="lbl" title="Rebuild the character profile if older than this." title="Rebuild the character profile if older than this.">Regenerate when older than</span><input value="30m" disabled style="width:80px"></div>
-        <div class="row"><span class="lbl" title="Or rebuild after this many messages, whichever first." title="Or rebuild after this many messages, whichever first.">Also regenerate every N msgs</span><input value="20" disabled style="width:80px"></div>
-      </div>
-
-      <h4>Perspective</h4>
-      <div class="ph">
-        <label class="cb"><input type="checkbox" disabled> Inject "does not know" entries</label>
-        <label class="cb"><input type="checkbox" disabled> Frame secondhand long-term memories</label>
-      </div>
-
-      <h4>Recap</h4>
-      <div class="ph">
-        <div class="row"><span class="lbl" title="Time between automatic scene/session recaps." title="Time between automatic scene/session recaps.">Generate recap after</span><input value="4h" disabled style="width:80px"></div>
-      </div>
-
-      <h4>State cards</h4>
-      <div class="ph">
-        <label class="cb"><input type="checkbox" disabled> Auto-check after each response</label>
-        <label class="cb"><input type="checkbox" disabled> Auto-repair contradictions</label>
-      </div>
-    </div>
-
-    <button class="del" onclick="delMP(selProf)" style="margin-top:12px">Delete profile</button>
+    <button class="del mt12" onclick="delMP(selProf)">Delete profile</button>
   </div>
 </main>
 </div>

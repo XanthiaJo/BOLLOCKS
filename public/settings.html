@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Settings</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
+</head>
+<body>
+<div id="content">
+<main>
+  <div id="pagehead"></div>
+  <div class="panel settings">
+    <p><small>Pick a section — the tabs above stay with you between settings pages.</small></p>
+    <div id="links"></div>
+  </div>
+</main>
+</div>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script>
+  initHead(document.getElementById('pagehead'),{title:'Settings',nav:mpSettingsTabs()});
+  // The same sections the header tabs show — rendered from layout.js's
+  // SETTINGS list so a new settings page auto-populates here. Admin-only
+  // rows land once /api/me appends them.
+  document.getElementById('links').innerHTML=mpSettingsIndex()
+    .filter(([n,,,admin])=>n!=='Overview'&&!admin)
+    .map(([n,h,d])=>`<a class="rprof" href="${h}"><div class="txt"><div class="n">${n}</div><div class="m">${d}</div></div></a>`).join('');
+</script>
+</body>
+</html>

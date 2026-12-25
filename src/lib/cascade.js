@@ -16,6 +16,7 @@ export function deleteRoomCascade(rid) {
     db.prepare('DELETE FROM room_memories WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM room_books WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM room_arcs WHERE rooms_id_fk=?').run(rid);
+    db.prepare('DELETE FROM user_tldr WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM rooms WHERE rooms_id_pk=?').run(rid);
 }
 
@@ -41,12 +42,15 @@ export function deleteUserCascade(uid) {
     // Profiles: rooms following the user's mem profiles fall back to none;
     // any card still pinning an api profile (any owner) is unpinned first.
     db.prepare('UPDATE rooms SET mem_profiles_id_fk=NULL WHERE mem_profiles_id_fk IN (SELECT mem_profiles_id_pk FROM mem_profiles WHERE users_id_fk=?)').run(uid);
+    db.prepare('UPDATE rooms SET chat_profiles_id_fk=NULL WHERE chat_profiles_id_fk IN (SELECT chat_profiles_id_pk FROM chat_profiles WHERE users_id_fk=?)').run(uid);
     db.prepare('UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=?)').run(uid);
     db.prepare('UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=?)').run(uid);
     db.prepare('UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=?)').run(uid);
     db.prepare('DELETE FROM prompt_profiles WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM mem_profiles WHERE users_id_fk=?').run(uid);
+    db.prepare('DELETE FROM chat_profiles WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM api_profiles WHERE users_id_fk=?').run(uid);
+    db.prepare('DELETE FROM user_tldr WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM sessions WHERE users_id_fk=?').run(uid);
     db.prepare('DELETE FROM users WHERE users_id_pk=?').run(uid);
 }

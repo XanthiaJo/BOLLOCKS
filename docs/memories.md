@@ -12,28 +12,30 @@ There are two kinds of memory, distinguished by `origin`:
 | Kind | `origin` | Created by | Scope | Lifetime |
 |---|---|---|---|---|
 | **Permanent** | `user` | User (always user-driven) | Room-shared or character (card) | Until user deletes it |
-| **Smart** | `smart` | AI extraction | **Room only** (shared) | Capped (`mem_max`) / dormant — auto-**retired**, never deleted |
+| **Smart** | `smart` | AI extraction | *Room only* (shared) | Capped (`mem_max`) / dormant — auto-*retired*, never deleted |
 
 ### Permanent memories (user-driven)
 
 - Created explicitly by a user through the Memories UI or API.
 - `type` defaults to `fact`; user can set `fact` / `event` / `relationship` / `preference`.
 - Trigger keywords live as `memory_triggers` rows (one per word, lowercase); no rows = always inject, otherwise keyword-gated. The API speaks comma-separated strings at the boundary.
-- Matching is whole-word over the full fetched history + the generating card's fields (name, description, nicknames — `wordHit` in `generate.js`, shared with world entries): `"king"` fires on `"kings"`/`"king's"` but not inside `"looking"`. No substring matching.
+- Matching is whole-word (`wordHit` in `generate.js`): `"king"` fires on `"kings"`/`"king's"` but not inside `"looking"`. No substring matching.
+- **Memory triggers scan message content only** — speaker-name prefixes and the replying card's fields are excluded, so a name fires only when actually said in chat (world-entry keys keep the wider haystack: history + card fields). A triggered memory needs ≥ `min(2, trigger count)` distinct keyword hits: a lone ambient word can't resurrect it, a single-keyword memory still fires on one hit.
+- Under `mem_budget` pressure, the cap keeps the **highest-hit then newest** candidates (previously oldest-first, which let stale memories crowd out fresh ones).
 - **Ownership / edit rights:**
-  - A user may edit/delete **character memories** for cards they **own** (`cards.owner_users_id_fk === user`).
-  - A user may edit/delete **room (shared) memories** for any room they are a **member of**.
+  - A user may edit/delete *character memories* for cards they *own* (`cards.owner_users_id_fk === user`).
+  - A user may edit/delete *room (shared) memories* for any room they are a *member of*.
   - Permanent memories are never auto-created, never auto-capped, never auto-deleted.
-- Card-scoped permanent memories travel with that character **within the room(s)** they were created in (linked via `room_memories` + `memory_cards`).
+- Card-scoped permanent memories travel with that character *within the room(s)* they were created in (linked via `room_memories` + `memory_cards`).
 
 ### Smart memories (AI-extracted)
 
 - Created automatically by `maybeSummarize()` after every `mem_every` messages, when the room follows a profile.
-- **Profile link:** a room follows a smart-memory profile via `rooms.mem_profiles_id_fk` — **the link itself is the on/off switch** (the profile dropdown; the old `auto_mem` column has been dropped). Profiles stay user-owned presets (`mem_profiles.users_id_fk`); a room may only follow a profile owned by the room's owner, and only the room owner can change the link (`POST /api/room/memsettings`). No link → smart memories are **off** (no fallback to a default profile). Deleting a profile re-points only the owner's own rooms at another of their profiles.
+- **Profile link:** a room follows a smart-memory profile via `rooms.mem_profiles_id_fk` — *the link itself is the on/off switch* (the profile dropdown; the old `auto_mem` column has been dropped). Profiles stay user-owned presets (`mem_profiles.users_id_fk`); a room may only follow a profile owned by the room's owner, and only the room owner can change the link (`POST /api/room/memsettings`). No link → smart memories are *off* (no fallback to a default profile). Deleting a profile re-points only the owner's own rooms at another of their profiles.
 - Extraction runs only through the room owner's configured extraction profile (`extraction_api_profiles_id_fk` on the memory profile). No fallback: if it is unset, missing, or belongs to someone other than the room owner, extraction is skipped.
 - **Smart memories belong to the chat (room) only** - they are always stored as shared room memories (no `memory_cards` row).
   - Rationale: deciding whether an extracted fact belongs to a specific character vs. the chat as a whole is ambiguous and error-prone. Keep smart memories room-scoped; users can promote a fact to a character's permanent memory manually if desired.
-- Capped to `mem_max` per room (oldest live `origin='smart'` rows **retire** — see Retirement below). Under cap pressure the room runs a **consolidation sweep first** (`dedupeRoom` — merges retold events into chains) so duplicates free slots before any real memory retires. Permanent memories are never subject to the cap.
+- Capped to `mem_max` per room (oldest live `origin='smart'` rows *retire* — see Retirement below). Under cap pressure the room runs a *consolidation sweep first* (`dedupeRoom` — merges retold events into chains) so duplicates free slots before any real memory retires. Permanent memories are never subject to the cap.
 - **Dormancy pruning:** with `mem_prune_messages > 0` on the profile (new profiles default to 50; existing profiles stay 0/off after upgrade), a triggered smart memory that hasn't reached a prompt within the last N room messages retires itself. Injection stamps `last_fired_messages_id_fk` + `last_fired_at` on every memory that actually makes the prompt (budget-capped rows that never make the cut are precisely what the sweep retires). A memory gets the full window from creation before it can be retired. Canon (no triggers) is exempt — always injected by design — as are `state` rows, folded arc rows, and permanent memories.
 - Watermark (`mem_last_messages_id_fk`) advances only after a successful extraction.
 
@@ -48,8 +50,8 @@ memory (memories)  -- standalone entity; no room/card FKs
     └── cards_id_fk → card (character memory; absent => shared room memory)
 ```
 
-- A memory is **shared room memory** iff it has no `memory_cards` row.
-- A memory is **character memory** iff it has one or more `memory_cards` rows.
+- A memory is *shared room memory* iff it has no `memory_cards` row.
+- A memory is *character memory* iff it has one or more `memory_cards` rows.
 - A memory can span multiple rooms (cross-chat) and multiple cards.
 - Smart memories are room-scoped (linked to one room) by design.
 
@@ -104,10 +106,14 @@ flowchart TD
     CheckAuto -- yes --> CheckInterval{"messages since watermark >= mem_every?"}
     CheckInterval -- no --> Skip
     CheckInterval -- yes --> Extract["LLM extracts facts<br/>room owner's configured profile"]
-    Extract --> StoreShared["INSERT as shared room memory<br/>(no memory_cards row)"]
+    Extract --> StoreShared["INSERT as shared room memory + triggers<br/>[arc*] tags upsert room_arcs"]
     StoreShared --> Cap["Cap + dormancy sweep<br/>retire (tombstone), never delete"]
-    Cap --> Watermark[Advance watermark]
-    Watermark --> SmartList
+    Cap --> ArcCap{"open arcs > mem_max_arcs?"}
+    ArcCap -- yes --> ArcDrop["Oldest-touched → dropped<br/>close anchored at last activity"]
+    ArcCap -- no --> Watermark
+    ArcDrop --> Consolidate["consolidateArc: close summary +<br/>member-select folds in-window beats"]
+    Consolidate --> Watermark
+    Watermark[Advance watermark] --> SmartList
 
     %% Injection
     Gen([Generate reply for card]) --> Inject["Load shared + card memories<br/>trigger-filtered, budget-capped"]
@@ -136,10 +142,10 @@ flowchart TD
 Tracked on GitHub rather than in this doc — see the
 [issue list](https://github.com/XanthiaJo/BOLLOCKS/issues). The historical
 list that used to live here was stale on review: the `world_books_id_pk`
-fallback ([#149](https://github.com/XanthiaJo/BOLLOCKS/issues/149)) and the
-`updated`/`owner` audit columns ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
-are still open; the auth gaps, trigger filter, `set_profile`, and
-`type`/`triggers` acceptance were all fixed since.
+fallback ([#149](https://github.com/XanthiaJo/BOLLOCKS/issues/149))
+is still open; the auth gaps, trigger filter, `set_profile`,
+`type`/`triggers` acceptance, and `updated`/`owner` audit columns
+([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150)) were all fixed since.
 
 ## Open design questions
 
@@ -150,14 +156,14 @@ are still open; the auth gaps, trigger filter, `set_profile`, and
 ## Canon & arcs
 
 The `.ph` sections on the Memory profiles settings page sketch a richer
-memory system. Two of them — **canon** and **arcs** — are implemented
-end-to-end. UI structure: the Memories page has **Manual** (permanent) and
-**Smart** (extracted) tabs, and story threads live on their own **Stories**
+memory system. Two of them — *canon* and *arcs* — are implemented
+end-to-end. UI structure: the Memories page has *Manual* (permanent) and
+*Smart* (extracted) tabs, and story threads live on their own *Stories*
 page with the same Manual/Smart split (by who opened them). Designed for
 minimal API cost.
 
 Terms: **canon** = always-true facts ("never contradict this") — defined
-mechanically as a memory with **no trigger keywords**, not a flag; **arcs** =
+mechanically as a memory with *no trigger keywords*, not a flag; **arcs** =
 open story threads with a lifecycle ("this is unfolding — advance it").
 Canon is static; arcs open, progress, close.
 
@@ -165,9 +171,9 @@ Canon is static; arcs open, progress, close.
 right now" snapshot — locations, held objects, ongoing conditions. A
 dedicated memory-writer pass (`mem_state` on the profile, every
 `mem_state_every` extraction runs, paced by `rooms.mem_extract_count`)
-emits the scene as a **keyed JSON set** — one `subject → state` entry per
+emits the scene as a *keyed JSON set* — one `subject → state` entry per
 thing worth tracking (`{"Wren":"in the kitchen","blue tin":"on the
-counter"}`) — and the script owns the diff against the **live** rows
+counter"}`) — and the script owns the diff against the *live* rows
 (`superseded_by IS NULL`, keyed by `memories.state_key`): a subject's new
 value stores a fresh row and points the old row's `superseded_by` at it,
 subjects absent from the set are retracted as tombstones
@@ -179,6 +185,17 @@ sees the current set so it carries unchanged keys forward. State rows
 carry no triggers, never fold into arcs, are excluded from the canon query
 and the global `mem_max` cap, and inject as their own `Scene:` prompt
 block (capped by `mem_state_budget`).
+
+**Occupant claims are inverted, never stored on the container.** A row
+like `duvet — covering Ellie, Buddy` is occupants' locations keyed
+backwards — if a member left, only a full-value rewrite could fix it,
+which the model won't reliably do. So when a non-member key's value names
+room members with containment phrasing (`covering`/`has`/`seats`/…), the
+writer re-keys the fact per member (`Ellie — under the duvet`) and drops
+the container row; a departure then supersedes the member's own key like
+any other location change. The model's own entry for a member wins over
+the inversion, and a value naming no member ("fire: burned low") stays a
+plain container row.
 
 Outside the cadence, `refreshStaleState` (in `generate.js`, before every
 reply) re-runs the pass when the snapshot is >30min stale and new
@@ -200,18 +217,21 @@ the room's live events by IDF-weighted trigger overlap (`memdedupe.js`,
 shared rare words count, ubiquitous room vocabulary doesn't) and scores
 above `DEDUPE_MIN` chain the same way — `POST /api/memories/dedupe`
 re-runs that sweep pairwise for cleanup. Retellings the scorer can't see
-(fully paraphrased triggers) fall to the optional **LLM sweep**
+(fully paraphrased triggers) fall to the optional *LLM sweep*
 (`mem_sweep`/`mem_sweep_every` on the memory profile —
 [#141](https://github.com/XanthiaJo/BOLLOCKS/issues/141)): every N
 extraction runs the model reviews the live list and emits
 multi-`[supersede N]` merge lines. With arc tracking on (`mem_max_arcs
-> 0`) the same pass also scans for **retrospective threads** — event
+> 0`) the same pass also scans for *retrospective threads* — event
 clusters that form one situation, including stories that opened and
 closed inside a single extraction window (which forward extraction can
 never tag). The model names one with its cited member rows:
 `[arc-open N, M] Title — pending` opens a smart arc, while
 `[arc-done N, M] Title — settled` lands a resolved chapter with the
 cited members folded under it ([#157](https://github.com/XanthiaJo/BOLLOCKS/issues/157)).
+A done line naming an *already-open* thread resolves it in place (exact
+title match only — no variant matching) and folds its cited beats; one
+naming a closed thread is a stale proposal and does nothing.
 Or drag one live card onto another
 on the Memories page — `POST /api/memories/link` merges the two chains
 with the newest-`created` head staying live. The inverse works too:
@@ -237,8 +257,8 @@ same undo hatch as deleting a supersede replacement.
 
 ### Who does what
 
-Two cost centers behave differently: **generation calls** (background LLM
-jobs — a cheap/local profile works fine) and **injection** (every prompt block
+Two cost centers behave differently: *generation calls* (background LLM
+jobs — a cheap/local profile works fine) and *injection* (every prompt block
 bills input tokens on the *main* model every reply — only budgets control it).
 
 ```mermaid
@@ -263,8 +283,16 @@ sequenceDiagram
     alt every mem_every msgs OR ctx threshold hit
         S->>W: excerpt + roster (authoritative state)
         W-->>S: "[type] memory" / "[arc-open]" / "[arc-close]"
-        S->>D: INSERT memories + triggers<br/>UPSERT room_arcs
-        S->>D: advance watermark, enforce caps
+        S->>D: INSERT memories + triggers<br/>UPSERT room_arcs<br/>memory links under the first arc line that follows it
+        S->>D: advance watermark, enforce caps<br/>over-cap arcs drop (close anchored at last activity)
+        S->>W: consolidateArc on threads leaving open
+        W-->>S: chapter summary + "Members: n, m" picks<br/>(candidates bounded to open→close window)
+        S->>D: UPDATE arc summary<br/>fold picked memories under it
+    end
+    alt every mem_sweep_every runs
+        S->>W: live smart list (dedupe + retrospective threads)
+        W-->>S: "[supersede N] merged" / "[arc-open]" / "[arc-done] Title"
+        S->>D: merge chains; open new arc,<br/>or resolve matching open arc + fold cited beats
     end
 
     Note over S,R: READ path — every reply, main model
@@ -289,7 +317,9 @@ precedence order:
 
 1. **Rulings win.** `/ruling <decision>` (room owner only) posts a system
    message `Ruling: …` that extraction and the scene-state pass treat as
-   authoritative.
+   authoritative. System lines carry a `sys` flag: mechanical echoes (tool
+   results, notices — `sys=1`) are skipped by every extraction window, while
+   adjudication (`sys=2` — rulings and roll results) stays in.
 2. **Rolls settle contests.** `/roll NdS±K [vs TARGET]` is resolved by the
    server (`node:crypto`, not the model) and posted as a system message like
    `Blake rolls 1d20+5 → 17 (12 + 5) vs 15 — success`. The command line
@@ -300,6 +330,14 @@ precedence order:
 System messages flow through the same pipeline as normal chat: SSE fan-out,
 AI triggers, memory extraction, scene snapshots — a ruling or roll result
 reaches context exactly the way a spoken line does.
+
+Chat images reach extraction the same way they reach text models: through
+the cached caption. Every excerpt builder (`maybeSummarize`, the scene-state
+pass, arc consolidation) appends ` [image: <image_desc>]` to a message line
+when a caption exists, and the token-count that gates extraction counts it.
+Captions are mandatory — the describe fires eagerly at upload through the
+uploader's bound worker; only a failed describe leaves the extractor with the
+message's text alone.
 
 ### Schema
 
@@ -359,8 +397,10 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
 
 - **Canon = no trigger keywords.** A memory with an empty trigger list is
   always injected; adding keywords makes it contextual. There is no flag —
-  clearing the triggers field in either page's editor is how you promote a
-  memory (works for both `origin='user'` and `origin='smart'`).
+  clearing the triggers field in the editor is how you promote a memory.
+  Canon is a **manual-only** feature: the writer refuses any `origin='smart'`
+  line that arrives without keywords (extraction and the LLM sweep both
+  hard-drop keyless bullets — a smart memory can never be canon).
 - `generateReply` injects canon under the `canon` PROMPT_BLOCKS key (default
   position: after `roster`, before `world` — very stable, cache-friendly).
   Bypasses the `mem_refresh` counter; capped by `mem_canon_budget`.
@@ -385,16 +425,33 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   `[arc-open] Title — summary` inserts/updates, `[arc] Title — beat` updates
   the summary, `[arc-close] Title` resolves — matched case-insensitively on
   title. Arc lines coexist with the single memory bullet: extra memory lines
-  are still ignored, but the scan no longer stops at the first bullet.
+  are still ignored, but the scan no longer stops at the first bullet. The
+  run's memory bullet files under the FIRST arc line that follows it — the
+  prompt asks the model to put the narrated thread first, so the beat lands
+  under its own storyline.
 - Open arcs over `mem_max_arcs` drop to `dropped`, least-recently-touched
-  first.
+  first — the drop anchors `closed_messages_id_fk` to the last message at
+  or before the arc's `updated`, so the consolidation fold window ends at
+  the thread's last activity rather than running open→now.
 - **Consolidation (`consolidateArc`)** — when an arc leaves `open` (resolve,
   drop-by-cap, `[arc-close]`, or `arcs/update` status change), a chronicler
   pass summarizes the arc's message span (open→close anchors, head+tail
-  truncated) into `room_arcs.summary`, then folds `origin='smart'` memories
-  created during the span under it via `memories.room_arcs_id_fk`
-  (`ON DELETE SET NULL` — deleting an arc unfolds them). Only triggered
-  memories fold; canon stays top-level. The call uses
+  truncated) into `room_arcs.summary`, then a member-selection pass
+  (`MEM_ARC_MEMBERS_PROMPT`) names which of the candidate memories fold
+  under it via `memories.room_arcs_id_fk` (`ON DELETE SET NULL` — deleting
+  an arc unfolds them). Most folds never reach this pass: extraction links
+  the run's memory bullet to the first `[arc*]` line that follows it the
+  moment it's written — the model is naming the thread while the excerpt
+  is still in front of it, which is more reliable than re-picking from a
+  numbered list at close. The close pass then only mops up what the
+  write-time link missed: candidates are `origin='smart'`, triggered,
+  not-yet-folded memories created inside the span (`>= spanStart`, `<=
+  close + 1 day` — the slack covers extraction lag), newest first, capped
+  at 100 — but a bare time window clumps unrelated scenes under the first
+  arc to close, so the model picks which candidates narrate beats of THIS
+  thread ("Members: n, m"); an unparseable reply folds nothing. The
+  outcome logs to the console (`[mem] arc N close: …`) so empty folds are
+  distinguishable from empty pools. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
   owner-owned as usual — no profile configured = consolidation off.
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
@@ -405,7 +462,7 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   whole history since the original open and fold unrelated memories
   extracted in the meantime into the arc.
 - Injection: closed arcs with summaries render `Earlier events:` under the
-  same `arcs` block when a title word reappears in context **or** a folded
+  same `arcs` block when a title word reappears in context *or* a folded
   memory's trigger fires — matching details ride under the headline as
   indented sub-lines. Folded memories never inject standalone, so a closed
   chapter's details collapse into one line until re-evoked.
@@ -420,7 +477,7 @@ correctly.
 
 ### Open decisions
 
-- Canon semantics — settled: **untriggered = canon** (no flag, no separate
+- Canon semantics — settled: *untriggered = canon* (no flag, no separate
   concept). Chosen over an explicit flag after the "scar doesn't need
   injecting every turn" critique — keyword gating stays the relevance
   mechanism, canon is just its absence.

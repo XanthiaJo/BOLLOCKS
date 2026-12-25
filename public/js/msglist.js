@@ -2,6 +2,8 @@
 // inline edit + swipe controls, older-history paging, and the "↓ N new"
 // pill. Shared state (room, api, $) is declared in app.js.
 // Minimal markdown for RP text: *i* **b** ***bi*** _i_ __b__ ~~s~~ `code` #..####
+// Sys lines skip it (esc only — app.js's esc) — a tool echo or recap full
+// of * _ ` marks is data, not prose, and renders garbage when marked up.
 function md(src) {
     const esc = String(src ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     return esc
@@ -13,21 +15,26 @@ function md(src) {
         .replace(/\*\*\*([^*]+)\*\*\*/g, '<b><i>$1</i></b>')
         .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
         .replace(/\*([^*\n]+)\*/g, '<i>$1</i>')
-        .replace(/__([^_]+)__/g, '<b>$1</b>')
-        .replace(/_([^_\n]+)_/g, '<i>$1</i>')
+        // Underscore emphasis needs word boundaries (CommonMark): intra-
+        // word _ never marks up — snake_case identifiers (tool names like
+        // web_search, code refs) render literally, _word_ still italics.
+        .replace(/(?<!\w)__([^_\n]+?)__(?!\w)/g, '<b>$1</b>')
+        .replace(/(?<!\w)_([^_\n]+?)_(?!\w)/g, '<i>$1</i>')
         .replace(/~~([^~]+)~~/g, '<s>$1</s>');
 }
 
 let newBelow = 0;
+// stype → who-column label for system lines (keys not here show as-is)
+const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory' };
 function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;
     b.textContent = `↓ ${newBelow} new`;
-    b.classList.add('on');
+    b.hidden=false;
 }
 function jumpLatest() {
     newBelow = 0;
-    $('newmsgs')?.classList.remove('on');
+    {const b=$('newmsgs');if(b)b.hidden=true;}
     $('msgs').scrollTop = 1e9;
 }
 function addMsg(m, stick) {
@@ -44,12 +51,16 @@ function msgEl(m) {
     li.dataset.mid = m.id;
     li.dataset.txt = m.text;
     li.className = 'mes' + (m.kind === 'ai' ? ' ai' : m.kind === 'sys' ? ' sys' : '');
-    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="mav" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span></div>` +
-        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+    // stype drives the per-device "show this sys type" toggles (Options →
+    // Tools) — hidden categories get .syshide (layout.css display:none).
+    if (m.stype) { li.dataset.stype = m.stype; if (sysHidden(m.stype)) li.classList.add('syshide'); }
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
+        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
-        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '');
-    li.querySelector('.n').textContent = m.name;
+        `</div></div>`;
+    li.querySelector('.n').textContent = SYS_LABEL[m.stype] || m.stype || m.name;
     if (m.send_date) {
         const d = new Date(m.send_date.replace(' ', 'T') + 'Z'); // stored UTC
         const hm = d.toTimeString().slice(0, 5);
@@ -60,6 +71,10 @@ function msgEl(m) {
         w.title = d.toLocaleString();
         li.querySelector('.who').append(w);
     }
+    const mid = document.createElement('span');
+    mid.className = 'mid';
+    mid.textContent = '#' + m.id;
+    li.querySelector('.who').append(mid);
     fillMsg(li, m);
     return li;
 }
@@ -100,8 +115,8 @@ function fillMsg(li, m) {
     li.dataset.raw = m.text;
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
-    t.innerHTML = md(m.text);
-    t.style.display = '';
+    t.innerHTML = (m.kind === 'sys' ? esc(m.text) : md(m.text)) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
+    t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
     const idx = Math.min(m.swipe_idx || 0, n - 1);
@@ -122,21 +137,32 @@ function editMsg(id) {
     ta.value = li.dataset.raw || '';
     ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
     const bar = document.createElement('div');
-    bar.className = 'edbar';
-    bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
-    t.style.display = 'none';
+    bar.className = 'edbar frow right mt4';
+    // "Save & regen" only matters when AI replies follow — the server
+    // refreshes the contiguous AI run in original speaking order.
+    let n = li.nextElementSibling, aiAfter = false;
+    while (n) {
+        if (n.classList.contains('ai')) { aiAfter = true; break; }
+        if (n.classList.contains('mes') && !n.classList.contains('sys')) break;
+        n = n.nextElementSibling;
+    }
+    bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button>` +
+        (aiAfter ? `<button class="sec" onclick="saveMsg(${id},1)">Save &amp; regen</button>` : '') +
+        `<button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
+    t.hidden = true;
     t.after(ta, bar);
     ta.focus();
 }
 function cancelEdit(id) {
     const li = document.querySelector(`li[data-mid="${id}"]`); if (!li) return;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
-    li.querySelector('.t').style.display = '';
+    li.querySelector('.t').hidden = false;
 }
-async function saveMsg(id) {
+async function saveMsg(id, regen) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
-    const r = await api('messages/update', { id, text: ta.value });
+    const r = await api('messages/update', { id, text: ta.value, ...(regen ? { regen: true } : {}) });
     if (r.error) return alert(r.error);
+    if (r.regenSkipped) alert('Saved — but a generation is already in progress, so regen was skipped.');
     updMsg(r); // SSE 'update' refreshes the other clients
 }
 async function swipeMsg(id, dir) {
@@ -151,8 +177,32 @@ async function swipeMsg(id, dir) {
         btns?.forEach(b => b.disabled = false);
     }
 }
-async function delMsg(id, btn) {
-    if (!confirm('Delete this message?')) return;
+// Delete popover — anchored to the ✕, offers "this message" vs the ST-style
+// "this + everything after". Click-away / Escape closes without deleting.
+let delPop = null;
+function delPopClose() { delPop?.remove(); delPop = null; }
+function delMsg(id, btn) {
+    delPopClose();
+    delPop = document.createElement('div');
+    delPop.className = 'delpop';
+    delPop.innerHTML = `<button onclick="delMsgGo(${id},0,this)">This message</button>` +
+        `<button class="del" onclick="delMsgGo(${id},1,this)">This + everything after</button>`;
+    document.body.appendChild(delPop);
+    const r = btn.getBoundingClientRect();
+    delPop.style.left = Math.max(8, Math.min(r.right - delPop.offsetWidth, innerWidth - delPop.offsetWidth - 8)) + 'px';
+    if (r.bottom + delPop.offsetHeight + 8 > innerHeight) delPop.style.top = Math.max(8, r.top - delPop.offsetHeight - 6) + 'px';
+    else delPop.style.top = (r.bottom + 4) + 'px';
+    setTimeout(() => {
+        document.addEventListener('mousedown', function h(e) {
+            if (!delPop?.contains(e.target)) { delPopClose(); document.removeEventListener('mousedown', h); }
+        });
+        addEventListener('keydown', function k(e) {
+            if (e.key === 'Escape') { delPopClose(); removeEventListener('keydown', k); }
+        });
+    }, 0);
+}
+async function delMsgGo(id, after, btn) {
     btn.disabled = true;
-    await api('messages/delete', { id });
+    await api('messages/delete', { id, ...(after ? { after: true } : {}) });
+    delPopClose();
 }

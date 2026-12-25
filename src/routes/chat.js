@@ -1,16 +1,60 @@
 // Live chat routes: SSE stream, say, generate, delete, genstats.
-import { db, MSG_SQL } from '../db.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { db, MSG_SQL, activeProfile } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { roomMember, roomOwnerOnly } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
+import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
+import { MSGIMG_DIR } from '../lib/files.js';
+import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
 // chain's next pick sees it like any other context.
-const genBusy = new Set();
+export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
+
+// Regenerate the run of AI replies after `afterId`, in original speaking
+// order — each reply regenerates against history ending just before
+// itself, so an earlier regen is part of the next speaker's context.
+// New text lands as a fresh active swipe variant (the swipe UI's model).
+// A human's message ends the run; sys lines (tool echoes, catch-ups)
+// don't regenerate but don't break it either.
+async function regenChain(roomId, afterId) {
+    const tail = db.prepare(`SELECT m.messages_id_pk AS id, m.cards_id_fk AS cid,
+        IFNULL(m.sys,0) AS sys, IFNULL(c.is_persona,0) AS persona
+        FROM messages m LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk
+        WHERE m.rooms_id_fk=? AND m.messages_id_pk>? ORDER BY m.messages_id_pk`).all(roomId, afterId);
+    const run = [];
+    for (const r of tail) {
+        if (r.sys) continue;
+        if (!r.cid || r.persona) break;
+        run.push(r);
+    }
+    for (const r of run) {
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
+            JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
+            WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(roomId, r.cid);
+        if (!card) continue; // member left since — leave the reply be
+        push(roomId, { type: 'typing', name: card.name, ai: 1 });
+        try {
+            const text = await generateReply(roomId, card, r.id);
+            if (text?.trim()) {
+                const m = db.prepare('SELECT swipes, text FROM messages WHERE messages_id_pk=?').get(r.id);
+                const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
+                swipes.push(text);
+                db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
+                    .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
+                push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+            }
+        } catch (e) { console.error('[regen]', e.message); }
+        finally { push(roomId, { type: 'typing', name: card.name, off: 1 }); }
+    }
+}
 
 export default {
     'GET /api/genstats': async (req, res, u) => {
@@ -22,7 +66,7 @@ export default {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room') || 1);
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 100);
+        const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
         const rows = db.prepare('SELECT * FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT ?').all(roomId, limit);
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
@@ -32,12 +76,49 @@ export default {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
+        res.mpUserId = u.users_id_pk; // push() filters user-targeted sys lines on this
         streams.get(roomId).add(res);
-        // Heartbeat — a comment line EventSource ignores. Without it a dead
-        // socket looks alive to the browser forever after a restart, and
-        // pushes silently stop arriving until the page is refreshed.
-        const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch { clearInterval(hb); } }, 20000);
+        // Heartbeat — a real event (a comment would be invisible to the
+        // client). The chat page watches for ~75s of silence to catch the
+        // zombie-socket case where a suspended app's stream reports OPEN
+        // but nothing arrives (Android WebView, sleeping laptops).
+        const hb = setInterval(() => { try { res.write('data:{"type":"hb"}\n\n'); } catch { clearInterval(hb); } }, 20000);
         req.on('close', () => { clearInterval(hb); streams.get(roomId)?.delete(res); });
+    },
+    // Chat-image upload (say attachment) — same shape as card avatars:
+    // JSON base64 in, file path out; say references it on the message.
+    // Open to every member — the composer reads caps + whether a caption
+    // worker is bound (hasWorker) for its attach button.
+    'GET /api/imgsettings': (req, res, u) => send(res, 200, { ...imgSettings(), hasWorker: !!visionProfile(u.users_id_pk) }),
+    'POST /api/msgimg': async (req, res, u) => {
+        const b = await readBody(req);
+        const cfg = imgSettings();
+        if (!cfg.on) return send(res, 403, { error: 'image uploads are off' });
+        // No caption worker bound → every upload would arrive undescribed;
+        // refuse before a file lands on the host's disk.
+        if (!visionProfile(u.users_id_pk)) return send(res, 403, { error: 'no caption worker — pick one under Tools → Chat images' });
+        const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
+        const buf = Buffer.from(b.img_b64 || '', 'base64');
+        if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
+        const maxB = Math.max(1, Number(cfg.maxMB) || 4) * 1024 * 1024;
+        if (!buf.length || buf.length > maxB) return send(res, 400, { error: `image must be ≤${cfg.maxMB}MB` });
+        // Magic-byte sniff — the declared ext is just a hint.
+        const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
+        if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
+        if (!cfg.types.includes(realExt)) return send(res, 400, { error: `${realExt.slice(1)} uploads are off` });
+        const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
+        fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
+        send(res, 200, { file });
+    },
+    // Serve a message's image — room members only.
+    'GET /api/msgimg': (req, res, u) => {
+        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
+        const file = m?.image && path.join(MSGIMG_DIR, path.basename(m.image));
+        if (!m || !m.image || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
+        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        res.writeHead(200, { 'Content-Type': IMG_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
+        fs.createReadStream(file).pipe(res);
     },
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
@@ -62,14 +143,81 @@ export default {
                 if (!roomOwnerOnly(roomId, u)) return send(res, 403, { error: 'only the room owner can issue rulings' });
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
+            } else if (cmd[1] === 'tool') {
+                // /tool <name> [<card>] <args> — run a bound function
+                // yourself. A leading own-member-card name after the tool
+                // runs the call under that card's pinned connection; no
+                // card → your active profile. The sys line always names
+                // the caller — 'You (as Card) → tool → …'. Args: a JSON
+                // object, `name=value` words, or bare words filling
+                // params in declared order (extras join the last).
+                const tm = String(cmd[2] || '').match(/^(\S+)\s*([\s\S]*)$/) || [];
+                const tname = tm[1];
+                if (!tname) return send(res, 400, { error: 'usage: /tool <name> [<card>] <args — words, name=value, or {…} JSON>' });
+                let rest0 = tm[2] || '', conn, who0 = who;
+                const tcard = db.prepare(`SELECT c.* FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                        WHERE rm.rooms_id_fk=? AND c.owner_users_id_fk=? ORDER BY length(c.name) DESC`)
+                    .all(roomId, u.users_id_pk)
+                    .find(c => rest0.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
+                if (tcard) {
+                    rest0 = rest0.slice(tcard.name.length + 1);
+                    who0 = tcard.name === who ? who : `${who} (as ${tcard.name})`;
+                    const pr = tcard.api_profiles_id_fk &&
+                        db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
+                    if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
+                    conn = { ...pr, apiUrl: pr.api_url };
+                } else conn = activeProfile(u.users_id_pk);
+                const def = tname === 'use_tool' ? null : toolDefsFor(conn).find(d => d.name === tname);
+                if (tname !== 'use_tool' && !def) return send(res, 400, { error: `unknown or unbound tool: ${tname} — bind it to ${tcard ? tcard.name + "'s" : 'your active'} connection on the Tools page` });
+                const reqd = def?.def.function.parameters?.required || [];
+                let rest = rest0.trim(), argsJson;
+                if (!rest) {
+                    if (reqd.length) return send(res, 400, { error: `usage: /tool ${tname} <${reqd[0]}> or /tool ${tname} {…} — required: ${reqd.join(', ')}` });
+                    argsJson = '{}';
+                } else if (rest.startsWith('{')) {
+                    try { JSON.parse(rest); } catch { return send(res, 400, { error: 'args must be a JSON object' }); }
+                    argsJson = rest;
+                } else if (tname === 'use_tool') {
+                    argsJson = JSON.stringify({ name: rest }); // acts like the model's call
+                } else {
+                    // `name=value` words go to that param; bare words fill
+                    // params in declared order (required first), extras
+                    // joining the last — `earl grey` is one query and
+                    // `<repo> pulls` reaches action.
+                    const props = def.def.function.parameters?.properties || {};
+                    const order = [...reqd, ...Object.keys(props).filter(p => !reqd.includes(p))];
+                    if (!order.length) return send(res, 400, { error: `${tname} takes named args — /tool ${tname} {"param":"value"}` });
+                    const args = {}; let pos = 0;
+                    for (const w of rest.split(/\s+/)) {
+                        const kv = w.match(/^(\w+)=(\S*)$/);
+                        if (kv && props[kv[1]]) { args[kv[1]] = kv[2]; continue; }
+                        const p = order[Math.min(pos, order.length - 1)];
+                        args[p] = args[p] ? `${args[p]} ${w}` : w;
+                        if (pos < order.length - 1) pos++;
+                    }
+                    argsJson = JSON.stringify(args);
+                }
+                const out = await runTool(tname, argsJson, conn, roomId);
+                text = `${who0} → ${tname} → ${out}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,?)').run(roomId, text);
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
+                .run(roomId, text, cmd[1] === 'tool' ? 1 : 2);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
-            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text)
-                VALUES (?,?,?)`).run(roomId, cardId, b.text);
+            // Image attachment: path must be a basename from /api/msgimg
+            // uploads — never trust a caller-supplied path. Attachments
+            // also honor the server-wide uploads switch (can't attach a
+            // previously uploaded file while uploads are off — and the
+            // uploader must still have a caption worker bound.
+            const img = imgSettings().on && visionProfile(u.users_id_pk) && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
+                && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
+            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
+                VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            // Caption it now — posts its own grey sys line when the worker
+            // answers; fire-and-forget so say doesn't block on the call.
+            if (img) describeImage(msg, roomId).catch(() => {});
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);
@@ -85,7 +233,13 @@ export default {
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
-            if (roomRow.ai_trigger === 'all') picks = ais.filter(roll);
+            if (roomRow.ai_trigger === 'all') {
+                picks = ais.filter(roll);
+                // 'all' guarantees a reply — when every roll fails, the
+                // chattiest member speaks anyway.
+                if (!picks.length && ais.length)
+                    picks = [ais.reduce((a, c) => (c.talkativeness ?? 50) > (a.talkativeness ?? 50) ? c : a)];
+            }
             else if (roomRow.ai_trigger === 'named')
                 picks = ais.filter(c => {
                     let nicks = [];
@@ -136,13 +290,18 @@ export default {
     },
     'POST /api/messages/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT rooms_id_fk FROM messages WHERE messages_id_pk=?').get(b.id || b.world_books_id_pk);
+        const m = db.prepare('SELECT rooms_id_fk, image FROM messages WHERE messages_id_pk=?').get(b.id || b.world_books_id_pk);
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         const id = b.id || b.world_books_id_pk;
-        db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk=?').run(id);
-        db.prepare('DELETE FROM messages WHERE messages_id_pk=?').run(id);
-        push(m.rooms_id_fk, { type: 'delete', id });
+        const rows = b.after
+            ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
+            : [{ messages_id_pk: id, image: m.image }];
+        const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
+        db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
+        db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
+        for (const r of rows) if (r.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(r.image))); } catch { /* already gone */ }
+        push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
         send(res, 200, { ok: true });
     },
     'POST /api/messages/update': async (req, res, u) => {
@@ -150,7 +309,7 @@ export default {
         const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
-        if (!m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
+        if (m.sys || !m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
         const text = String(b.text ?? '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
         // Keep the active swipe's stored text in sync — editing must not fork it.
@@ -160,7 +319,17 @@ export default {
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
         const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
-        send(res, 200, msg);
+        // Save-and-regen: refresh the AI replies that followed, in their
+        // original speaking order — regenChain answers via SSE.
+        const regenSkipped = b.regen && genBusy.has(m.rooms_id_fk);
+        send(res, 200, b.regen ? { ...msg, regenSkipped } : msg);
+        if (b.regen && !regenSkipped) {
+            genBusy.add(m.rooms_id_fk);
+            (async () => {
+                try { await regenChain(m.rooms_id_fk, m.messages_id_pk); }
+                finally { genBusy.delete(m.rooms_id_fk); }
+            })();
+        }
     },
     // ST-style swipes: flip between alternative replies on an AI message.
     // Stepping past the end generates a fresh variant against history as it

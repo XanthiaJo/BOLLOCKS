@@ -1,7 +1,9 @@
 import { db } from '../db.js';
 
 // Built-in extraction prompt, used when a profile leaves its template
-// blank. The triggers suffix is appended only to the built-in prompt.
+// blank. Trigger keywords are mandatory — a keyless memory would inject
+// as canon on every prompt, and the writer hard-drops any bullet that
+// arrives without them.
 export const MEM_EXTRACT_PROMPT = `You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
 System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
@@ -11,10 +13,10 @@ Output exactly ONE bullet point — the single most important lasting memory fro
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
 - [fact] — LAST RESORT: only static truths that aren't events, feelings or preferences — identity, possessions, rules, ongoing states. "SirRackington is a server rack" is a fact.
 Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration.
+Every memory bullet MUST end with its trigger keywords in parentheses — "(triggers: word, word, word)" — the terms most likely to re-evoke it, including synonyms, titles, and roles. A memory without trigger keywords is discarded.
 Example input: "Blake: the Venice API review pile is killing me\\nCreamms: I'll take half of it tomorrow"
 Example output:
-- [event] Creamms offered to take half of Blake's review pile tomorrow.`;
-export const MEM_TRIGGERS_SUFFIX = ' For each memory also append its trigger keywords in parentheses — the words most likely to re-evoke it, including synonyms, titles, and roles, e.g. "- [fact] The king is dead. (triggers: king, monarch, crown, throne)"';
+- [event] Creamms offered to take half of Blake's review pile tomorrow. (triggers: creamms, review pile, blake)`;
 // Arc-tracking addendum for the built-in extraction prompt, appended when the
 // profile tracks arcs (mem_max_arcs > 0). Arc lines may appear alongside the
 // single memory bullet; [arc] advances and [arc-close] resolves a thread.
@@ -24,7 +26,7 @@ export const MEM_ARCS_SUFFIX = ` Threads: after the memory bullet, ALWAYS check 
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.
@@ -50,6 +52,15 @@ Finally — story threads. When several numbered events are clearly beats of ONE
 - [arc-done 3, 7] Title — how it settled          (when the situation completed)
 A sequence that merely shares a subject is not a thread — do not name one.`;
 
+// Member-selection prompt for arc consolidation: at close the model is
+// shown the thread and the smart memories extracted during its span, and
+// names which ones narrate beats of THIS thread. Only the named members
+// fold — the rest stay top-level. An unfounded fold is the failure mode
+// that matters (a memory disappears under the wrong chapter headline), so
+// the instruction is deliberately strict.
+export const MEM_ARC_MEMBERS_PROMPT = `You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".
+A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.`;
+
 // Scene-state snapshot prompt — a dedicated pass that answers "what is true
 // right now" (locations, held objects, ongoing conditions). The model emits
 // a keyed JSON set — one entry per subject — and the script owns the diff:
@@ -57,6 +68,11 @@ A sequence that merely shares a subject is not a thread — do not name one.`;
 // are retracted. Unlike extracted memories it is not cumulative.
 export const MEM_STATE_PROMPT = `You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
 Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.`;
+
+// Arc close-out summary prompt — when a thread closes, the chronicler
+// writes its one-to-two-sentence ending from the chat span it played out
+// in. mem_close_prompt overrides.
+export const MEM_CLOSE_PROMPT = `You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.`;
 
 // Prepended to the state pass's user message when chat resumed after a long
 // silence — the snapshot was frozen for the gap but the scene wasn't: people
@@ -72,7 +88,21 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
     'extraction_api_profiles_id_fk', 'mem_canon_budget', 'mem_max_arcs', 'mem_arc_budget',
     'arc_api_profiles_id_fk', 'mem_state', 'mem_state_every', 'mem_max_state', 'mem_prune_messages',
     'mem_state_budget', 'mem_state_prompt', 'mem_readonly',
-    'mem_sweep', 'mem_sweep_every', 'sweep_api_profiles_id_fk'];
+    'mem_sweep', 'mem_sweep_every', 'sweep_api_profiles_id_fk',
+    'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt', 'mem_prompt_append'];
+
+// The prompt-template fields — each replaces its built-in default, or
+// rides after it when the field is listed in the profile's
+// mem_prompt_append (JSON array of field names).
+export const MEM_PROMPT_FIELDS = ['mem_extraction_prompt', 'mem_state_prompt',
+    'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt'];
+export function memPrompt(mem, field, def) {
+    const custom = String(mem?.[field] || '').trim();
+    if (!custom) return def;
+    let app = [];
+    try { app = JSON.parse(mem.mem_prompt_append || '[]'); } catch { /* bad json = no appends */ }
+    return app.includes(field) ? `${def}\n\n${custom}` : custom;
+}
 
 // Named system-prompt sections in cache-optimal order (stable content first —
 // see the assembly comment in generateReply). The user's active
@@ -81,6 +111,8 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
 export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
+    { key: 'tool_use', label: 'Functions',
+        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.' },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',

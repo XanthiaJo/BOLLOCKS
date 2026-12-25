@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Style guide</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
+</head>
+<body>
+<div id="content">
+<main>
+  <div id="pagehead"></div>
+  <div class="panel"><h4>Design tokens</h4><div id="toks"></div></div>
+  <div class="panel"><h4>Components &amp; utilities</h4>
+    <p class="cap">Everything above the page sections is global — these are the shared classes markup may use. Live examples, selectors under each.</p>
+    <div id="comps"></div></div>
+  <div class="panel"><h4>Page-scoped styling</h4>
+    <p class="cap">A page's remaining rules live in a labelled section at the bottom of <code>layout.css</code>, and its <code>&lt;body&gt;</code> carries a <code>.pg-*</code> class. Most selectors don't need it — a name only that page uses (<code>.mes</code>, <code>#bookView</code>) can't match anywhere else, so it's a plain global. The <b>scoped</b> rules below are the exceptions: each is prefixed <code>.pg-*</code> because it would otherwise change other pages, with the reason on the right. Pages with no section (world, profile) use only the shared vocabulary. Demos run inside a <code>.pg-*</code> wrapper.</p>
+    <div id="pages" class="sg-grid"></div></div>
+</main>
+</div>
+<script src="js/layout.js"></script>
+<script src="js/badge.js"></script>
+<script>
+(async()=>{
+initHead(document.getElementById('pagehead'),{title:'Style guide'});
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const css=await (await fetch('css/layout.css')).text();
+
+// ---- parse: split at /* ===== ===== */ and /* ----- ----- */ banners,
+// group rules under the comment that precedes them -----------------------
+const secs=[];let cur={title:'tokens, element defaults & shared chrome',major:true,groups:[{name:'',rules:[]}]},grp=cur.groups[0],pend=[];
+secs.push(cur);
+for(const line of css.split('\n')){
+  const t=line.trim();let m;
+  if(m=t.match(/^\/\* ===== (.*?) ===== \*\//)){cur={title:m[1],major:true,groups:[grp={name:'',rules:[]}]};secs.push(cur);pend=[];continue}
+  if(m=t.match(/^\/\* ----- (.*?) ----- \*\//)){cur={title:m[1],major:false,groups:[grp={name:'',rules:[]}]};secs.push(cur);pend=[];continue}
+  if(t.startsWith('/*')){pend.push(t.replace(/^\/\*\s?|\*\/$/g,''));continue}
+  if(t===''||t.startsWith('@'))continue;
+  let rest=line,i;
+  while((i=rest.indexOf('{'))>=0){
+    const sel=rest.slice(0,i).trim(),j=rest.indexOf('}',i);
+    rest=j<0?'':rest.slice(j+1);
+    if(!sel)continue;
+    if(pend.length){grp={name:pend.join(' ').replace(/\s+/g,' ').slice(0,90),rules:[]};cur.groups.push(grp);pend=[]}
+    grp.rules.push(sel);
+  }
+}
+
+// ---- tokens ------------------------------------------------------------
+const root=css.match(/:root\s*\{([^}]*)\}/);
+const toks=root?[...root[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)].map(m=>[m[1],m[2].trim()]):[];
+document.getElementById('toks').innerHTML=toks.map(([n,v])=>
+  `<div class="sg-tok"><span class="sg-sw" data-sw="${n}"></span><span class="mono">${esc(n)}</span><span class="txf mono">${esc(v)}</span></div>`).join('');
+document.querySelectorAll('[data-sw]').forEach(el=>el.style.background=`var(${el.dataset.sw})`);
+
+// ---- live demos, keyed by selector prefix ------------------------------
+const AV='icons/icon-192.png';
+const DEMOS=[
+ ['.card',`<div class="card"><div><div class="name">A shared card</div><div class="desc">Item-list + editor card. .card .name/.desc/.meta/.btns are the slots.</div><div class="meta">meta line</div></div><div class="btns"><button class="btn-xs">✕</button></div></div>
+  <div class="card off"><div><div class="name">.card.off</div><div class="desc">disabled look</div></div></div>`],
+ ['.tab',`<div class="tabs"><a class="tab on" href="styleguide.html">Active</a><a class="tab" href="styleguide.html">Tab</a><a class="tab" href="styleguide.html">Tab</a></div>`],
+ ['.badge',`<span class="badge">active</span>`],
+ ['label.cb',`<label class="cb"><input type="checkbox" checked> Checkboxes render as toggles app-wide</label>`],
+ ['.acc',`<div class="acc"><h4>Accordion section (setupAcc wraps h4s)</h4></div>`],
+ ['.rprof',`<a class="rprof" href="styleguide.html"><div class="txt"><div class="n">rprofRow's row</div><div class="m">browse/action list item — the standard list row</div></div></a>`],
+ ['.mtag',`<div class="frow"><span class="mtag mfact">fact</span><span class="mtag mevent">event</span><span class="mtag mrelationship">relationship</span><span class="mtag mpreference">preference</span></div>`],
+ ['.edhead',`<div class="edhead"><h3>Editor title</h3><span class="edbtns"><button>Cancel</button><button class="gen">Save</button></span></div><p class="cap">initEdHeads injects the buttons from data-save/data-cancel.</p>`],
+ ['.settings .row',`<div class="settings"><div class="row"><div><div class="lbl">Setting label</div><div class="hint">.lbl + .hint left, control right-aligned.</div></div><input type="number" value="0"></div><div class="row"><div><div class="lbl">A select</div></div><select class="hd-select"><option>option</option></select></div></div>`],
+ ['button',`<div class="frow"><button>button</button><button class="gen">.gen</button><button class="btn-xs">.btn-xs</button><button disabled>disabled</button></div>`],
+ ['input,textarea,select,button',`<div class="frow"><input type="text" placeholder="input"><select class="hd-select"><option>.hd-select</option></select><a href="styleguide.html">a link</a> <code>code</code></div>`],
+ ['.frow',`<div class="frow"><button class="btn-xs">a</button><span class="grow card">.grow child takes the space</span><span class="txf">end</span></div>`],
+ ['.w56',`<div class="frow fwrap">${[56,80,120,160,200,240,320].map(w=>`<div class="w${w} card txf">.w${w}</div>`).join('')}</div>`],
+ ['.txd',`<div class="frow fwrap"><span class="txd">.txd</span><span class="txm">.txm</span><span class="txf">.txf</span><span class="txp">.txp</span><span class="txa">.txa</span><span class="txn">.txn</span><span class="dimmed">.dimmed</span><span class="phoff">.phoff</span></div>`],
+ ['.pre',`<div class="pre card">.pre — white-space:pre-wrap</div><span class="mono">.mono text</span> <span class="ellip w120 card">.ellip — truncates a long line like this one</span>`],
+ ['.ta-xs',`<div class="frow ftop"><textarea class="ta-xs w120">.ta-xs</textarea><textarea class="ta-m w120">.ta-m</textarea><textarea class="ta-xl w120">.ta-xl</textarea><textarea class="ta-3xl w120">.ta-3xl</textarea></div>`],
+ ['.menu',`<div class="menu w280"><div class="opt"><code>/cmd</code> <small>a popover row</small></div><div class="opt frow"><img class="av20" src="${AV}"><span>row with avatar</span></div><div class="opt sel">.opt.sel — keyboard-picked</div><div class="opt note">.opt.note — greyed info row</div></div><p class="cap">#cmdmenu / #npcmenu / #emojimenu / #modelmenu are all this shell + an id rule for position &amp; size.</p>`],
+ ['.av',`<div class="frow"><img class="av" src="${AV}"><img class="av av20" src="${AV}"><img class="av av60" src="${AV}"><span class="txf">.av (36) / .av20 / .av60</span></div>`],
+ ['.trow',`<div class="trow ftop"><div class="tcol"><div class="cap">.trow/.tcol + .ctlbtns</div><div class="txf">label+content left, buttons right</div></div><span class="ctlbtns"><button class="btn-xs">Edit</button></span></div>`],
+ ['.gmode',`<span class="gmode"><button class="on">Guided</button><button>Raw</button></span>`],
+ ['.glist',`<div class="glist"><span class="gchip">chip<button class="gchipx">×</button></span><span class="gchip">another<button class="gchipx">×</button></span><input class="glist-add" placeholder=".glist-add"></div>`],
+ ['.grow-line',`<div class="grow-line"><input class="sp" value=".sp — 120px label"><input class="tx" placeholder=".tx — the field"><button class="btn-xs">×</button></div>`],
+ ['.gshead',`<div class="gshead"><span>calm</span><span class="gdesc">descriptor centred by the 1fr/auto/1fr grid</span><span>intense</span></div><div class="gexbox"><span class="gexcap">.gexbox/.gexcap — greyed guided example</span></div>`],
+ ['.aimg',`<div class="frow"><img class="aimg w120" src="${AV}"><img class="aimg w56" src="${AV}"><span class="txf">.aimg — square avatar, .w* sized</span></div>`],
+ ['.nolist',`<div class="frow g12"><ul class="nolist"><li>.nolist li</li><li>no bullets/padding</li></ul><span class="txf">.narrow caps content at 520px (profile's main)</span></div>`],
+ ['[hidden]',`<span hidden>you can't see this</span><span class="voff">.voff — takes space, invisible</span><span class="txf">← hidden / .voff</span>`],
+ ['.memsec',`<div class="card"><div class="memsec"><span class="cardtools"><button class="btn-xs">✎</button><button class="btn-xs">✕</button></span></div><div><div class="name">.memsec + .cardtools</div><div class="desc">hover action overlay on a card's top-right</div></div></div>`],
+ ['.defpre',`<div class="defpre">.defpre — the collapsed "show the built-in prompt" reveal block</div>`],
+ ['.subh',`<div class="subh">.subh — muted divider heading</div>`],
+ ['.fsel',`<div class="frow"><select class="fsel"><option>.fsel — flexing ~180px field</option></select></div>`],
+];
+
+// ---- page-section live demos, wrapped in the page's pg-* class ---------
+const PAGEDEMOS={
+ 'pg-chat':`<div class="member"><img class="av" src="${AV}"><span class="mname">Wren</span><input type="range" class="talk" value="30"><span class="tv">30%</span><button class="fgen">⚙</button><button class="frem">✕</button></div>
+   <div class="mes"><span class="who"><img class="av av60" src="${AV}"><span class="n">Wren</span><span class="when">12:34</span></span><span class="body"><span class="t">.mes — a chat line. Also: .plog, #composer, #cmdmenu, .sw swipe controls…</span></span></div>`,
+ 'pg-chars':`<div class="wizsteps"><span class="done">Basics</span><span class="on">Personality</span><span>Preview</span></div>
+   <pre class="wzprev">.wzprev — the wizard's compiled-card preview</pre>
+   <div class="wzdlg"><div class="wzline"><b>Wren:</b> .wzdlg/.wzline — example dialogue rows</div></div>
+   <div class="frow"><img class="aimg w120" src="${AV}"><span class="txf">.aimg — square avatar (.w* sized)</span></div>`,
+ 'pg-conn':`<ul id="order_list" class="nolist"><li class="gchip fcol wfull mb3"><div class="frow wfull"><span class="grow">prompt block row</span><button class="btn-xs">✕</button></div><pre class="defpre">.defpre — example preview</pre></li></ul>
+   <div class="rel"><input class="w240" value=".rel + .menu →"><div id="modelmenu" class="menu"><div class="opt ellip fs85">a-model-id-that-is-far-too-long-to-fit</div><div class="opt note">.opt.note</div></div></div>`,
+};
+
+// ---- render ------------------------------------------------------------
+const pagesEl=document.getElementById('pages'),compsEl=document.getElementById('comps');
+const selLine=s=>`<div class="sg-sels">${esc(s)}</div>`;
+const usedDemo=new Set();
+const demoFor=s=>{const d=DEMOS.find(([k])=>!usedDemo.has(k)&&(s===k||s.startsWith(k+' ')||s.startsWith(k+',')||s.startsWith(k+':')||s.startsWith(k+'[')));if(!d)return'';usedDemo.add(d[0]);return `<div class="sg-demo">${d[1]}</div>`};
+// Why a selector needed scoping — derived from the same data the contract
+// test uses: a bare element lead, a name styled in the shared head, or a
+// name that shows up in files beyond the page's own.
+const sharedNames=new Set([...css.split('/* ===== ')[0].matchAll(/[.#]([\w-]+)/g)].map(m=>m[1]));
+const scopedWhy=s=>{
+  const rest=s.replace(/^\.pg-[\w-]+\s*/,'');
+  const lead=rest.split(/[\s>+~]/)[0].split(/[:.#[\]]/)[0];
+  if(/^[a-z][\w-]*$/i.test(lead))return `bare <${lead}> — would restyle every one`;
+  const hit=[...rest.matchAll(/([.#])([\w-]+)/g)].find(m=>sharedNames.has(m[2]));
+  if(hit)return `${hit[0]} is shared — this restyles it`;
+  return 'name appears in other files — not provably unique';
+};
+for(const sec of secs){
+  const pg=sec.title.match(/([\w.-]+) — page rules carry the \.([\w-]+) scope/);
+  if(pg){
+    const scoped=[],self=[];
+    for(const g of sec.groups)for(const s of g.rules)
+      (s.startsWith('.'+pg[2]+' ')||s==='.'+pg[2]?scoped:self).push(s);
+    pagesEl.insertAdjacentHTML('beforeend',
+      `<div><div class="cap"><b>${esc(pg[1])}</b> — <code>.${pg[2]}</code> on <code>&lt;body&gt;</code></div>`+
+      (PAGEDEMOS[pg[2]]?`<div class="sg-demo ${pg[2]}">${PAGEDEMOS[pg[2]]}</div>`:'')+
+      (scoped.length?`<div class="sg-lab">Scoped — ${scoped.length} rules that would leak without the prefix</div>`+
+        scoped.map(s=>`<div class="sg-tok"><span class="sg-sels grow">${esc(s)}</span><span class="txf">${esc(scopedWhy(s))}</span></div>`).join(''):'')+
+      (self.length?`<details class="sg-lab"><summary class="ptr">Self-scoped — ${self.length} page-unique names (plain globals)</summary>`+self.map(selLine).join('')+'</details>':'')+
+      `</div>`);
+    continue;
+  }
+  if(sec.title==='styleguide.html — demo chrome for the style reference')continue;
+  let h=`<div class="cap"><b>${esc(sec.title)}</b></div>`;
+  for(const g of sec.groups){
+    if(!g.rules.length)continue;
+    if(g.name)h+=`<div class="sg-lab">${esc(g.name)}</div>`;
+    for(const s of g.rules)h+=selLine(s)+demoFor(s);
+  }
+  compsEl.insertAdjacentHTML('beforeend',h);
+}
+})();
+</script>
+</body>
+</html>

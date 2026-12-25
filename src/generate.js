@@ -1,6 +1,9 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
+import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
+import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
+import { push } from './lib/sse.js';
 import { refreshStaleState } from './memwriter.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
@@ -12,7 +15,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId) {
+export async function generateReply(roomId, card, beforeId, nudge) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -21,11 +24,30 @@ export async function generateReply(roomId, card, beforeId) {
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
 
+    // A say with an image fires its describe eagerly but doesn't block —
+    // the caption lands as its own sys line, so a reply triggered by that
+    // same say must wait for it or history reads a bare [image] marker.
+    await pendingDescribes(roomId);
     // `beforeId` bounds history for swipe regeneration: the reply being
     // replaced (and everything after it) must not appear in the prompt.
+    // for_users_id_fk lines are human-only (catch-up recaps) — the AI
+    // never sees another member's meta messages.
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
+    // Chat images are caption-only: every image gets one describe call
+    // paid by the UPLOADER's bound vision connection (posted as a sys
+    // line), and models see text — direct image_url attach is a
+    // future feature.
+    for (const m of history) {
+        if (!m.image || m.image_desc) continue;
+        m.image_desc = (await describeImage(m, roomId).catch(() => null)) || null;
+    }
+    // History line text — a successful describe echoes into the room as
+    // its own sys line, so the marker stays bare [image]; image_desc is
+    // only the cache that stops a second describe call.
+    const imgNote = m => m.image ? ' [image]' : '';
+    const msgText = m => `${m.name}: ${m.text}${imgNote(m)}`;
     const lastSpeaker = [...history].reverse().find(m => m.kind === 'say')?.name || 'the user';
 
     // {{char}}/{{user}} macro substitution — ST cards are full of them.
@@ -45,9 +67,9 @@ export async function generateReply(roomId, card, beforeId) {
         .all(roomId, card.id);
 
     // Trigger matching: whole-word (with an optional plural s) — substring
-    // hits like "king" in "making" don't fire, "kings" does. Both world
-    // entries and memory triggers scan the same haystack: the full fetched
-    // history plus the generating card's fields.
+    // hits like "king" in "making" don't fire, "kings" does. World entries
+    // scan the full haystack (history + card fields); memory triggers scan
+    // message content only (chatText) — see below.
     const wordHit = (hay, w) =>
         new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
     // Keyword-triggered world entries: constant entries always in; keyed
@@ -56,6 +78,11 @@ export async function generateReply(roomId, card, beforeId) {
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
         + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
+    // Memory triggers scan message CONTENT only. Names in the speaker
+    // prefix and the replying card's own sheet are ambient — they make
+    // name-keyed triggers ("buddy", "kira") hit on every single reply,
+    // which is how the Memories block filled with unrelated old events.
+    const chatText = history.map(m => m.text).join('\n').toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -82,8 +109,21 @@ export async function generateReply(roomId, card, beforeId) {
     const refreshKey = room?.mem_refresh_count || 0;
     const injectMem = refreshN <= 1 || refreshKey % refreshN === 0;
     const cap = (rows, max, acc = 0) => { let used = acc; return rows.filter(r => (used += tok(r.content)) <= max); };
-    const active = r => !r.triggers || r.triggers.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
-        .some(t => wordHit(scanText, t));
+    // A memory needs min(2, its keyword count) DISTINCT trigger hits in
+    // message content: one-word triggers fire on their word, but a lone
+    // ambient hit ("bed", "sudo") can't resurrect a multi-keyword memory.
+    const trigWords = r => String(r.triggers || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+    const hits = r => (r._h ??= trigWords(r).filter(t => wordHit(chatText, t)).length);
+    const active = r => !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
+    // Under budget pressure, highest-hit then newest wins — previously the
+    // cap kept OLDEST, so month-old ambient memories outlived fresh ones.
+    const pick = (rows, max, acc = 0) => {
+        let used = acc;
+        const keep = new Set();
+        for (const r of [...rows].sort((a, b) => hits(b) - hits(a) || b.id - a.id))
+            if ((used += tok(r.content)) <= max) keep.add(r.id);
+        return rows.filter(r => keep.has(r.id)); // display stays chronological
+    };
     const TRIG_SQL = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers`;
     const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
     const NO_TRIG = `NOT ${HAS_TRIG}`;
@@ -92,10 +132,10 @@ export async function generateReply(roomId, card, beforeId) {
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
     const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG} AND ${LIVE} AND NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk) ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
-    const roomMems = cap(roomMemsSel, budget, 0);
+    const roomMems = pick(roomMemsSel, budget, 0);
     const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG} AND ${LIVE} ORDER BY m.memories_id_pk DESC`)
         .all(roomId, card.id).reverse().filter(active);
-    const mems = cap(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
+    const mems = pick(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
 
     // Canon: memories with no trigger keywords are always-true — injected
     // every generation, bypassing the refresh counter, capped by their own
@@ -121,7 +161,7 @@ export async function generateReply(roomId, card, beforeId) {
     const pastArcs = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title, summary FROM room_arcs
         WHERE rooms_id_fk=? AND status!='open' AND summary!='' ORDER BY updated DESC`).all(roomId)
         .filter(a => hitKids[a.id]?.length
-            || a.title.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2 && !STOP.has(w)).some(w => wordHit(scanText, w)))
+            || a.title.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2 && !STOP.has(w)).some(w => wordHit(chatText, w)))
         .map(a => ({ id: a.id, content: `- ${a.title} — ${a.summary}`
             + (hitKids[a.id] || []).map(c => `\n  - ${stamp(c)}${c.content}`).join('') })),
         mem?.mem_arc_budget ?? 700);
@@ -169,7 +209,7 @@ export async function generateReply(roomId, card, beforeId) {
                 roomMems.length && 'What happened here:\n' + roomMems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
                 mems.length && `Things ${card.name} remembers:\n` + mems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
             ].filter(Boolean).join('\n\n'))
-            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version.)'
+            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version. They are background facts, not conversation topics — never mention or answer from one unless it bears directly on what was just said.)'
         : null;
 
     // Prompt sections assemble in PROMPT_BLOCKS order — stable -> volatile for
@@ -190,6 +230,11 @@ export async function generateReply(roomId, card, beforeId) {
         memories: memText,
         arcs: arcText,
         scene: sceneText,
+        // Enabled tools → a one-line pointer; the index stays out of the
+        // prompt and use_tool answers "what's available" on demand.
+        // No tools → null → the block drops out of the prompt.
+        tool_use: toolCatalog(conn).length &&
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +
@@ -255,6 +300,7 @@ export async function generateReply(roomId, card, beforeId) {
     parts['Open Threads'] = tok(arcText);
     parts.Scene = tok(sceneText);
     parts['Current Time'] = tok(timeText);
+    parts.Functions = tok(blocks.tool_use);
 
     // Section texts for the chat sidebar's click-to-view prompt inspector.
     const texts = {
@@ -271,7 +317,8 @@ export async function generateReply(roomId, card, beforeId) {
         'Open Threads': arcText,
         'Scene': sceneText,
         'Current Time': timeText,
-        'Chat History': history.map(m => `${m.name}: ${m.text}`).join('\n'),
+        'Functions': blocks.tool_use,
+        'Chat History': history.map(msgText).join('\n'),
     };
 
     // Context cap: drop oldest history lines until the prompt fits.
@@ -288,8 +335,8 @@ export async function generateReply(roomId, card, beforeId) {
         // trim the middle, keep the recent tail.
         while (history.length > 2 && overhead + histTok > maxCtx) {
             const m = history.splice(1, 1)[0];
-            histTok -= tok(m.name + ' ' + m.text);
-            dropped.push(`${m.name}: ${m.text}`);
+            histTok -= tok(msgText(m));
+            dropped.push(msgText(m));
         }
         parts['Chat History'] = histTok;
         parts['(capped)'] = maxCtx;
@@ -305,23 +352,62 @@ export async function generateReply(roomId, card, beforeId) {
             ...(system ? [{ role: 'system', content: system }] : []),
             // The card's own past lines are its voice (assistant);
             // everyone else's lines are tagged context (user).
-            ...history.map(m => m.cards_id_fk === card.id
-                ? { role: 'assistant', content: m.text }
-                : { role: 'user', content: `${m.name}: ${m.text}` }),
+            ...history.map(m => {
+                return m.cards_id_fk === card.id
+                    ? { role: 'assistant', content: m.text + imgNote(m) }
+                    : { role: 'user', content: msgText(m) };
+            }),
             // Blocks ordered below 'history' land here — recent context the
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
             // Final nudge — primes the model to continue as this character.
-            { role: 'user', content: `${card.name}:` },
+            // A caller-supplied nudge (e.g. the chatsweep's spontaneity
+            // aside) rides inside the same priming message.
+            { role: 'user', content: nudge ? `${nudge}\n\n${card.name}:` : `${card.name}:` },
         ],
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
     };
-    const resp = await llmFetch(conn, reqBody);
-    if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
-    const data = await resp.json();
-    let text = data?.choices?.[0]?.message?.content?.trim();
+    // Tool calling: connections the owner bound tools to (tool_conns)
+    // get the registry's defs; the loop executes the model's tool_calls, feeds the
+    // results back as role:'tool' messages, and re-asks — capped so a model
+    // that keeps calling can't spin forever.
+    const tools = toolsFor(conn);
+    if (tools.length) reqBody.tools = tools;
+    const MAX_TOOL_HOPS = 3;
+    const toolLog = [];
+    let data, text = '';
+    for (let hop = 0; ; hop++) {
+        const resp = await llmFetch(conn, reqBody);
+        if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
+        data = await resp.json();
+        const msg = data?.choices?.[0]?.message;
+        const calls = msg?.tool_calls || [];
+        if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
+        reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+        for (const c of calls) {
+            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
+            reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
+            toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
+            // Every tool result posts into the room as a system message
+            // (lands before the AI reply, like /roll output) — per-device
+            // display is the chat page's sys-line toggles; the old
+            // rooms.tool_msgs posting gate is gone (column kept for schema
+            // compat). The model calls the umbrella `use_tool` def — the
+            // real tool name is inside its arguments.
+            let tname = c.function?.name;
+            if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                .run(roomId, `${card.name} → ${tname} → ${out}`);
+            push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+        }
+        logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
+    }
     if (!text) { console.log('[gen] empty — raw:', JSON.stringify(data).slice(0, 600)); throw new Error('empty AI response'); }
+    if (toolLog.length) {
+        parts['Tool calls'] = tok(toolLog.join(''));
+        texts['Tool calls'] = toolLog.join('\n\n');
+    }
     genStats[roomId] = {
         at: Date.now(), card: card.name,
         est: Object.entries(parts).filter(([k]) => !k.startsWith('(')).reduce((a, [, b]) => a + b, 0),

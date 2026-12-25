@@ -26,17 +26,33 @@ describe('memories', () => {
         assert.deepEqual(scoped.map(m => m.id), [cardMem]);
         assert.equal(scoped[0].card_name, 'MemBot');
 
+        const me = (await s.get('me')).json;
+        const fresh = (await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === roomMem);
+        assert.equal(fresh.owner_users_id_fk, me.id); // creator owns it (#150)
+        assert.equal(fresh.updated, null); // never edited yet
         assert.equal((await s.post('memories/update', { id: roomMem, content: 'Updated', origin: 'smart' })).status, 200);
         assert.equal((await s.post('memories/triggers', { id: roomMem, triggers: 'window' })).status, 200);
         const updated = (await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === roomMem);
         assert.equal(updated.content, 'Updated');
         assert.equal(updated.origin, 'smart');
         assert.equal(updated.triggers, 'window');
+        assert.ok(updated.updated); // the update stamped it
         assert.equal((await s.get(`lastmem?room=${room}`)).json.text, 'Updated'); // latest smart memory
 
         // Clearing trigger keywords promotes a memory to canon (always injected).
         assert.equal((await s.post('memories/update', { id: roomMem, triggers: '' })).status, 200);
         assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === roomMem).triggers, null);
+
+        // State memories carry an editable subject key — set/rename via
+        // update; a blank key never clobbers the existing one.
+        const stateMem = (await s.post('memories', { room, content: 'on the counter', type: 'state' })).json.id;
+        assert.equal((await s.post('memories/update', { id: stateMem, stateKey: 'blue tin' })).status, 200);
+        assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === stateMem).state_key, 'blue tin');
+        assert.equal((await s.post('memories/update', { id: stateMem, stateKey: 'shelf' })).status, 200);
+        assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === stateMem).state_key, 'shelf');
+        assert.equal((await s.post('memories/update', { id: stateMem, stateKey: '' })).status, 200);
+        assert.equal((await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === stateMem).state_key, 'shelf');
+        await s.post('memories/delete', { id: stateMem });
 
         // Move card-scoped memory back to room scope.
         assert.equal((await s.post('memories/move', { id: cardMem, cardId: null })).status, 200);
@@ -152,7 +168,7 @@ test('fresh DB boots with the canonical schema', async () => {
     fs.mkdirSync(dir, { recursive: true });
     const srv = await boot(dir);
     try {
-        const check = new DatabaseSync(path.join(dir, 'app.db'));
+        const check = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
         const cols = t => check.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
         const mem = cols('memories');
         for (const c of ['room_arcs_id_fk', 'state_key', 'superseded_by_memories_id_fk',

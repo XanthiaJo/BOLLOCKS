@@ -12,26 +12,51 @@
         ['World', '/world.html'],
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],
-        ['Memory profiles', '/memsettings.html'],
-        ['Connection', '/connection.html'],
+        ['Settings', '/settings.html'],
+    ];
+    // Settings sections — every settings page renders these as the header
+    // card's section-tab row via initHead nav:mpSettingsTabs(); 'Admin' is
+    // appended for admins only once /api/me answers.
+    // [label, href, index-page blurb, admin-only] — the same list drives
+    // the header tab row (mpSettingsTabs, admin entries deferred until
+    // /api/me confirms) and the Overview index page (mpSettingsIndex).
+    const SETTINGS = [
+        ['Overview', '/settings.html'],
+        ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
+        ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
+        ['Chat profiles', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
+        ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
+        ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
+        ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
-    // The version badge lives at the bottom of the page's sidebar; pages
-    // without one (profile) keep it under the nav brand as a fallback.
-    const hasSidebar = !!(document.getElementById('sidebar') || document.getElementById('rsidebar'));
+    const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
+    // Settings pages render these as the header card's section-tab row
+    // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
+    window.mpSettingsTabs = () => SETTINGS.filter(s => !s[3]).map(([label, href]) => ({ label, href, on: href === here }));
+    // The Overview index page renders the same list (blurbs + admin flag).
+    window.mpSettingsIndex = () => SETTINGS;
+    // The version badge sits right of the brand name in the nav on every
+    // page — tapping it opens the update-check popover.
     const nav = document.createElement('nav');
-    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></span>' + (hasSidebar ? '' : '<span class="ver" id="mpver"></span>') + '</span>' +
+    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span><a class="ver" id="mpver" href="#"></a></span></span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-        '<span id="mpadminlink"></span>' +
+            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<div class="mp-navmenu" id="mpnavmenu">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${href === here ? ' class="on"' : ''}>${label}</a>`).join('') +
-        '<span id="mpadminlinkm"></span>' +
+            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
-        '<span style="flex:1"></span>' +
+        '<span class="grow"></span>' +
+        // App shell menu — only exists when the page runs inside the
+        // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
+        (window.BOLLOCKS ? '<span class="usermenu">' +
+        '<a id="mpappbtn" class="navtoggle" title="App">⚙</a>' +
+        '<div class="userdrop" id="mpappdrop">' +
+        '<a id="mpappserver" href="#">Change server</a>' +
+        '<a id="mpappreload" href="#">Reload</a>' +
+        '</div></span>' : '') +
         '<span class="usermenu">' +
         '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
         '<div class="userdrop" id="mpuserdrop">' +
@@ -40,41 +65,59 @@
         '</div></span>';
 
     const side = document.getElementById('sidebar');
-    const rside = document.getElementById('rsidebar');
     const content = document.getElementById('content') || document.body;
-    // Collapse toggles in the nav for each sidebar that exists.
+    // Mobile: the left sidebar (chat info) is an overlay drawer — dim
+    // scrim behind, anchored just under the nav. closeDrawers() is the exit.
     const MOB = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mob')) || 700;
     const mob = () => window.innerWidth <= MOB;
-    // Mobile sidebars are overlay drawers: dim scrim behind, one open at a
-    // time, anchored just under the nav. closeDrawers() is the single exit.
     const scrim = document.createElement('div');
     scrim.className = 'mp-scrim';
     const closeDrawers = () => {
-        for (const el of [side, rside]) el?.classList.remove('open');
+        side?.classList.remove('open');
         scrim.classList.remove('on');
     };
     scrim.onclick = closeDrawers;
-    const mk = (el, side) => {
+    const openDrawer = el => {
+        el.style.top = nav.offsetHeight + 'px';
+        el.classList.add('open');
+        scrim.classList.add('on');
+    };
+    /* Edge swipe: drag in from the left edge opens the sidebar; dragging it
+       back to the edge closes it. Edge opens ignore touches starting in text
+       fields. Horizontal-only — vertical scroll is untouched. */
+    let tx = 0, ty = 0, swipe = null;
+    document.addEventListener('touchstart', e => {
+        if (!mob() || !side) { swipe = null; return; }
+        const t = e.touches[0]; tx = t.clientX; ty = t.clientY;
+        const inField = !!e.target.closest('input,textarea,select');
+        if (tx <= 20 && !inField) swipe = 'open';
+        else if (side.classList.contains('open') && e.target.closest('#sidebar')) swipe = 'close';
+        else swipe = null;
+    }, { passive: true });
+    document.addEventListener('touchend', e => {
+        if (!swipe) return;
+        const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+        const act = swipe; swipe = null;
+        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        if (act === 'open' && dx > 0) openDrawer(side);
+        else if (act === 'close' && dx < 0) closeDrawers();
+    }, { passive: true });
+    // The sidebar toggle lives in the page's .cvhead beside the title — the
+    // drawer opens from the header of the thing it lists. Pages without a
+    // .cvhead fall back to the nav cluster.
+    if (side) {
         const b = document.createElement('a');
         b.className = 'navtoggle';
-        b.textContent = side === 'l' ? '💬' : '⚙';
-        b.title = (side === 'l' ? 'Toggle chat list' : 'Toggle right panel');
+        b.textContent = '💬';
+        b.title = 'Toggle chat list';
         b.onclick = () => {
-            if (!mob()) { el.classList.toggle('hide'); return; }
-            const open = !el.classList.contains('open');
-            closeDrawers(); // one open, never both
-            if (open) {
-                el.style.top = nav.offsetHeight + 'px';
-                el.classList.add('open');
-                scrim.classList.add('on');
-            }
+            if (!mob()) { side.classList.toggle('hide'); return; }
+            if (side.classList.contains('open')) return closeDrawers();
+            openDrawer(side);
         };
-        return b;
-    };
-    // Panel toggles sit with the trailing icons: 💬 before the user menu,
-    // ⚙ after it — the left side stays ☰+brand on every page.
-    if (side) nav.querySelector('.usermenu').before(mk(side, 'l'));
-    if (rside) nav.appendChild(mk(rside, 'r'));
+        const cvh = content.querySelector('.cvhead');
+        if (cvh) cvh.prepend(b); else nav.querySelector('.usermenu').before(b);
+    }
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
     const navmenu = nav.querySelector('#mpnavmenu');
@@ -96,25 +139,35 @@
     shell.id = 'shell';
     if (side) shell.appendChild(side);
     shell.appendChild(content);
-    if (rside) shell.appendChild(rside);
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
-    // Picking a row (.room/.rprof, not its buttons) closes the drawer on mobile.
-    for (const el of [side, rside]) el?.addEventListener('click', e => {
-        if (mob() && e.target.closest('.room,.rprof') && !e.target.closest('.btns')) closeDrawers();
-    });
     addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
     addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); } });
     const ubtn = document.getElementById('mpuserbtn');
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
-    // Admin gets an extra nav link once we know who's logged in.
+    const abtn = document.getElementById('mpappbtn');
+    if (abtn) {
+        const adrop = document.getElementById('mpappdrop');
+        abtn.onclick = e => { e.stopPropagation(); adrop.classList.toggle('open'); };
+        document.addEventListener('click', e => { if (!e.target.closest('#mpappbtn')) adrop.classList.remove('open'); });
+        document.getElementById('mpappserver').onclick = e => { e.preventDefault(); window.BOLLOCKS.changeServer(); };
+        document.getElementById('mpappreload').onclick = e => { e.preventDefault(); window.BOLLOCKS.reload(); };
+    }
+    // Admins get the server-policy section tabs on settings pages (they live
+    // in the header card's section row — appended once /api/me confirms).
     fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin) for (const slot of ['mpadminlink', 'mpadminlinkm'])
-                document.getElementById(slot)?.insertAdjacentHTML('beforebegin',
-                    `<a href="/admin.html"${here === '/admin.html' ? ' class="on"' : ''}>Admin</a>`);
+            if (d?.admin) {
+                document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
+                    SETTINGS.filter(s => s[3])
+                        .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));
+                // …and the matching index rows on the Overview page.
+                document.getElementById('links')?.insertAdjacentHTML('beforeend',
+                    SETTINGS.filter(s => s[3])
+                        .map(([label, href, desc]) => `<a class="rprof" href="${href}"><div class="txt"><div class="n">${label}</div><div class="m">${desc}</div></div></a>`).join(''));
+            }
         }).catch(() => {});
     fetch('/api/version').then(r => r.json()).then(d => {
         mpVer = d.version || '';
@@ -123,30 +176,23 @@
     }).catch(() => {});
 })();
 
-/* Sidebar version badge + update check.
-   The badge is pinned to the bottom of the page's sidebar (left #sidebar,
-   else #rsidebar) and opens a popover that checks GitHub for updates on a
-   chosen channel: stable = latest release, beta = latest vX.Y.Z-beta.N
-   prerelease, nightly = latest dev commit (compared against the running
-   build's git sha). Pages without a sidebar keep the badge in the nav. */
+/* Version badge + update check.
+   The badge sits right of the brand name in the nav and opens a popover
+   that checks GitHub for updates on a chosen channel: stable = latest
+   release, beta = latest vX.Y.Z-beta.N prerelease, nightly = latest dev
+   commit (compared against the running build's git sha). */
 let mpVer = '', mpVerSha = null, mpUpd, mpUpdAnchor, mpUpdLast, mpAdmin = false;
 
 function mpVerBadge() {
-    const host = document.getElementById('sidebar') || document.getElementById('rsidebar');
-    let el = document.getElementById('mpver');
-    if (host && (!el || el.parentNode !== host)) {
-        if (el) el.remove(); // nav fallback badge → move into the sidebar
-        el = document.createElement('a');
-        el.id = 'mpver'; el.className = 'mp-ver'; el.href = '#';
-        el.onclick = e => { e.preventDefault(); mpUpdOpen(el); };
-        host.appendChild(el);
-    } else if (!host && !el) return;
+    const el = document.getElementById('mpver');
+    if (!el) return;
+    el.onclick = e => { e.preventDefault(); mpUpdOpen(el); };
     if (!mpVer) return;
     el.textContent = 'v' + mpVer;
     if (mpVerSha) {
         const s = document.createElement('span');
-        s.textContent = mpVerSha;
-        s.style.cssText = 'display:block;font-size:.85em';
+        s.textContent = ' ' + mpVerSha;
+        s.style.opacity = '.7';
         el.appendChild(s);
     }
 }
@@ -178,7 +224,7 @@ function mpUpdOpen(anchor) {
     const saved = localStorage.mp_updchan || 'stable';
     mpUpd.innerHTML = '<div class="updh">Check for updates</div>' +
         '<div class="updchans">' +
-        ['stable', 'beta', 'nightly'].map(c =>
+        ['stable', 'beta', 'nightly', 'branch'].map(c =>
             `<button${c === saved ? ' class="on"' : ''} onclick="mpUpdCheck('${c}')">${c[0].toUpperCase() + c.slice(1)}</button>`).join('') +
         '</div><div class="updres" id="mpupdres"></div>';
     mpUpd.classList.add('open');
@@ -195,8 +241,23 @@ function mpUpdRender(d) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     if (d.error) { res.textContent = d.error; return; }
-    const pull = ch => mpAdmin
-        ? `<br><button class="act" onclick="mpUpdPull('${ch}')">Pull &amp; update</button>` : '';
+    const pull = (ch, br) => mpAdmin
+        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
+    if (d.channel === 'branch') {
+        const sel = `<br><select onchange="mpUpdCheck('branch',this.value)">` +
+            `<option value="">— pick a branch —</option>` +
+            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${mpEsc(n)}</option>`).join('') +
+            '</select>';
+        if (!d.branch) { res.innerHTML = 'Track a specific origin branch:' + sel; mpUpdPlace(); return; }
+        if (!d.latest) { res.innerHTML = `No commits found on ${mpEsc(d.branch)}.` + sel; mpUpdPlace(); return; }
+        res.innerHTML = sel +
+            `<br>${mpEsc(d.branch)} tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
+            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
+            (d.update === true ? '<br><b>New commit available.</b>'
+                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
+            (d.update !== false ? pull('branch', d.branch) : '');
+        mpUpdPlace(); return;
+    }
     if (d.channel === 'nightly') {
         if (!d.latest) { res.textContent = 'No commits found on dev.'; return; }
         res.innerHTML = `Dev tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
@@ -215,7 +276,7 @@ function mpUpdRender(d) {
     mpUpdPlace();
 }
 
-function mpUpdCheck(ch) {
+function mpUpdCheck(ch, branch) {
     localStorage.mp_updchan = ch;
     for (const b of mpUpd.querySelectorAll('.updchans button'))
         b.classList.toggle('on', b.getAttribute('onclick') === `mpUpdCheck('${ch}')`);
@@ -223,7 +284,8 @@ function mpUpdCheck(ch) {
     if (!res) return;
     res.textContent = 'Checking…';
     mpUpdPlace();
-    fetch('/api/update?channel=' + ch, { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
+    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : ''),
+        { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
         .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
@@ -231,14 +293,14 @@ function mpUpdCheck(ch) {
 
 // Admin action: fast-forward the checkout to the channel's branch and let the
 // server restart itself; poll /api/version until the new build answers.
-function mpUpdPull(ch) {
+function mpUpdPull(ch, branch) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     res.textContent = 'Pulling…';
     fetch('/api/update/pull', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') },
-        body: JSON.stringify({ channel: ch }),
+        body: JSON.stringify({ channel: ch, branch }),
     })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => {
@@ -274,15 +336,10 @@ function activateProf(id) {
 
 /* Centralized editor: pages keep their #editor markup; this wraps it in a
    modal veil so editing always surfaces as a card — one place to restyle. */
-// Scroll an opened editor into view — including a preceding .cvhead title
-// panel when it shares the parent, so page titles don't scroll away.
-function mpScrollTo(el){
-  const p = el.previousElementSibling;
-  (p && p.classList.contains('cvhead') ? p : el).scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
 function mpOpenEditor(mode){
   const ed = document.getElementById('editor'); if (!ed) return;
-  if (mode === 'inline') { ed.style.display = 'block'; mpScrollTo(ed); return; }
+  if (mode === 'inline') { ed.hidden = false; return; }
+  ed.hidden = false;
   if (!document.getElementById('mpveil')) {
     if (!ed._home) { ed._home = ed.parentNode; ed._next = ed.nextSibling; }
     const v = document.createElement('div');
@@ -295,7 +352,7 @@ function mpOpenEditor(mode){
 function mpCloseEditor(){
   const v = document.getElementById('mpveil'); if (!v) return;
   const ed = document.getElementById('editor');
-  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); }
+  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); ed.hidden = true; }
   v.remove();
 }
 
@@ -344,25 +401,74 @@ function rprofRow({ name, meta = '', img = '', sel = false, onclick = '', btns =
         `${btns ? `<div class="btns" onclick="event.stopPropagation()">${btns}</div>` : ''}</div>`;
 }
 
-/* Sidebar skeleton — the single place #rsidebar's structure exists. Pages
-   declare an empty <aside id="rsidebar"></aside> and call initSidebar({...});
-   identical layout/size everywhere, only the data differs.
-     tabs:     [{id?,label,onclick?,on?}]  REQUIRED — every sidebar has the
-                                    kind bar at top; one static .on tab for
-                                    single-kind pages. onclick optional.
-     sections: [{id,title?,wrap?}]   h3 title + <div id> list; wrap wraps
-                                    title+list in <div id=wrap> (for toggling)
-     buttons:  [{label,onclick,cls?}] full-width actions under the list
+/* fillSel — the scope-picker <select> fill used by the header card's
+   controls row and .hd-select headings (room/book/character selects):
+   optional placeholder option
+   (value 0), then one option per {id,name} item, selId marked selected.
+   Names are escaped here — pass decorated text (e.g. a ★ suffix) plain.
+   An item may carry `grp` — consecutive same-`grp` items render as an
+   `<optgroup>` (connection profiles). */
+function fillSel(el, items, selId, ph) {
+    const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    // Items may carry grp — consecutive same-grp runs wrap in <optgroup>;
+    // the caller pre-sorts so each group's members are contiguous.
+    let html = ph ? `<option value="0">${ph}</option>` : '', grp = null;
+    for (const i of items || []) {
+        if (i.grp && i.grp !== grp) { if (grp) html += '</optgroup>'; html += `<optgroup label="${e(i.grp)}">`; grp = i.grp; }
+        else if (!i.grp && grp) { html += '</optgroup>'; grp = null; }
+        html += `<option value="${i.id}"${i.id === selId ? ' selected' : ''}>${e(i.name)}</option>`;
+    }
+    if (grp) html += '</optgroup>';
+    document.getElementById(el).innerHTML = html;
+}
+
+/* initHead — the one place every page's header card is assembled. Its shape
+   is fixed and follows Stories' header, top to bottom:
+     row 1  .hd-top   page title (h2) + the page-level "+ New X" action
+     row 2  .tabs     section tabs — cross-page links (settings pages only,
+                      via nav:mpSettingsTabs()); marked data-pages so the
+                      Admin tab can join after /api/me resolves
+     row 3  .tabs     mode/kind pills (optional)
+     row 4  .hd-bar   the dropdown (select, optional), the picked item's
+                      actions, then controls (scope selects, toggles)
+   Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
+   initHead(root,{...}).
+     title:   page title                          (every page)
+     nav:     [{label,href,on?}]                  section tabs (settings pages)
+     tabs:    [{id?,label,on?,onclick}]           pill row
+     select:  {id,onchange}                       dropdown (row 4)
+     newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
+     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
+     barHtml: raw html                            controls (row 4) */
+function initHead(root, { title = '', nav = [], tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    const tab = t => t.href
+        ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
+        : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;
+    root.innerHTML = '<div class="cvhead">'
+        + `<div class="hd-top">${title ? `<h2>${title}</h2>` : ''}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
+        + (nav.length ? `<div class="tabs hd-tabs" data-pages>${nav.map(tab).join('')}</div>` : '')
+        + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
+        + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
+        + '</div>';
+}
+
+/* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
+   Members / Options / Debug panel: a tab bar, then one wrapped section per
+   panel. (The room picker lives in the header card — see initHead.)
+     tabs:     [{id?,label,onclick?,on?}]  kind bar
+     head:     html string between the tab bar and sections
+     sections: [{id,title?,wrap?}]         h3 title + <div id> list, always wrapped in .sec
+     buttons:  [{label,onclick,cls?}]      full-width actions under the list
      footer:   html string for the trailing <small> caption */
-function initSidebar({ tabs = [], sections = [], buttons = [], footer = '' } = {}) {
-    const sb = document.getElementById('rsidebar'); if (!sb) return;
-    if (!tabs.length) console.warn('[layout] initSidebar: every sidebar must show a tab bar');
-    sb.innerHTML =
-        `<div class="tabs">${tabs.map(t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`).join('')}</div>` +
-        sections.map(s => `${s.wrap ? `<div id="${s.wrap}">` : ''}${s.title ? `<h3>${s.title}</h3>` : ''}<div id="${s.id}"></div>${s.wrap ? '</div>' : ''}`).join('') +
+function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head = '' } = {}) {
+    const sb = document.getElementById('sidebar'); if (!sb) return;
+    sb.insertAdjacentHTML('beforeend',
+        (tabs.length ? `<div class="tabs">${tabs.map(t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`).join('')}</div>` : '') +
+        head +
+        sections.map(s => `<div class="sec" id="${s.wrap || `w_${s.id}`}">${s.title ? `<h3>${s.title}</h3>` : ''}<div id="${s.id}"></div></div>`).join('') +
         buttons.map(b => `<button${b.id ? ` id="${b.id}"` : ''} class="${b.cls || 'act'}" onclick="${b.onclick}">${b.label}</button>`).join('') +
-        (footer ? `<small>${footer}</small>` : '');
-    mpVerBadge(); // innerHTML wipe removes the version badge — pin it back
+        (footer ? `<small>${footer}</small>` : ''));
 }
 
 /* Dirty-form guard — issue #168. initEdHeads marks each editor's container
@@ -407,7 +513,7 @@ initEdHeads();
    next h4) into an .acc collapsible section; open sections persist under
    `key` in localStorage, or default to `openDefault` titles on first use.
    setupAcc(document.getElementById('profpanel'), 'mp_mem_acc') */
-function setupAcc(panel, key, openDefault = []) {
+function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
     if (!panel) return;
     const escAcc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const stored = localStorage[key];
@@ -432,7 +538,8 @@ function setupAcc(panel, key, openDefault = []) {
         if (body.firstElementChild?.classList.contains('hint')) title.append(body.firstElementChild);
         // Sections where every control is disabled are placeholders — tag
         // the wrap so they can be dimmed (they live in the tbi panel).
-        if (!body.querySelector('input:not([disabled]),select:not([disabled]),textarea:not([disabled])'))
+        // ph:false opts out for read-only sections (lists, not forms).
+        if (ph && !body.querySelector('input:not([disabled]),select:not([disabled]),textarea:not([disabled])'))
             wrap.classList.add('acc-ph');
         h.remove();
         if (openSet.has(header.dataset.acc)) { header.classList.add('open'); body.classList.add('open'); }

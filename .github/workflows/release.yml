@@ -176,6 +176,10 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.release_tag }}
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+
       - name: Build artifacts
         run: bash scripts/make-artifacts.sh "${{ needs.plan.outputs.release_tag }}" dist
 
@@ -183,7 +187,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.plan.outputs.release_tag }}
-        run: gh release upload "$TAG" dist/*.zip dist/*.apk --clobber
+        run: gh release upload "$TAG" dist/*.zip dist/*.apk dist/*.exe --clobber
 
   # After the release exists, prepend a plain-English TL;DR to its notes.
   # Uses OpenRouter (OPENROUTER_API_KEY secret, OPENROUTER_MODEL var optional).

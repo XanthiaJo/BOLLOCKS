@@ -4,6 +4,7 @@
 // reports the dev tip against the running SHA). GitHub API base/repo are
 // overridable via env so tests can point them at a local mock.
 import { execFileSync, spawn } from 'node:child_process';
+import { isSea } from 'node:sea';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,13 +12,20 @@ import { send, readBody } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 import { PUB } from '../lib/files.js';
 import { VERSION, SHA } from '../lib/version.js';
+import { unzipEntry } from '../lib/unzip.mjs';
 
 const REPO = process.env.BOLLOCKS_REPO || 'XanthiaJo/BOLLOCKS';
 const GH = process.env.BOLLOCKS_GH_API || 'https://api.github.com';
 const CHANNELS = ['stable', 'beta', 'nightly'];
 // Which ref each channel pulls: stable tracks master, beta the beta branch,
-// nightly dev. Only these fixed names are ever passed to git.
+// nightly dev. The 'branch' pseudo-channel (update-check popover's fourth
+// tab) resolves an arbitrary origin branch the caller names instead.
 const BRANCHES = { stable: 'master', beta: 'beta', nightly: 'dev' };
+// A caller-named branch ref goes into git argv and GitHub API paths — keep
+// it to real ref characters, no traversal or ref syntax tricks.
+const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+const branchOk = b => BRANCH_RE.test(b) && !b.includes('..') && !b.includes('//')
+    && !b.includes('@{') && !b.endsWith('/') && !b.endsWith('.lock');
 const TTL = 5 * 60 * 1000; // anonymous GitHub rate limit is 60/h per IP
 const cache = new Map();
 
@@ -81,12 +89,88 @@ export function overlayDir(src, dst, top = true) {
     }
 }
 
+// --- Standalone-exe self-update -------------------------------------------
+// A --build-sea exe can't overlay source into its read-only VFS, but it can
+// swap the binary itself: download this platform's release asset beside the
+// exe, spawn a detached swap script, exit — the script waits for the
+// process to die, moves <exe>.new over <exe>, and relaunches. The running
+// process writes the file itself, so macOS never applies a quarantine attr
+// (self-updates bypass Gatekeeper's downloaded-file warning entirely).
+
+// Pick the release asset matching this platform/arch, or null. The bare
+// binary ships as -<platform>-console.<ext>; pre-rename releases used
+// -<platform>.<ext> — match either so old releases stay updatable.
+export function seaAsset(release) {
+    const re = process.platform === 'win32' ? /-windows-x64(-console)?\.exe$/
+        : process.platform === 'linux' ? /-linux-x64(-console)?\.zip$/
+        : process.platform === 'darwin' ? new RegExp(`-macos-${process.arch}(-console)?\\.zip$`)
+        : null;
+    return (re ? (release?.assets || []).find(a => re.test(a.name)) : null) || null;
+}
+
+// The swap script text for this platform. Windows can't overwrite a
+// running exe, so it retries the move until the old process exits.
+export function seaSwapScript(exe, pid) {
+    if (process.platform === 'win32') return [
+        '@echo off', ':wait',
+        `move /y "${exe}.new" "${exe}" >nul 2>&1 && goto run`,
+        'ping -n 2 127.0.0.1 >nul',
+        'goto wait', ':run',
+        `start "" "${exe}"`,
+        'del "%~f0"', '',
+    ].join('\r\n');
+    return [
+        '#!/bin/sh',
+        `while kill -0 ${pid} 2>/dev/null; do sleep 1; done`,
+        `mv -f "${exe}.new" "${exe}"`,
+        `chmod +x "${exe}"`,
+        'rm -f -- "$0"',
+        `nohup "${exe}" >/dev/null 2>&1 &`,
+        '',
+    ].join('\n');
+}
+
+// Download the asset, extract the binary if it ships in a zip, and stage
+// <exe>.new + the swap script beside `exe`. Exported for tests — the
+// route adds the spawn-and-exit step.
+export async function stageSeaUpdate(asset, exe = process.execPath) {
+    const r = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'BOLLOCKS' } });
+    if (!r.ok) throw new Error(`download: HTTP ${r.status}`);
+    let bin = Buffer.from(await r.arrayBuffer());
+    if (asset.name.endsWith('.zip')) {
+        bin = unzipEntry(bin, 'bollocks');
+        if (!bin) throw new Error('bollocks binary missing from the zip');
+    }
+    fs.writeFileSync(exe + '.new', bin, { mode: 0o755 });
+    const file = `${exe}-update.${process.platform === 'win32' ? 'cmd' : 'sh'}`;
+    fs.writeFileSync(file, seaSwapScript(exe, process.pid));
+    return { file };
+}
+
 export default {
     'GET /api/update': async (req, res) => {
         const q = new URL(req.url, 'http://x').searchParams;
-        const channel = CHANNELS.includes(q.get('channel')) ? q.get('channel') : 'stable';
+        const ch = q.get('channel');
+        const channel = ch === 'branch' ? 'branch' : (CHANNELS.includes(ch) ? ch : 'stable');
         const current = { version: VERSION, sha: SHA || null };
         try {
+            // The branch tab: with no branch it answers the remote's branch
+            // list for the picker; with one it reports that ref's tip like
+            // nightly does (branches list rides along so the picker stays).
+            if (channel === 'branch') {
+                const branches = ((await gh('branches?per_page=100')) || []).map(b => b.name);
+                const name = q.get('branch') || '';
+                if (name && !branchOk(name)) return send(res, 400, { error: 'bad branch name' });
+                let latest = null, update = false;
+                if (name) {
+                    const [c] = await gh(`commits?sha=${encodeURIComponent(name)}&per_page=1`) || [];
+                    if (c) {
+                        latest = { sha: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0], url: c.html_url };
+                        update = SHA ? latest.sha !== SHA.slice(0, 7) : null;
+                    }
+                }
+                return send(res, 200, { channel, branch: name || null, branches, current, latest, update });
+            }
             let latest = null, update = false;
             if (channel === 'nightly') {
                 const [c] = await gh('commits?sha=dev&per_page=1') || [];
@@ -120,11 +204,41 @@ export default {
     // checkout -B + fetch are safe only when nothing local is at risk.
     'POST /api/update/pull': async (req, res, u) => {
         const b = await readBody(req);
-        const channel = CHANNELS.includes(b.channel) ? b.channel : '';
-        if (!channel) return send(res, 400, { error: 'channel must be stable, beta or nightly' });
+        const isBranch = b.channel === 'branch';
+        const channel = isBranch ? 'branch' : (CHANNELS.includes(b.channel) ? b.channel : '');
+        const branch = isBranch ? String(b.branch || '') : BRANCHES[channel];
+        if (!channel) return send(res, 400, { error: 'channel must be stable, beta, nightly or branch' });
+        if (isBranch && !branchOk(branch)) return send(res, 400, { error: 'bad branch name' });
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
+        // Standalone exe: binary-swap self-update — fetch the platform
+        // asset, stage <exe>.new + swap script, then exit and let it swap.
+        if (isSea()) {
+            if (channel !== 'stable' && channel !== 'beta') return send(res, 400, { error: 'only release channels ship a prebuilt binary' });
+            const release = channel === 'stable'
+                ? await gh('releases/latest')
+                : (await gh('releases?per_page=30') || []).find(x => x.prerelease && /-beta\.\d+$/.test(x.tag_name));
+            if (!release) return send(res, 404, { error: `no ${channel} release found` });
+            const asset = seaAsset(release);
+            if (!asset) return send(res, 404, { error: `${release.tag_name} ships no ${process.platform}-${process.arch} binary` });
+            try {
+                const sw = await stageSeaUpdate(asset);
+                send(res, 200, { ok: true, branch: channel, sha: release.tag_name });
+                setTimeout(() => {
+                    globalThis.mpServer?.close();
+                    // shell:true — an explicit `cmd /c "<path>"` dies silently
+                    // when the script path contains spaces (verified).
+                    const p = process.platform === 'win32'
+                        ? spawn(sw.file, [], { detached: true, stdio: 'ignore', shell: true, windowsHide: true })
+                        : spawn('sh', [sw.file], { detached: true, stdio: 'ignore' });
+                    p.unref();
+                    setTimeout(() => process.exit(0), 400);
+                }, 200);
+            } catch (e) {
+                send(res, 500, { error: `update failed: ${e?.message || e}` });
+            }
+            return;
+        }
         const root = path.join(PUB, '..');
-        const branch = BRANCHES[channel];
         try {
             // Managed/container deploy — no checkout to pull. Extract the
             // channel's tarball to staging, mirror it over the install root
@@ -132,10 +246,12 @@ export default {
             // version.js, then exit: the supervisor (docker restart policy,
             // systemd, pm2) brings the new code up.
             if (!fs.existsSync(path.join(root, '.git'))) {
-                const [c] = await gh(`commits?sha=${branch}&per_page=1`) || [];
+                const [c] = await gh(`commits?sha=${encodeURIComponent(branch)}&per_page=1`) || [];
                 if (!c) return send(res, 404, { error: `no ${channel} ref on origin` });
                 const sha = c.sha.slice(0, 7);
-                const t = await fetch(`${GH}/repos/${REPO}/tarball/${branch}`, { headers: { 'User-Agent': 'BOLLOCKS' } });
+                // The tarball ref is the resolved sha — a branch name can
+                // carry slashes that make a literal ref segment ambiguous.
+                const t = await fetch(`${GH}/repos/${REPO}/tarball/${sha}`, { headers: { 'User-Agent': 'BOLLOCKS' } });
                 if (!t.ok) return send(res, 502, { error: `tarball fetch: HTTP ${t.status}` });
                 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'bollocks-up-'));
                 try {

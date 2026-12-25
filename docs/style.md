@@ -1,17 +1,43 @@
 # Style & frontend conventions
 
-How the UI is built: one shared stylesheet, one shared helper script, and a
-small vocabulary of components reused on every page. **DRY is the rule** —
-before adding a class or a button pattern, check this doc: it almost
-certainly already exists.
+How the UI is built: one stylesheet (`public/css/layout.css`), one shared
+helper script, and a small vocabulary of components reused on every page.
+*DRY is the rule* — before adding a class or a button pattern, check this
+doc: it almost certainly already exists. `/styleguide.html` renders the
+whole thing live — tokens as swatches, every shared class's selector, and
+the scoped vs self-scoped split per page — parsed from `layout.css` at
+load so it can't drift.
 
-- All styles live in `public/css/layout.css`. There is no per-page CSS file.
-  A page may override a rule in its own `<style>` block when it genuinely
-  diverges (e.g. `characters.html` redefines `.card`'s grid columns).
+- `css/layout.css` — the only stylesheet. Order inside it: `:root` tokens,
+  global element defaults, shared components, the utility vocabulary
+  (below), shared named bits, then one `/* ===== <page>.html ===== */`
+  section per page that needs its own rules.
+- **Page rules live in `/* ===== <page>.html ===== */` sections** at the
+  bottom of the file — the section is just organization; most selectors
+  are plain names (`.mes`, `.wzprev`, `#bookView`) that are page-unique
+  anyway, so they can't leak.
+- **`body.pg-*` scoping is only for selectors that would leak**: styled
+  pages carry a `class="pg-*"` on `<body>` (`pg-chat`, `pg-chars`,
+  `pg-conn`, `pg-world`, `pg-profile`, `pg-tools`), and a page-section
+  selector gets the `.pg-*` prefix exactly when it has no page-unique
+  name — bare element leads (`main`, `textarea`), shared names (`.card`,
+  `#content`, `.member`, `#sidebar`), or multi-page ids (`#editor`). The
+  contract test enforces it. A page may restyle a shared class under its
+  scope — e.g. `.pg-chars .card` overrides `.card`'s grid columns for the
+  characters layout. world and profile currently need **no** page rules
+  at all — a page-section only exists when a page has rules the shared
+  vocabulary can't express.
+- **`<style>` blocks and `style="..."` attributes are banned** in page
+  markup and JS-built HTML — `test/style-contract.test.js` enforces it
+  (login.html is the exception: served without a session, it stays
+  self-contained). JS may still *set* `el.style.*` for runtime-computed
+  values (drag coordinates, textarea autogrow, popover positioning) —
+  never for show/hide or static styling.
 - All shared JS helpers live in `public/js/layout.js`, injected into every
   page. Pages talk to them via globals — no imports, no modules.
-- Theme color = CSS custom properties. **Never hardcode hex** in markup or
-  page CSS — use the tokens below.
+- **Theme color** = CSS custom properties — *never hardcode hex/rgb* in
+  markup or CSS; use the tokens below. Tokens are defined only in the
+  `:root` block at the top of `layout.css`.
 
 ## Design tokens (`:root`, layout.css)
 
@@ -27,13 +53,62 @@ certainly already exists.
 `login.html` is self-contained and keeps its own `:root` copy of the
 palette — update both if colors change.
 
+## Utility vocabulary (layout.css)
+
+The sanctioned escape hatches — the *only* per-element adjustments markup
+may use. Needing more than a couple on one element = a named class.
+
+| Class(es) | Purpose |
+|---|---|
+| `hidden` attribute | show/hide — toggle via `el.hidden = bool` in JS, never `style.display`. `[hidden]` carries `display:none!important` |
+| `.voff` | `visibility:hidden` — hides without un-layouting (wizard back button, pending avatars) |
+| `.frow` (+`.fwrap .ftop .fend .between .right .g12`, `.grow`, `.shrink0`) | inline flex rows: `display:flex;gap:6px;align-items:center`; `.grow` = the flexing child |
+| `.fcol` | `display:flex;flex-direction:column;gap:6px` |
+| `.w<px>` (56/80/90/110/120/130/140/160/180/200/220/240/280/320), `.wfull`, `.wauto`, `.iw<px>` | widths — pick the nearest existing step instead of a new px |
+| `.txd .txm .txf .txp .txa .txn` | text tone → `--dim --muted --faint --pre --accent --neutral` |
+| `.dimmed`, `.phoff` | `opacity:.65`; `opacity:.45;pointer-events:none` (disabled-look) |
+| `.pre`, `.mono`, `.ellip`, `.nowrap` | pre-wrap blocks / mono / ellipsis / no-wrap |
+| `.mt<px> .mb<px>` (3–14), `.mt0`, `.nomargin`, `.ib`, `.db`, `.rel`, `.ptr`, `.strong`, `.fs80/.fs85/.fs90`, `.mw92` | spacing/display helpers |
+| `.ta-xs/.ta-s/.ta-m/.ta-l/.ta-xl/.ta-2xl/.ta-3xl` | textarea depths (44/60/90/120/180/220/280px) |
+| `.btn-xs` | compact button (`padding:2px 8px` — the ✕ in row lists) |
+| `.fsel` | `width:auto;flex:0 1 180px` — a form field that flexes but holds ~180px |
+| `.nolist` | `list-style:none;margin:0;padding:0` — stripped lists (add `.mt*`/`.mb*` for rhythm) |
+| `.narrow` | `max-width:520px` — a content column narrower than `main`'s 860px |
+| `.memsec` + `.cardtools` | relative anchor + absolute top-right action overlay on cards (delete-confirm swaps) |
+| `.defpre` | collapsed "show the built-in prompt" reveal block |
+| `.subh` | muted section divider heading inside a list |
+
+Number inputs inside `.settings` are 80px by convention — no class
+needed.
+
+### Shared component vocabulary
+
+These live in `layout.css` between the utilities and the page sections —
+any page may use them, no `.pg-*` needed:
+
+| Class(es) | Purpose |
+|---|---|
+| `.menu` + `.opt` (`.sel`, `.note`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` are all this + an id rule for position/size. `.opt code`/`.opt small` = usage + hint slots |
+| `.av` (+`.av20`, `.av60`) | the round avatar — 36/20/60px |
+| `.aimg` + `.w*` | square avatar image (rounded corner) — width sets both axes |
+| `.trow`/`.tcol`/`.ctlbtns` (`.trow.ftop`) | label+content left, button column right — the read/edit row pair |
+| `.gmode` + `button.on` | segmented control (Guided/Raw) — two equal options |
+| `.gshead` + `.gdesc`, `.gexbox` + `.gexcap`, `.gaxcustom` | guided-mode widgets — centred slider header, dashed example box, custom-axis input pair |
+| `.gchipx` | borderless × button — used inside `.gchip` and standalone |
+| `.glist`, `.gchip` + `.gchipx`, `.glist-add` | chip lists — one answer per chip, × removes |
+| `.grow-line` (`.sp` 120px label, `.tx` field) + `.grow-bar` | labelled input rows + button bar (guided mode) |
+| `button.gen` | primary action button — green (`--ok`), the Save/Generate confirm |
+
 ## Page skeleton
 
 Every page = `js/layout.js` shell + page markup:
 
-- Top nav injected by layout.js (links, version badge `.mp-ver`, user menu).
-- Sidebar: `<aside id="rsidebar"></aside>` + `initSidebar({tabs, sections, buttons, footer})`. Tabs are `.tab` buttons (Manual/Smart etc.); sections get an `<h3>` + a list; picker rows are built by `rprofRow()` — never hand-write row HTML.
-- Content: `.cvhead` (title + action buttons) → `#list` of `.card` rows → optional `+ New X` `.panel` with `.edhead`.
+- Top nav injected by layout.js (links, version badge `.ver` right of the brand name — opens the update-check popover — user menu). Settings pages are grouped under one **Settings** nav entry — each also passes `nav:mpSettingsTabs()` to `initHead`, which renders the section tabs (`SETTINGS` in layout.js; Admin is appended for `me.admin`) as a `.tab` pill row above any in-page mode pills. Add a settings page by appending a `SETTINGS` row, adding it to the page's `initHead` call, and creating the page — no nav edits needed.
+- Chat page: the room `select.hd-select` picker sits at the top of the left `#sidebar` (`— pick a chat —`, owner Rename/Delete + `+ New chat` beneath it), with the Members / Options / Debug panel below via `initSidebar({tabs, head, sections, buttons, footer})` (a tab bar, then one `.sec` per panel). The header stays a plain room-name `h2` — chat is the one page whose picker scopes the whole view rather than filtering a list. There is no right sidebar and no ⚙ toggle anywhere — the chat keeps its full width for messages. Unread counts can't be chips inside `<option>`s, so `mpPaintUnread` appends a `(n)` suffix to each room option's label (`sel._names` holds the undecorated names).
+- **Every page opens with one header card** built by `initHead(root,{title,tabs?,select?,newBtn?,actions?,barHtml?})`, top to bottom, the same on every page (Stories is the reference): the page `title` `h2` with the page-level `+ New X` `.cvbtns` action; then the `.tab` pill row (if any); then row 3 `.hd-bar` — the dropdown (`select.hd-select`, normal weight, if any), the picked item's `actions` (Delete, Make active, ★…), then `barHtml` controls (scope selects, toggles). Empty rows collapse. Pages declare an empty `<div id="pagehead">` and never hand-write header markup. Every dropdown defaults to its `— pick … —` placeholder (value `0`) — nothing auto-selects the first item. The picked id persists in localStorage (`mp_room`, `mp_worldbook`, `mp_memprof`, `mp_char`, `mp_prof_api`, `mp_prof_inj`) so a refresh restores it; choosing the placeholder clears it.
+- **Scope pickers** (which chat/book/character/profile a page is viewing — Memories/Stories room select, World's book select, Characters' card select, Connection/Memsettings profile selects) are a `<select>` filled by `fillSel()`, not an `.rprof` list; pickers filter the page's content, lists are for browsing. A picker that selects the thing being edited can stand in for the `cvhead` title itself — `select.hd-select` (World's book, Characters' card, Connection/Memsettings profile) — so the name isn't written twice; the picked item's actions live in that cvhead's `.cvbtns` (book Delete, character ★ Persona/Delete, profile Make active/Duplicate/Delete — shown only for a selected item, and owned/per-kind as applicable). `★` in an option name = "the live one" (persona, active profile). A single on/off mode switch (Manual/Smart) is a `label.cb` in the header's controls row (`barHtml`); named modes (Connection/Injection, Books/Places) are `.tab` pills on the header's top row. Items may carry `grp` — `fillSel` wraps consecutive same-`grp` runs in `<optgroup>`s (connection profiles).
+- Content: `initHead` header card → **one `.panel` per content area** (the "blue panel" — Memories is the reference) → inside it, `<h4>` sections accordionized by `setupAcc` → optional `+ New X` `.panel.settings` with `.edhead` for the editor form. Don't split a page's sections across multiple `.panel`s — sections within the panel are the accordions. Read-only list sections pass `{ph:false}` so they aren't dimmed as placeholders.
+- Sidebar toggle: a page with `#sidebar` gets its `💬` toggle injected before the `.cvhead` title — the control sits on the header of the thing it lists (`h2{flex:1}` hugs it to the title). Pages without a `.cvhead` fall back to the nav cluster.
 
 ## Component anatomy
 
@@ -59,7 +134,7 @@ Every page = `js/layout.js` shell + page markup:
 that's the vertical rhythm; in ad-hoc flex rows it misaligns siblings —
 strip it with `margin:0` on those buttons. `.cvhead button` already does.
 
-`.del` (red) = destructive action. Confirm destructive actions **inline**,
+`.del` (red) = destructive action. Confirm destructive actions *inline*,
 not `confirm()`: the established pattern is a toggle-render — click sets a
 `*PickId` global, `renderList()` re-renders, the row swaps to confirm
 options (see `delPickId`/`permPickId`/`editId`/`histId` in
@@ -75,19 +150,30 @@ options (see `delPickId`/`permPickId`/`editId`/`histId` in
   headers, counts live in a `.hint` span so the `<h4>` text (the
   persistence key) stays stable
 
-### `.rprof` — sidebar picker rows
+### `.rprof` — browse/action list rows
 
-`rprofRow({name, meta, img, sel, onclick, btns})` builds the row.
+`rprofRow({name, meta, img, sel, onclick, btns})` builds the row — used in
+the chat sidebar and in `.panel` lists on settings pages (profiles,
+characters, world books).
 `sel:true` = the accent *selected* state (the one being viewed); "in
 use/active" is a `.badge`. Don't invent per-page highlight classes.
+
+Picker `<optgroup>`s — `fillSel` wraps consecutive items sharing a
+`grp` property in `<optgroup label="…">`; the caller pre-sorts items so
+each group's members are contiguous (connection page groups its API
+profiles this way — ungrouped first, then groups in the user's stored
+order).
 
 ### `.acc` — accordions
 
 `setupAcc(panelEl, storageKey, openDefaultTitles)` wraps every `<h4>` +
 following siblings into `.acc` sections (`.acc-h` header, `.arrow`,
 `.acc-b` body). Open state persists in `localStorage[storageKey]` keyed
-by **h4 text** — keep dynamic content out of the h4. `openDefaultTitles`
-= open on first visit; omitted = all collapsed.
+by *h4 text* — keep dynamic content out of the h4. `openDefaultTitles`
+= open on first visit; omitted = all collapsed. Pass
+`{ph:false}` for read-only sections (lists, not forms) — by default a
+section with no enabled input/select/textarea is tagged `.acc-ph` and
+dimmed as a placeholder.
 
 ### `.edhead` — editor headers
 
@@ -108,14 +194,44 @@ wizard).
 `.panel` = bordered panel for forms/editor blocks. `.panel.settings`
 holds settings rows: `.row` (grid `1fr auto` — `.lbl` + `.hint` left,
 control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
+**Checkbox convention:** settings toggles use
+`<label class="row cbrow"><span class="lbl">Name</span><span class="hint">What it does</span><input type="checkbox"></label>`
+— heading+hint left, toggle right, whole row clickable. `label.cb`
+(checkbox-then-text inline) is only for compact toggles inside non-
+settings layouts (composer tool buttons, editor forms) where a hint
+row would crowd the layout.
+
+## Page plumbing
+
+- `localStorage` keys: `mp_token` (session), `mp_room` (last room),
+  `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults
+  off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat
+  sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` —
+  composer button visibility), `mp_emojix` (JSON recent-emoji array),
+  `mp_worldbook` (last world book), `mp_worldtab`
+  (`'books'`/`'places'` — world page tab), `mp_conntab`
+  (`'api'`/`'inj'` — connection page tab), `mp_sysshow` (JSON `{dice,tool,
+  tldr,image,sys}` — per-device sys-line visibility toggles, Options →
+  Tools; absent key = shown), `mp_seen` (per-device read
+  cursor for unread counts/badges).
+- Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
+  authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.
+  Don't re-add public exemptions for them.
+- Element IDs like `$('msgs')`, `$('members')` come from each page's
+  markup; the `$` helper is defined per-page.
+- Logout: nav link → `GET /api/logout` (deletes session server-side +
+  clears cookie + redirects); the click handler clears
+  `localStorage.mp_token`.
 
 ## JS helpers (layout.js globals)
 
 | Helper | Use |
 |---|---|
-| `initSidebar({tabs,sections,buttons,footer})` | builds the sidebar skeleton |
+| `initSidebar({tabs,head,sections,buttons,footer})` | builds the sidebar skeleton (chat page) |
+| `initHead(root,{title,tabs,select,newBtn,actions,barHtml})` | builds the header `.cvhead` card in its fixed order — title + `+ New`, tabs, dropdown + picked-item actions + controls |
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
-| `setupAcc(panel,key,openDefault)` | accordionize `<h4>` sections |
+| `fillSel(elId,items,selId,ph?)` | fill a scope-picker `<select>` — optional `value=0` placeholder, `{id,name}` options, `selId` marked |
+| `setupAcc(panel,key,openDefault,{ph})` | accordionize `<h4>` sections; `{ph:false}` skips placeholder-dimming for read-only sections |
 | `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
 | `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |
@@ -147,7 +263,22 @@ direct DOM show/hide so focus isn't lost.
 
 ## Mobile
 
-`--mob` = 700px. Below it sidebars become overlay drawers (`.open` +
-`.mp-scrim`); hover-only affordances need `display` fallbacks in the media
-query. Every page needs the viewport meta tag or media queries never
-fire.
+`--mob` = 700px. Below it the left `#sidebar` is an overlay drawer
+(`.open` + `.mp-scrim`, toggle or left-edge swipe in — 20px edge zone,
+60px drag, horizontal-dominant — swipe back to the edge, scrim tap, or
+Esc to close; edge opens ignore touches starting in form fields). The
+the chat info panel is part of that same drawer — there is no separate right panel. Hover-only affordances need `display` fallbacks in the
+media query. Every page needs the viewport meta tag or media queries
+never fire.
+
+Below `--mob` the settings pages re-lay out: `.tabs` pill rows
+(settings subtabs, in-page mode pills) `flex-wrap` instead of bleeding
+right; `.settings .row` collapses to one column (label + hint, control
+below — checkboxes and number inputs keep their right-edge cell);
+direct-child text inputs/selects/textareas go `width:100%` (nested
+controls inside composite wrappers keep their own widths so inline
+combos like `number + unit select` stay intact), and all controls get a
+16px minimum font so iOS/Android don't zoom on focus. New settings rows
+therefore must live inside `.panel.settings > .row` and must not put
+fixed `width` on non-control last children — `max-width:100%` caps them
+but anything wider than the viewport still needs a wrap/scroll plan.
