@@ -1518,6 +1518,38 @@ describe('generation (mock LLM)', () => {
             assert.ok(st.some(m => m.content === 'Wren — drifted to the sofa'));
         } finally { await srv.stop(); await ext.close(); }
     });
+
+    test('save-and-regen refreshes the AI replies after an edit, in order', async () => {
+        const r2 = (await s.post('rooms', { name: 'Regen room' })).json.id;
+        const vesper = (await s.post('cards', { name: 'Vesper' })).json.id;
+        try {
+            await s.post('members', { room: r2, cardId: card });
+            await s.post('members', { room: r2, cardId: vesper });
+            const said = (await s.post('say', { room: r2, text: 'the tin was green' })).json;
+            await s.post('generate', { room: r2, card });
+            await s.post('generate', { room: r2, card: vesper });
+            // A human line ends the run — replies past it must not regen.
+            await s.post('say', { room: r2, text: 'humans keep talking' });
+            await s.post('generate', { room: r2, card });
+            const before = llm.requests.length;
+            const up = await s.post('messages/update', { id: said.id, text: 'the tin was RED', regen: true });
+            assert.equal(up.status, 200);
+            const tail = await until(async () => {
+                const ai = (await s.get(`room?id=${r2}`)).json.messages.filter(m => m.kind === 'ai');
+                return ai.length === 3 && ai.slice(0, 2).every(m => (m.swipes ? JSON.parse(m.swipes).length : 0) === 2) ? ai : null;
+            }, 'regen variants');
+            assert.equal(tail[2].swipes || null, null); // past the human break — untouched
+            // The run regenerated in original speaking order, and the
+            // first regen already saw the edited text.
+            const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+            assert.equal(gens.length, 2);
+            assert.deepEqual(gens.map(g => g.messages.at(-1).content), ['Kira:', 'Vesper:']);
+            assert.ok(JSON.stringify(gens[0]).includes('the tin was RED'));
+        } finally {
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: vesper });
+        }
+    });
 });
 
 describe('spontaneous chat sweep (#231)', () => {
