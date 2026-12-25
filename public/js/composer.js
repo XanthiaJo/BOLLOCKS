@@ -130,6 +130,23 @@ function cmdNav(d) {
 // Enter-sends is a per-device pref (mp_entersend): default off on touch
 // devices where Enter is for newlines, on for pointer devices.
 const enterSend = () => $('entersend')?.checked ?? true;
+// Command-line recall: ArrowUp in the composer walks back through the
+// user's own sent messages terminal-style; ArrowDown walks forward and
+// exits back to the draft. Only engages on an empty box (or mid-recall)
+// so Up still moves the caret while composing.
+let hist = null; // { idx, draft } while recalling
+function histRecall(dir) {
+    if (!hist && (dir > 0 || $('in').value)) return false;
+    const own = [...$('msgs').querySelectorAll('li.mes:not(.ai):not(.sys)')]
+        .filter(li => li.querySelector('.n')?.textContent === persona?.name)
+        .map(li => li.dataset.raw || '');
+    if (!own.length) return false;
+    if (!hist) hist = { draft: $('in').value, idx: own.length };
+    hist.idx = Math.min(Math.max(hist.idx + dir, 0), own.length);
+    if (hist.idx === own.length) { $('in').value = hist.draft; hist = null; }
+    else $('in').value = own[hist.idx];
+    return true;
+}
 function inKey(e) {
     if (cmdOpen()) {
         if (e.key === 'ArrowDown') { e.preventDefault(); cmdNav(1); return; }
@@ -137,6 +154,7 @@ function inKey(e) {
         if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); pickCmd(cmdSel); return; }
         if (e.key === 'Escape') { e.preventDefault(); $('cmdmenu').hidden = true; return; }
     }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && histRecall(e.key === 'ArrowUp' ? -1 : 1)) { e.preventDefault(); return; }
     if (e.key === 'Enter' && !e.shiftKey && enterSend()) { e.preventDefault(); say(); }
 }
 async function say() {
@@ -146,6 +164,7 @@ async function say() {
     $('cmdmenu').hidden = true;
     $('in').value = '';
     $('in').style.height = 'auto';
+    hist = null; // sent — next ArrowUp starts recall fresh
     imgClear();
     const m = await api('say', { room, cardId: persona?.id || null, text, image });
     if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); } // own message always snaps — SSE may be a dead socket
