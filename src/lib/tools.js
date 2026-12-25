@@ -147,6 +147,27 @@ function searchConns(conn) {
 
 const webSearchBackends = conn => searchConns(conn);
 
+// GitHub — read-only access to PUBLIC repos over the REST API. Two env
+// knobs: BOLLOCKS_GITHUB_API retargets the base URL (tests, GHE /api/v3);
+// BOLLOCKS_GITHUB_KEY is an optional token that lifts the anonymous
+// 60/hr rate limit. Output is capped so a fat tree can't flood context.
+const GH_MAX_OUT = 3500;
+const ghApi = () => process.env.BOLLOCKS_GITHUB_API || 'https://api.github.com';
+async function ghFetch(p) {
+    const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'BOLLOCKS' };
+    if (process.env.BOLLOCKS_GITHUB_KEY) headers.Authorization = `Bearer ${process.env.BOLLOCKS_GITHUB_KEY}`;
+    const resp = await fetch(`${ghApi()}${p}`, { headers, signal: AbortSignal.timeout(15000) });
+    if (!resp.ok) {
+        const body = await resp.text();
+        let msg;
+        try { msg = JSON.parse(body).message; } catch { msg = body.slice(0, 120); }
+        const err = new Error(msg || `HTTP ${resp.status}`);
+        err.status = resp.status;
+        throw err;
+    }
+    return resp.json();
+}
+
 export const TOOLS = {
     web_search: {
         def: {
@@ -199,6 +220,87 @@ export const TOOLS = {
             try {
                 return `Current time: ${now.toLocaleString('en-GB', { timeZone: timezone, dateStyle: 'full', timeStyle: 'long' })} (${timezone})\nUTC: ${iso}`;
             } catch { return `Error: unknown timezone "${timezone}"`; }
+        },
+    },
+    github: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'github',
+                description: 'Read a public GitHub repository: action=info (default), tree (file listing, optional path prefix), file (contents — needs path), issues, pulls or commits. Public repos only.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        repo: { type: 'string', description: '"owner/name", e.g. "XanthiaJo/BOLLOCKS"' },
+                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits'], description: 'What to read — default: info' },
+                        path: { type: 'string', description: 'File or directory path inside the repo — required for action=file, narrows action=tree' },
+                        branch: { type: 'string', description: "Branch or tag — defaults to the repo's default branch" },
+                    },
+                    required: ['repo'],
+                },
+            },
+        },
+        run: async ({ repo = '', action = 'info', path: fp = '', branch } = {}) => {
+            const m = String(repo).trim().match(/^([\w.-]+)\/([\w.-]+)$/);
+            if (!m) return 'Error: repo must be "owner/name", e.g. "XanthiaJo/BOLLOCKS"';
+            const r = `${m[1]}/${m[2]}`;
+            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits'];
+            if (!acts.includes(action)) return `Error: unknown action "${action}" — one of: ${acts.join(', ')}`;
+            if (action === 'file' && !String(fp).trim()) return 'Error: action=file needs a path';
+            try {
+                // Only tree/file/commits need a ref — resolve the default
+                // branch lazily instead of paying a lookup on every call.
+                let ref = branch?.trim();
+                if (!ref && ['tree', 'file', 'commits'].includes(action))
+                    ref = (await ghFetch(`/repos/${r}`)).default_branch || 'main';
+                if (action === 'info') {
+                    const i = await ghFetch(`/repos/${r}`);
+                    return [
+                        `${i.full_name} — ${i.description || '(no description)'}`,
+                        `★ ${i.stargazers_count} · forks ${i.forks_count} · open issues ${i.open_issues_count}`,
+                        `default branch: ${i.default_branch} · language: ${i.language || '?'}`,
+                        `license: ${i.license?.spdx_id || 'none'} · last push: ${i.pushed_at}`,
+                    ].join('\n');
+                }
+                if (action === 'tree') {
+                    const t = await ghFetch(`/repos/${r}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
+                    const pre = String(fp).trim().replace(/^\/+|\/+$/g, '');
+                    const files = t.tree.filter(e => e.type === 'blob').map(e => e.path)
+                        .filter(x => !pre || x === pre || x.startsWith(pre + '/'));
+                    if (!files.length) return `No files${pre ? ` under ${pre}` : ''} on ${ref}.`;
+                    const out = files.join('\n');
+                    if (out.length > GH_MAX_OUT) {
+                        const shown = out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '');
+                        return `${shown}\n…${files.length - shown.split('\n').length} more files — narrow the listing with the path parameter`;
+                    }
+                    return out + (t.truncated ? '\n…(GitHub truncated this tree — narrow it with path)' : '');
+                }
+                if (action === 'file') {
+                    const f = await ghFetch(`/repos/${r}/contents/${String(fp).trim().replace(/^\/+/, '')}?ref=${encodeURIComponent(ref)}`);
+                    if (Array.isArray(f)) // path was a directory — list it
+                        return f.map(e => `${e.type === 'dir' ? 'd' : 'f'} ${e.path}`).join('\n').slice(0, GH_MAX_OUT);
+                    if (f.encoding !== 'base64' || f.content == null)
+                        return `Error: can't read ${fp} (${f.encoding || 'unknown encoding'})`;
+                    const text = Buffer.from(f.content, 'base64').toString('utf8');
+                    return text.length > GH_MAX_OUT
+                        ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated — file is ${f.size} bytes)`
+                        : text;
+                }
+                if (action === 'issues' || action === 'pulls') {
+                    const list = await ghFetch(`/repos/${r}/${action === 'issues' ? 'issues' : 'pulls'}?state=open&per_page=15`);
+                    const items = action === 'issues' ? list.filter(i => !i.pull_request) : list;
+                    if (!items.length) return `No open ${action} on ${r}.`;
+                    return items.map(i => `#${i.number} ${i.title} — ${i.user?.login || '?'}, ${(i.created_at || '').slice(0, 10)}`).join('\n');
+                }
+                const list = await ghFetch(`/repos/${r}/commits?sha=${encodeURIComponent(ref)}&per_page=15`);
+                if (!list.length) return `No commits on ${ref}.`;
+                return list.map(c => `${c.sha.slice(0, 7)} ${(c.commit?.message || '').split('\n')[0]} — ${c.commit?.author?.name || '?'}, ${(c.commit?.author?.date || '').slice(0, 10)}`).join('\n');
+            } catch (e) {
+                if (e.status === 404) return `Error: not found — ${r}${fp ? ` (${fp})` : ''}. Only public repos are readable; check the owner/name.`;
+                if (e.status === 403) return 'Error: GitHub refused (403) — likely the anonymous 60/hr rate limit; set BOLLOCKS_GITHUB_KEY to raise it.';
+                if (e.status === 401) return 'Error: BOLLOCKS_GITHUB_KEY was rejected — check the token.';
+                return `Error: GitHub request failed — ${e.message}`;
+            }
         },
     },
 };
