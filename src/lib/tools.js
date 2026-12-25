@@ -362,7 +362,7 @@ const customDef = row => ({
 // Resolve the tools a connection may call to [{name, def}] — registry
 // defs (with param overrides) plus the owner's custom tools, gated by
 // the owner's tool_conns map (name → [api_profile ids]).
-function toolDefsFor(conn) {
+export function toolDefsFor(conn) {
     const uid = conn?.users_id_fk, pid = conn?.api_profiles_id_pk;
     if (!uid || !pid) return [];
     const conns = toolConns(uid);

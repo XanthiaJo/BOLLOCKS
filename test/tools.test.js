@@ -157,6 +157,37 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
         assert.ok(logs.some(l => l.kind === 'reply-tool'));
     });
+
+    test('/tool runs a bound tool as the user and posts the result', async () => {
+        // The admin's first (auto-active) profile is the caller's connection;
+        // web_search is bound to it from the previous test.
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'web_search', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Slash room' })).json.id;
+
+        const msg = await s.post('say', { room, text: '/tool web_search earl grey tea' });
+        assert.equal(msg.json.kind, 'sys');
+        assert.equal(msg.json.stype, 'tool');
+        assert.match(msg.json.text, /^admin → web_search → .*Earl Grey/s);
+
+        // JSON args form works the same way.
+        const j = await s.post('say', { room, text: '/tool web_search {"query":"earl grey"}' });
+        assert.match(j.json.text, /^admin → web_search → .*Earl Grey/s);
+
+        // An own-member-card name between tool and args runs the call
+        // under that card's pinned connection — the sys line names it.
+        const card = (await s.post('cards', { name: 'Sir Toolsworth', profileId: profId })).json.id;
+        await s.post('members', { room, cardId: card });
+        const c = await s.post('say', { room, text: '/tool web_search Sir Toolsworth earl grey' });
+        assert.match(c.json.text, /^Sir Toolsworth → web_search → .*Earl Grey/s);
+
+        // Unknown/unbound tools and missing required args refuse, no message.
+        assert.equal((await s.post('say', { room, text: '/tool bogus x' })).status, 400);
+        assert.equal((await s.post('say', { room, text: '/tool github XanthiaJo/BOLLOCKS' })).status, 400);
+        assert.equal((await s.post('say', { room, text: '/tool github Sir Toolsworth x' })).status, 400);
+        assert.equal((await s.post('say', { room, text: '/tool' })).status, 400);
+        await s.post('rooms/delete', { id: room });
+    });
 });
 
 describe('search backends (users.settings)', () => {

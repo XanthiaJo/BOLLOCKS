@@ -2,11 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, MSG_SQL } from '../db.js';
+import { db, MSG_SQL, activeProfile } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { roomMember, roomOwnerOnly } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
+import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
 import { MSGIMG_DIR } from '../lib/files.js';
@@ -104,8 +105,50 @@ export default {
                 if (!roomOwnerOnly(roomId, u)) return send(res, 403, { error: 'only the room owner can issue rulings' });
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
+            } else if (cmd[1] === 'tool') {
+                // /tool <name> [<card>] <args> — run a bound function
+                // yourself. A leading own-member-card name after the tool
+                // runs the call under that card's pinned connection (posts
+                // 'Card → tool → …'); no card → your active profile. Args
+                // are a JSON object or bare text for the tool's first
+                // required parameter.
+                const tm = String(cmd[2] || '').match(/^(\S+)\s*([\s\S]*)$/) || [];
+                const tname = tm[1];
+                if (!tname) return send(res, 400, { error: 'usage: /tool <name> [<card>] <args — JSON object, or text for the first required parameter>' });
+                let rest0 = tm[2] || '', conn, who0 = who;
+                const tcard = db.prepare(`SELECT c.* FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                        WHERE rm.rooms_id_fk=? AND c.owner_users_id_fk=? ORDER BY length(c.name) DESC`)
+                    .all(roomId, u.users_id_pk)
+                    .find(c => rest0.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
+                if (tcard) {
+                    rest0 = rest0.slice(tcard.name.length + 1);
+                    who0 = tcard.name;
+                    const pr = tcard.api_profiles_id_fk &&
+                        db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
+                    if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
+                    conn = { ...pr, apiUrl: pr.api_url };
+                } else conn = activeProfile(u.users_id_pk);
+                const def = tname === 'use_tool' ? null : toolDefsFor(conn).find(d => d.name === tname);
+                if (tname !== 'use_tool' && !def) return send(res, 400, { error: `unknown or unbound tool: ${tname} — bind it to ${tcard ? tcard.name + "'s" : 'your active'} connection on the Tools page` });
+                const reqd = def?.def.function.parameters?.required || [];
+                let rest = (tm[2] || '').trim(), argsJson;
+                if (!rest) {
+                    if (reqd.length) return send(res, 400, { error: `usage: /tool ${tname} <${reqd[0]}> or /tool ${tname} {…} — required: ${reqd.join(', ')}` });
+                    argsJson = '{}';
+                } else if (rest.startsWith('{')) {
+                    try { JSON.parse(rest); } catch { return send(res, 400, { error: 'args must be a JSON object' }); }
+                    argsJson = rest;
+                } else if (tname === 'use_tool') {
+                    argsJson = JSON.stringify({ name: rest }); // acts like the model's call
+                } else {
+                    if (!reqd.length) return send(res, 400, { error: `${tname} takes named args — /tool ${tname} {"param":"value"}` });
+                    argsJson = JSON.stringify({ [reqd[0]]: rest });
+                }
+                const out = await runTool(tname, argsJson, conn, roomId);
+                text = `${who0} → ${tname} → ${out}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,2)').run(roomId, text);
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
+                .run(roomId, text, cmd[1] === 'tool' ? 1 : 2);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {

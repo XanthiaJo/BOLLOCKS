@@ -24,26 +24,88 @@ function noteTyping(d) {
 let lastTypePing = 0;
 // Slash-command palette: typing "/…" opens completions above the composer.
 // Server resolves these in /api/say — /roll for contested outcomes, /ruling
-// for owner adjudication (hidden from non-owners; server 403s anyway).
+// for owner adjudication (hidden from non-owners; server 403s anyway),
+// /tool to run a bound function yourself.
 const COMMANDS = [
-    { cmd: '/roll', usage: '/roll NdS±K [vs TARGET]', hint: 'resolve a contested outcome — the server rolls' },
-    { cmd: '/ruling', usage: '/ruling <decision>', hint: 'post an authoritative ruling', owner: true },
+    { cmd: '/roll', usage: '/roll NdS±K [vs TARGET]', hint: 'resolve a contested outcome — the server rolls', fill: '/roll ' },
+    { cmd: '/ruling', usage: '/ruling <decision>', hint: 'post an authoritative ruling', owner: true, fill: '/ruling ' },
+    { cmd: '/tool', usage: '/tool <name> [<card>] <args|JSON>', hint: 'run a bound function — optionally as one of your AIs', fill: '/tool ' },
 ];
 let cmdMatches = [], cmdSel = 0;
 const cmdOpen = () => !$('cmdmenu').hidden;
-function cmdFilter() {
-    const m = $('in').value.match(/^\/(\w*)$/);
-    cmdMatches = m ? COMMANDS.filter(c => c.cmd.startsWith('/' + m[1]) && (!c.owner || roomIsOwner)) : [];
+// /tool <name> [<card>] <args> — the palette completes the tool name,
+// then optionally one of your own member cards (runs under its pinned
+// connection); args stay free text. Bound-tool data is fetched lazily once.
+let toolIdx = null, profsIdx = null;
+async function toolData() {
+    if (toolIdx) return;
+    const [t, p] = await Promise.all([get('tools'), get('profiles')]);
+    toolIdx = [...(t?.tools || []), ...(t?.customTools || [])].map(x => ({ name: x.name, conns: x.conns || [], parameters: x.parameters }));
+    profsIdx = p?.profiles || [];
+}
+async function toolFilter(rest) {
+    await toolData();
+    if (!$('in').value.startsWith('/tool ')) return; // typed on while fetching
+    const own = roomMembers.map(m => allCards.find(c => c.id === m.cards_id_fk)).filter(c => c && c.owner === me);
+    const tm = rest.match(/^(\S+)\s+([\s\S]*)$/);
+    if (!tm) {
+        // Stage 1 — typing the tool name: offer tools bound to the active
+        // connection or to any of your member cards' pinned connections.
+        const part = rest.toLowerCase();
+        const ownPids = new Set(own.map(c => c.api_profiles_id_fk).filter(Boolean));
+        const active = profsIdx.find(p => p.active)?.id;
+        cmdMatches = toolIdx
+            .filter(t => t.name.toLowerCase().startsWith(part)
+                && (t.conns.includes(active) || t.conns.some(id => ownPids.has(id))))
+            .map(t => ({ usage: `/tool ${t.name} [<card>] <args>`, hint: 'run a bound function', fill: `/tool ${t.name} ` }));
+        if (!cmdMatches.length && !part)
+            cmdMatches = [{ usage: '/tool <name> [<card>] <args>', hint: 'no tools bound — set them on the Tools page', note: true }];
+    } else {
+        // Stage 2 — after the tool name: card-name completions while the
+        // text still prefixes a member card, plus the tool's parameter
+        // cheat-sheet as note rows (name* = required, enum values listed)
+        // — args are free text so the rows guide rather than complete.
+        const after = tm[2], tool = toolIdx.find(t => t.name === tm[1]);
+        const cardDone = own.find(c => after.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
+        const part = after.match(/^\S*/)[0].toLowerCase();
+        const cardOpts = cardDone ? []
+            : own.filter(c => c.name.toLowerCase().startsWith(part))
+                .map(c => ({ usage: `/tool ${tm[1]} ${c.name} <args>`, hint: `run as ${c.name}`, fill: `/tool ${tm[1]} ${c.name} ` }));
+        const props = tool?.parameters?.properties || {}, req = tool?.parameters?.required || [];
+        const tok = after.slice(cardDone ? cardDone.name.length : 0).trim().split(/\s+/).pop().toLowerCase();
+        const notes = Object.entries(props)
+            .filter(([n, v]) => !tok || n.startsWith(tok) || (v.enum || []).some(e => e.startsWith(tok)))
+            .map(([n, v]) => ({
+                usage: `${n}${req.includes(n) ? '*' : ''} — ${v.enum ? 'one of ' + v.enum.join('|') : (v.type || '')}`,
+                hint: v.description || '', note: true,
+            }));
+        if (notes.length && !tok)
+            notes.unshift({ usage: `args — bare text fills ${req[0] || 'the first param'}`, hint: 'or {…} for named args', note: true });
+        cmdMatches = [...cardOpts, ...notes];
+    }
+    renderCmd();
+}
+function renderCmd() {
     if (!cmdMatches.length) { $('cmdmenu').hidden = true; return; }
     cmdSel = Math.min(cmdSel, cmdMatches.length - 1);
-    $('cmdmenu').innerHTML = cmdMatches.map((c, i) =>
-        `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
+    $('cmdmenu').innerHTML = cmdMatches.map((c, i) => c.note
+        ? `<div class="opt note frow g12"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`
+        : `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
     $('cmdmenu').hidden = false;
 }
+function cmdFilter() {
+    const v = $('in').value;
+    if (v.startsWith('/tool ')) { toolFilter(v.slice(6)); return; }
+    const m = v.match(/^\/(\w*)$/);
+    cmdMatches = m ? COMMANDS.filter(c => c.cmd.startsWith('/' + m[1]) && (!c.owner || roomIsOwner)) : [];
+    renderCmd();
+}
 function pickCmd(i) {
-    $('in').value = cmdMatches[i].cmd + ' ';
+    if (cmdMatches[i].note) return;
+    $('in').value = cmdMatches[i].fill;
     $('cmdmenu').hidden = true;
     $('in').focus();
+    cmdFilter(); // re-open the next stage — card pick → its bound tools
 }
 function cmdNav(d) { cmdSel = (cmdSel + d + cmdMatches.length) % cmdMatches.length; cmdFilter(); }
 
