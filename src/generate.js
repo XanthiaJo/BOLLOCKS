@@ -65,9 +65,9 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         .all(roomId, card.id);
 
     // Trigger matching: whole-word (with an optional plural s) — substring
-    // hits like "king" in "making" don't fire, "kings" does. Both world
-    // entries and memory triggers scan the same haystack: the full fetched
-    // history plus the generating card's fields.
+    // hits like "king" in "making" don't fire, "kings" does. World entries
+    // scan the full haystack (history + card fields); memory triggers scan
+    // message content only (chatText) — see below.
     const wordHit = (hay, w) =>
         new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
     // Keyword-triggered world entries: constant entries always in; keyed
@@ -76,6 +76,11 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
         + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
+    // Memory triggers scan message CONTENT only. Names in the speaker
+    // prefix and the replying card's own sheet are ambient — they make
+    // name-keyed triggers ("buddy", "kira") hit on every single reply,
+    // which is how the Memories block filled with unrelated old events.
+    const chatText = history.map(m => m.text).join('\n').toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -102,8 +107,21 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const refreshKey = room?.mem_refresh_count || 0;
     const injectMem = refreshN <= 1 || refreshKey % refreshN === 0;
     const cap = (rows, max, acc = 0) => { let used = acc; return rows.filter(r => (used += tok(r.content)) <= max); };
-    const active = r => !r.triggers || r.triggers.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
-        .some(t => wordHit(scanText, t));
+    // A memory needs min(2, its keyword count) DISTINCT trigger hits in
+    // message content: one-word triggers fire on their word, but a lone
+    // ambient hit ("bed", "sudo") can't resurrect a multi-keyword memory.
+    const trigWords = r => String(r.triggers || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+    const hits = r => (r._h ??= trigWords(r).filter(t => wordHit(chatText, t)).length);
+    const active = r => !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
+    // Under budget pressure, highest-hit then newest wins — previously the
+    // cap kept OLDEST, so month-old ambient memories outlived fresh ones.
+    const pick = (rows, max, acc = 0) => {
+        let used = acc;
+        const keep = new Set();
+        for (const r of [...rows].sort((a, b) => hits(b) - hits(a) || b.id - a.id))
+            if ((used += tok(r.content)) <= max) keep.add(r.id);
+        return rows.filter(r => keep.has(r.id)); // display stays chronological
+    };
     const TRIG_SQL = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers`;
     const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
     const NO_TRIG = `NOT ${HAS_TRIG}`;
@@ -112,10 +130,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
     const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG} AND ${LIVE} AND NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk) ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
-    const roomMems = cap(roomMemsSel, budget, 0);
+    const roomMems = pick(roomMemsSel, budget, 0);
     const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG} AND ${LIVE} ORDER BY m.memories_id_pk DESC`)
         .all(roomId, card.id).reverse().filter(active);
-    const mems = cap(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
+    const mems = pick(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
 
     // Canon: memories with no trigger keywords are always-true — injected
     // every generation, bypassing the refresh counter, capped by their own
@@ -141,7 +159,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const pastArcs = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title, summary FROM room_arcs
         WHERE rooms_id_fk=? AND status!='open' AND summary!='' ORDER BY updated DESC`).all(roomId)
         .filter(a => hitKids[a.id]?.length
-            || a.title.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2 && !STOP.has(w)).some(w => wordHit(scanText, w)))
+            || a.title.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2 && !STOP.has(w)).some(w => wordHit(chatText, w)))
         .map(a => ({ id: a.id, content: `- ${a.title} — ${a.summary}`
             + (hitKids[a.id] || []).map(c => `\n  - ${stamp(c)}${c.content}`).join('') })),
         mem?.mem_arc_budget ?? 700);
@@ -189,7 +207,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
                 roomMems.length && 'What happened here:\n' + roomMems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
                 mems.length && `Things ${card.name} remembers:\n` + mems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
             ].filter(Boolean).join('\n\n'))
-            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version.)'
+            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version. They are background facts, not conversation topics — never mention or answer from one unless it bears directly on what was just said.)'
         : null;
 
     // Prompt sections assemble in PROMPT_BLOCKS order — stable -> volatile for
