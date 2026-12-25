@@ -40,11 +40,13 @@ const STATE_ON_RE = /\b(?:seats?|seating|supports?|carries|carrying|cradles?|bea
 // reason-change so "why no extraction" is answerable from the UI. The map
 // dedupes (maybeSummarize runs after every AI reply) and clears once a
 // pass actually reaches the LLM.
-const lastSkip = new Map(); // roomId -> reason
-const skip = (roomId, reason) => {
+const lastSkip = new Map(); // roomId -> reason category
+const skip = (roomId, reason, detail = reason) => {
+    // Dedupe on the stable reason — changing diagnostics (message counts,
+    // context %) must not spawn a new row per refresh.
     if (lastSkip.get(roomId) === reason) return;
     lastSkip.set(roomId, reason);
-    logPrompt(roomId, null, 'mem-skip', { skipped: reason }, `extraction skipped — ${reason}`, null, reason);
+    logPrompt(roomId, null, 'mem-skip', { skipped: detail }, `extraction skipped — ${detail}`, null, reason);
 };
 
 export async function maybeSummarize(roomId) {
@@ -79,10 +81,10 @@ export async function maybeSummarize(roomId) {
     const since = db.prepare('SELECT text, image_desc FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND sys!=1').all(roomId, room.mem_last_messages_id_fk);
     const sinceTokens = since.reduce((a, m) => a + tok(m.text) + tok(m.image_desc), 0);
     const contextPct = maxCtx > 0 ? (sinceTokens / maxCtx) * 100 : 0;
-    const intervalMet = lastId - room.mem_last_messages_id_fk >= interval;
+    const intervalMet = since.length >= interval;
     const thresholdMet = contextPct >= threshold;
     if (!intervalMet && !thresholdMet) {
-        skip(roomId, `waiting for extraction — ${lastId - room.mem_last_messages_id_fk}/${interval} messages, context ${Math.round(contextPct)}%/${threshold}%`);
+        skip(roomId, 'waiting for extraction', `waiting for extraction — ${since.length}/${interval} messages, context ${Math.round(contextPct)}%/${threshold}%`);
         return;
     }
     lastSkip.delete(roomId);
@@ -685,7 +687,7 @@ export async function consolidateArc(roomId, arcId) {
             ],
             temperature: 0.3, max_tokens: 300,
         };
-        const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
+        const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-summary' });
         if (r.text) db.prepare("UPDATE room_arcs SET summary=?, updated=datetime('now') WHERE room_arcs_id_pk=?").run(r.text, arcId);
     }
     // Fold the memories the model identifies as beats of THIS thread.
@@ -712,7 +714,7 @@ export async function consolidateArc(roomId, arcId) {
             ],
             temperature: 0.2, max_tokens: 100,
         };
-        const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
+        const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-members' });
         const pick = r.text?.match(/\bmembers?\s*:\s*([\d,\s]+)/i)
             || (/^[\d,\s]+$/.test(r.text?.trim() || '') ? r.text : null);
         if (!pick) {

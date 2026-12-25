@@ -225,7 +225,7 @@ erDiagram
         int prompt_logs_id_pk PK
         int rooms_id_fk FK
         int cards_id_fk FK "null = extraction"
-        string kind "reply|reply-tool|tool-process|extract|state|sweep"
+        string kind "reply|reply-tool|tool-process|extract|arc-summary|arc-members|state|sweep"
         string request
         string response
         int prompt_tokens
@@ -256,7 +256,7 @@ erDiagram
 - **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a system line
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
 - **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
-- **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|state|sweep|mem-skip|tldr, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
+- **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|arc-summary|arc-members|state|sweep|mem-skip|tldr, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms
 - **world_entries** — lore entries (`content`, `constant`, `enabled`, `ord`, `comment`)
