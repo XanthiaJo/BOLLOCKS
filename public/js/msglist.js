@@ -2,6 +2,8 @@
 // inline edit + swipe controls, older-history paging, and the "↓ N new"
 // pill. Shared state (room, api, $) is declared in app.js.
 // Minimal markdown for RP text: *i* **b** ***bi*** _i_ __b__ ~~s~~ `code` #..####
+// Sys lines skip it (esc only — app.js's esc) — a tool echo or recap full
+// of * _ ` marks is data, not prose, and renders garbage when marked up.
 function md(src) {
     const esc = String(src ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     return esc
@@ -110,7 +112,7 @@ function fillMsg(li, m) {
     li.dataset.raw = m.text;
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
-    t.innerHTML = md(m.text) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
+    t.innerHTML = (m.kind === 'sys' ? esc(m.text) : md(m.text)) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
     t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
