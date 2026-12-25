@@ -134,6 +134,41 @@ describe('generation (mock LLM)', () => {
         await s.post('memories/delete', { id: mem });
     });
 
+    test('ambient names and lone keyword hits do not re-evoke memories', async () => {
+        // Fresh room — "Kira" has never been SAID here, she's just seated.
+        const mroom = (await s.post('rooms', { name: 'Ambient room' })).json.id;
+        await s.post('members', { room: mroom, cardId: card });
+        await s.post('say', { room: mroom, text: 'just ambient chatter' });
+        const sysOf = async () => {
+            llm.requests.length = 0;
+            await s.post('generate', { room: mroom, card });
+            return JSON.parse(llm.requests.at(-1).body).messages[0].content;
+        };
+        try {
+            // The replying card's own name used to sit in the trigger
+            // haystack — every Kira reply fired every kira-keyed memory.
+            const own = (await s.post('memories', { room: mroom, content: 'OWN NAME FACT', type: 'fact', triggers: 'kira' })).json.id;
+            // Speaker names rode the haystack via "name: text" prefixes —
+            // 'admin' is never said in content, only ever the prefix.
+            const pre = (await s.post('memories', { room: mroom, content: 'PREFIX NAME FACT', type: 'fact', triggers: 'admin' })).json.id;
+            // Multi-keyword memories need ≥2 distinct content hits.
+            const two = (await s.post('memories', { room: mroom, content: 'TWO HIT FACT', type: 'fact', triggers: 'flapjack, tin roof' })).json.id;
+            let sys = await sysOf();
+            assert.ok(!sys.includes('OWN NAME FACT'), 'own-card name alone must not fire');
+            assert.ok(!sys.includes('PREFIX NAME FACT'), 'speaker prefix alone must not fire');
+            await s.post('say', { room: mroom, text: 'where did the flapjack go' });
+            sys = await sysOf();
+            assert.ok(!sys.includes('TWO HIT FACT'), 'a lone keyword hit must not fire');
+            await s.post('say', { room: mroom, text: 'the flapjack hid under the tin roof, and kira saw it' });
+            sys = await sysOf();
+            assert.ok(sys.includes('TWO HIT FACT'), 'two distinct hits fire');
+            assert.ok(sys.includes('OWN NAME FACT'), 'a name in actual content fires');
+            await s.post('memories/delete', { id: own });
+            await s.post('memories/delete', { id: pre });
+            await s.post('memories/delete', { id: two });
+        } finally { await s.post('rooms/delete', { id: mroom }); }
+    });
+
     test('profile prompt_order reorders the system prompt', async () => {
         const mps = (await s.get('promptprofiles')).json;
         assert.equal(mps.promptBlocks.length, 15);
