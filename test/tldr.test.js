@@ -3,7 +3,7 @@
 // via the stored watermark.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, tmp, mockLLM, until } from './helpers.js';
+import { boot, tmp, mockLLM, until, asUser } from './helpers.js';
 
 let s, ext, room, profId, kiraId;
 const msgs = async () => (await s.get(`room?id=${room}`)).json.messages;
@@ -47,6 +47,34 @@ describe('catch-up recaps (tldr)', () => {
         const req2 = JSON.parse(ext.requests.at(-1).body);
         assert.match(req2.messages.at(-1).content, /kettle boiled/);
         assert.doesNotMatch(req2.messages.at(-1).content, /Catch-up for/);
+    });
+
+    test('a catch-up line is visible only to the subscriber', async () => {
+        // Seat alice's persona — she's a member but not the subscriber.
+        const aliceId = (await s.get('users')).json.users.find(u => u.handle === 'alice').id;
+        await s.post('members', { room, userId: aliceId });
+        const said = (await s.post('say', { room, cardId: kiraId, text: 'the cellar door creaked open' })).json;
+        const n = ext.requests.length;
+        await s.get(`room?id=${room}`);
+        await until(() => ext.requests.length > n || null, 'targeted recap call');
+        const recap = await until(async () => (await msgs()).find(x => x.for_users_id_fk) || null, 'targeted recap');
+        assert.match(recap.text, /Catch-up for admin/);
+        assert.equal(recap.for_users_id_fk, (await s.get('me')).json.id); // admin's id
+
+        await asUser(s, 'alice')(async () => {
+            // Her room view and unread counts never see it.
+            const view = (await s.get(`room?id=${room}`)).json.messages;
+            assert.ok(view.length, 'alice sees the room');
+            assert.ok(!view.some(m => m.for_users_id_fk), 'no targeted lines leak');
+            const un = (await s.post('rooms/unread', { seen: { [room]: said.id } })).json;
+            assert.equal(un.rooms[room] || 0, 0, 'targeted line is not unread for others');
+        });
+
+        // Generation history excludes it too — it's meta for a human's eyes.
+        const g = ext.requests.length;
+        await s.post('generate', { room, card: kiraId });
+        await until(() => ext.requests.length > g || null, 'generate call');
+        assert.ok(!JSON.parse(ext.requests.at(-1).body).messages.some(m => /Catch-up for/.test(m.content)));
     });
 
     test('the span starts at the user\'s own last line, not the subscription', async () => {

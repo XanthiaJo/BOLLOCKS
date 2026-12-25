@@ -30,8 +30,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     await pendingDescribes(roomId);
     // `beforeId` bounds history for swipe regeneration: the reply being
     // replaced (and everything after it) must not appear in the prompt.
+    // for_users_id_fk lines are human-only (catch-up recaps) — the AI
+    // never sees another member's meta messages.
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
     // Chat images are caption-only: every image gets one describe call
     // paid by the UPLOADER's bound vision connection (posted as a sys
