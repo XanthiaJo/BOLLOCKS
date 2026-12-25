@@ -86,7 +86,9 @@ async function load(){
   if(selBook&&!books.some(b=>b.id===selBook))setSelBook(0);
   renderHead();
   const {entries}=selBook?await get('world?book='+selBook):{entries:[]};
-  allEntries=entries||[];
+  // Places are managed on the Places tab — they live in the book
+  // physically but don't belong in its raw entry list.
+  allEntries=(entries||[]).filter(e=>!e.place);
   if(selEntry&&!allEntries.some(e=>e.id===selEntry))selEntry=0;
   if(!selBook)return;
   const draft=$('ed_id')&&$('ed_id').closest('#elist')?draftFields(ED_FIELDS):null;
@@ -96,12 +98,12 @@ async function load(){
     return `<div class="card${e.enabled?'':' off'}">
       <div>
         ${e.comment?`<div class="comment">${esc(e.comment)}</div>`:''}
-        <div class="keys">${e.place?'<span class="mtag" title="A managed place — edit it on the Places tab">place</span> ':''}${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
+        <div class="keys">${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
         <div class="desc">${esc(e.content)}</div>
         <div class="meta">#${e.id} · order ${e.ord}${e.enabled?'':' · disabled'}</div>
       </div>
       <div class="btns">
-        <button onclick="${e.place?`gotoPlace(${e.id})`:`editIdx(${i})`}">Edit</button>
+        <button onclick="editIdx(${i})">Edit</button>
         <button class="sec" onclick="toggle(${e.id},${e.enabled?0:1})">${e.enabled?'Disable':'Enable'}</button>
         <button class="del" onclick="del(${e.id})">Delete</button>
       </div>
@@ -114,15 +116,6 @@ async function load(){
 function showPanel(p){$('bookPanel').hidden=p!=='book';$('bookView').hidden=p!=='view'}
 function showBooks(){localStorage.mp_worldtab='books';$('placesView').hidden=true;renderHead();showPanel(selBook?'view':'book')}
 function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;load()}
-// Jump from a book's place entry to the managed place editor — showPlaces
-// + pickPlace merged so the page loads once.
-function gotoPlace(id){
-  const p=places.find(x=>x.id===id);
-  selPlaceBook=p?.book||0;localStorage.mp_worldplacebook=selPlaceBook;
-  localStorage.mp_worldtab='places';
-  $('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;
-  selPlace=id;load();
-}
 
 /* books */
 function fillBook(b){
