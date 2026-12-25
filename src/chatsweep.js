@@ -42,7 +42,9 @@ export function chatSweepTick(now = Date.now()) {
         FROM rooms r JOIN chat_profiles cp ON cp.chat_profiles_id_pk=r.chat_profiles_id_fk
         WHERE r.chat_profiles_id_fk IS NOT NULL`).all();
     for (const rm of rooms) {
-        const last = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT 1').get(rm.id);
+        // User-targeted sys lines (catch-ups) aren't room activity — they
+        // don't restart the silence timer or break the AI-chain cap.
+        const last = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ORDER BY m.messages_id_pk DESC LIMIT 1').get(rm.id);
         if (!last) continue; // empty rooms stay silent — a human opens the chat
         if (lastSeen.get(rm.id) !== last.id) {
             // A message landed since we last looked — silence restarts here.
@@ -56,7 +58,7 @@ export function chatSweepTick(now = Date.now()) {
         if (genBusy.has(rm.id)) continue;
         // Chain cap: chat_max_chain trailing AI lines with no human word
         // means the room is a monologue — pause until someone human speaks.
-        const tail = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT ?')
+        const tail = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ORDER BY m.messages_id_pk DESC LIMIT ?')
             .all(rm.id, Math.max(1, rm.chat_max_chain));
         if (tail.length >= rm.chat_max_chain && tail.every(m => m.kind === 'ai')) continue;
         // One winner: each AI member rolls against their talkativeness;

@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS messages (
     swipe_idx INTEGER DEFAULT 0,
     sys INTEGER DEFAULT 0,
     image TEXT,
-    image_desc TEXT
+    image_desc TEXT,
+    for_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -492,6 +493,11 @@ export const MIGRATIONS = [
     // built-in default instead of replacing it.
     ['mem-prompt-append', () => {
         addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+    }],
+    // User-targeted sys lines — a message visible only to one user
+    // (catch-up recaps first). NULL = broadcast to the whole room.
+    ['msg-for-user', () => {
+        addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
     }],
 ];
 

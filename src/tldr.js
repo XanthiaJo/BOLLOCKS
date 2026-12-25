@@ -58,8 +58,11 @@ export async function maybeTldr(userId, roomId) {
     };
     const r = await llmCall({ ...prof, apiUrl: prof.api_url }, reqBody, { roomId, kind: 'tldr' });
     if (!r.text) return;
-    const mid = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-        .run(roomId, `Catch-up for ${u.handle} — ${r.text}`).lastInsertRowid;
+    // User-targeted: the recap is only visible to the subscriber —
+    // for_users_id_fk hides it from other members' views, streams and
+    // unread counts, and from generation history.
+    const mid = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,for_users_id_fk) VALUES (?,NULL,?,1,?)')
+        .run(roomId, `Catch-up for ${u.handle} — ${r.text}`, userId).lastInsertRowid;
     db.prepare('UPDATE user_tldr SET last_tldr_messages_id_fk=? WHERE users_id_fk=? AND rooms_id_fk=?').run(span.at(-1).messages_id_pk, userId, roomId);
     push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mid) });
 }

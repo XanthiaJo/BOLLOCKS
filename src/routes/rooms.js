@@ -71,11 +71,11 @@ export default {
             JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=?`).all(u.users_id_pk).map(r => r.id);
         const myCards = db.prepare('SELECT cards_id_pk AS id FROM cards WHERE owner_users_id_fk=?').all(u.users_id_pk).map(c => c.id);
         const notMine = myCards.length ? ` AND (m.cards_id_fk IS NULL OR m.cards_id_fk NOT IN (${myCards.map(() => '?').join(',')}))` : '';
-        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ?${notMine}`);
+        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?)${notMine}`);
         const rooms = {};
         let total = 0;
         for (const id of myRooms) {
-            const n = count.get(id, Number(seen[id]) || 0, ...myCards).n;
+            const n = count.get(id, Number(seen[id]) || 0, u.users_id_pk, ...myCards).n;
             if (n) rooms[id] = n;
             total += n;
         }
@@ -112,9 +112,11 @@ export default {
         // A subscribed member opening the room gets a catch-up recap of
         // what they missed — fire-and-forget, SSE delivers it when ready.
         maybeTldr(u.users_id_pk, roomId).catch(e => console.error('[tldr]', e.message));
-        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, MSG_PAGE).reverse();
+        // for_users_id_fk targets a sys line at one user (catch-ups) —
+        // everyone else never sees it, here or in SSE.
+        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, u.users_id_pk, MSG_PAGE).reverse();
         const hasMore = msgs.length
-            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, msgs[0].messages_id_pk)
+            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, msgs[0].messages_id_pk, u.users_id_pk)
             : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
@@ -135,9 +137,9 @@ export default {
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
         const n = Math.min(Math.max(Number(q.get('n') || MSG_PAGE), 1), 200);
-        const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, n).reverse();
+        const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, u.users_id_pk, n).reverse();
         const hasMore = rows.length
-            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, rows[0].messages_id_pk)
+            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, rows[0].messages_id_pk, u.users_id_pk)
             : false;
         send(res, 200, { messages: rows, hasMore });
     },

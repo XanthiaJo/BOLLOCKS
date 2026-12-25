@@ -37,6 +37,7 @@ export default {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
+        res.mpUserId = u.users_id_pk; // push() filters user-targeted sys lines on this
         streams.get(roomId).add(res);
         // Heartbeat — a real event (a comment would be invisible to the
         // client). The chat page watches for ~75s of silence to catch the
