@@ -40,7 +40,7 @@ let toolIdx = null, profsIdx = null;
 async function toolData() {
     if (toolIdx) return;
     const [t, p] = await Promise.all([get('tools'), get('profiles')]);
-    toolIdx = [...(t?.tools || []), ...(t?.customTools || [])].map(x => ({ name: x.name, conns: x.conns || [] }));
+    toolIdx = [...(t?.tools || []), ...(t?.customTools || [])].map(x => ({ name: x.name, conns: x.conns || [], parameters: x.parameters }));
     profsIdx = p?.profiles || [];
 }
 async function toolFilter(rest) {
@@ -61,13 +61,24 @@ async function toolFilter(rest) {
         if (!cmdMatches.length && !part)
             cmdMatches = [{ usage: '/tool <name> [<card>] <args>', hint: 'no tools bound — set them on the Tools page', note: true }];
     } else {
-        // Stage 2 — after the tool name: card-name completions only while
-        // the text still prefixes a member card; a full 'Name ' match or
-        // a non-card token means free args — nothing to suggest.
-        const after = tm[2];
-        cmdMatches = own.some(c => after.toLowerCase().startsWith(c.name.toLowerCase() + ' ')) ? []
-            : own.filter(c => c.name.toLowerCase().startsWith(after.match(/^\S*/)[0].toLowerCase()))
+        // Stage 2 — after the tool name: card-name completions while the
+        // text still prefixes a member card, plus the tool's parameter
+        // cheat-sheet as note rows (name* = required, enum values listed)
+        // — args are free text so the rows guide rather than complete.
+        const after = tm[2], tool = toolIdx.find(t => t.name === tm[1]);
+        const cardDone = own.find(c => after.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
+        const part = after.match(/^\S*/)[0].toLowerCase();
+        const cardOpts = cardDone ? []
+            : own.filter(c => c.name.toLowerCase().startsWith(part))
                 .map(c => ({ usage: `/tool ${tm[1]} ${c.name} <args>`, hint: `run as ${c.name}`, fill: `/tool ${tm[1]} ${c.name} ` }));
+        const props = tool?.parameters?.properties || {}, req = tool?.parameters?.required || [];
+        const notes = Object.entries(props).map(([n, v]) => ({
+            usage: `${n}${req.includes(n) ? '*' : ''} — ${v.enum ? 'one of ' + v.enum.join('|') : (v.type || '')}`,
+            hint: v.description || '', note: true,
+        }));
+        if (notes.length)
+            notes.unshift({ usage: `args — bare text fills ${req[0] || 'the first param'}`, hint: 'or {…} for named args', note: true });
+        cmdMatches = [...cardOpts, ...notes];
     }
     renderCmd();
 }
