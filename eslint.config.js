@@ -90,6 +90,8 @@ export default [
         room: "writable",
         roomIsOwner: "writable",
         roomMembers: "writable",
+        allCards: "writable",
+        me: "writable",
         chatTabCur: "writable",
         meId: "writable",
         persona: "writable",
