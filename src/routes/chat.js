@@ -108,9 +108,10 @@ export default {
             } else if (cmd[1] === 'tool') {
                 // /tool <name> [<card>] <args> — run a bound function
                 // yourself. A leading own-member-card name after the tool
-                // runs the call under that card's pinned connection (posts
-                // 'Card → tool → …'); no card → your active profile. Args:
-                // a JSON object, `name=value` words, or bare words filling
+                // runs the call under that card's pinned connection; no
+                // card → your active profile. The sys line always names
+                // the caller — 'You (as Card) → tool → …'. Args: a JSON
+                // object, `name=value` words, or bare words filling
                 // params in declared order (extras join the last).
                 const tm = String(cmd[2] || '').match(/^(\S+)\s*([\s\S]*)$/) || [];
                 const tname = tm[1];
@@ -122,7 +123,7 @@ export default {
                     .find(c => rest0.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
                 if (tcard) {
                     rest0 = rest0.slice(tcard.name.length + 1);
-                    who0 = tcard.name;
+                    who0 = tcard.name === who ? who : `${who} (as ${tcard.name})`;
                     const pr = tcard.api_profiles_id_fk &&
                         db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
                     if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });

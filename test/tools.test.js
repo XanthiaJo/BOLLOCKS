@@ -175,11 +175,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(j.json.text, /^admin → web_search → .*Earl Grey/s);
 
         // An own-member-card name between tool and args runs the call
-        // under that card's pinned connection — the sys line names it.
+        // under that card's pinned connection — the sys line still names
+        // the caller, 'You (as Card) → tool → …'.
         const card = (await s.post('cards', { name: 'Sir Toolsworth', profileId: profId })).json.id;
         await s.post('members', { room, cardId: card });
         const c = await s.post('say', { room, text: '/tool web_search Sir Toolsworth earl grey' });
-        assert.match(c.json.text, /^Sir Toolsworth → web_search → .*Earl Grey/s);
+        assert.match(c.json.text, /^admin \(as Sir Toolsworth\) → web_search → .*Earl Grey/s);
 
         // name=value and bare words reach their params — get_time's only
         // param is optional `timezone`.
