@@ -205,6 +205,12 @@ function fillPlace(p){
   if(!p)updatePlacePreview();
   $('pl_name').oninput=updatePlacePreview;
   $('pl_items').oninput=updatePlacePreview;
+  // Enter in an item field adds the next row and moves into it.
+  $('pl_items').onkeydown=e=>{
+    if(e.key!=='Enter'||!e.target.classList.contains('plitem'))return;
+    e.preventDefault();addItemRow();
+    $('pl_items').lastElementChild.querySelector('input').focus();
+  };
 }
 function renderPlaces(){
   $('plist').innerHTML=places.map(p=>{
