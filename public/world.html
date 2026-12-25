@@ -96,12 +96,12 @@ async function load(){
     return `<div class="card${e.enabled?'':' off'}">
       <div>
         ${e.comment?`<div class="comment">${esc(e.comment)}</div>`:''}
-        <div class="keys">${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
+        <div class="keys">${e.place?'<span class="mtag" title="A managed place — edit it on the Places tab">place</span> ':''}${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
         <div class="desc">${esc(e.content)}</div>
         <div class="meta">#${e.id} · order ${e.ord}${e.enabled?'':' · disabled'}</div>
       </div>
       <div class="btns">
-        <button onclick="editIdx(${i})">Edit</button>
+        <button onclick="${e.place?`gotoPlace(${e.id})`:`editIdx(${i})`}">Edit</button>
         <button class="sec" onclick="toggle(${e.id},${e.enabled?0:1})">${e.enabled?'Disable':'Enable'}</button>
         <button class="del" onclick="del(${e.id})">Delete</button>
       </div>
@@ -114,6 +114,15 @@ async function load(){
 function showPanel(p){$('bookPanel').hidden=p!=='book';$('bookView').hidden=p!=='view'}
 function showBooks(){localStorage.mp_worldtab='books';$('placesView').hidden=true;renderHead();showPanel(selBook?'view':'book')}
 function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;load()}
+// Jump from a book's place entry to the managed place editor — showPlaces
+// + pickPlace merged so the page loads once.
+function gotoPlace(id){
+  const p=places.find(x=>x.id===id);
+  selPlaceBook=p?.book||0;localStorage.mp_worldplacebook=selPlaceBook;
+  localStorage.mp_worldtab='places';
+  $('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;
+  selPlace=id;load();
+}
 
 /* books */
 function fillBook(b){
@@ -232,7 +241,7 @@ function renderPlaces(){
         <div class="comment">${esc(p.comment||'Place #'+p.id)}</div>
         <div class="keys">${esc(items.join(', ')||'(no items)')}</div>
         <div class="desc">${esc(p.content)}</div>
-        <div class="meta">in ${esc(p.book_name||'?')}${p.enabled?'':' · disabled'}</div>
+        <div class="meta">in ${esc(p.book_name||'?')}${(()=>{const rr=rooms.filter(r=>r.world_books_id_fk===p.book).map(r=>r.name);return rr.length?` · reaches ${esc(rr.join(', '))}`:''})()}${p.enabled?'':' · disabled'}</div>
       </div>
       <div class="btns">
         <button onclick="pickPlace(${p.id})">Edit</button>
