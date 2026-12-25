@@ -104,10 +104,14 @@ flowchart TD
     CheckAuto -- yes --> CheckInterval{"messages since watermark >= mem_every?"}
     CheckInterval -- no --> Skip
     CheckInterval -- yes --> Extract["LLM extracts facts<br/>room owner's configured profile"]
-    Extract --> StoreShared["INSERT as shared room memory<br/>(no memory_cards row)"]
+    Extract --> StoreShared["INSERT as shared room memory + triggers<br/>[arc*] tags upsert room_arcs"]
     StoreShared --> Cap["Cap + dormancy sweep<br/>retire (tombstone), never delete"]
-    Cap --> Watermark[Advance watermark]
-    Watermark --> SmartList
+    Cap --> ArcCap{"open arcs > mem_max_arcs?"}
+    ArcCap -- yes --> ArcDrop["Oldest-touched → dropped<br/>close anchored at last activity"]
+    ArcCap -- no --> Watermark
+    ArcDrop --> Consolidate["consolidateArc: close summary +<br/>member-select folds in-window beats"]
+    Consolidate --> Watermark
+    Watermark[Advance watermark] --> SmartList
 
     %% Injection
     Gen([Generate reply for card]) --> Inject["Load shared + card memories<br/>trigger-filtered, budget-capped"]
@@ -278,7 +282,15 @@ sequenceDiagram
         S->>W: excerpt + roster (authoritative state)
         W-->>S: "[type] memory" / "[arc-open]" / "[arc-close]"
         S->>D: INSERT memories + triggers<br/>UPSERT room_arcs<br/>memory links under the first arc line that follows it
-        S->>D: advance watermark, enforce caps
+        S->>D: advance watermark, enforce caps<br/>over-cap arcs drop (close anchored at last activity)
+        S->>W: consolidateArc on threads leaving open
+        W-->>S: chapter summary + "Members: n, m" picks<br/>(candidates bounded to open→close window)
+        S->>D: UPDATE arc summary<br/>fold picked memories under it
+    end
+    alt every mem_sweep_every runs
+        S->>W: live smart list (dedupe + retrospective threads)
+        W-->>S: "[supersede N] merged" / "[arc-open]" / "[arc-done] Title"
+        S->>D: merge chains; open new arc,<br/>or resolve matching open arc + fold cited beats
     end
 
     Note over S,R: READ path — every reply, main model
