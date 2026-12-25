@@ -678,6 +678,83 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('cap-dropped arc anchors its close — the fold window ends at last activity', async () => {
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: 1';
+            if (sys.includes('chronicler')) return 'The feud cooled off.';
+            return '- [fact] A filler fact. (triggers: filler)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'CapArcLLM', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'CapArc', every: 1, profileId: profId, arcProfileId: profId, maxArcs: 1 })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Cap arc room' })).json.id;
+            // Seed BEFORE linking the profile: an earlier say's async pass
+            // would cap-drop on un-backdated `updated` ties mid-setup.
+            await s.post('say', { room: mroom, text: 'the feud finally cooled' });
+            const aOld = (await s.post('arcs', { room: mroom, title: 'The old feud' })).json.id;
+            const aNew = (await s.post('arcs', { room: mroom, title: 'The fresh lead' })).json.id;
+            // One memory inside the thread's span, one landing days later —
+            // the bug folded the late one because the window ran open→now.
+            const mIn = (await s.post('memories', { room: mroom, content: 'Wren owed Blake a debt from the feud.', type: 'event', triggers: 'debt,feud' })).json.id;
+            const mLate = (await s.post('memories', { room: mroom, content: 'Karima redecorated the lounge.', type: 'event', triggers: 'lounge' })).json.id;
+            for (const id of [mIn, mLate]) await s.post('memories/update', { id, origin: 'smart' });
+            // Backdate: thread active 4→3 days ago, in-window memory ~3.5d
+            // ago, late memory stays at now (after close+1d bound).
+            const ldb = new DatabaseSync(path.join(dataDir, 'app.db'), { timeout: 5000 });
+            const ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 19).replace('T', ' ');
+            ldb.prepare('UPDATE messages SET send_date=? WHERE rooms_id_fk=?').run(ago(4), mroom);
+            ldb.prepare('UPDATE room_arcs SET created=?, updated=?, opened_messages_id_fk=(SELECT MIN(messages_id_pk) FROM messages WHERE rooms_id_fk=?) WHERE room_arcs_id_pk=?')
+                .run(ago(4), ago(3), mroom, aOld);
+            ldb.prepare('UPDATE memories SET created=? WHERE memories_id_pk=?').run(ago(3.5), mIn);
+            ldb.close();
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            // Extraction run → cap keeps only the freshest open arc (aNew),
+            // drops aOld, consolidates it against the bounded window.
+            await s.post('say', { room: mroom, text: 'tick' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs.find(x => x.id === aOld);
+                return a?.status === 'dropped' && a.mems?.length ? a : null;
+            }, 'cap-drop consolidation');
+            assert.equal(arc.mems.length, 1);
+            assert.equal(arc.mems[0].id, mIn);
+            // 'Members: 1' + newest-first candidates would grab the late
+            // memory if the close weren't anchored at the arc's last beat.
+            const late = (await s.get(`memories?card=0&room=${mroom}`)).json.memories.find(m => m.id === mLate);
+            assert.equal(late.room_arcs_id_fk, null);
+            const kept = (await s.get(`arcs?room=${mroom}`)).json.arcs.find(x => x.id === aNew);
+            assert.equal(kept.status, 'open');
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('sweep arc-done resolves a matching open thread and folds its beats', async () => {
+        const ext = await mockLLM('- [event] A filler beat. (triggers: filler)');
+        const sw = await mockLLM('- [arc-done 1, 2] The tin caper — Wren hid the tin and Blake found it');
+        try {
+            const extId = (await s.post('profiles', { name: 'SwpDoneExt', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const swId = (await s.post('profiles', { name: 'SwpDoneLLM', apiUrl: `${sw.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'SwpDone', every: 1, profileId: extId, sweep: true, sweepEvery: 1, sweepProfileId: swId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Done match room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            // The open thread the sweep's done proposal should resolve —
+            // before the fix the proposal was silently discarded.
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The tin caper', summary: 'the tin is missing' })).json.id;
+            const e1 = (await s.post('memories', { room: mroom, content: 'Wren hid the blue tin under the counter.', type: 'event', triggers: 'tin,hide' })).json.id;
+            const e2 = (await s.post('memories', { room: mroom, content: 'Blake found the blue tin behind the flour.', type: 'event', triggers: 'tin,found' })).json.id;
+            for (const id of [e1, e2]) await s.post('memories/update', { id, origin: 'smart' });
+            await s.post('say', { room: mroom, text: 'tick' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs.find(x => x.id === arcId);
+                return a?.status === 'resolved' ? a : null;
+            }, 'sweep resolves the open thread');
+            assert.equal(arc.mems.length, 2);
+            assert.deepEqual(arc.mems.map(m => m.id).sort(), [e1, e2].sort());
+            assert.match(arc.summary, /Blake found it/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); await sw.close(); }
+    });
+
     test('extraction stores only one memory per run even when the model returns several', async () => {
         const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: biscuits, tin)\n- [event] Wren offered tea.\n- [preference] Wren prefers black tea.');
         try {

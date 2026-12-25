@@ -295,7 +295,13 @@ export async function maybeSummarize(roomId) {
         closedArcs.push(...db.prepare(`SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND status='open'
             AND room_arcs_id_pk NOT IN (SELECT room_arcs_id_pk FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated DESC LIMIT ?)`)
             .all(roomId, roomId, arcMax).map(r => r.id));
-        db.prepare(`UPDATE room_arcs SET status='dropped', updated=datetime('now') WHERE rooms_id_fk=? AND status='open'
+        // Anchor the close at the arc's last activity (its pre-bump
+        // `updated`): without it the fold window runs open→now and a stale
+        // drop sweeps every memory extracted since into the wrong thread.
+        db.prepare(`UPDATE room_arcs SET status='dropped', updated=datetime('now'),
+            closed_messages_id_fk=(SELECT MAX(messages_id_pk) FROM messages
+                WHERE rooms_id_fk=room_arcs.rooms_id_fk AND send_date<=room_arcs.updated)
+            WHERE rooms_id_fk=? AND status='open'
             AND room_arcs_id_pk NOT IN (SELECT room_arcs_id_pk FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated DESC LIMIT ?)`)
             .run(roomId, roomId, arcMax);
     }
@@ -542,13 +548,18 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
         // Thread proposals: [arc-open N,M] names a still-pending situation;
         // [arc-done N,M] names a completed one — it lands as a resolved
         // chapter with the cited members folded under it.
-        const findArc = db.prepare('SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND LOWER(title)=LOWER(?)');
+        const findArc = db.prepare('SELECT room_arcs_id_pk AS id, status FROM room_arcs WHERE rooms_id_fk=? AND LOWER(title)=LOWER(?)');
         const upArc = db.prepare(`UPDATE room_arcs SET summary=?, status='open', updated=datetime('now'),
             opened_messages_id_fk=CASE WHEN status<>'open' THEN ? ELSE opened_messages_id_fk END,
             closed_messages_id_fk=CASE WHEN status<>'open' THEN NULL ELSE closed_messages_id_fk END
             WHERE room_arcs_id_pk=?`);
         const insArc = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,summary,opened_messages_id_fk,origin) VALUES (?,?,?,?,'smart')");
         const insDoneArc = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,summary,opened_messages_id_fk,closed_messages_id_fk,status,origin) VALUES (?,?,?,?,?,'resolved','smart')");
+        // [arc-done] naming an open thread resolves it in place: close anchor
+        // = first message at/after the last cited beat, members fold under it.
+        const doneArc = db.prepare(`UPDATE room_arcs SET status='resolved',
+            summary=COALESCE(NULLIF(?,''),summary), closed_messages_id_fk=?,
+            updated=datetime('now') WHERE room_arcs_id_pk=?`);
         const foldMem = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         const retired = new Set();
         let merged = 0;
@@ -590,14 +601,22 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
                     // A variant title only re-opens/advances — a done
                     // proposal must name the arc exactly to resolve it.
                     const ex = findArc.get(roomId, title) || (arcKind === 'open' ? arcVariant(roomId, title) : null);
+                    const anchorAfter = db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date>=? ORDER BY messages_id_pk LIMIT 1').get(roomId, dates.at(-1))?.id
+                        ?? db.prepare('SELECT MAX(messages_id_pk) AS id FROM messages WHERE rooms_id_fk=?').get(roomId).id;
                     if (arcKind === 'open') {
                         if (ex) { if (summary) upArc.run(summary, anchorBefore, ex.id); }
                         else insArc.run(roomId, title, summary, anchorBefore);
-                    } else if (!ex) {
+                    } else if (ex) {
+                        // Done names an existing thread: open → resolve it
+                        // in place + fold the cited beats; already closed →
+                        // a stale proposal, leave the chapter alone.
+                        if (ex.status === 'open') {
+                            doneArc.run(summary, anchorAfter, ex.id);
+                            for (const r of members) { foldMem.run(ex.id, r.id); retired.add(r.id); }
+                        }
+                    } else {
                         // Resolved chapter: anchor the span to the cited
                         // beats and fold exactly those members under it.
-                        const anchorAfter = db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date>=? ORDER BY messages_id_pk LIMIT 1').get(roomId, dates.at(-1))?.id
-                            ?? db.prepare('SELECT MAX(messages_id_pk) AS id FROM messages WHERE rooms_id_fk=?').get(roomId).id;
                         const aid = insDoneArc.run(roomId, title, summary, anchorBefore, anchorAfter).lastInsertRowid;
                         for (const r of members) { foldMem.run(aid, r.id); retired.add(r.id); }
                     }
@@ -647,7 +666,10 @@ export async function consolidateArc(roomId, arcId) {
     // arc's creation time / the latest room message.
     const dateOf = id => id ? db.prepare('SELECT send_date AS d FROM messages WHERE messages_id_pk=?').get(id)?.d : null;
     const spanStart = dateOf(arc.opened_messages_id_fk) || arc.created;
-    const closeDate = dateOf(arc.closed_messages_id_fk);
+    // A missing close anchor must not open the window to '9999' — fall back
+    // to the arc's last touch (read above, pre-consolidate) so the pool
+    // stays inside the thread's lifetime.
+    const closeDate = dateOf(arc.closed_messages_id_fk) || arc.updated;
     const lastMsgId = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
     const span = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk BETWEEN ? AND ? AND m.sys!=1 ORDER BY m.messages_id_pk')
         .all(roomId, arc.opened_messages_id_fk || 0, arc.closed_messages_id_fk || lastMsgId);
