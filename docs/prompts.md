@@ -243,10 +243,12 @@ Override per user with `img_prompt` (Tools → Chat images → Caption
 prompt; blank = this default; `img_prompt_append` appends after it).
 "Describe only what is visible" is
 deliberate — captions asserting an *ongoing* project prime replies to
-ignore "last week"-style qualifiers in chat.
+ignore "last week"-style qualifiers in chat (the intent clause describes
+the depicted state — what a jigsaw shows done or missing — never claims
+the work continues).
 
 ```text
-Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
+Describe this image for a roleplay scene — its intent first: what the sender means to show. Say who or what is in it, the setting, mood, notable details. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
 ```
 
 ---
