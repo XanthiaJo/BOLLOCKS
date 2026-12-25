@@ -72,6 +72,10 @@ async function toolFilter(rest) {
             : own.filter(c => c.name.toLowerCase().startsWith(part))
                 .map(c => ({ usage: `/tool ${tm[1]} ${c.name} <args>`, hint: `run as ${c.name}`, fill: `/tool ${tm[1]} ${c.name} ` }));
         const props = tool?.parameters?.properties || {}, req = tool?.parameters?.required || [];
+        // Required params lead — the same order the server fills bare
+        // words into — so the mandatory arg is always presented first.
+        const order = [...req, ...Object.keys(props).filter(p => !req.includes(p))];
+        const ordered = order.map(p => [p, props[p]]).filter(([, v]) => v);
         // The arg token being typed — the word after the card name (or
         // after the tool when nothing prefixes a member card). `x=y`
         // narrows to param x's values; `…=` alone lists them all.
@@ -80,14 +84,14 @@ async function toolFilter(rest) {
         const base = `/tool ${tm[1]} ${after.slice(0, after.length - tok.length)}`;
         const eq = tok.indexOf('='), pn = eq >= 0 ? tok.slice(0, eq) : null, vt = eq >= 0 ? tok.slice(eq + 1) : tok;
         const fills = [];
-        if (tok) Object.entries(props).forEach(([n, v]) => {
+        if (tok) ordered.forEach(([n, v]) => {
             if (pn && n !== pn) return;
             (v.enum || []).filter(e => e.startsWith(vt)).forEach(e =>
-                fills.push({ usage: `${n} = ${e}`, hint: v.description || '', fill: `${base}${pn ? n + '=' : ''}${e} ` }));
+                fills.push({ usage: `${n} = ${e}`, hint: v.description || '', fill: `${base}${n}=${e} ` }));
             if (!pn && n.startsWith(tok) && n !== tok)
                 fills.push({ usage: `${n} = <${v.enum ? v.enum.join('|') : v.type || 'value'}>`, hint: 'named arg', fill: `${base}${n}=` });
         });
-        const notes = Object.entries(props)
+        const notes = ordered
             .filter(([n, v]) => req.includes(n) || !tok || n.startsWith(tok) || n === pn || (v.enum || []).some(e => e.startsWith(vt)))
             .map(([n, v]) => ({
                 usage: `${n}${req.includes(n) ? '*' : ''} — ${v.enum ? 'one of ' + v.enum.join('|') : (v.type || '')}`,
@@ -151,7 +155,13 @@ function inKey(e) {
     if (cmdOpen()) {
         if (e.key === 'ArrowDown') { e.preventDefault(); cmdNav(1); return; }
         if (e.key === 'ArrowUp') { e.preventDefault(); cmdNav(-1); return; }
-        if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); pickCmd(cmdSel); return; }
+        if (e.key === 'Tab' || e.key === 'Enter') {
+            e.preventDefault();
+            const m = cmdMatches[cmdSel];
+            if (m && !m.note) { pickCmd(cmdSel); return; } // pickable row — complete it
+            if (e.key === 'Enter' && !e.shiftKey && enterSend()) { $('cmdmenu').hidden = true; say(); } // only notes left — Enter sends
+            return;
+        }
         if (e.key === 'Escape') { e.preventDefault(); $('cmdmenu').hidden = true; return; }
     }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && histRecall(e.key === 'ArrowUp' ? -1 : 1)) { e.preventDefault(); return; }

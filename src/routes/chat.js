@@ -170,7 +170,7 @@ export default {
                 const def = tname === 'use_tool' ? null : toolDefsFor(conn).find(d => d.name === tname);
                 if (tname !== 'use_tool' && !def) return send(res, 400, { error: `unknown or unbound tool: ${tname} — bind it to ${tcard ? tcard.name + "'s" : 'your active'} connection on the Tools page` });
                 const reqd = def?.def.function.parameters?.required || [];
-                let rest = (tm[2] || '').trim(), argsJson;
+                let rest = rest0.trim(), argsJson;
                 if (!rest) {
                     if (reqd.length) return send(res, 400, { error: `usage: /tool ${tname} <${reqd[0]}> or /tool ${tname} {…} — required: ${reqd.join(', ')}` });
                     argsJson = '{}';

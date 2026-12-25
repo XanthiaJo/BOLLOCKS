@@ -559,6 +559,12 @@ describe('custom tool CRUD + reply loop', () => {
         assert.match(seen.at(-1).url, /a=one&b=two/);
         await s.post('say', { room, text: '/tool multi b=two a=one' });
         assert.match(seen.at(-1).url, /a=one&b=two/);
+        // With a card arg, the card name must not leak into the params.
+        const card = (await s.post('cards', { name: 'Multi Card', profileId: profId })).json.id;
+        await s.post('members', { room, cardId: card });
+        const mc = await s.post('say', { room, text: '/tool multi Multi Card one two' });
+        assert.match(mc.json.text, /^admin \(as Multi Card\) → multi →/);
+        assert.match(seen.at(-1).url, /a=one&b=two/);
         await s.post('rooms/delete', { id: room });
     });
 
