@@ -47,15 +47,24 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 
 let books=[],rooms=[],allEntries=[],places=[],me='';
 let selBook=Number(new URLSearchParams(location.search).get('id')||localStorage.mp_worldbook||0),selEntry=0,selPlace=0;
+let selPlaceBook=Number(localStorage.mp_worldplacebook||0);
 function setSelBook(id){selBook=id;localStorage.mp_worldbook=id}
+function pickPlaceBook(id){selPlaceBook=id;localStorage.mp_worldplacebook=id;selPlace=0;renderHead();renderPlaces()}
 /* One header card for the whole page (initHead) — rebuilt for whichever tab
-   is showing. Books: the picked book is the heading select; Places: static title. */
+   is showing. Books: the picked book is the heading select; Places: a book
+   filter select ('— all books —' shows every book's places). */
 function renderHead(){
   const inPlaces=localStorage.mp_worldtab==='places';
   const b=books.find(x=>x.id===selBook);
   const mine=!!b&&(!b.owner||b.owner===me);
   const tabs=[{id:'tabBooks',label:'Books',on:!inPlaces,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',on:inPlaces,onclick:'showPlaces()'}];
-  if(inPlaces)return initHead($('pagehead'),{tabs,title:'Lorebooks',newBtn:{id:'btnNewPlace',label:'+ New place',onclick:'newPlace()'}});
+  if(inPlaces){
+    initHead($('pagehead'),{tabs,title:'Lorebooks',
+      select:{id:'placesel',onchange:'pickPlaceBook(Number(this.value))'},
+      newBtn:{id:'btnNewPlace',label:'+ New place',onclick:'newPlace()'}});
+    fillSel('placesel',books,selPlaceBook,'— all books —');
+    return;
+  }
   initHead($('pagehead'),{
     tabs,
     title:'Lorebooks',
@@ -199,7 +208,8 @@ function fillPlace(p){
   const items=p?placeItems(p):[];
   (items.length?items:['']).forEach(addItemRow);if(items.length)addItemRow('');
   const booksOpts=books.filter(b=>!b.owner||b.owner===me);
-  $('pl_book').innerHTML=booksOpts.map(b=>`<option value="${b.id}"${p&&p.book===b.id?' selected':''}>${esc(b.name)}</option>`).join('');
+  const wantBook=p?.book||selPlaceBook;
+  $('pl_book').innerHTML=booksOpts.map(b=>`<option value="${b.id}"${wantBook===b.id?' selected':''}>${esc(b.name)}</option>`).join('');
   // existing entries keep their stored text verbatim; fresh forms preview live
   $('pl_content').value=p?.content||'';
   if(!p)updatePlacePreview();
@@ -213,7 +223,8 @@ function fillPlace(p){
   };
 }
 function renderPlaces(){
-  $('plist').innerHTML=places.map(p=>{
+  const shown=places.filter(p=>!selPlaceBook||p.book===selPlaceBook);
+  $('plist').innerHTML=shown.map(p=>{
     if(p.id===selPlace)return `<div class="card editing">${placeForm()}</div>`;
     const items=placeItems(p);
     return `<div class="card${p.enabled?'':' off'}">
