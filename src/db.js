@@ -288,14 +288,15 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
          ELSE 'ai' END kind,
     -- sys subtype for per-type display toggles on the chat page: dice
     -- rolls carry sys=2; sys=1 lines are classified by their text prefix
-    -- ('Catch-up for', 'image →', 'memory →', '<tool> → …'), anything else
-    -- is 'sys'. 'memory →' must precede the tool glob — it matches it.
+    -- ('Catch-up for', 'image →', 'memory →', '<card> → <tool> → …'),
+    -- anything else is 'sys'. 'memory →' must precede the tool glob —
+    -- it matches it.
     CASE WHEN m.sys=2 THEN 'dice'
          WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
             WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
             WHEN m.text LIKE 'image →%' THEN 'image'
             WHEN m.text LIKE 'memory →%' THEN 'mem'
-            WHEN m.text GLOB '[A-Za-z_0-9]* →*' THEN 'tool'
+            WHEN m.text LIKE '% → %' THEN 'tool'
             ELSE 'sys' END
     END stype
 FROM messages m
