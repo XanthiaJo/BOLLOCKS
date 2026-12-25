@@ -5,6 +5,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 let tools=[],customTools=[],backends={},connProfiles=[],imgPrefs={worker:null,capable:[]};
+let procDefault='',imgDefault='';
 
 // A connection/backend is a black .acc panel — click the name for details.
 // `title` is raw HTML (caller escapes); badge is plain text.
@@ -155,11 +156,14 @@ function connsBlock(t){
 const profOpts=(pid,noneLabel='none')=>`<option value="">${noneLabel}</option>`+
   connProfiles.map(p=>`<option value="${p.id}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('');
 function procBlock(t){
-  const p=t.proc||{};
+  // Built-ins carry proc in t.proc (tool_cfg); custom tools in t.config.
+  const p=t.builtin?(t.proc||{})
+    :{profile_id:t.config?.proc_profile_id,prompt:t.config?.proc_prompt,append:t.config?.proc_append};
   return secPanel('Result processing',
     `<div class="fcol mt4">`+
     `<select id="pc_prof" class="wfull">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
-    `<textarea id="pc_prompt" placeholder="instruction — blank uses the default" class="ta-s wfull">${esc(p.prompt||'')}</textarea></div>`,'a cheap model distills the raw response');
+    `<textarea id="pc_prompt" placeholder="${esc(procDefault||'instruction — blank uses the default')}" title="${esc(procDefault)}" class="ta-s wfull">${esc(p.prompt||'')}</textarea>`+
+    `<label class="cb"><input type="checkbox" id="pc_append"${p.append?' checked':''}> Append to the default instruction instead of replacing it</label></div>`,'a cheap model distills the raw response');
 }
 
 // --- the editor ---
@@ -193,7 +197,8 @@ function renderEditor(){
       `<div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
       `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
       secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
-      secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Two to four sentences of neutral prose, no preamble.">${esc(imgPrefs.prompt||'')}</textarea>`,'instruction sent with the describe call — blank uses the default');
+      secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
+        `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
     return;
   }
   if(isNew||!t.builtin){
@@ -223,12 +228,21 @@ function renderEditor(){
   document.querySelectorAll('#tedit .acc-h:not(.acc-static)').forEach(h=>h.onclick=()=>{
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
+  syncAppBoxes();
 }
+// Append flags are meaningless on a blank box (blank runs the default) —
+// the checkbox stays disabled until text lands.
+function syncAppBoxes(){
+  for(const [ta,cb] of [['pc_prompt','pc_append'],['img_prompt','img_append']]){
+    if($(ta)&&$(cb))$(cb).disabled=!$(ta).value.trim();
+  }
+}
+document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id==='img_prompt')syncAppBoxes();});
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
   if(selKey==='img'){
-    const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value});
+    const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
     if(r?.error)return alert(r.error);
     mpFlashSaved();load();return;
   }
@@ -242,7 +256,7 @@ async function saveToolEd(){
       name:$('tp_name').value.trim(),description:$('tp_desc').value.trim(),
       params:collectParams($('tp_params')),method:$('tp_method').value,url:$('tp_url').value.trim(),
       headers,body:$('tp_body').value,
-      procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,
+      procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,procAppend:$('pc_append').checked,
     };
     const r=!isNew?await api('tools/update',{id:t.id,...body}):await api('tools',body);
     if(r?.error)return alert(r.error);
@@ -255,7 +269,7 @@ async function saveToolEd(){
       const r=await api('tools/params',{tool:t.name,params:collectParams($('tp_params'))});
       if(r?.error)return alert(r.error);
     }
-    const rp=await api('tools/config',{tool:t.name,procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value});
+    const rp=await api('tools/config',{tool:t.name,procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,procAppend:$('pc_append').checked});
     if(rp?.error)return alert(rp.error);
     const rc=await api('tools/conns',{name:t.name,conns});
     if(rc?.error)return alert(rc.error);
@@ -282,7 +296,8 @@ async function load(){
   if(!r)return;
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
   tools=tl;customTools=ct;backends=b;
-  imgPrefs={worker:im.worker||null,capable:Array.isArray(im.capable)?im.capable:[]};
+  imgPrefs={worker:im.worker||null,prompt:im.prompt||'',append:!!im.append,capable:Array.isArray(im.capable)?im.capable:[]};
+  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';
   connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
   allTools=[
     ...tools.map(t=>({...t,builtin:true})),

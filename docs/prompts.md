@@ -8,6 +8,14 @@ fires, and how to change it. Sources live in `src/lib/memprompts.js`
 logs every request per room — kind `reply`, `extract`, `state`, `sweep` —
 with the full request/response inline, plus a token inspector.
 
+**Override boxes:** each overridable prompt below has an editor box whose
+placeholder text IS its built-in default (hover shows it in full). A
+blank box runs the default; text replaces it — unless the box's **Append
+to the built-in prompt** flag is set, which rides the stored text after
+the whole default instead (mem profiles: `mem_prompt_append` field list;
+tool result processing: `proc_append`; image captions:
+`img_prompt_append`).
+
 ## Chat replies — `generateReply()` in `src/generate.js`
 
 The reply system prompt isn't one template — it's assembled from named
@@ -108,7 +116,9 @@ If the memory you write restates, updates, or gives a newer version of ANY numbe
 ```
 
 A custom `mem_extraction_prompt` replaces the **whole** system prompt —
-the suffixes above only attach to the built-in.
+the suffixes above only attach to the built-in (unless the field is
+flagged append, which rides the custom text after the whole built-in,
+suffixes included).
 
 ---
 
@@ -145,7 +155,7 @@ connection** (`sweep_api_profiles_id_fk`), falling back to extraction.
 
 Override via the profile's `mem_sweep_prompt` — replaces the **whole**
 system prompt, including the arc suffix (so a custom sweep prompt drops
-retrospective thread proposals).
+retrospective thread proposals) — or appends after it when flagged.
 
 ```text
 You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
@@ -230,7 +240,8 @@ reads it as text; no `image_url` parts reach reply requests. User
 message = one text part (this prompt) + one `image_url` part (the file as
 a data URL), temperature 0.2, `max_tokens` 300, logged as `vision` rows.
 Override per user with `img_prompt` (Tools → Chat images → Caption
-prompt; blank = this default). "Describe only what is visible" is
+prompt; blank = this default; `img_prompt_append` appends after it).
+"Describe only what is visible" is
 deliberate — captions asserting an *ongoing* project prime replies to
 ignore "last week"-style qualifiers in chat.
 

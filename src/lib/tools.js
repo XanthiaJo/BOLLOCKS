@@ -310,14 +310,17 @@ export function toolsFor(conn) {
 
 // Processor config for a tool call: custom tools carry it in config
 // (proc_profile_id + proc_prompt), built-ins in users.settings.tool_cfg.
-// Only the profile is required — a blank prompt falls back to PROC_DEFAULT.
+// Only the profile is required — a blank prompt falls back to PROC_DEFAULT;
+// proc_append rides the stored prompt after the default instead of
+// replacing it.
 function procFor(name, conn, custom) {
     const c = custom
         ? (() => { try { return JSON.parse(custom.config || '{}'); } catch { return {}; } })()
         : toolCfg(conn?.users_id_fk)[name];
-    return c?.proc_profile_id
-        ? { profile_id: c.proc_profile_id, prompt: c.proc_prompt || PROC_DEFAULT }
-        : null;
+    if (!c?.proc_profile_id) return null;
+    const prompt = String(c.proc_prompt || '').trim();
+    return { profile_id: c.proc_profile_id,
+        prompt: !prompt ? PROC_DEFAULT : c.proc_append ? `${PROC_DEFAULT}\n\n${prompt}` : prompt };
 }
 
 // Cheap-model pass over the raw tool result — the distilled text is what
