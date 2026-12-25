@@ -175,11 +175,20 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(j.json.text, /^admin → web_search → .*Earl Grey/s);
 
         // An own-member-card name between tool and args runs the call
-        // under that card's pinned connection — the sys line names it.
+        // under that card's pinned connection — the sys line still names
+        // the caller, 'You (as Card) → tool → …'.
         const card = (await s.post('cards', { name: 'Sir Toolsworth', profileId: profId })).json.id;
         await s.post('members', { room, cardId: card });
         const c = await s.post('say', { room, text: '/tool web_search Sir Toolsworth earl grey' });
-        assert.match(c.json.text, /^Sir Toolsworth → web_search → .*Earl Grey/s);
+        assert.match(c.json.text, /^admin \(as Sir Toolsworth\) → web_search → .*Earl Grey/s);
+
+        // name=value and bare words reach their params — get_time's only
+        // param is optional `timezone`.
+        await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+        const tz = await s.post('say', { room, text: '/tool get_time Europe/London' });
+        assert.match(tz.json.text, /\(Europe\/London\)/);
+        const kv = await s.post('say', { room, text: '/tool get_time timezone=Europe/London' });
+        assert.match(kv.json.text, /\(Europe\/London\)/);
 
         // Unknown/unbound tools and missing required args refuse, no message.
         assert.equal((await s.post('say', { room, text: '/tool bogus x' })).status, 400);
@@ -531,6 +540,26 @@ describe('custom tool CRUD + reply loop', () => {
         assert.match(reqs[0].messages[0].content, /outside your scope/);
         assert.doesNotMatch(reqs[0].messages[0].content, /get_weather — Get the weather/);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
+    });
+
+    test('/tool bare words fill params in order; name=value names them', async () => {
+        // A two-param tool proves positional ordering through the say path.
+        await s.post('tools', {
+            name: 'multi', description: 'two params',
+            params: [{ name: 'a', type: 'string', required: true, description: 'first' },
+                     { name: 'b', type: 'string', description: 'second' }],
+            method: 'GET', url: `http://127.0.0.1:${ep.address().port}/w?a={{a}}&b={{b}}`,
+        });
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'multi', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Multi args' })).json.id;
+        seen.length = 0;
+        const m = await s.post('say', { room, text: '/tool multi one two' });
+        assert.match(m.json.text, /^admin → multi →/);
+        assert.match(seen.at(-1).url, /a=one&b=two/);
+        await s.post('say', { room, text: '/tool multi b=two a=one' });
+        assert.match(seen.at(-1).url, /a=one&b=two/);
+        await s.post('rooms/delete', { id: room });
     });
 
     test('a configured processor distills the tool result on a cheap model', async () => {

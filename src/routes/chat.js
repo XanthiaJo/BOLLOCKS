@@ -108,13 +108,14 @@ export default {
             } else if (cmd[1] === 'tool') {
                 // /tool <name> [<card>] <args> — run a bound function
                 // yourself. A leading own-member-card name after the tool
-                // runs the call under that card's pinned connection (posts
-                // 'Card → tool → …'); no card → your active profile. Args
-                // are a JSON object or bare text for the tool's first
-                // required parameter.
+                // runs the call under that card's pinned connection; no
+                // card → your active profile. The sys line always names
+                // the caller — 'You (as Card) → tool → …'. Args: a JSON
+                // object, `name=value` words, or bare words filling
+                // params in declared order (extras join the last).
                 const tm = String(cmd[2] || '').match(/^(\S+)\s*([\s\S]*)$/) || [];
                 const tname = tm[1];
-                if (!tname) return send(res, 400, { error: 'usage: /tool <name> [<card>] <args — JSON object, or text for the first required parameter>' });
+                if (!tname) return send(res, 400, { error: 'usage: /tool <name> [<card>] <args — words, name=value, or {…} JSON>' });
                 let rest0 = tm[2] || '', conn, who0 = who;
                 const tcard = db.prepare(`SELECT c.* FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
                         WHERE rm.rooms_id_fk=? AND c.owner_users_id_fk=? ORDER BY length(c.name) DESC`)
@@ -122,7 +123,7 @@ export default {
                     .find(c => rest0.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
                 if (tcard) {
                     rest0 = rest0.slice(tcard.name.length + 1);
-                    who0 = tcard.name;
+                    who0 = tcard.name === who ? who : `${who} (as ${tcard.name})`;
                     const pr = tcard.api_profiles_id_fk &&
                         db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
                     if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
@@ -141,8 +142,22 @@ export default {
                 } else if (tname === 'use_tool') {
                     argsJson = JSON.stringify({ name: rest }); // acts like the model's call
                 } else {
-                    if (!reqd.length) return send(res, 400, { error: `${tname} takes named args — /tool ${tname} {"param":"value"}` });
-                    argsJson = JSON.stringify({ [reqd[0]]: rest });
+                    // `name=value` words go to that param; bare words fill
+                    // params in declared order (required first), extras
+                    // joining the last — `earl grey` is one query and
+                    // `<repo> pulls` reaches action.
+                    const props = def.def.function.parameters?.properties || {};
+                    const order = [...reqd, ...Object.keys(props).filter(p => !reqd.includes(p))];
+                    if (!order.length) return send(res, 400, { error: `${tname} takes named args — /tool ${tname} {"param":"value"}` });
+                    const args = {}; let pos = 0;
+                    for (const w of rest.split(/\s+/)) {
+                        const kv = w.match(/^(\w+)=(\S*)$/);
+                        if (kv && props[kv[1]]) { args[kv[1]] = kv[2]; continue; }
+                        const p = order[Math.min(pos, order.length - 1)];
+                        args[p] = args[p] ? `${args[p]} ${w}` : w;
+                        if (pos < order.length - 1) pos++;
+                    }
+                    argsJson = JSON.stringify(args);
                 }
                 const out = await runTool(tname, argsJson, conn, roomId);
                 text = `${who0} → ${tname} → ${out}`;
