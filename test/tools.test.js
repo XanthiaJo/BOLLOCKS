@@ -292,7 +292,7 @@ describe('search backends (users.settings)', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'github']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
@@ -540,5 +540,90 @@ describe('custom tool CRUD + reply loop', () => {
         assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc.profile_name, 'Cheap2');
         assert.equal((await s.post('tools/config', { tool: 'web_search', procProfileId: null })).status, 200);
         assert.equal((await s.get('tools')).json.tools.find(t => t.name === 'web_search').proc, null);
+    });
+});
+
+describe('github tool (mock api)', () => {
+    let gh;
+    const send = (res, status, body) => {
+        res.statusCode = status;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(body));
+    };
+    before(async () => {
+        gh = http.createServer((req, res) => {
+            const p = new URL(req.url, 'http://x').pathname;
+            if (p === '/repos/o/r') return send(res, 200, {
+                full_name: 'o/r', description: 'a test repo', stargazers_count: 5,
+                forks_count: 1, open_issues_count: 2, default_branch: 'dev',
+                language: 'JavaScript', license: { spdx_id: 'MIT' }, pushed_at: '2026-01-02T00:00:00Z',
+            });
+            if (p === '/repos/o/r/git/trees/dev') return send(res, 200, {
+                tree: [
+                    { path: 'src', type: 'tree' },
+                    { path: 'src/a.js', type: 'blob' },
+                    { path: 'src/deep/b.js', type: 'blob' },
+                    { path: 'README.md', type: 'blob' },
+                ],
+            });
+            if (p === '/repos/o/r/contents/src/a.js')
+                return send(res, 200, { encoding: 'base64', size: 11, content: Buffer.from('const a=1;').toString('base64') });
+            if (p === '/repos/o/r/contents/src')
+                return send(res, 200, [{ type: 'dir', path: 'src/deep' }, { type: 'file', path: 'src/a.js' }]);
+            if (p === '/repos/o/r/issues') return send(res, 200, [
+                { number: 1, title: 'a bug', user: { login: 'alice' }, created_at: '2026-01-01T00:00:00Z' },
+                { number: 2, title: 'a pull', pull_request: {}, user: { login: 'bob' }, created_at: '2026-01-02T00:00:00Z' },
+            ]);
+            if (p === '/repos/o/r/pulls') return send(res, 200, [
+                { number: 2, title: 'a pull', user: { login: 'bob' }, created_at: '2026-01-02T00:00:00Z' },
+            ]);
+            if (p === '/repos/o/r/commits') return send(res, 200, [
+                { sha: 'abcdef1234567890', commit: { message: 'fix the thing\n\nlong body', author: { name: 'Cara', date: '2026-01-03T00:00:00Z' } } },
+            ]);
+            return send(res, 404, { message: 'Not Found' });
+        });
+        await new Promise(r => gh.listen(0, '127.0.0.1', r));
+        process.env.BOLLOCKS_GITHUB_API = `http://127.0.0.1:${gh.address().port}`;
+    });
+    after(() => { delete process.env.BOLLOCKS_GITHUB_API; gh.close(); });
+    const ghRun = args => runTool('github', JSON.stringify(args));
+
+    test('info summarises the repo', async () => {
+        const out = await ghRun({ repo: 'o/r' });
+        assert.match(out, /o\/r — a test repo/);
+        assert.match(out, /default branch: dev/);
+        assert.match(out, /license: MIT/);
+    });
+
+    test('tree lists files, honours a path prefix, skips dirs', async () => {
+        const all = await ghRun({ repo: 'o/r', action: 'tree' });
+        assert.match(all, /src\/a\.js/);
+        assert.doesNotMatch(all, /^src$/m); // the dir entry is not a file
+        const sub = await ghRun({ repo: 'o/r', action: 'tree', path: 'src/deep' });
+        assert.equal(sub, 'src/deep/b.js');
+    });
+
+    test('file returns decoded contents; a dir path lists it', async () => {
+        assert.equal(await ghRun({ repo: 'o/r', action: 'file', path: 'src/a.js' }), 'const a=1;');
+        const dir = await ghRun({ repo: 'o/r', action: 'file', path: 'src' });
+        assert.match(dir, /d src\/deep\nf src\/a\.js/);
+    });
+
+    test('issues exclude PRs; pulls and commits format lines', async () => {
+        const issues = await ghRun({ repo: 'o/r', action: 'issues' });
+        assert.match(issues, /#1 a bug — alice/);
+        assert.doesNotMatch(issues, /#2/); // issues API returns PRs too — filtered
+        assert.match(await ghRun({ repo: 'o/r', action: 'pulls' }), /#2 a pull — bob/);
+        const commits = await ghRun({ repo: 'o/r', action: 'commits' });
+        assert.match(commits, /abcdef1 fix the thing — Cara, 2026-01-03/);
+    });
+
+    test('errors name the problem — bad repo, missing path, 404, unknown action', async () => {
+        assert.match(await ghRun({ repo: 'noslash' }), /owner\/name/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'file' }), /needs a path/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'bogus' }), /unknown action/);
+        const nf = await ghRun({ repo: 'no/such' });
+        assert.match(nf, /not found/);
+        assert.match(nf, /public repos/);
     });
 });
