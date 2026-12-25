@@ -138,7 +138,17 @@ function editMsg(id) {
     ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
     const bar = document.createElement('div');
     bar.className = 'edbar frow right mt4';
-    bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button><button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
+    // "Save & regen" only matters when AI replies follow — the server
+    // refreshes the contiguous AI run in original speaking order.
+    let n = li.nextElementSibling, aiAfter = false;
+    while (n) {
+        if (n.classList.contains('ai')) { aiAfter = true; break; }
+        if (n.classList.contains('mes') && !n.classList.contains('sys')) break;
+        n = n.nextElementSibling;
+    }
+    bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button>` +
+        (aiAfter ? `<button class="sec" onclick="saveMsg(${id},1)">Save &amp; regen</button>` : '') +
+        `<button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
     t.hidden = true;
     t.after(ta, bar);
     ta.focus();
@@ -148,10 +158,11 @@ function cancelEdit(id) {
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     li.querySelector('.t').hidden = false;
 }
-async function saveMsg(id) {
+async function saveMsg(id, regen) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
-    const r = await api('messages/update', { id, text: ta.value });
+    const r = await api('messages/update', { id, text: ta.value, ...(regen ? { regen: true } : {}) });
     if (r.error) return alert(r.error);
+    if (r.regenSkipped) alert('Saved — but a generation is already in progress, so regen was skipped.');
     updMsg(r); // SSE 'update' refreshes the other clients
 }
 async function swipeMsg(id, dir) {

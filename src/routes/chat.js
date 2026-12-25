@@ -18,6 +18,44 @@ import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/visi
 // chain's next pick sees it like any other context.
 export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
 
+// Regenerate the run of AI replies after `afterId`, in original speaking
+// order — each reply regenerates against history ending just before
+// itself, so an earlier regen is part of the next speaker's context.
+// New text lands as a fresh active swipe variant (the swipe UI's model).
+// A human's message ends the run; sys lines (tool echoes, catch-ups)
+// don't regenerate but don't break it either.
+async function regenChain(roomId, afterId) {
+    const tail = db.prepare(`SELECT m.messages_id_pk AS id, m.cards_id_fk AS cid,
+        IFNULL(m.sys,0) AS sys, IFNULL(c.is_persona,0) AS persona
+        FROM messages m LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk
+        WHERE m.rooms_id_fk=? AND m.messages_id_pk>? ORDER BY m.messages_id_pk`).all(roomId, afterId);
+    const run = [];
+    for (const r of tail) {
+        if (r.sys) continue;
+        if (!r.cid || r.persona) break;
+        run.push(r);
+    }
+    for (const r of run) {
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
+            JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
+            WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(roomId, r.cid);
+        if (!card) continue; // member left since — leave the reply be
+        push(roomId, { type: 'typing', name: card.name, ai: 1 });
+        try {
+            const text = await generateReply(roomId, card, r.id);
+            if (text?.trim()) {
+                const m = db.prepare('SELECT swipes, text FROM messages WHERE messages_id_pk=?').get(r.id);
+                const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
+                swipes.push(text);
+                db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
+                    .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
+                push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+            }
+        } catch (e) { console.error('[regen]', e.message); }
+        finally { push(roomId, { type: 'typing', name: card.name, off: 1 }); }
+    }
+}
+
 export default {
     'GET /api/genstats': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
@@ -281,7 +319,17 @@ export default {
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
         const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
-        send(res, 200, msg);
+        // Save-and-regen: refresh the AI replies that followed, in their
+        // original speaking order — regenChain answers via SSE.
+        const regenSkipped = b.regen && genBusy.has(m.rooms_id_fk);
+        send(res, 200, b.regen ? { ...msg, regenSkipped } : msg);
+        if (b.regen && !regenSkipped) {
+            genBusy.add(m.rooms_id_fk);
+            (async () => {
+                try { await regenChain(m.rooms_id_fk, m.messages_id_pk); }
+                finally { genBusy.delete(m.rooms_id_fk); }
+            })();
+        }
     },
     // ST-style swipes: flip between alternative replies on an AI message.
     // Stepping past the end generates a fresh variant against history as it
