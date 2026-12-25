@@ -330,6 +330,35 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('mechanical system lines do not advance the extraction interval', async () => {
+        const ext = await mockLLM('- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'Extract2', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Ext2', auto: true, every: 3, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'SysGap room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+
+            await s.post('say', { room: mroom, text: 'Wren hummed once.' });
+            const logs = () => s.get(`promptlog?room=${mroom}`).then(r => r.json.logs || []);
+            await until(async () => (await logs()).find(x => x.kind === 'mem-skip') || null, 'waiting mem-skip row');
+
+            // sys=1 echoes between the eligible messages — the raw ID span
+            // says 4 arrived, the eligible count says 2 (< every:3).
+            ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,'web_search → noise',1)").run(mroom);
+            ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,'web_search → more noise',1)").run(mroom);
+            await s.post('say', { room: mroom, text: 'Wren hummed twice.' });
+            await new Promise(r => setTimeout(r, 1200)); // settle the in-flight pass
+            assert.equal(ext.requests.length, 0, 'sys echoes must not advance the interval');
+            // Same-reason skips dedupe to a single waiting row.
+            assert.equal((await logs()).filter(x => x.kind === 'mem-skip').length, 1);
+
+            await s.post('say', { room: mroom, text: 'Wren hummed thrice.' });
+            await until(() => ext.requests.length >= 1 || null, 'extraction call');
+            ldb.close();
+        } finally { await ext.close(); }
+    });
+
     test('chat image: non-vision model gets the uploader-funded caption bridge', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         const vis = await mockLLM('a red door set in a blue wall');
