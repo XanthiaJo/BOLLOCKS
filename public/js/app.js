@@ -42,7 +42,7 @@ initSidebar({
 // Sys-line visibility — Options → Tools sliders hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
-const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['mem', 'Memory activity'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
 const sysHidden = k => sysShow[k] === false;
 function setSysMsg(k, on) {

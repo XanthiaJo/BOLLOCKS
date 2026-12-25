@@ -20,7 +20,7 @@ function md(src) {
 
 let newBelow = 0;
 // stype → who-column label for system lines (keys not here show as-is)
-const SYS_LABEL = { sys: 'System', tldr: 'TL;DR' };
+const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory' };
 function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;

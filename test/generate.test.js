@@ -359,6 +359,22 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('mem_activity posts extraction/state/sweep notes as mem sys lines', async () => {
+        const ext = await mockLLM('- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'Extract3', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Ext3', auto: true, every: 1, activity: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'MemNote room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
+            const note = await until(async () =>
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem') || null,
+                'mem sys line');
+            assert.match(note.text, /^memory → extraction ran/);
+            assert.equal(note.kind, 'sys');
+        } finally { await ext.close(); }
+    });
+
     test('chat image: non-vision model gets the uploader-funded caption bridge', async () => {
         const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
         const vis = await mockLLM('a red door set in a blue wall');
