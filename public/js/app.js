@@ -299,7 +299,7 @@ async function newRoom() {
 let persona = null;
 let meId = 0;
 function renderLastMem(m) {
-    $('lastmem').innerHTML = m ? `<div class="txm">${m.text}</div>` : '<div class="txn">none yet</div>';
+    $('lastmem').innerHTML = m ? `<div class="txm">${esc(m.text)}</div>` : '<div class="txn">none yet</div>';
 }
 async function start() {
     $('entersend').checked = localStorage.mp_entersend === undefined
