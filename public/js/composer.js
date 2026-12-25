@@ -138,7 +138,13 @@ function inKey(e) {
     if (cmdOpen()) {
         if (e.key === 'ArrowDown') { e.preventDefault(); cmdNav(1); return; }
         if (e.key === 'ArrowUp') { e.preventDefault(); cmdNav(-1); return; }
-        if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); pickCmd(cmdSel); return; }
+        if (e.key === 'Tab' || e.key === 'Enter') {
+            e.preventDefault();
+            const m = cmdMatches[cmdSel];
+            if (m && !m.note) { pickCmd(cmdSel); return; } // pickable row — complete it
+            if (e.key === 'Enter' && !e.shiftKey && enterSend()) { $('cmdmenu').hidden = true; say(); } // only notes left — Enter sends
+            return;
+        }
         if (e.key === 'Escape') { e.preventDefault(); $('cmdmenu').hidden = true; return; }
     }
     if (e.key === 'Enter' && !e.shiftKey && enterSend()) { e.preventDefault(); say(); }
