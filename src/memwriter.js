@@ -666,7 +666,10 @@ export async function consolidateArc(roomId, arcId) {
     // arc's creation time / the latest room message.
     const dateOf = id => id ? db.prepare('SELECT send_date AS d FROM messages WHERE messages_id_pk=?').get(id)?.d : null;
     const spanStart = dateOf(arc.opened_messages_id_fk) || arc.created;
-    const closeDate = dateOf(arc.closed_messages_id_fk);
+    // A missing close anchor must not open the window to '9999' — fall back
+    // to the arc's last touch (read above, pre-consolidate) so the pool
+    // stays inside the thread's lifetime.
+    const closeDate = dateOf(arc.closed_messages_id_fk) || arc.updated;
     const lastMsgId = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
     const span = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk BETWEEN ? AND ? AND m.sys!=1 ORDER BY m.messages_id_pk')
         .all(roomId, arc.opened_messages_id_fk || 0, arc.closed_messages_id_fk || lastMsgId);
