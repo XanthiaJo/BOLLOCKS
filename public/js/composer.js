@@ -72,11 +72,14 @@ async function toolFilter(rest) {
             : own.filter(c => c.name.toLowerCase().startsWith(part))
                 .map(c => ({ usage: `/tool ${tm[1]} ${c.name} <args>`, hint: `run as ${c.name}`, fill: `/tool ${tm[1]} ${c.name} ` }));
         const props = tool?.parameters?.properties || {}, req = tool?.parameters?.required || [];
-        const notes = Object.entries(props).map(([n, v]) => ({
-            usage: `${n}${req.includes(n) ? '*' : ''} — ${v.enum ? 'one of ' + v.enum.join('|') : (v.type || '')}`,
-            hint: v.description || '', note: true,
-        }));
-        if (notes.length)
+        const tok = after.slice(cardDone ? cardDone.name.length : 0).trim().split(/\s+/).pop().toLowerCase();
+        const notes = Object.entries(props)
+            .filter(([n, v]) => !tok || n.startsWith(tok) || (v.enum || []).some(e => e.startsWith(tok)))
+            .map(([n, v]) => ({
+                usage: `${n}${req.includes(n) ? '*' : ''} — ${v.enum ? 'one of ' + v.enum.join('|') : (v.type || '')}`,
+                hint: v.description || '', note: true,
+            }));
+        if (notes.length && !tok)
             notes.unshift({ usage: `args — bare text fills ${req[0] || 'the first param'}`, hint: 'or {…} for named args', note: true });
         cmdMatches = [...cardOpts, ...notes];
     }
@@ -86,7 +89,7 @@ function renderCmd() {
     if (!cmdMatches.length) { $('cmdmenu').hidden = true; return; }
     cmdSel = Math.min(cmdSel, cmdMatches.length - 1);
     $('cmdmenu').innerHTML = cmdMatches.map((c, i) => c.note
-        ? `<div class="opt note"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`
+        ? `<div class="opt note frow g12"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`
         : `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
     $('cmdmenu').hidden = false;
 }
