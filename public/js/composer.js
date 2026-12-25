@@ -72,22 +72,37 @@ async function toolFilter(rest) {
             : own.filter(c => c.name.toLowerCase().startsWith(part))
                 .map(c => ({ usage: `/tool ${tm[1]} ${c.name} <args>`, hint: `run as ${c.name}`, fill: `/tool ${tm[1]} ${c.name} ` }));
         const props = tool?.parameters?.properties || {}, req = tool?.parameters?.required || [];
-        const tok = after.slice(cardDone ? cardDone.name.length : 0).trim().split(/\s+/).pop().toLowerCase();
+        // The arg token being typed — the word after the card name (or
+        // after the tool when nothing prefixes a member card). `x=y`
+        // narrows to param x's values; `…=` alone lists them all.
+        const argPart = cardDone ? after.slice(cardDone.name.length) : (cardOpts.length ? '' : after);
+        const tok = argPart.trim().split(/\s+/).pop().toLowerCase();
+        const base = `/tool ${tm[1]} ${after.slice(0, after.length - tok.length)}`;
+        const eq = tok.indexOf('='), pn = eq >= 0 ? tok.slice(0, eq) : null, vt = eq >= 0 ? tok.slice(eq + 1) : tok;
+        const fills = [];
+        if (tok) Object.entries(props).forEach(([n, v]) => {
+            if (pn && n !== pn) return;
+            (v.enum || []).filter(e => e.startsWith(vt)).forEach(e =>
+                fills.push({ usage: `${n} = ${e}`, hint: v.description || '', fill: `${base}${pn ? n + '=' : ''}${e} ` }));
+            if (!pn && n.startsWith(tok) && n !== tok)
+                fills.push({ usage: `${n} = <${v.enum ? v.enum.join('|') : v.type || 'value'}>`, hint: 'named arg', fill: `${base}${n}=` });
+        });
         const notes = Object.entries(props)
-            .filter(([n, v]) => !tok || n.startsWith(tok) || (v.enum || []).some(e => e.startsWith(tok)))
+            .filter(([n, v]) => req.includes(n) || !tok || n.startsWith(tok) || n === pn || (v.enum || []).some(e => e.startsWith(vt)))
             .map(([n, v]) => ({
                 usage: `${n}${req.includes(n) ? '*' : ''} — ${v.enum ? 'one of ' + v.enum.join('|') : (v.type || '')}`,
                 hint: v.description || '', note: true,
             }));
         if (notes.length && !tok)
-            notes.unshift({ usage: `args — bare text fills ${req[0] || 'the first param'}`, hint: 'or {…} for named args', note: true });
-        cmdMatches = [...cardOpts, ...notes];
+            notes.unshift({ usage: 'args — words fill params in order', hint: 'or name=value, or {…} JSON', note: true });
+        cmdMatches = [...cardOpts, ...fills, ...notes];
     }
     renderCmd();
 }
 function renderCmd() {
     if (!cmdMatches.length) { $('cmdmenu').hidden = true; return; }
     cmdSel = Math.min(cmdSel, cmdMatches.length - 1);
+    if (cmdMatches[cmdSel]?.note) cmdSel = Math.max(cmdMatches.findIndex(c => !c.note), 0);
     $('cmdmenu').innerHTML = cmdMatches.map((c, i) => c.note
         ? `<div class="opt note frow g12"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`
         : `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
@@ -107,7 +122,10 @@ function pickCmd(i) {
     $('in').focus();
     cmdFilter(); // re-open the next stage — card pick → its bound tools
 }
-function cmdNav(d) { cmdSel = (cmdSel + d + cmdMatches.length) % cmdMatches.length; cmdFilter(); }
+function cmdNav(d) {
+    do { cmdSel = (cmdSel + d + cmdMatches.length) % cmdMatches.length; } while (cmdMatches[cmdSel]?.note);
+    renderCmd();
+}
 
 // Enter-sends is a per-device pref (mp_entersend): default off on touch
 // devices where Enter is for newlines, on for pointer devices.
