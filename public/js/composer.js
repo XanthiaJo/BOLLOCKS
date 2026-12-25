@@ -58,6 +58,8 @@ async function toolFilter(rest) {
             .filter(t => t.name.toLowerCase().startsWith(part)
                 && (t.conns.includes(active) || t.conns.some(id => ownPids.has(id))))
             .map(t => ({ usage: `/tool ${t.name} [<card>] <args>`, hint: 'run a bound function', fill: `/tool ${t.name} ` }));
+        if (!cmdMatches.length && !part)
+            cmdMatches = [{ usage: '/tool <name> [<card>] <args>', hint: 'no tools bound — set them on the Tools page', note: true }];
     } else {
         // Stage 2 — after the tool name: card-name completions only while
         // the text still prefixes a member card; a full 'Name ' match or
@@ -72,8 +74,9 @@ async function toolFilter(rest) {
 function renderCmd() {
     if (!cmdMatches.length) { $('cmdmenu').hidden = true; return; }
     cmdSel = Math.min(cmdSel, cmdMatches.length - 1);
-    $('cmdmenu').innerHTML = cmdMatches.map((c, i) =>
-        `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
+    $('cmdmenu').innerHTML = cmdMatches.map((c, i) => c.note
+        ? `<div class="opt note"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`
+        : `<div class="opt frow g12${i === cmdSel ? ' sel' : ''}" onmousedown="pickCmd(${i});event.preventDefault()"><code>${esc(c.usage)}</code><small>${esc(c.hint)}</small></div>`).join('');
     $('cmdmenu').hidden = false;
 }
 function cmdFilter() {
@@ -84,6 +87,7 @@ function cmdFilter() {
     renderCmd();
 }
 function pickCmd(i) {
+    if (cmdMatches[i].note) return;
     $('in').value = cmdMatches[i].fill;
     $('cmdmenu').hidden = true;
     $('in').focus();
