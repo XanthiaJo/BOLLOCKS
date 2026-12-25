@@ -391,6 +391,12 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
   .grow-line .tx{flex:1 1 calc(100% - 44px)}
   /* chip-list add field shrinks instead of overflowing */
   .glist-add{min-width:0;flex:1 1 140px}
+  /* tool param rows: name + type + req already fill a phone line —
+     the description input wraps to its own line (the ✕ rides with it) */
+  .tprow .frow{flex-wrap:wrap}
+  .tprow .tp-pname{flex:2 1 auto;min-width:0}
+  .tprow .tp-ptype{flex:1 1 auto}
+  .tprow .tp-pdesc{flex:1 1 calc(100% - 44px)}
   /* tighter margins — the 24px/16px desktop frame wastes a phone */
   main{margin:8px auto;padding:0 10px}
   /* custom-axis pair: each input gets its own full-width line */
