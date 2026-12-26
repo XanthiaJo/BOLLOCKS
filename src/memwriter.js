@@ -50,12 +50,14 @@ const memNote = (roomId, text) => {
 };
 
 const lastSkip = new Map(); // roomId -> reason category
-const skip = (roomId, reason, detail = reason) => {
+const skip = (roomId, reason, detail = reason, quiet = false) => {
     // Dedupe on the stable reason — changing diagnostics (message counts,
-    // context %) must not spawn a new row per refresh.
+    // context %) must not spawn a new row per refresh. Routine skips
+    // (quiet) forgo the warn badge: below-cadence is the normal state,
+    // not something to flag.
     if (lastSkip.get(roomId) === reason) return;
     lastSkip.set(roomId, reason);
-    logPrompt(roomId, null, 'mem-skip', { skipped: detail }, `extraction skipped — ${detail}`, null, reason);
+    logPrompt(roomId, null, 'mem-skip', { skipped: detail }, `extraction skipped — ${detail}`, null, quiet ? null : reason);
 };
 
 export async function maybeSummarize(roomId) {
@@ -68,7 +70,7 @@ export async function maybeSummarize(roomId) {
     const mem = memProfileFor(room);
     // Read-only profiles: injection still reads stored memories, but the
     // memory-writer never mutates them.
-    if (mem.mem_readonly) { skip(roomId, 'memory profile is read-only'); return; }
+    if (mem.mem_readonly) { skip(roomId, 'memory profile is read-only', undefined, true); return; }
     // Memory extraction uses only the profile the room owner configured —
     // no fallback. Unset, missing, or owned by someone else: skip.
     const conn = extractionConn(room, mem);
@@ -93,7 +95,7 @@ export async function maybeSummarize(roomId) {
     const intervalMet = since.length >= interval;
     const thresholdMet = contextPct >= threshold;
     if (!intervalMet && !thresholdMet) {
-        skip(roomId, 'waiting for extraction', `waiting for extraction — ${since.length}/${interval} messages, context ${Math.round(contextPct)}%/${threshold}%`);
+        skip(roomId, 'waiting for extraction', `waiting for extraction — ${since.length}/${interval} messages, context ${Math.round(contextPct)}%/${threshold}%`, true);
         return;
     }
     lastSkip.delete(roomId);
