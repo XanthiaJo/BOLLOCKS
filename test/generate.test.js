@@ -146,7 +146,7 @@ describe('generation (mock LLM)', () => {
         await s.post('memories/delete', { id: mem });
     });
 
-    test('memory triggers match whole words across the full fetched history', async () => {
+    test('memory triggers match whole words inside the recent scan window', async () => {
         const mem = (await s.post('memories', { room, content: 'KING FACT', type: 'fact', triggers: 'king' })).json.id;
         const sysOf = async () => {
             llm.requests.length = 0;
@@ -159,10 +159,14 @@ describe('generation (mock LLM)', () => {
         // Whole-word plural fires…
         await s.post('say', { room, text: 'long live the kings' });
         assert.ok((await sysOf()).includes('KING FACT'));
-        // …and still fires once the trigger is >3 messages back — the scan
-        // window is the whole fetched history, not the last few lines.
+        // …and still fires a few messages back — the scan window is the
+        // recent tail (~10 lines), not just the last few lines…
         for (let i = 0; i < 5; i++) await s.post('say', { room, text: 'unrelated chatter ' + i });
         assert.ok((await sysOf()).includes('KING FACT'));
+        // …but a trigger that falls out of the window stops firing — a
+        // dead topic shouldn't keep evoking its memories.
+        for (let i = 0; i < 11; i++) await s.post('say', { room, text: 'more chatter ' + i });
+        assert.ok(!(await sysOf()).includes('KING FACT'));
         await s.post('memories/delete', { id: mem });
     });
 
@@ -999,7 +1003,7 @@ describe('generation (mock LLM)', () => {
         llm.requests.length = 0;
         await s.post('generate', { room, card });
         const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
-        assert.match(sys, /Scene \(as of [^)]*, (just now|~\d+ \w+ ago)\):\n- Wren is in the kitchen/);
+        assert.match(sys, /Scene \(as of [^)]*, (just now|~\d+ \w+ ago) — sampled state[^)]*\):\n- Wren is in the kitchen/);
         assert.ok(!sys.includes('Canon:\n- Wren is in the kitchen'));
         await s.post('memories/delete', { id: st });
     });

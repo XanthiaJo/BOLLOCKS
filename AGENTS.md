@@ -20,6 +20,7 @@ in `docs/` — read the row matching your task, not everything:
 | Test suite shape or coverage gaps | `docs/tests.md` |
 | Files over ~400 lines | `docs/refactors.md` |
 | What's planned / shipped | `docs/roadmap.md` |
+| Chat-behavior bugs — observed symptoms, levers tried, open hypotheses | `docs/iteration-log.md` |
 | Android shell | `docs/android.md` |
 | Old schema proposals (historical) | `docs/schema.md` |
 

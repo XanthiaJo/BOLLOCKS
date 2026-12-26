@@ -114,11 +114,13 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
         + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
-    // Memory triggers scan message CONTENT only. Names in the speaker
-    // prefix and the replying card's own sheet are ambient — they make
-    // name-keyed triggers ("buddy", "kira") hit on every single reply,
-    // which is how the Memories block filled with unrelated old events.
-    const chatText = history.map(m => m.text).join('\n').toLowerCase();
+    // Memory triggers scan message CONTENT only, and only the RECENT
+    // tail — names in the speaker prefix and the replying card's own
+    // sheet are ambient hits on every reply, and a topic nobody has
+    // touched in ~10 lines is dead: memories keyed to it should stop
+    // injecting instead of helping the model circle back to it.
+    const TRIGGER_WINDOW = 10;
+    const chatText = history.slice(-TRIGGER_WINDOW).map(m => m.text).join('\n').toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -223,7 +225,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
             if (Date.now() - stAt >= ms) { const n = Math.round((Date.now() - stAt) / ms); sceneAge = `~${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
     const sceneText = sceneRows.length
-        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
+        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge} — sampled state, may be stale; the live chat wins):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
         : null;
 
     // Dormancy bookkeeping: a memory counts as fired only when it actually
