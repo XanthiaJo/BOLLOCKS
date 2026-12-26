@@ -871,6 +871,123 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('a bullet files under the preceding arc line when none follows it', async () => {
+        // Models that read the prompt literally can lead with the arc line —
+        // the bullet still files under it instead of staying top-level.
+        const ext = await mockLLM('- [arc-open] The misplaced boots — someone moved them\n- [event] Karima found her boots in the hall. (triggers: boots)');
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcPre', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcPre', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Pre-arc room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'my boots turned up' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs?.[0];
+                return a?.mems?.length ? a : null;
+            }, 'memory folded under the preceding arc');
+            assert.equal(arc.title, 'The misplaced boots');
+            assert.match(arc.mems[0].content, /boots in the hall/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('runaway arc titles cap at a word boundary — overflow leads the summary', async () => {
+        // No " — " delimiter: the whole prose line would otherwise become
+        // the title, breaking fuzzy matching and retrieval firing.
+        const prose = 'Karima shipped the stable bench at midnight on Christmas Eve and settled into bed with the boys while Sir Rackington declared he would read the issue aloud to make his incident reports legally sound';
+        const ext = await mockLLM(`- [arc-open] ${prose}`);
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcLong', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcLong', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Long arc room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'the bench shipped' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs?.[0];
+                return a?.title ? a : null;
+            }, 'capped arc');
+            assert.ok(arc.title.length <= 80, `title was ${arc.title.length} chars`);
+            assert.doesNotMatch(arc.title, / $/); // cut on a word boundary
+            // The overflow is preserved — it leads the summary, not lost.
+            assert.match(arc.summary, /incident reports legally sound/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('[arc-close] keeps the written summary when the chronicler yields nothing', async () => {
+        let n = 0;
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: none';
+            if (sys.includes('chronicler')) return ''; // failed pass must not blank it
+            return ++n === 1
+                ? '- [arc-open] The biscuit audit — counting the crumbs'
+                : '- [arc-close] The biscuit audit — settled over biscuits';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcCloseSum', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcCloseSum', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Close sum room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'crumbs were counted' });
+            await until(async () => (await s.get(`arcs?room=${mroom}`)).json.arcs?.[0]?.status === 'open' || null, 'open arc');
+            await s.post('say', { room: mroom, text: 'the audit concluded' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs?.[0];
+                return a?.status === 'resolved' ? a : null;
+            }, 'resolved arc');
+            assert.match(arc.summary, /settled over biscuits/);
+            // The fold outcome lands in the prompt log — Debug tab can
+            // answer "did it fold" (0 candidates, clean zero — not a warn).
+            const logs = await until(async () => {
+                const l = (await s.get(`promptlog?room=${mroom}&n=50`)).json.logs;
+                return l?.some(x => x.kind === 'mem') ? l : null;
+            }, 'mem fold-outcome row');
+            const memRow = logs.find(x => x.kind === 'mem');
+            assert.match(memRow.response, /folded 0 of \d+ candidates|no fold candidates/);
+            assert.equal(memRow.warn, null);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('unanchored arcs summarize only post-creation messages, not room history', async () => {
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: none';
+            if (sys.includes('chronicler')) return 'It wrapped up.';
+            return '';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcAnchor', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcAnchor', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Anchor room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'ANCIENT_HISTORY_MARKER' });
+            await until(() => ext.requests.length >= 1 || null, 'first extraction');
+            // Backdate the pre-arc history so a same-second send_date tie
+            // can't pull it into the derived span.
+            const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+            ldb.exec('PRAGMA busy_timeout=5000');
+            ldb.prepare("UPDATE messages SET send_date=datetime('now','-2 days') WHERE rooms_id_fk=?").run(mroom);
+            ldb.close();
+            // API-created arcs carry no message anchors — the span must
+            // derive from arc.created, not open at message 0.
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The late thread' })).json.id;
+            await s.post('say', { room: mroom, text: 'the thread played out' });
+            await s.post('arcs/resolve', { id: arcId });
+            await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs?.[0];
+                return a?.summary === 'It wrapped up.' ? a : null;
+            }, 'consolidated summary');
+            const chron = ext.requests.map(r => JSON.parse(r.body))
+                .find(b => b.messages[0].content.includes('chronicler'));
+            assert.ok(chron, 'chronicler call ran');
+            assert.match(chron.messages[1].content, /the thread played out/);
+            assert.doesNotMatch(chron.messages[1].content, /ANCIENT_HISTORY_MARKER/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('sweep arc-done resolves a matching open thread and folds its beats', async () => {
         const ext = await mockLLM('- [event] A filler beat. (triggers: filler)');
         const sw = await mockLLM('- [arc-done 1, 2] The tin caper — Wren hid the tin and Blake found it');
@@ -938,9 +1055,11 @@ describe('generation (mock LLM)', () => {
             const retryMsgs = JSON.parse(ext.requests[1].body).messages;
             assert.match(retryMsgs.at(-1).content, /briefly/);
             const logs = (await s.get(`promptlog?room=${mroom}`)).json.logs;
-            assert.equal(logs.length, 2);
-            assert.equal(logs[1].warn, 'empty'); // first attempt
-            assert.equal(logs[0].warn, null);    // recovered retry
+            assert.equal(logs.length, 3);
+            assert.equal(logs[2].warn, 'empty'); // first attempt
+            assert.equal(logs[1].warn, null);    // recovered retry
+            assert.equal(logs[0].kind, 'mem');   // pass outcome row
+            assert.match(logs[0].response, /stored memory/);
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
     });
