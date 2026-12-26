@@ -25,6 +25,19 @@ const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\
 // words with everything) and makes the closed-arc headline fire on every
 // reappearing word.
 const ARC_TITLE_MAX = 80;
+// Stored summaries/beat lines cap at a sentence boundary — a hard char cut
+// leaves mid-word fragments ("before fleeing to") in the prompt and UI.
+const ARC_SUM_MAX = 400;
+export function arcSentence(t) {
+    t = String(t || '').trim();
+    if (t.length <= ARC_SUM_MAX) return t;
+    const cut = t.slice(0, ARC_SUM_MAX);
+    const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+    if (end > ARC_SUM_MAX / 2) return cut.slice(0, end + 1);
+    const sp = cut.lastIndexOf(' ');
+    return (sp > ARC_SUM_MAX / 2 ? cut.slice(0, sp) : cut).replace(/[.,:;\s]+$/, '') + '…';
+}
+
 export function arcTitleSplit(fact) {
     const m = fact.match(/^(.*?)(?:\s+[—–]\s+|:\s+)(.*)$/s);
     let title = (m ? m[1] : fact).trim().replace(/[.\s]+$/, '');
@@ -36,7 +49,7 @@ export function arcTitleSplit(fact) {
         summary = (title.slice(head.length).trim() + (summary ? ' — ' + summary : '')).trim();
         title = head;
     }
-    return { title, summary };
+    return { title, summary: arcSentence(summary) };
 }
 
 /** Match a proposed arc title against the room's OPEN arcs: subset

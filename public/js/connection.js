@@ -197,6 +197,29 @@ function clearEd(){
 function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
 function cancelEd(){const inj=curTab==='inj';const id=Number($(inj?'inj_id':'ed_id').value)||0;if(!id)return clearEd();inj?editInj(id):edit(id)}
 
+// Headers field accepts JSON or "name: value" lines — normalize to a
+// JSON string for both save and test (null = malformed, caller alerts).
+function headersJson(raw){
+  const v=(raw||'').trim()||'{}';
+  try{JSON.parse(v);return v}catch{
+    const h={};
+    for(const line of v.split(/[\n,]+/)){const i=line.indexOf(':');if(i<1)return null;h[line.slice(0,i).trim()]=line.slice(i+1).trim()}
+    return JSON.stringify(h);
+  }
+}
+async function testConn(){
+  const el=$('ed_testres');
+  const headers=headersJson($('ed_headers').value);
+  if(headers===null)return alert('Headers must be JSON or "name: value" lines');
+  if($('ed_xbody').value.trim()){try{JSON.parse($('ed_xbody').value)}catch{return alert('Extra body must be JSON')}}
+  el.className='tres';el.textContent='testing…';
+  const r=await api('profiles/test',{profileId:$('ed_id').value?Number($('ed_id').value):null,
+    apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),
+    headers,extraBody:$('ed_xbody').value.trim()}).catch(e=>({error:String(e?.message||e)}));
+  if(r?.ok)el.className='tres tok',
+    el.textContent=`ok · ${(r.latency/1000).toFixed(1)}s${r.reply?` — “${r.reply.slice(0,60)}”`:''}${r.finish==='length'?' (truncated)':''}${r.usage?` · ${r.usage.total_tokens??(r.usage.prompt_tokens??0)+(r.usage.completion_tokens??0)}t`:''}`;
+  else{el.className='tres terr';el.textContent='✗ '+(r?.error||'test failed')+(r?.status?` (http ${r.status})`:'')}
+}
 async function saveProf(){
   if(curTab==='inj'){
     const id=Number($('inj_id').value)||0;
@@ -208,18 +231,10 @@ async function saveProf(){
     mpFlashSaved();load();return;
   }
   const id=$('ed_id').value;
-  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
+  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:headersJson($('ed_headers').value),extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
     grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
-  if(b.headers!=='{}'){
-    try{JSON.parse(b.headers)}
-    catch{
-      // Accept "name: value" lines and convert to JSON
-      const h={};
-      for(const line of b.headers.split(/[\n,]+/)){const i=line.indexOf(':');if(i<1)return alert('Headers must be JSON or "name: value" lines');h[line.slice(0,i).trim()]=line.slice(i+1).trim();}
-      b.headers=JSON.stringify(h);
-    }
-  }
+  if(b.headers===null)return alert('Headers must be JSON or "name: value" lines');
   if(!b.name)return alert('needs a name');
   if(id)await api('profiles/update',{id:Number(id),...b});
   else await api('profiles',b);
