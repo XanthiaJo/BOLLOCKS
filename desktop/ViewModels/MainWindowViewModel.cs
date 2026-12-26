@@ -102,8 +102,8 @@ public partial class MainWindowViewModel : ViewModelBase
             var api = new ApiClient(url);
             if (await api.PingAsync() is not { } ver)
             { ChooserError = "no BOLLOCKS server answering there"; return; }
-            if (!await api.ShellLoginAsync(ConnectUser.Trim(), ConnectPassword))
-            { ChooserError = "server found — bad credentials (admin account needed)"; return; }
+            if (await api.ShellLoginAsync(ConnectUser.Trim(), ConnectPassword) is { } err)
+            { ChooserError = $"server found — {err}"; return; }
             _api = api;
             RemoteUrl = url;
             _server.AttachRemote(url, ver);
@@ -143,8 +143,8 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             var api = new ApiClient(url);
-            if (!await api.ShellLoginAsync(RemoteUser.Trim(), RemotePassword))
-            { ChatError = "bad credentials (admin account needed)"; return; }
+            if (await api.ShellLoginAsync(RemoteUser.Trim(), RemotePassword) is { } err)
+            { ChatError = err; return; }
             _api = api;
             await LoadRoomsAsync();
         }

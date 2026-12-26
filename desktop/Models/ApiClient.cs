@@ -39,14 +39,23 @@ public sealed class ApiClient
     }
 
     // The shell gate — like /api/login but restricted to admin accounts.
-    public async Task<bool> ShellLoginAsync(string handle, string password)
+    // Returns null on success, the server's error string otherwise.
+    public async Task<string?> ShellLoginAsync(string handle, string password)
     {
         var res = await _http.PostAsync($"{_base}/api/shell/login",
             new StringContent(JsonSerializer.Serialize(new { handle, password }), Encoding.UTF8, "application/json"));
-        if (!res.IsSuccessStatusCode) return false;
-        _token = JsonDocument.Parse(await res.Content.ReadAsStringAsync())
-            .RootElement.GetProperty("token").GetString()!;
-        return true;
+        if (res.IsSuccessStatusCode)
+        {
+            _token = JsonDocument.Parse(await res.Content.ReadAsStringAsync())
+                .RootElement.GetProperty("token").GetString()!;
+            return null;
+        }
+        var body = await res.Content.ReadAsStringAsync();
+        try { body = JsonDocument.Parse(body).RootElement.GetProperty("error").GetString() ?? body; }
+        catch (JsonException) { /* raw error body */ }
+        // Older builds have no shell gate — the API's auth wall 401s the
+        // route before it exists, which reads as "auth required".
+        return body.Contains("auth required") ? "this server predates shell login — update it first" : body;
     }
 
     private HttpRequestMessage Req(HttpMethod m, string p)
