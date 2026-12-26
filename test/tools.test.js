@@ -197,6 +197,32 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.equal((await s.post('say', { room, text: '/tool' })).status, 400);
         await s.post('rooms/delete', { id: room });
     });
+
+    test('/tool history searches and pages the room', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist room' })).json.id;
+        for (const t of ['one', 'two', 'three', 'four']) await s.post('say', { room, text: t });
+        // A real message id for the before= boundary — pull it from the room view.
+        const four = (await s.get(`room?id=${room}`)).json.messages.find(m => m.text === 'four').id;
+
+        // search first — a later tool line would itself contain the term.
+        const found = await s.post('say', { room, text: '/tool history search=two' });
+        assert.match(found.json.text, /#\d+ \S+: two/);
+        assert.doesNotMatch(found.json.text, /: one|: three/);
+
+        // before=<id of 'four'> — the earlier tool line sits outside it.
+        const page = await s.post('say', { room, text: `/tool history before=${four}` });
+        assert.match(page.json.text, /: one|: three/);
+        assert.doesNotMatch(page.json.text, /: four|#\d+ \S+ → history →/); // 'four' and the earlier tool line are both outside
+
+        // Unbounded reads back newest-first including tool sys lines —
+        // that re-fetchability is the point.
+        const all = await s.post('say', { room, text: '/tool history' });
+        assert.match(all.json.text, /#\d+ \S+: four/);
+        assert.match(all.json.text, /#\d+ sys: \S+ → history →/); // earlier tool lines are re-fetchable
+        await s.post('rooms/delete', { id: room });
+    });
 });
 
 describe('search backends (users.settings)', () => {
@@ -332,7 +358,7 @@ describe('search backends (users.settings)', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'github']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'github']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);

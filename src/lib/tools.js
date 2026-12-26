@@ -7,7 +7,7 @@
 // (users.settings — managed on the Tools page), first hit wins on
 // error/empty. An entry's spec selects the generic JSON runner; without
 // one the entry is a SearXNG base url (formats:[json] in settings.yml).
-import { db, userSettings, setUserSetting } from '../db.js';
+import { db, userSettings, setUserSetting, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 
 const MAX_RESULTS = 5;
@@ -220,6 +220,44 @@ export const TOOLS = {
             try {
                 return `Current time: ${now.toLocaleString('en-GB', { timeZone: timezone, dateStyle: 'full', timeStyle: 'long' })} (${timezone})\nUTC: ${iso}`;
             } catch { return `Error: unknown timezone "${timezone}"`; }
+        },
+    },
+    history: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'history',
+                description: 'Read messages in this chat that scrolled out of what you can see. `before`/`after` page around a message id, `search` finds text — results are tagged #id so you can page again.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        before: { type: 'integer', description: 'Message id — return messages older than this' },
+                        after: { type: 'integer', description: 'Message id — return messages newer than this' },
+                        search: { type: 'string', description: 'Only messages containing this text' },
+                        count: { type: 'integer', description: 'How many — default 20, max 40' },
+                    },
+                },
+            },
+        },
+        // Same visibility as prompt history: this room, shared messages
+        // only (for_users catch-up lines are private to their member).
+        run: async ({ before, after, search, count } = {}, conn, roomId) => {
+            if (!roomId) return 'Error: no room context';
+            const n = Math.min(Math.max(Number(count) || 20, 1), 40);
+            const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
+            if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
+            if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
+            const q = String(search || '').trim();
+            if (q) { wh.push('m.text LIKE ?'); args.push(`%${q}%`); }
+            const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
+                .all(...args, n).reverse();
+            if (!rows.length)
+                return `No messages${q ? ` containing "${q}"` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
+            const out = rows.map(m => `#${m.id} ${m.name}: ${m.text}${m.image ? ' [image]' : ''}`).join('\n');
+            const tail = rows.length === n ? `\n…paged — before #${rows[0].id} for older, after #${rows.at(-1).id} for newer` : '';
+            return out.length > GH_MAX_OUT
+                ? out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + `\n…truncated — narrow it with count/before/after${tail}`
+                : out + tail;
         },
     },
     github: {
@@ -496,7 +534,7 @@ export async function runTool(name, argsJson, conn, roomId = null) {
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     try {
-        let out = String(await (t ? t.run(args, conn) : runHttpTool(custom, args)));
+        let out = String(await (t ? t.run(args, conn, roomId) : runHttpTool(custom, args)));
         const proc = procFor(name, conn, custom);
         if (proc) out = (await processResult(proc, out, conn, roomId)) || out;
         return out;
