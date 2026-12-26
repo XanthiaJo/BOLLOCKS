@@ -17,7 +17,7 @@ const extraBody = conn => { try { return JSON.parse(conn.extra_body || '{}'); } 
 // POST /chat/completions — one place for the connection boilerplate
 // (url normalize, bearer key, custom headers, profile extra_body params
 // like OpenRouter's reasoning/exclude_reasoning — caller fields win).
-export const llmFetch = (conn, reqBody) => fetch(`${conn.apiUrl.replace(/\/$/, '')}/chat/completions`, {
+export const llmFetch = (conn, reqBody, opts = {}) => fetch(`${conn.apiUrl.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: {
         'Content-Type': 'application/json',
@@ -25,6 +25,7 @@ export const llmFetch = (conn, reqBody) => fetch(`${conn.apiUrl.replace(/\/$/, '
         ...(() => { try { return JSON.parse(conn.headers || '{}'); } catch { return {}; } })(),
     },
     body: JSON.stringify({ ...extraBody(conn), ...reqBody }),
+    ...opts,
 });
 
 /* One logged LLM call with a rescue retry — replaces the

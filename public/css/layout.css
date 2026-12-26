@@ -617,4 +617,7 @@ button.gen{background:var(--ok)}
 /* ===== connection.html — page rules carry the .pg-conn scope ===== */
 
 #modelmenu{top:calc(100% + 4px);left:0;right:0;max-height:260px;overflow-y:auto}
+.tres{font-size:.85em}
+.tres.tok{color:var(--ok)}
+.tres.terr{color:var(--err)}
 

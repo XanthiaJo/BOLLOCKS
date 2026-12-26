@@ -53,6 +53,29 @@ describe('api and memory profiles', () => {
         assert.equal((await s.post('models', { apiUrl: 'http://127.0.0.1:9/v1' })).status, 502);
     });
 
+    test('/api/profiles/test fires a chat call — typed fields and stored-key fallback', async () => {
+        // Unsaved fields alone (no profileId) reach the endpoint as typed.
+        let r = await s.post('profiles/test', { apiUrl: `${llm.url}/v1`, model: 'mock-7b' });
+        assert.equal(r.json.ok, true);
+        assert.equal(r.json.reply, 'Mock reply.');
+        assert.ok(r.json.latency >= 0);
+        // A saved profile supplies the key when the field is left blank —
+        // the endpoint sees the stored bearer, not an empty one.
+        const p = (await s.post('profiles', { name: 'TestMe', apiUrl: `${llm.url}/v1`, model: 'mock-7b', key: 'sekret' })).json.id;
+        const before = llm.requests.length;
+        r = await s.post('profiles/test', { profileId: p });
+        assert.equal(r.json.ok, true);
+        const sent = llm.requests.slice(before).find(q => q.url.endsWith('/chat/completions'));
+        assert.ok(sent, 'test call reached the endpoint');
+        assert.equal(sent.headers.authorization, 'Bearer sekret');
+        // Validation + failures surface as ok:false, never a thrown 500.
+        assert.equal((await s.post('profiles/test', { apiUrl: `${llm.url}/v1` })).json.error, 'model required');
+        assert.equal((await s.post('profiles/test', { model: 'm' })).json.error, 'api url required');
+        const dead = await s.post('profiles/test', { apiUrl: 'http://127.0.0.1:9/v1', model: 'm' });
+        assert.equal(dead.json.ok, false);
+        await s.post('profiles/delete', { id: p });
+    });
+
     test('connection groups: add/rename/delete cascade onto members', async () => {
         // grp assigned freehand registers the group automatically.
         const p = (await s.post('profiles', { name: 'G1', apiUrl: 'http://x/v1', grp: 'Alpha' })).json.id;

@@ -1,6 +1,7 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
 import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody } from '../lib/util.js';
+import { llmFetch } from '../lib/llm.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, MEM_PROMPT_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
@@ -75,6 +76,44 @@ export default {
             const list = Array.isArray(d) ? d : (d.data || d.models || []);
             send(res, 200, { models: list.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean).sort() });
         } catch (e) { send(res, 502, { error: String(e.message || e) }); }
+    },
+
+    // Connection test — fires a minimal chat completion through llmFetch,
+    // the same path real calls take (extra_body merged, headers, bearer).
+    // Fields resolve like /models: typed values win, the stored profile
+    // fills gaps — so a blank key field tests the saved key, and a
+    // profileless POST tests a not-yet-saved endpoint.
+    'POST /api/profiles/test': async (req, res, u) => {
+        const b = await readBody(req);
+        const p = b.profileId ? db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.profileId, u.users_id_pk) : null;
+        if (b.profileId && !p) return send(res, 404, { error: 'profile not found' });
+        const conn = {
+            apiUrl: b.apiUrl || p?.api_url || '',
+            key: b.key || p?.key || '',
+            headers: b.headers === undefined ? (p?.headers || '{}') : b.headers,
+            extra_body: b.extraBody === undefined ? (p?.extra_body || '') : b.extraBody,
+        };
+        const model = b.model || p?.model || '';
+        if (!conn.apiUrl) return send(res, 400, { error: 'api url required' });
+        if (!model) return send(res, 400, { error: 'model required' });
+        const t0 = Date.now();
+        try {
+            const r = await llmFetch(conn, {
+                model,
+                messages: [{ role: 'user', content: 'Reply with just the word ok.' }],
+                max_tokens: 8,
+            }, { signal: AbortSignal.timeout(15000) });
+            const d = await r.json().catch(() => null);
+            const latency = Date.now() - t0;
+            if (!r.ok) return send(res, 200, { ok: false, status: r.status, latency,
+                error: (typeof d?.error === 'object' ? d.error?.message : d?.error) || d?.message || r.statusText || `http ${r.status}` });
+            const reply = d?.choices?.[0]?.message?.content?.trim() || '';
+            send(res, 200, { ok: true, status: r.status, latency, reply,
+                finish: d?.choices?.[0]?.finish_reason || '', usage: d?.usage || null });
+        } catch (e) {
+            send(res, 200, { ok: false, latency: Date.now() - t0,
+                error: e.name === 'TimeoutError' ? 'timed out (15s)' : String(e.message || e) });
+        }
     },
 
     // Sidebar grouping for the connection list: named labels stored per

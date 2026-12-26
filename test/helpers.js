@@ -127,7 +127,7 @@ export async function mockLLM(reply = 'Mock reply.') {
         let body = '';
         req.on('data', d => { body += d; });
         req.on('end', () => {
-            requests.push({ method: req.method, url: req.url, body });
+            requests.push({ method: req.method, url: req.url, headers: req.headers, body });
             res.setHeader('Content-Type', 'application/json');
             if (req.method === 'GET' && req.url.endsWith('/models'))
                 return res.end(JSON.stringify({ data: [{ id: 'mock-13b' }, { id: 'mock-7b' }] }));
