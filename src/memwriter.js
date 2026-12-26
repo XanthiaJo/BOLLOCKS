@@ -263,9 +263,6 @@ export async function maybeSummarize(roomId) {
         console.log(`[mem] activity: extraction ran for room ${roomId} (${intervalMet ? 'interval' : 'context threshold'})`);
         memNote(roomId, `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}`);
     }
-    // Always signal completion — clients refresh lastmem on done even when
-    // activity notifications (the flash) are disabled.
-    push(roomId, { type: 'mem', phase: 'done', count: added, notify: !!mem.mem_activity });
     // Optional LLM sweep on its own cadence — merges paraphrased duplicates
     // before the cap machinery below has to judge what's still over.
     if (mem.mem_sweep) await maybeLlmSweep(roomId, mem, conn);
@@ -353,6 +350,9 @@ export async function maybeSummarize(roomId) {
     logPrompt(roomId, null, 'mem',
         { excerpt: excerpt.length, added, arcs: closedArcs.length },
         ops.length ? ops.join('; ') : 'nothing stored or moved');
+    // Signal completion only after the outcome row lands — clients refresh
+    // the prompt log on 'done' and would otherwise race the final row.
+    push(roomId, { type: 'mem', phase: 'done', count: added, notify: !!mem.mem_activity });
     // Consolidate every thread that closed this run — spans include this
     // batch's memories, so folding has to happen after all inserts.
     for (const id of closedArcs) consolidateArc(roomId, id).catch(e => console.error('[mem]', e.message));
@@ -759,10 +759,13 @@ export async function consolidateArc(roomId, arcId) {
           AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
         ORDER BY m.memories_id_pk DESC LIMIT 100`).all(spanStart, closeDate, roomId);
     // Fold outcomes land in the prompt log (kind 'mem') so the Debug tab
-    // can answer "did anything fold" without server-console access.
+    // can answer "did anything fold" without server-console access. The
+    // re-push refreshes the log — consolidateArc runs detached, so the
+    // pass's own 'done' event already fired before this row exists.
     const foldNote = (text, warn = null) => {
         console.log(`[mem] arc ${arcId} close: ${text}`);
         logPrompt(roomId, null, 'mem', { arc: arcId, title: arc.title, candidates: cands.length }, text, null, warn);
+        push(roomId, { type: 'mem', phase: 'done' });
     };
     if (!cands.length) foldNote('no fold candidates in pool');
     if (cands.length) {
