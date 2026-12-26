@@ -24,6 +24,19 @@ const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\
 // summary: a paragraph-length title breaks fuzzy matching (it shares ≥2
 // words with everything) and makes the closed-arc headline fire on every
 // reappearing word.
+// Stored summaries/beat lines cap at a sentence boundary — a hard char
+// cut leaves mid-word fragments ("before fleeing to") in the prompt and UI.
+const ARC_SUM_MAX = 400;
+export function arcSentence(t) {
+    t = String(t || '').trim();
+    if (t.length <= ARC_SUM_MAX) return t;
+    const cut = t.slice(0, ARC_SUM_MAX);
+    const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+    if (end > ARC_SUM_MAX / 2) return cut.slice(0, end + 1);
+    const sp = cut.lastIndexOf(' ');
+    return (sp > ARC_SUM_MAX / 2 ? cut.slice(0, sp) : cut).replace(/[.,:;\s]+$/, '') + '…';
+}
+
 const ARC_TITLE_MAX = 80;
 export function arcTitleSplit(fact) {
     const m = fact.match(/^(.*?)(?:\s+[—–]\s+|:\s+)(.*)$/s);
@@ -36,7 +49,21 @@ export function arcTitleSplit(fact) {
         summary = (title.slice(head.length).trim() + (summary ? ' — ' + summary : '')).trim();
         title = head;
     }
-    return { title, summary };
+    return { title, summary: arcSentence(summary) };
+}
+
+// Beats timeline (#145): when a write replaces an arc's summary, the
+// outgoing line becomes a dated beat — newline-separated, newest last,
+// capped. Returns the new beats text, or null when nothing should move
+// (no incoming note, or it re-asserts the current summary).
+export const ARC_BEATS_MAX = 10;
+export function arcBeatShift(arcId, incoming) {
+    if (!incoming) return null;
+    const a = db.prepare('SELECT summary, beats FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId);
+    if (!a?.summary || a.summary === incoming) return null;
+    const list = a.beats ? a.beats.split('\n').filter(Boolean) : [];
+    list.push(`${new Date().toISOString().slice(0, 10)}: ${a.summary}`);
+    return list.slice(-ARC_BEATS_MAX).join('\n');
 }
 
 /** Match a proposed arc title against the room's OPEN arcs: subset

@@ -654,6 +654,37 @@ describe('generation (mock LLM)', () => {
         assert.equal((await s.post('arcs/delete', { id: arcId })).status, 200);
     });
 
+    test('arc advances accumulate a dated beats timeline under the headline (#145)', async () => {
+        let n = 0;
+        const ext = await mockLLM(body => body.includes('keyed set') ? '{}'
+            : (++n === 1
+                ? '- [arc] The wreath project — Buddy sources the green fleece.'
+                : '- [arc] The wreath project — Rackington seizes the hoop as evidence.'));
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcBeats', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcBeats', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Beats room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('members', { room: mroom, cardId: card });
+            await s.post('say', { room: mroom, text: 'the wreath saga begins' });
+            await until(async () => (await s.get(`arcs?room=${mroom}`)).json.arcs.length || null, 'arc opened');
+            await s.post('say', { room: mroom, text: 'the wreath saga escalates' });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.beats ? a : null;
+            }, 'arc advanced');
+            // Latest note stays the headline; the outgoing summary became a dated beat.
+            assert.equal(arc.summary, 'Rackington seizes the hoop as evidence.');
+            assert.match(arc.beats, /^\d{4}-\d{2}-\d{2}: Buddy sources the green fleece\.$/);
+            // The beats ride as sub-lines under the open-threads headline.
+            llm.requests.length = 0;
+            await s.post('generate', { room: mroom, card });
+            const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
+            assert.match(sys, /The wreath project — Rackington seizes the hoop as evidence\.\n {2}- \d{4}-\d{2}-\d{2}: Buddy sources the green fleece\./);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('arc close consolidates the span and folds only on-thread smart memories', async () => {
         let extCalls = 0;
         const ext = await mockLLM(body => {
@@ -956,9 +987,9 @@ describe('generation (mock LLM)', () => {
             // answer "did it fold" (0 candidates, clean zero — not a warn).
             const logs = await until(async () => {
                 const l = (await s.get(`promptlog?room=${mroom}&n=50`)).json.logs;
-                return l?.some(x => x.kind === 'mem') ? l : null;
+                return l?.some(x => x.kind === 'mem' && /folded|no fold candidates/.test(x.response || '')) ? l : null;
             }, 'mem fold-outcome row');
-            const memRow = logs.find(x => x.kind === 'mem');
+            const memRow = logs.find(x => x.kind === 'mem' && /folded|no fold candidates/.test(x.response || ''));
             assert.match(memRow.response, /folded 0 of \d+ candidates|no fold candidates/);
             assert.equal(memRow.warn, null);
             await s.post('rooms/delete', { id: mroom });

@@ -507,6 +507,9 @@ export const MIGRATIONS = [
     // Chat images move under msgimg/<roomId>/ — messages.image stores the
     // relative path '<roomId>/<file>'; leftover top-level files nothing
     // references drop into msgimg/_/ rather than being silently unlinked.
+    // #145 — arc beats timeline: prior advance notes move here instead of
+    // being overwritten by the next summary.
+    ['arc-beats', () => addCol('room_arcs', 'beats', "TEXT NOT NULL DEFAULT ''")],
     ['msgimg-room-tree', () => {
         const dir = path.join(DATA_DIR, 'msgimg');
         fs.mkdirSync(dir, { recursive: true });
