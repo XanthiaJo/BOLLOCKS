@@ -199,7 +199,7 @@
           <TextBlock Text="Start or connect" FontWeight="SemiBold" FontSize="15" Foreground="#ddd"/>
           <Button Classes="tab" Content="Start a server on this machine"
                   Command="{Binding StartInstanceCommand}"
-                  HorizontalContentAlignment="Center" Padding="0,8"/>
+                  HorizontalContentAlignment="Center" Padding="0,8" Margin="20,0"/>
           <TextBlock Text="or connect to a running one:" Foreground="#789" FontSize="12"/>
           <Grid ColumnDefinitions="*,90">
             <TextBox PlaceholderText="server address — host or ip" Text="{Binding ConnectUrl}"/>
@@ -208,7 +208,7 @@
           <TextBox PlaceholderText="admin handle" Text="{Binding ConnectUser}"/>
           <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
           <Button Classes="tab" Content="Connect" Command="{Binding ConnectInstanceCommand}"
-                  HorizontalContentAlignment="Center" Padding="0,8"/>
+                  HorizontalContentAlignment="Center" Padding="0,8" Margin="20,0"/>
           <TextBlock Text="{Binding ChooserError}" Foreground="#ff7285" FontSize="12" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
