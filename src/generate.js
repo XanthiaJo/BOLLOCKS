@@ -1,6 +1,6 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
-import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
+import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
@@ -32,8 +32,26 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // replaced (and everything after it) must not appear in the prompt.
     // for_users_id_fk lines are human-only (catch-up recaps) — the AI
     // never sees another member's meta messages.
+    // When this connection has the `history` tool bound, tool sys lines
+    // only need one reply cycle in-context — once a real message follows
+    // one it drops out, re-fetchable via `history` (#345). The predicate
+    // mirrors MSG_SQL's stype='tool' CASE: sys>0, ' → ' text, minus the
+    // image/memory/catch-up prefixes, and not sys=2 (dice/rulings stay).
+    const canRecall = toolDefsFor(conn).some(d => d.name === 'history');
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? 'AND m.messages_id_pk<?' : ''}
+        ${canRecall ? `AND NOT (
+            (m.sys>0 OR m.cards_id_fk IS NULL) AND m.sys!=2
+            AND m.text LIKE '% → %'
+            AND m.text NOT LIKE 'Catch-up for%'
+            AND m.text NOT LIKE 'image →%'
+            AND m.text NOT LIKE 'memory →%'
+            AND EXISTS (SELECT 1 FROM messages n WHERE n.rooms_id_fk=m.rooms_id_fk
+                AND n.messages_id_pk>m.messages_id_pk
+                AND n.for_users_id_fk IS NULL
+                AND n.sys=0 AND n.cards_id_fk IS NOT NULL)
+        )` : ''}
+        ORDER BY m.messages_id_pk  DESC LIMIT 30`
     ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
     // Chat images are caption-only: every image gets one describe call
     // paid by the UPLOADER's bound vision connection (posted as a sys

@@ -223,6 +223,33 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(all.json.text, /#\d+ sys: \S+ → history →/); // earlier tool lines are re-fetchable
         await s.post('rooms/delete', { id: room });
     });
+
+    test('tool sys lines drop from prompt history after a reply (history-bound)', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        // web_search is bound to profiles[0] from the first test; history
+        // being bound is the recall path that enables ephemerality.
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Rem', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Recall room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'What tea?' });
+        await s.post('generate', { room, card }); // → 'Rem → web_search → …' + reply
+
+        const hop1Of = async () => {
+            const at = llm.requests.length;
+            await s.post('generate', { room, card });
+            return llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions'))
+                .map(r => JSON.parse(r.body))
+                .find(r => !r.messages.some(m => m.role === 'tool'));
+        };
+        // The tool line has a real reply after it — gone from history.
+        assert.doesNotMatch(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
+
+        // Without a recall path the same lines stay injected.
+        await s.post('tools/conns', { name: 'history', conns: [] });
+        assert.match(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
+        await s.post('rooms/delete', { id: room });
+    });
 });
 
 describe('search backends (users.settings)', () => {
