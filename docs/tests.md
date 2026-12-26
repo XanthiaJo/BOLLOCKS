@@ -129,6 +129,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/generate.test.js` — generation (mock OpenAI-compatible endpoint)**
 
 - [x] `/api/generate` assembles and posts the prompt: system message, `{{char}}` macro substitution, trailing `Name:` nudge
+- [x] Human-lead steering: the nudge always carries `Answer <lastSpeaker>'s latest line.`; a last human line sharing no >3-char content word (member names excluded) with the ~6 real lines before it is a detected pivot and escalates the anchor to "just changed the subject — the earlier thread is done"; the standing "human player leads the conversation" clause sits in the instructions block
 - [x] Leading `Name:` tag stripped from the reply; message stored as `kind:'ai'`; `genstats` recorded
 - [x] Lines the model wrote for other members (`Name:` at line-start, name or nickname) are stripped; mid-line mentions stay
 - [x] No AI member → 404; owner with no connection → 500 with a clear error

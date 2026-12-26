@@ -47,7 +47,7 @@ describe('generation (mock LLM)', () => {
         const req = JSON.parse(llm.requests.find(r => r.url.endsWith('/chat/completions')).body);
         assert.equal(req.messages[0].role, 'system');
         assert.match(req.messages[0].content, /Kira is Kira/); // {{char}} substituted
-        assert.equal(req.messages.at(-1).content, 'Kira:'); // trailing speaker nudge
+        assert.ok(req.messages.at(-1).content.endsWith('Kira:')); // trailing speaker nudge (steer line above)
         const stats = (await s.get(`genstats?room=${room}`)).json.stats;
         assert.equal(stats.card, 'Kira');
         assert.equal(stats.prompt_tokens, 42);
@@ -58,7 +58,7 @@ describe('generation (mock LLM)', () => {
         assert.equal(logs[0].cards_id_fk, card);
         assert.equal(logs[0].response, 'Kira: Mock reply!'); // raw model output, before tag-strip
         assert.equal(logs[0].prompt_tokens, 42);
-        assert.equal(logs[0].request.messages.at(-1).content, 'Kira:');
+        assert.ok(logs[0].request.messages.at(-1).content.endsWith('Kira:'));
     });
 
     test('the roster tags the room persona as the human player + addressee hint', async () => {
@@ -69,6 +69,28 @@ describe('generation (mock LLM)', () => {
         const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
         assert.match(sys, /Also present in the scene:\n[^\n]*'s persona — the human player/);
         assert.match(sys, /'you' usually means the previous addressee/);
+    });
+
+    test('a human pivot steers the reply nudge to the new subject', async () => {
+        // Two jigsaw lines, then a shoulder line sharing no topical word
+        // with the run before it — the nudge must name the subject change.
+        await s.post('say', { room, text: 'the jigsaw is half finished on the table' });
+        await s.post('say', { room, text: 'still hunting the edge pieces for the jigsaw' });
+        llm.requests.length = 0;
+        await s.post('say', { room, text: 'my shoulder has been killing me all week' });
+        await s.post('generate', { room, card });
+        const nudge = JSON.parse(llm.requests.at(-1).body).messages.at(-1).content;
+        assert.match(nudge, /changed the subject/);
+        // A line that stays on-topic gets the plain anchor instead.
+        llm.requests.length = 0;
+        await s.post('say', { room, text: 'shoulder or not I found another jigsaw edge piece' });
+        await s.post('generate', { room, card });
+        const nudge2 = JSON.parse(llm.requests.at(-1).body).messages.at(-1).content;
+        assert.match(nudge2, /Answer admin's latest line/);
+        assert.ok(!/changed the subject/.test(nudge2));
+        // And the standing clause lives in the system prompt.
+        const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
+        assert.match(sys, /human player leads the conversation/i);
     });
 
     test('prompt_logs keeps the newest 500 per room; promptlog n reaches back to 500', async () => {
@@ -224,7 +246,7 @@ describe('generation (mock LLM)', () => {
         assert.doesNotMatch(msgs[0].content, /ONLY Kira/); // instructions left the system prompt
         assert.equal(msgs.at(-2).role, 'system');          // appended after history…
         assert.match(msgs.at(-2).content, /You are Kira and ONLY Kira/);
-        assert.equal(msgs.at(-1).content, 'Kira:');        // …and before the nudge
+        assert.ok(msgs.at(-1).content.endsWith('Kira:'));  // …and before the nudge
         await s.post('promptprofiles/update', { id: prof.prompt_profiles_id_pk, name: prof.name, order: null });
     });
 
@@ -1553,7 +1575,7 @@ describe('generation (mock LLM)', () => {
             // first regen already saw the edited text.
             const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
             assert.equal(gens.length, 2);
-            assert.deepEqual(gens.map(g => g.messages.at(-1).content), ['Kira:', 'Vesper:']);
+            assert.deepEqual(gens.map(g => g.messages.at(-1).content.split('\n\n').at(-1)), ['Kira:', 'Vesper:']);
             assert.ok(JSON.stringify(gens[0]).includes('the tin was RED'));
         } finally {
             await s.post('rooms/delete', { id: r2 });

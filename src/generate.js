@@ -276,6 +276,8 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             `do NOT speak for them or imitate them. ` +
             `Note who each message is addressed to — 'you' usually means the previous addressee, not ${card.name}; ` +
             `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
+            `The human player leads the conversation — follow their latest line; ` +
+            `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
             `Write ONLY ${card.name}'s next message.` +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),
     };
@@ -385,6 +387,28 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         }
     }
 
+    // Human-lead steering (#348-follow-up): the nudge always names the
+    // line being answered — and when the last human line shares no
+    // topical word (>3 chars, member names excluded — addressing isn't
+    // topic) with the real lines before it, they've changed the subject;
+    // say so outright rather than let the model fold back to the older
+    // thread scene-state/memories keep restating.
+    const lastSay = [...history].reverse().find(m => m.kind === 'say');
+    const memberWords = new Set([card.name, ...others.map(o => o.name)]
+        .flatMap(n => String(n).toLowerCase().match(/[a-z0-9']+/g) || []));
+    const topicWords = s => (String(s || '').toLowerCase().match(/[a-z0-9']+/g) || [])
+        .filter(w => w.length > 3 && !memberWords.has(w));
+    let steer = lastSay ? `Answer ${lastSay.name}'s latest line.` : '';
+    if (lastSay) {
+        const sayIdx = history.lastIndexOf(lastSay), w = new Set(topicWords(lastSay.text));
+        if (w.size) {
+            const ctx = new Set(history.slice(Math.max(0, sayIdx - 6), sayIdx)
+                .filter(m => m.kind !== 'sys').flatMap(m => topicWords(m.text)));
+            if (![...w].some(x => ctx.has(x)))
+                steer = `${lastSay.name} just changed the subject — answer their new line; the earlier thread is done unless they reopen it.`;
+        }
+    }
+
     const reqBody = {
         model: conn.model || 'local',
         messages: [
@@ -399,10 +423,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             // Blocks ordered below 'history' land here — recent context the
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
-            // Final nudge — primes the model to continue as this character.
-            // A caller-supplied nudge (e.g. the chatsweep's spontaneity
-            // aside) rides inside the same priming message.
-            { role: 'user', content: nudge ? `${nudge}\n\n${card.name}:` : `${card.name}:` },
+            // Final nudge — primes the model to continue as this character;
+            // the human-lead steer rides inside it. A caller-supplied
+            // nudge (e.g. the chatsweep's spontaneity aside) goes first.
+            { role: 'user', content: [nudge, steer, `${card.name}:`].filter(Boolean).join('\n\n') },
         ],
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,
