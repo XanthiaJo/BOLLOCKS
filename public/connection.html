@@ -17,7 +17,7 @@
 <main>
   <div id="pagehead"></div>
   <div id="editor" class="panel settings" hidden>
-    <div class="edhead" data-save="saveProf" data-cancel="cancelEd"><h3 id="edtitle">New profile</h3></div>
+    <div class="edhead" data-edlock data-save="saveProf" data-cancel="cancelEd"><h3 id="edtitle">New profile</h3></div>
     <input type="hidden" id="ed_id">
     <div class="row"><span class="lbl">Profile name</span><span class="hint">A label for this connection.</span><input id="ed_name" placeholder="OpenRouter free" class="w320"></div>
     <div class="row"><span class="lbl">API URL</span><span class="hint">OpenAI-compatible endpoint — the /v1 base.</span><input id="ed_url" placeholder="https://openrouter.ai/api/v1" class="w320"></div>
@@ -60,7 +60,7 @@
   </div>
 
   <div id="injeditor" class="panel settings" hidden>
-    <div class="edhead" data-save="saveProf" data-cancel="cancelEd"><h3 id="injtitle">New injection profile</h3></div>
+    <div class="edhead" data-edlock data-save="saveProf" data-cancel="cancelEd"><h3 id="injtitle">New injection profile</h3></div>
     <input type="hidden" id="inj_id">
     <div class="row"><span class="lbl">Profile name</span><span class="hint">A label for this prompt-layout preset.</span><input id="inj_name" placeholder="e.g. Cache-friendly" class="w320"></div>
     <label class="row cbrow"><span class="lbl" title="Adds the current date/time and how long ago the last message was, right before the AI's reply.">Current time</span><span class="hint">Include current date, time and time since last message.</span><input type="checkbox" id="inj_time"></label>

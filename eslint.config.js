@@ -42,6 +42,7 @@ export default [
         mpCloseEditor: "readonly",
         initSidebar: "readonly",
         initEdHeads: "readonly",
+        edSetEditing: "readonly",
         rprofRow: "readonly",
         setupAcc: "readonly",
         draftFields: "readonly",

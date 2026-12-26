@@ -11,6 +11,7 @@ const dur=id=>Math.max(0,Math.round((Number($(id+'_n').value)||0)*(Number($(id+'
 function fillCProf(p){
   $('edtitle').textContent='Edit profile: '+p.name;$('pf_name').value=p.name;
   setDur('set_after',p.chat_after??300);setDur('set_jitter',p.chat_jitter??120);$('set_maxchain').value=p.chat_max_chain??3;
+  edSetEditing($('profpanel'), selCProf <= 0);
 }
 function selectCProf(id){setSelCProf(id);load()}
 function cancelCProf(){if(selCProf>0){const p=chatProfiles.find(x=>x.chat_profiles_id_pk===selCProf);if(p)fillCProf(p);return}fillCProf(BLANK_CPROF);$('edtitle').textContent='New profile'}
