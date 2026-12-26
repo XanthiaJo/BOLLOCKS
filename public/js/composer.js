@@ -193,15 +193,43 @@ get('imgsettings').then(c => {
     if (accept) $('imgfile').accept = accept;
 }).catch(() => {});
 function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev').innerHTML = ''; }
+const readUrl = src => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(src); });
+// Over-cap picks shrink instead of refusing: canvas-downscale + jpeg
+// re-encode, stepping dimensions then quality until the blob fits under
+// the server cap. A file that still won't fit is refused as before.
+async function shrinkImg(f, maxB) {
+    let bmp;
+    try { bmp = await createImageBitmap(f); } catch { return null; }
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d');
+    for (const scale of [1, .8, .6, .45, .3, .2]) {
+        cv.width = Math.max(1, Math.round(bmp.width * scale));
+        cv.height = Math.max(1, Math.round(bmp.height * scale));
+        cx.fillStyle = 'white'; // jpeg flattens alpha — not onto black
+        cx.fillRect(0, 0, cv.width, cv.height);
+        cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+        for (const q of [.85, .7, .55, .4]) {
+            const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
+            if (blob && blob.size <= maxB) return { dataUrl: await readUrl(blob), ext: 'jpeg' };
+        }
+    }
+    return null;
+}
 async function imgPicked(input) {
     const f = input.files?.[0];
     input.value = '';
     if (!f) return;
     const maxB = Math.max(1, Number(imgCfg?.maxMB) || 4) * 1024 * 1024;
     if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return alert('jpeg, png or webp only');
-    if (f.size > maxB) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
-    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
-    const r = await api('msgimg', { img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext: f.type.split('/')[1] });
+    let dataUrl, ext;
+    if (f.size > maxB) {
+        const shrunk = await shrinkImg(f, maxB);
+        if (!shrunk) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
+        ({ dataUrl, ext } = shrunk);
+    } else {
+        dataUrl = await readUrl(f);
+        ext = f.type.split('/')[1];
+    }
+    const r = await api('msgimg', { room, img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext });
     if (r.error) return alert(r.error);
     imgPending = r.file;
     $('imgprev').innerHTML = `<img src="${dataUrl}" alt="attachment"><button onclick="imgClear()" title="Remove">✕</button>`;

@@ -458,7 +458,7 @@ describe('generation (mock LLM)', () => {
             const mroom = (await s.post('rooms', { name: 'Img room' })).json.id;
             const wren = (await s.post('cards', { name: 'Wrenbot', profileId: gprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
-            const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+            const up = await s.post('msgimg', { room: mroom, img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
             // The caption echoes into the room as a grey sys=1 line.
             const cap = await until(async () => (await s.get(`room?id=${mroom}`)).json.messages
@@ -488,7 +488,7 @@ describe('generation (mock LLM)', () => {
             const mroom = (await s.post('rooms', { name: 'Img room2' })).json.id;
             const wren = (await s.post('cards', { name: 'WrenVL', profileId: vprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
-            const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+            const up = await s.post('msgimg', { room: mroom, img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look at this', image: up.json.file });
             await s.post('generate', { room: mroom, card: wren });
             // vis also serves the describe call — pick the request carrying
@@ -530,7 +530,7 @@ describe('generation (mock LLM)', () => {
             await s.post('room/trigger', { room: mroom, mode: 'all' });
             const wren = (await s.post('cards', { name: 'WrenRace', profileId: gprof })).json.id;
             await s.post('members', { room: mroom, cardId: wren });
-            const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+            const up = await s.post('msgimg', { room: mroom, img_b64: PNG, ext: 'png' });
             await s.post('say', { room: mroom, text: 'look', image: up.json.file });
             // The say itself triggers the reply (ai_trigger 'all') — the
             // describe is still in flight when generateReply starts.

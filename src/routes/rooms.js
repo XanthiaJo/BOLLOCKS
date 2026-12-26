@@ -11,6 +11,7 @@ import { send, readBody } from '../lib/util.js';
 import { roomOwnerOnly, roomMember } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
+import { purgeMsgImgs } from '../lib/vision.js';
 import { maybeTldr } from '../tldr.js';
 
 export default {
@@ -51,7 +52,7 @@ export default {
         send(res, 200, { ok: true });
     },
     'GET /api/rooms': async (req, res, u) => {
-        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context,
+        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context, r.img_keep,
             r.mem_profiles_id_fk, r.chat_profiles_id_fk, r.owner_users_id_fk AS owner,
             (SELECT name FROM mem_profiles WHERE mem_profiles_id_pk=r.mem_profiles_id_fk) AS mem_profile_name,
             (SELECT name FROM chat_profiles WHERE chat_profiles_id_pk=r.chat_profiles_id_fk) AS chat_profile_name,
@@ -181,8 +182,11 @@ export default {
         const b = await readBody(req);
         const rid = b.room || b.id || 1;
         if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
-        db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context) WHERE rooms_id_pk=?')
-            .run(b.maxContext === undefined ? null : b.maxContext, b.room || 1);
+        db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context), img_keep=COALESCE(?,img_keep) WHERE rooms_id_pk=?')
+            .run(b.maxContext === undefined ? null : b.maxContext,
+                b.imgKeep === undefined ? null : Math.max(0, Number(b.imgKeep) || 0), rid);
+        // A lowered image cap bites now, not on the next upload.
+        if (b.imgKeep !== undefined) purgeMsgImgs(rid);
         send(res, 200, { ok: true });
     },
     'POST /api/room/memsettings': async (req, res, u) => {

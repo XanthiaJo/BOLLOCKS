@@ -24,6 +24,10 @@ update them when you touch a listed file.
   session helpers + seed. The migration body is the bulk; issue #93
   already flags its readability — revisit only when a rebuild is next
   touched, per that issue's advice.
+- [ ] **`src/routes/chat.js`** (~400) — crossed the line with the msgimg
+  room-tree work. Seams: the msgimg upload/serve trio and the `/roll` +
+  `/ruling` + `/tool` command resolvers are each self-contained enough
+  for their own module.
 - [ ] **`public/js/layout.js`** (~460) — shared shell: nav, sidebar
   framework, editor helpers, accordions, `.rprof` builder. Seams:
   `initSidebar` machinery vs. edhead/dirty-guard helpers vs. `rprofRow`.
