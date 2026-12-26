@@ -180,13 +180,10 @@ small{color:var(--dim)}
 .edhead h3{margin:0;flex:1}
 .edhead .edbtns{display:flex;gap:6px}
 .edhead .edbtns button{margin:0}
-/* data-edlock view mode: fields flatten into plain text on the panel so
-   read-only vs editing is unmistakable — clicking Edit restores the full
-   input chrome. Text inputs shrink to their value (field-sizing, or the
-   size attr the lock pass sets) so the ghost box can't hold dead space
-   that squeezes sibling controls in .frow/.grow-line rows. */
-.edview input:not([type=checkbox]):not([type=range]),.edview select{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;cursor:default;width:auto;min-width:0;max-width:100%;field-sizing:content}
-.edview textarea{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;resize:none;cursor:default}
+/* data-edlock view mode: fields flatten into plain text on the panel —
+   same position and size as editing, just no input chrome — so read-only
+   vs editing is unmistakable and Edit restores the boxes. */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;resize:none;cursor:default}
 .edview select{background-image:none;padding-right:8px}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button{opacity:1;cursor:pointer}

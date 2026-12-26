@@ -537,13 +537,7 @@ function initEdHeads(root = document) {
                 if (on) form?.querySelectorAll('[data-edlock]')
                     .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
                 else form?.querySelectorAll('input,select,textarea,button')
-                    .forEach(el => { if (el.closest('.edbtns')) return;
-                        if (!el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); }
-                        // View mode sizes text inputs by content — refresh size
-                        // every pass (pages refill values while locked); it's the
-                        // fallback where field-sizing:content isn't supported.
-                        if (el.tagName === 'INPUT') el.size = Math.max(1, String(el.value ?? '').length + 1);
-                    });
+                    .forEach(el => { if (!el.closest('.edbtns') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
                 form?.classList.toggle('edview', !on);
             };
             h.__edSetEditing = setEditing;
