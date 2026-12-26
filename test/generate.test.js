@@ -1055,9 +1055,11 @@ describe('generation (mock LLM)', () => {
             const retryMsgs = JSON.parse(ext.requests[1].body).messages;
             assert.match(retryMsgs.at(-1).content, /briefly/);
             const logs = (await s.get(`promptlog?room=${mroom}`)).json.logs;
-            assert.equal(logs.length, 2);
-            assert.equal(logs[1].warn, 'empty'); // first attempt
-            assert.equal(logs[0].warn, null);    // recovered retry
+            assert.equal(logs.length, 3);
+            assert.equal(logs[2].warn, 'empty'); // first attempt
+            assert.equal(logs[1].warn, null);    // recovered retry
+            assert.equal(logs[0].kind, 'mem');   // pass outcome row
+            assert.match(logs[0].response, /stored memory/);
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
     });

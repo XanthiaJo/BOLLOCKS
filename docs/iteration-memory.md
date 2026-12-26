@@ -62,7 +62,9 @@ decision —
 - Bullet→arc filing falls back to the last *preceding* arc line when
   none follows; prompt clarified to "FIRST among the arc lines".
 - Fold outcome now lands in `prompt_logs` as a `mem` row (folded N of M,
-  or why nothing folded) — visible in the Debug tab.
+  or why nothing folded) — visible in the Debug tab. Each extraction pass
+  likewise ends with a `mem` row naming what it stored/filed/refused/
+  retired — an `extract` row's raw model text alone couldn't say.
 
 **Deliberately not done / open:**
 - *`upArc` wholesale summary replacement stays* — advances still
