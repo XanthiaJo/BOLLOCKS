@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, MSG_SQL, activeProfile } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember, roomOwnerOnly } from '../lib/access.js';
+import { roomMember, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
@@ -143,6 +143,13 @@ export default {
                 if (!roomOwnerOnly(roomId, u)) return send(res, 403, { error: 'only the room owner can issue rulings' });
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
+            } else if (cmd[1] === 'sys') {
+                // /sys <text> — a narration/system line (sys=1, the generic
+                // 'sys' subtype). Room owner or site admin — the system
+                // voice can steer the room's AIs, so it isn't communal.
+                if (!roomOwnerOnly(roomId, u) && !isAdmin(u)) return send(res, 403, { error: 'only the room owner or an admin can post system lines' });
+                if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /sys <text>' });
+                text = cmd[2].trim();
             } else if (cmd[1] === 'tool') {
                 // /tool <name> [<card>] <args> — run a bound function
                 // yourself. A leading own-member-card name after the tool
@@ -201,7 +208,7 @@ export default {
                 text = `${who0} → ${tname} → ${out}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
-                .run(roomId, text, cmd[1] === 'tool' ? 1 : 2);
+                .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {

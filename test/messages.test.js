@@ -133,6 +133,33 @@ describe('messages and SSE', () => {
         });
         await s.post('rooms/delete', { id: room });
     });
+
+    test('/sys posts a narration line; members refuse, admins override', async () => {
+        const room = (await s.post('rooms', { name: 'Sys Room' })).json.id;
+        const ok = await s.post('say', { room, text: '/sys the lights flicker and die' });
+        assert.equal(ok.json.kind, 'sys');
+        assert.equal(ok.json.stype, 'sys'); // generic class — not dice/tool
+        assert.equal(ok.json.text, 'the lights flicker and die');
+        assert.equal((await s.post('say', { room, text: '/sys' })).status, 400);
+        // A plain member can't narrate.
+        const alice = (await s.get('users')).json.users.find(u => u.handle === 'alice');
+        await s.post('members', { room, userId: alice.id });
+        await asUser(s, 'alice')(async () => {
+            assert.equal((await s.post('say', { room, text: '/sys it is fine actually' })).status, 403);
+        });
+        // A site admin can — even in a room they don't own, as a member.
+        const admin = (await s.get('me')).json;
+        const foreign = await asUser(s, 'alice')(async () => {
+            const r = (await s.post('rooms', { name: 'Alice room' })).json.id;
+            await s.post('members', { room: r, userId: admin.id });
+            return r;
+        });
+        const adm = await s.post('say', { room: foreign, text: '/sys a hush falls over the room' });
+        assert.equal(adm.status, 200);
+        assert.equal(adm.json.text, 'a hush falls over the room');
+        await s.post('rooms/delete', { id: foreign });
+        await s.post('rooms/delete', { id: room });
+    });
 });
 
 describe('message edit and swipes', () => {

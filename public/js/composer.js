@@ -25,10 +25,11 @@ let lastTypePing = 0;
 // Slash-command palette: typing "/…" opens completions above the composer.
 // Server resolves these in /api/say — /roll for contested outcomes, /ruling
 // for owner adjudication (hidden from non-owners; server 403s anyway),
-// /tool to run a bound function yourself.
+// /sys for owner/admin narration lines, /tool to run a bound function yourself.
 const COMMANDS = [
     { cmd: '/roll', usage: '/roll NdS±K [vs TARGET]', hint: 'resolve a contested outcome — the server rolls', fill: '/roll ' },
     { cmd: '/ruling', usage: '/ruling <decision>', hint: 'post an authoritative ruling', owner: true, fill: '/ruling ' },
+    { cmd: '/sys', usage: '/sys <text>', hint: 'post a system line — narration the room’s AIs will read', owner: true, fill: '/sys ' },
     { cmd: '/tool', usage: '/tool <name> [<card>] <args|JSON>', hint: 'run a bound function — optionally as one of your AIs', fill: '/tool ' },
 ];
 let cmdMatches = [], cmdSel = 0;
