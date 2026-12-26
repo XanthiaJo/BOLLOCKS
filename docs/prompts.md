@@ -35,9 +35,9 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `roster` | `Also present in the scene:` + the other room members' names/descriptions |
 | `canon` | `Canon:` + untriggered (always-on) memories |
 | `world` | `World info:` + triggered lorebook entries |
-| `memories` | `Memories:` + triggered smart/user memories |
+| `memories` | `Memories:` + triggered smart/user memories (trigger scan: last ~10 history lines — dead topics decay out) |
 | `arcs` | `Open threads:` + open story arcs |
-| `scene` | `Scene (as of …):` + the current scene-state set |
+| `scene` | `Scene (as of … — sampled state, may be stale; the live chat wins):` + the current scene-state set |
 | `instructions` | The fixed "speak only as yourself" text (below) + the card's **Post-history instructions** field |
 | `history` | Position marker for the message log |
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |
@@ -48,7 +48,12 @@ appended when set):
 ```text
 You are <name> and ONLY <name> — an NPC in a shared roleplay. The other
 characters listed are separate people speaking for themselves; do NOT
-speak for them or imitate them. Write ONLY <name>'s next message.
+speak for them or imitate them. Note who each message is addressed to —
+'you' usually means the previous addressee, not <name>; when a line is
+meant for someone else a bystander's comment fits better than a personal
+reaction. The human player leads the conversation — follow their latest
+line; when they change the subject go with them instead of pulling the
+chat back to an earlier thread. Write ONLY <name>'s next message.
 ```
 
 **Overrides:** card fields (system prompt, post-history instructions,
