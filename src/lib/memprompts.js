@@ -112,7 +112,7 @@ export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
     { key: 'tool_use', label: 'Functions',
-        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. Never state information a function would fetch without calling it first.' },
+        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.' },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',

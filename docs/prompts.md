@@ -27,7 +27,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
+| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
