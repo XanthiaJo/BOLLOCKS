@@ -7,7 +7,7 @@ import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
-import { arcNames, arcVariant } from './lib/arcmatch.js';
+import { arcNames, arcTitleSplit, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE,
@@ -159,15 +159,21 @@ export async function maybeSummarize(roomId) {
         opened_messages_id_fk=CASE WHEN status<>'open' THEN ? ELSE opened_messages_id_fk END,
         closed_messages_id_fk=CASE WHEN status<>'open' THEN NULL ELSE closed_messages_id_fk END
         WHERE room_arcs_id_pk=?`);
-    const closeArc = db.prepare("UPDATE room_arcs SET status='resolved', closed_messages_id_fk=?, updated=datetime('now') WHERE room_arcs_id_pk=?");
+    // [arc-close] keeps the "— how it settles" text the model wrote —
+    // without it a failed/empty close pass leaves the last advance's
+    // note as the chapter summary forever.
+    const closeArc = db.prepare(`UPDATE room_arcs SET status='resolved', closed_messages_id_fk=?,
+        summary=COALESCE(NULLIF(?,''),summary), updated=datetime('now') WHERE room_arcs_id_pk=?`);
     const closedArcs = [];
     // A memory bullet that narrates a thread beat files under that thread
     // immediately — the model just made the association with the full
     // excerpt in front of it, which beats re-guessing from a numbered
     // list at close. The bullet lands first in model output, so the FIRST
     // arc line after it claims it; later arc lines in the same output are
-    // other threads and don't.
-    let addedId = null, memLinked = false;
+    // other threads and don't. If NO arc line follows, the bullet falls
+    // back to the last arc line seen before it — covers models that read
+    // the prompt literally and lead with the arc line.
+    let addedId = null, memLinked = false, preArcId = null;
     for (const line of text.split('\n')) {
         let fact = line.replace(/^\s*[-*•]\s*/, '').trim();
         // Leading [tag]s: memory-type tags set the stored type, [arc*] tags
@@ -185,19 +191,18 @@ export async function maybeSummarize(roomId) {
             fact = fact.slice(t[0].length).trimStart();
         }
         if (arc) {
-            const m = fact.match(/^(.*?)(?:\s+[—–]\s+|:\s+)(.*)$/s);
-            const title = (m ? m[1] : fact).trim().replace(/[.\s]+$/, '');
-            const summary = (m ? m[2] : '').trim();
+            const { title, summary } = arcTitleSplit(fact);
             if (!title || (mem.mem_max_arcs ?? 10) <= 0) continue;
             const ex = findArcFuzzy(title);
             let arcId = null;
-            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, ex.id); closedArcs.push(ex.id); arcId = ex.id; } }
+            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, summary, ex.id); closedArcs.push(ex.id); arcId = ex.id; } }
             else if (ex) { if (summary) upArc.run(summary, lastId, ex.id); arcId = ex.id; }
             else arcId = insArc.run(roomId, title, summary, lastId).lastInsertRowid;
             if (arcId && addedId && !memLinked) {
                 db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, addedId);
                 memLinked = true;
             }
+            if (arcId && !memLinked) preArcId = arcId;
             continue;
         }
         let triggers = '';
@@ -231,6 +236,10 @@ export async function maybeSummarize(roomId) {
             // the output for [arc*] lines.
         }
     }
+    // Backward fallback: the bullet narrated a beat but no arc line
+    // followed it — file it under the last arc line seen before it.
+    if (addedId && !memLinked && preArcId)
+        db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(preArcId, addedId);
     // Only advance the watermark once extraction actually ran — a failed
     // call retries on the next message instead of silently skipping.
     db.prepare('UPDATE rooms SET mem_last_messages_id_fk=?, mem_extract_count=mem_extract_count+1 WHERE rooms_id_pk=?').run(lastId, roomId);
@@ -598,9 +607,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
                 fact = (fact.slice(0, tr.index) + fact.slice(tr.index + tr[0].length)).trim();
             }
             if (arcKind) {
-                const m = fact.match(/^(.*?)(?:\s+[—–]\s+|:\s+)(.*)$/s);
-                const title = (m ? m[1] : fact).trim().replace(/[.\s]+$/, '');
-                const summary = (m ? m[2] : '').trim();
+                const { title, summary } = arcTitleSplit(fact);
                 const members = arcMembers.map(n => rows[n - 1]).filter(r => r && !retired.has(r.id));
                 if (title && members.length) {
                     // Span anchors from the cited members' timestamps — a
@@ -683,8 +690,19 @@ export async function consolidateArc(roomId, arcId) {
     // stays inside the thread's lifetime.
     const closeDate = dateOf(arc.closed_messages_id_fk) || arc.updated;
     const lastMsgId = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
+    // Missing anchors must not widen the span to the room's whole history
+    // (an unanchored arc's excerpt would be head-of-time + tail — a mash
+    // the chronicler summarizes as a nonsense chapter). Derive bounds from
+    // the dates instead: open = first message at/after spanStart, close =
+    // last message at/before closeDate.
+    const openId = arc.opened_messages_id_fk
+        ?? db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date>=? ORDER BY messages_id_pk LIMIT 1').get(roomId, spanStart)?.id
+        ?? 0;
+    const closeId = arc.closed_messages_id_fk
+        ?? db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date<=? ORDER BY messages_id_pk DESC LIMIT 1').get(roomId, closeDate)?.id
+        ?? lastMsgId;
     const span = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk BETWEEN ? AND ? AND m.sys!=1 ORDER BY m.messages_id_pk')
-        .all(roomId, arc.opened_messages_id_fk || 0, arc.closed_messages_id_fk || lastMsgId);
+        .all(roomId, openId, closeId);
     if (span.length) {
         // Long spans: head (setup) + tail (resolution) matter most.
         let text = span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n');
@@ -713,7 +731,13 @@ export async function consolidateArc(roomId, arcId) {
           AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
           AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
         ORDER BY m.memories_id_pk DESC LIMIT 100`).all(spanStart, closeDate, roomId);
-    if (!cands.length) console.log(`[mem] arc ${arcId} close: no fold candidates in pool`);
+    // Fold outcomes land in the prompt log (kind 'mem') so the Debug tab
+    // can answer "did anything fold" without server-console access.
+    const foldNote = (text, warn = null) => {
+        console.log(`[mem] arc ${arcId} close: ${text}`);
+        logPrompt(roomId, null, 'mem', { arc: arcId, title: arc.title, candidates: cands.length }, text, null, warn);
+    };
+    if (!cands.length) foldNote('no fold candidates in pool');
     if (cands.length) {
         const notes = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId)?.summary || arc.summary;
         const reqBody = {
@@ -725,10 +749,14 @@ export async function consolidateArc(roomId, arcId) {
             temperature: 0.2, max_tokens: 100,
         };
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-members' });
-        const pick = r.text?.match(/\bmembers?\s*:\s*([\d,\s]+)/i)
+        // "Members: none" is the prompted zero-pick — a clean fold-0, not
+        // an unparseable reply (which the digit regex would mislabel it as).
+        const none = /\bmembers?\s*:\s*none\b/i.test(r.text || '');
+        const pick = none ? 'none'
+            : r.text?.match(/\bmembers?\s*:\s*([\d,\s]+)/i)
             || (/^[\d,\s]+$/.test(r.text?.trim() || '') ? r.text : null);
         if (!pick) {
-            console.log(`[mem] arc ${arcId} close: member selection returned nothing parseable (${cands.length} candidates) — nothing folded`);
+            foldNote(`member selection returned nothing parseable (${cands.length} candidates) — nothing folded`, 'unparseable member selection');
         } else {
             const fold = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
             const picked = [];
@@ -736,7 +764,7 @@ export async function consolidateArc(roomId, arcId) {
                 const m = cands[+n - 1];
                 if (m) { fold.run(arcId, m.id); picked.push(m.id); }
             }
-            console.log(`[mem] arc ${arcId} close: folded ${picked.length} of ${cands.length} candidates`);
+            foldNote(`folded ${picked.length} of ${cands.length} candidates${picked.length ? ` — ${picked.join(', ')}` : ''}`);
         }
     }
 }

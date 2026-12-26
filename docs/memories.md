@@ -428,7 +428,14 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   are still ignored, but the scan no longer stops at the first bullet. The
   run's memory bullet files under the FIRST arc line that follows it — the
   prompt asks the model to put the narrated thread first, so the beat lands
-  under its own storyline.
+  under its own storyline. If no arc line follows the bullet at all, it
+  falls back to the last arc line that preceded it. Titles are capped at
+  ~80 chars at parse: a model that skips the ` — ` delimiter and writes a
+  prose line gets its overflow moved into the summary rather than storing
+  a paragraph-length title (which would break fuzzy matching and make the
+  closed headline inject on every shared word). `[arc-close]` keeps the
+  `— how it settles` text as the arc's summary — a later chronicler
+  summary overwrites it, a failed one leaves it in place.
 - Open arcs over `mem_max_arcs` drop to `dropped`, least-recently-touched
   first — the drop anchors `closed_messages_id_fk` to the last message at
   or before the arc's `updated`, so the consolidation fold window ends at
@@ -436,7 +443,9 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
 - **Consolidation (`consolidateArc`)** — when an arc leaves `open` (resolve,
   drop-by-cap, `[arc-close]`, or `arcs/update` status change), a chronicler
   pass summarizes the arc's message span (open→close anchors, head+tail
-  truncated) into `room_arcs.summary`, then a member-selection pass
+  truncated) into `room_arcs.summary`; missing anchors are derived from
+  `arc.created`/`arc.updated` rather than widening the span to the room's
+  whole history. Then a member-selection pass
   (`MEM_ARC_MEMBERS_PROMPT`) names which of the candidate memories fold
   under it via `memories.room_arcs_id_fk` (`ON DELETE SET NULL` — deleting
   an arc unfolds them). Most folds never reach this pass: extraction links
@@ -450,8 +459,9 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   at 100 — but a bare time window clumps unrelated scenes under the first
   arc to close, so the model picks which candidates narrate beats of THIS
   thread ("Members: n, m"); an unparseable reply folds nothing. The
-  outcome logs to the console (`[mem] arc N close: …`) so empty folds are
-  distinguishable from empty pools. Canon stays top-level. Both calls use
+  outcome logs to the console (`[mem] arc N close: …`) and to the prompt
+  log (kind `mem`) so empty folds are distinguishable from empty pools in
+  the Debug tab. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
   owner-owned as usual — no profile configured = consolidation off.
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`

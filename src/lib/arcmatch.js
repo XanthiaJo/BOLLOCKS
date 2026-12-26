@@ -18,6 +18,27 @@ export const arcNames = roomId => new Set(
 const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !ARC_STOP.has(w) && !names.has(w)));
 
+// Arc-line "Title — summary" split, shared by extraction and the sweep.
+// A runaway title (the model skipped the delimiter and wrote a prose
+// line — happens) is cut at a word boundary and its overflow leads the
+// summary: a paragraph-length title breaks fuzzy matching (it shares ≥2
+// words with everything) and makes the closed-arc headline fire on every
+// reappearing word.
+const ARC_TITLE_MAX = 80;
+export function arcTitleSplit(fact) {
+    const m = fact.match(/^(.*?)(?:\s+[—–]\s+|:\s+)(.*)$/s);
+    let title = (m ? m[1] : fact).trim().replace(/[.\s]+$/, '');
+    let summary = (m ? m[2] : '').trim();
+    if (title.length > ARC_TITLE_MAX) {
+        const cut = title.slice(0, ARC_TITLE_MAX);
+        const sp = cut.lastIndexOf(' ');
+        const head = (sp > 20 ? cut.slice(0, sp) : cut).replace(/[.,:;\s]+$/, '');
+        summary = (title.slice(head.length).trim() + (summary ? ' — ' + summary : '')).trim();
+        title = head;
+    }
+    return { title, summary };
+}
+
 /** Match a proposed arc title against the room's OPEN arcs: subset
  *  containment, ≥2 shared content words, or one shared word unique across
  *  the open titles. Exactly one hit → that arc; zero or ambiguous → null
