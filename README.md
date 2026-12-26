@@ -123,6 +123,8 @@ Two tabs. **Connection** is the OpenAI-compatible endpoint — URL, model, key (
 
 The dials for the extraction side: which connection each pass runs on (extraction, sweep, thread close-out, member selection), how often it runs, caps per memory type, injection budgets, thread tracking, scene-state snapshots, dormancy pruning — and a prompt override for every LLM pass. Saved as named profiles a room can follow — following a profile is what switches smart memories on.
 
+> **Heads up:** the built-in prompts are under constant iteration — what ships in the next update may read differently from what you're running. Overrides are the stable surface: if a prompt works well for you, copy it into the profile's override (or append) so your version survives upgrades.
+
 ![Memory profiles](docs/screenshots/memsettings.png)
 
 ## Chat profiles

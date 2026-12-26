@@ -20,9 +20,60 @@ one for the same symptom.
 How to observe: **Debug tab** prompt log shows the injected memory
 block per reply; `memory →` sys lines log extraction/sweep outcomes;
 the `prompt_logs` kinds `memory`, `state`, `sweep`, `arc-close` hold
-each pass's request+warn.
+each pass's request+warn, and `mem` rows record arc-close fold
+outcomes.
 
 ---
+
+## 2026-12 — arc folding correctness audit ("not convinced memories fold right")
+
+**Observed:** live inspection found paragraph-length arc titles (a whole
+prose line stored as `room_arcs.title`), arc summaries that had drifted
+off their titles ("Memory System Diagnosis" → "pending snacks"), a
+history-mash chapter summary on an unanchored arc, and folded members
+that read as off-thread.
+
+**Mechanism:** several small parser/span bugs rather than one wrong fold
+decision —
+
+- A model that skips the `Title —` delimiter gets its whole line stored
+  as the title; giant titles then share ≥2 content words with every
+  proposal (fuzzy match → ambiguous → duplicates) and over-fire the
+  closed-arc "title word reappears" retrieval.
+- `[arc-close]` discarded the written "how it settles" summary — a failed
+  or empty-span close pass left a stale advance note (or a template echo
+  like "how it settled") as the chapter.
+- `opened_messages_id_fk IS NULL` arcs (manual or sweep-created) ran the
+  chronicler over message-id `0..close` — the whole room history — and
+  the model summarized the head+tail mash.
+- The prompt's "put that thread's arc line FIRST" read as "before the
+  bullet" while the parser only linked a following arc line — a
+  literal-reading model's beats never filed.
+- Historical: a folded memory merged by the sweep could lose its arc
+  link (mem 815→821 on live) — unreachable on current code since all
+  supersede paths exclude folded rows.
+
+**Shipped:**
+- `arcTitleSplit` (shared extraction/sweep parser): titles capped ~80
+  chars at a word boundary, overflow moved into the summary.
+- `[arc-close]` stores its summary (`COALESCE(NULLIF(?,''),summary)`).
+- `consolidateArc` derives missing span anchors from `arc.created` /
+  `arc.updated` — no more whole-history excerpts.
+- Bullet→arc filing falls back to the last *preceding* arc line when
+  none follows; prompt clarified to "FIRST among the arc lines".
+- Fold outcome now lands in `prompt_logs` as a `mem` row (folded N of M,
+  or why nothing folded) — visible in the Debug tab. Each extraction pass
+  likewise ends with a `mem` row naming what it stored/filed/refused/
+  retired — an `extract` row's raw model text alone couldn't say.
+
+**Deliberately not done / open:**
+- *`upArc` wholesale summary replacement stays* — advances still
+  overwrite the summary; the title/summary drift seen live is the
+  extraction model naming a mismatched development, not a matcher bug.
+- *Existing prose titles aren't repaired* — the parse cap is forward-only;
+  rename via Stories if a live title offends.
+- *Open*: if folds still look wrong, watch `mem` rows for "nothing
+  parseable"/empty-pool patterns before blaming the member picker.
 
 ## 2026-12 — ambient memory misfires ("buddy/kira fire every reply")
 
