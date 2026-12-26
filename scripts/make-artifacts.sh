@@ -155,9 +155,10 @@ fi
 # (no Mac needed). Gatekeeper still warns on downloaded files; each zip
 # carries a README explaining the one-time right-click→Open bypass.
 RC_VER=0.29.0
-curl -fsSL "https://github.com/indygreg/apple-codesign/releases/download/apple-codesign%2F${RC_VER}/apple-codesign-${RC_VER}-x86_64-unknown-linux-musl.tar.gz" \
+curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${RC_VER}/apple-codesign-${RC_VER}-x86_64-unknown-linux-musl.tar.gz" \
     | tar -xz -C "$work" --wildcards '*/rcodesign' --strip-components=1 2>/dev/null || true
-[ -f "$work/rcodesign" ] && chmod +x "$work/rcodesign"
+if [ -f "$work/rcodesign" ]; then chmod +x "$work/rcodesign"
+else echo "::warning::rcodesign fetch failed (apple-codesign ${RC_VER}) — mac builds will be skipped/unsigned" >&2; fi
 
 for MACARCH in arm64 x64; do
     BIN="$work/bollocks-macos-${MACARCH}"
@@ -169,10 +170,10 @@ for MACARCH in arm64 x64; do
         elif [ "$MACARCH" = "arm64" ]; then
             # arm64 macOS refuses to run a binary whose signature is absent or
             # invalid — don't ship one that can't launch.
-            echo "rcodesign unavailable — skipping macos-arm64 (would be killed on launch)" >&2
+            echo "::warning::rcodesign unavailable — skipping macos-arm64 (would be killed on launch)" >&2
             continue
         else
-            echo "rcodesign unavailable — macos-x64 ships unsigned (Gatekeeper warning only)" >&2
+            echo "::warning::rcodesign unavailable — macos-x64 ships unsigned (Gatekeeper warning only)" >&2
         fi
         chmod +x "$BIN"
         mkdir -p "$work/macos-${MACARCH}"
@@ -268,7 +269,7 @@ EOF
     for MACARCH in arm64 x64; do
         SRC="$work/macos-${MACARCH}/bollocks"
         if [ ! -f "$SRC" ] || ! pubshell "osx-${MACARCH}" "$work/app-macos-${MACARCH}"; then
-            echo "desktop macos-${MACARCH}-app skipped (missing server binary or publish failed)" >&2
+            echo "::warning::desktop macos-${MACARCH}-app skipped (missing server binary or publish failed)" >&2
             continue
         fi
         cp "$SRC" "$work/app-macos-${MACARCH}/bollocks-server"
@@ -364,7 +365,7 @@ if [ -d "$ROOT/android-server" ] && [ -x "$GRADLE_BIN" ]     && bash "$ROOT/scri
         echo "server APK build failed — skipping" >&2
     fi
 else
-    echo "server APK skipped (no android-server/, gradle from section F missing, or runtime fetch failed)" >&2
+    echo "::warning::server APK skipped (no android-server/, gradle from section F missing, or runtime fetch failed)" >&2
 fi
 
 echo "Built:"
