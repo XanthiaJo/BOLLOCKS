@@ -190,15 +190,6 @@ small{color:var(--dim)}
 .edview select{background-image:none;padding-right:8px}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button{opacity:1;cursor:pointer}
-/* In view mode controls hug their labels — the settings grid pins every
-   control to the row's far right edge (1fr auto), a void once the input
-   boxes are invisible. Reflow each .row: label + control on one line,
-   the hint full-width beneath. */
-.edview.settings .row{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px}
-.edview.settings .row .lbl{order:1}
-.edview.settings .row>:not(.lbl):not(.hint){order:2}
-.edview.settings .row .hint{order:3;flex-basis:100%;margin:0}
-.edview .grow-line .tx{flex:none}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
