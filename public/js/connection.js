@@ -78,12 +78,12 @@ function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   $('ed_grp').value=p.grp||'';
-  showEd('editor')}
+  showEd('editor');edSetEditing($('editor'),false)}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
   orderKeys=orderFrom(p.prompt_order);renderOrder();
-  showEd('injeditor')}
+  showEd('injeditor');edSetEditing($('injeditor'),false)}
 
 // Prompt-order list: stored order wins; unknown keys dropped, missing keys
 // appended so new blocks can't silently vanish from the prompt.
@@ -194,7 +194,7 @@ function clearEd(){
   $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
-function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
+function newProf(){clearEd();const ed=curTab==='inj'?'injeditor':'editor';showEd(ed);edSetEditing($(ed),true);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
 function cancelEd(){const inj=curTab==='inj';const id=Number($(inj?'inj_id':'ed_id').value)||0;if(!id)return clearEd();inj?editInj(id):edit(id)}
 
 // Headers field accepts JSON or "name: value" lines — normalize to a

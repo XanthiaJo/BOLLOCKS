@@ -180,6 +180,13 @@ small{color:var(--dim)}
 .edhead h3{margin:0;flex:1}
 .edhead .edbtns{display:flex;gap:6px}
 .edhead .edbtns button{margin:0}
+/* data-edlock view mode: fields flatten into plain text on the panel —
+   same position and size as editing, just no input chrome — so read-only
+   vs editing is unmistakable and Edit restores the boxes. */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;resize:none;cursor:default}
+.edview select{background-image:none;padding-right:8px}
+.edview input[type=range],.edview button{opacity:.45;cursor:default}
+.edview .edbtns button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
@@ -235,6 +242,9 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .settings .row>:last-child{grid-column:2;grid-row:1/3;justify-self:end}
 .settings .row input[type=checkbox]{margin:0}
 .settings label.cbrow{cursor:pointer}
+/* A .cbrow sharing a .frow takes its own line — beside a field it squeezes
+   into a narrow column and the label wraps away from the toggle. */
+.settings .frow>.cbrow{flex-basis:100%}
 .settings .row input[type=number]{width:80px}
 .settings .row input:not([type=number]):not([type=checkbox]){width:200px}
 .settings input[type=number]{display:inline-block}

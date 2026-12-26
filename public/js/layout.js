@@ -504,18 +504,53 @@ window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault
    <div class="edhead" data-save="fnName" data-cancel="fnName"><h3 id="…">…</h3></div>
    and this injects the shared [Cancel][Save] pair wired to those globals.
    Call initEdHeads(root) again after adding form markup dynamically.
-   Cancel convention: editing → reset fields to the loaded item; new → discard. */
+   Cancel convention: editing → reset fields to the loaded item; new → discard.
+
+   data-edlock (settings-page editors): the form opens as a locked view —
+   fields disabled, the bar is [Edit]; Edit swaps the bar to
+   [Cancel][Save] and unlocks. "Did I change anything" is then
+   unambiguous — fields only take input in edit mode. Pages call
+   edSetEditing(el, on) when a flow opens the form already editing
+   (new-item drafts) or returns it to view (existing item loaded). */
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
-        h.parentElement?.setAttribute('data-dirty', '1');
+        const form = h.parentElement;
+        form?.setAttribute('data-dirty', '1');
         const bar = document.createElement('span'); bar.className = 'edbtns';
-        for (const [fn, label, cls] of [[h.dataset.cancel, 'Cancel', 'sec'], [h.dataset.save, 'Save', 'act']]) {
+        const mk = (label, cls, onclick) => {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-            b.onclick = () => { window[fn]?.(); clearDirty(); }; bar.appendChild(b);
+            b.onclick = onclick; bar.appendChild(b); return b;
+        };
+        const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
+        const savBtn = mk('Save', 'act', () => { window[h.dataset.save]?.(); clearDirty(); });
+        if (h.hasAttribute('data-edlock')) {
+            let setEditing;
+            const editBtn = mk('Edit', 'act', () => setEditing(true));
+            setEditing = on => {
+                editBtn.hidden = on;
+                canBtn.hidden = !on;
+                savBtn.hidden = !on;
+                // Locked fields carry data-edlock so repeated locks and
+                // re-rendered fields stay correct; fields the page itself
+                // disabled (.ph vestiges) are never flagged, never unlocked.
+                if (on) form?.querySelectorAll('[data-edlock]')
+                    .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
+                else form?.querySelectorAll('input,select,textarea,button')
+                    .forEach(el => { if (!el.closest('.edbtns') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
+                form?.classList.toggle('edview', !on);
+            };
+            h.__edSetEditing = setEditing;
+            setEditing(false);
         }
         h.appendChild(bar);
     });
+}
+// Flip a data-edlock editor between view and edit — pass its form panel,
+// the .edhead, or a container holding one.
+function edSetEditing(el, on) {
+    const h = el?.closest?.('.edhead[data-wired]') || el?.querySelector?.('.edhead[data-wired]');
+    h?.__edSetEditing?.(on);
 }
 initEdHeads();
 

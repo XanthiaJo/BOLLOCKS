@@ -199,6 +199,7 @@ function renderEditor(){
       secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
       secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
         `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
+    edSetEditing($('toolpanel'), isNew);
     return;
   }
   if(isNew||!t.builtin){
@@ -229,6 +230,7 @@ function renderEditor(){
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
   syncAppBoxes();
+  edSetEditing($('toolpanel'), isNew);
 }
 // Append flags are meaningless on a blank box (blank runs the default) —
 // the checkbox stays disabled until text lands.
