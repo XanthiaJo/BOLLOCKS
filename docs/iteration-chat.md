@@ -27,6 +27,46 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — tool calls emitted but the envelope fumbled
+
+**Observed:** follow-up to the entry below — after #361's prompt sell
+landed, Sir Rackington (qwen/qwen3.8-flash) *does* emit `tool_calls`,
+but fumbles the protocol: `use_tool({"name":"list_functions"})` (named
+the intent instead of calling bare), `use_tool({"name":"github",
+"arguments":{"action":"search_repositories","query":"bollocks"}})`
+(hallucinated the real GitHub API's args, never `describe`d), then
+three replies narrating calls that were never emitted ("the call went
+nowhere") — the user eventually ran `/tool github Sir Rackington …`
+for him. Ellie (glm-5-3-flash) lists, describes, drills — flawless on
+identical plumbing. Also spotted: a `</mm:think>` reasoning-tag
+remnant in a reply (provider folding CoT into content).
+
+**Shipped (this PR):**
+- `use_tool` tolerates the fumbles: name aliases
+  (`tool`/`tool_name`/`function_name`), arg-bag aliases
+  (`args`/`params`/`parameters`/`input`), flattened top-level keys
+  collected as the arguments.
+- An unknown inner name returns the *index* instead of a dead-end
+  error — an invented `list_functions` self-corrects in one hop.
+- A missing-required-param error now carries the tool's schema inline —
+  no separate `describe` hop needed to recover.
+- Reply cleanup strips `<think>`/`<mm:think>` blocks and stray
+  `</…think>` remnants before the `Name:` strip.
+
+**Still open:**
+- *Narrated calls that never happened* — after a failed call the model
+  wrote "the call went nowhere" with no `tool_calls` at all; the #361
+  sell isn't holding under failure. If it recurs, the corrective re-ask
+  (one nudged retry when a tool-asked reply returns prose) is the next
+  lever — still unbuilt.
+- *Hallucinated arg names for a described schema* — he passed
+  `search_repositories`/`query` before ever describing. Schema-in-error
+  (above) means the next hop has the truth; watch whether small models
+  still guess instead of reading it.
+- *Inline clock narration* — he prefixes lines with the time ("20:12.
+  You've been under for seven hours"), presumably reading the
+  `include_time` block aloud. Cosmetic; unfixed.
+
 ## 2026-12 — tool calls narrated or declined outright
 
 **Observed:** on live, Sir Rackington (qwen/qwen3.8-flash via
