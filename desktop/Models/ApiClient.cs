@@ -6,22 +6,29 @@ using System.Text.Json;
 
 namespace Bollocks.Desktop.Models;
 
-// The monitor's session with the watched server — login + room reads +
-// the SSE message stream + /sys posts. Works identically for a spawned
-// child and a server it merely attached to.
+// The monitor's session with the watched server — room reads + the SSE
+// message stream + /sys posts. Auth comes two ways: a spawned child is
+// trusted via its per-launch BOLLOCKS_SHELL_KEY header (no login at all),
+// and remote/attached servers are unlocked with the admin password alone
+// through /api/shell/login.
 public sealed class ApiClient
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    // SSE is open-ended — the default 8s timeout would kill the stream.
+    private readonly HttpClient _sse = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly string _base;
+    private readonly string? _shellKey;
     private string _token = "";
 
-    public ApiClient(string baseUrl) => _base = baseUrl.TrimEnd('/');
-    public bool Authed => _token.Length > 0;
+    public ApiClient(string baseUrl, string? shellKey = null)
+    { _base = baseUrl.TrimEnd('/'); _shellKey = shellKey; }
+    public bool Authed => _token.Length > 0 || _shellKey is not null;
 
-    public async Task<bool> LoginAsync(string handle, string password)
+    // The shell password gate — admin account only, no handle.
+    public async Task<bool> ShellLoginAsync(string password)
     {
-        var res = await _http.PostAsync($"{_base}/api/login",
-            new StringContent(JsonSerializer.Serialize(new { handle, password }), Encoding.UTF8, "application/json"));
+        var res = await _http.PostAsync($"{_base}/api/shell/login",
+            new StringContent(JsonSerializer.Serialize(new { password }), Encoding.UTF8, "application/json"));
         if (!res.IsSuccessStatusCode) return false;
         _token = JsonDocument.Parse(await res.Content.ReadAsStringAsync())
             .RootElement.GetProperty("token").GetString()!;
@@ -31,7 +38,8 @@ public sealed class ApiClient
     private HttpRequestMessage Req(HttpMethod m, string p)
     {
         var r = new HttpRequestMessage(m, _base + p);
-        if (Authed) r.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        if (_token.Length > 0) r.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        if (_shellKey is { } k) r.Headers.Add("x-bollocks-shell", k);
         return r;
     }
 
@@ -57,8 +65,9 @@ public sealed class ApiClient
     // token cancels (the stream's heartbeat/hb events are skipped).
     public async IAsyncEnumerable<ChatLine> StreamAsync(int room, [EnumeratorCancellation] CancellationToken ct)
     {
-        var req = Req(HttpMethod.Get, $"/api/stream?room={room}&token={_token}");
-        using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        var path = $"/api/stream?room={room}" + (_token.Length > 0 ? $"&token={_token}" : "");
+        var req = Req(HttpMethod.Get, path);
+        using var res = await _sse.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         res.EnsureSuccessStatusCode();
         using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct));
         while (!ct.IsCancellationRequested && await reader.ReadLineAsync(ct) is { } line)

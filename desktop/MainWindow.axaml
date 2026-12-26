@@ -97,23 +97,20 @@
           </ListBox.ItemTemplate>
         </ListBox>
 
-        <!-- chat view: login row or room picker on top, messages, /sys composer -->
+        <!-- chat view: room picker + remote connect on top, messages, /sys composer -->
         <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" IsVisible="{Binding !ConsoleTab}">
-          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8" IsVisible="{Binding !ChatAuthed}">
-            <TextBox PlaceholderText="handle" Text="{Binding ChatHandle}" Width="130"/>
-            <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding ChatPassword}" Width="130"/>
-            <Button Classes="tab" Content="Connect" Command="{Binding ChatLoginCommand}" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding ChatError}" Foreground="#ff7285" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8" IsVisible="{Binding ChatAuthed}">
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
             <ComboBox ItemsSource="{Binding Rooms}" SelectedItem="{Binding SelectedRoom}"
-                      Width="200" HorizontalAlignment="Left">
+                      Width="170" HorizontalAlignment="Left" IsVisible="{Binding ChatAuthed}">
               <ComboBox.ItemTemplate>
                 <DataTemplate DataType="models:RoomRef">
                   <TextBlock Text="{Binding Name}"/>
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
+            <TextBox PlaceholderText="remote url — blank = this server" Text="{Binding RemoteUrl}" Width="210"/>
+            <TextBox PlaceholderText="admin password" PasswordChar="•" Text="{Binding RemotePassword}" Width="130"/>
+            <Button Classes="tab" Content="Connect" Command="{Binding ConnectRemoteCommand}" VerticalAlignment="Center"/>
             <TextBlock Text="{Binding ChatError}" Foreground="#ff7285" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
           </StackPanel>
 

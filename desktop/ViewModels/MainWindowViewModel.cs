@@ -46,8 +46,8 @@ public partial class MainWindowViewModel : ViewModelBase
     public ObservableCollection<ChatLine> ChatLines { get; } = new();
 
     [ObservableProperty] private bool _consoleTab = true;
-    [ObservableProperty] private string _chatHandle = "";
-    [ObservableProperty] private string _chatPassword = "";
+    [ObservableProperty] private string _remoteUrl = "";
+    [ObservableProperty] private string _remotePassword = "";
     [ObservableProperty] private bool _chatAuthed;
     [ObservableProperty] private string _chatError = "";
     [ObservableProperty] private RoomRef? _selectedRoom;
@@ -71,25 +71,52 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand] private void ShowConsole() => ConsoleTab = true;
     [RelayCommand] private void ShowChat() => ConsoleTab = false;
 
+    // Connect to another server — the admin password alone unlocks it
+    // (blank URL = this server, which needs no password when we spawned
+    // it; an attached one is password-gated like a remote).
     [RelayCommand]
-    private async Task ChatLoginAsync()
+    private async Task ConnectRemoteAsync()
     {
-        if (_api is null) { ChatError = "server isn't up"; return; }
+        var url = RemoteUrl.Trim();
+        if (url.Length == 0)
+        {
+            if (_server.ShellKey is { } key && Url.Length > 0)
+            { _api = new ApiClient(Url, key); await LoadRoomsAsync(); return; }
+            url = Url; // attached — falls through to the password gate
+        }
+        if (url.Length == 0) { ChatError = "server isn't up"; return; }
+        if (!url.Contains("://")) url = "http://" + url;
         ChatError = "";
         try
         {
-            if (!await _api.LoginAsync(ChatHandle.Trim(), ChatPassword))
-            { ChatError = "login failed — check handle/password"; return; }
-            ChatAuthed = true;
-            foreach (var r in await _api.RoomsAsync()) Rooms.Add(r);
-            SelectedRoom ??= Rooms.FirstOrDefault();
+            var api = new ApiClient(url);
+            if (!await api.ShellLoginAsync(RemotePassword))
+            { ChatError = "bad admin password"; return; }
+            _api = api;
+            await LoadRoomsAsync();
         }
         catch (Exception e) { ChatError = e.Message; }
     }
 
+    private async Task LoadRoomsAsync()
+    {
+        _chatCts?.Cancel();
+        Rooms.Clear();
+        ChatLines.Clear();
+        SelectedRoom = null;
+        try
+        {
+            foreach (var r in await _api!.RoomsAsync()) Rooms.Add(r);
+            ChatAuthed = true;
+            ChatError = "";
+            SelectedRoom ??= Rooms.FirstOrDefault();
+        }
+        catch (Exception e) { ChatError = e.Message; ChatAuthed = false; }
+    }
+
     partial void OnSelectedRoomChanged(RoomRef? value)
     {
-        if (value is { } r && _api is not null) _ = LoadRoomAsync(r.Id);
+        if (value is { } r && _api?.Authed == true) _ = LoadRoomAsync(r.Id);
     }
 
     private async Task LoadRoomAsync(int room)
@@ -129,7 +156,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task SendSysAsync()
     {
-        if (_api is null || SelectedRoom is null || string.IsNullOrWhiteSpace(SysText)) return;
+        if (_api?.Authed != true || SelectedRoom is null || string.IsNullOrWhiteSpace(SysText)) return;
         try
         {
             var err = await _api.SaySysAsync(SelectedRoom.Id, SysText.Trim());
@@ -198,10 +225,22 @@ public partial class MainWindowViewModel : ViewModelBase
         if (IsLive && _server.Port is int p)
         {
             Url = $"http://localhost:{p}";
-            _api ??= new ApiClient(Url);
             var ip = LanIp();
             LanUrl = ip is null ? "" : $"http://{ip}:{p}";
             HasLanUrl = LanUrl.Length > 0;
+        }
+        // A spawned child trusts the shell key — the chat tab just works.
+        // An attached server needs the admin password (the Connect row).
+        if (s == ServerState.Running && _server.ShellKey is { } key)
+        {
+            _api = new ApiClient(Url, key);
+            _ = LoadRoomsAsync();
+        }
+        else if (s == ServerState.Attached)
+        {
+            _api = new ApiClient(Url);
+            ChatAuthed = false;
+            if (RemoteUrl.Length == 0) RemoteUrl = Url;
         }
         Version = _server.Version is { } v ? $"v{v}" : "";
         CanRestart = s is ServerState.Running or ServerState.Exited or ServerState.Failed;

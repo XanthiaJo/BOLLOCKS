@@ -8,17 +8,21 @@ server child.
 
 It deliberately is **not** an embedded browser — the chat UI stays in the
 real browser; this window is the server's console with a face. The **Chat**
-tab is a thin API client though — log in, pick a room, watch messages live
-over SSE, and post `/sys` narration lines (owner/admin-gated server-side).
+tab is a thin API client though — pick a room, watch messages live
+over SSE, and post `/sys` narration lines. There's no login: a spawned
+child is trusted via a per-launch `BOLLOCKS_SHELL_KEY` (loopback header →
+admin), and remote/attached servers unlock with the admin password alone
+(`POST /api/shell/login`). Admins read every room (`roomViewer`) and can
+`/sys` into them unseated.
 
 ## Layout
 
 | Piece | Purpose |
 |---|---|
 | `Models/ServerProcess.cs` | Process supervisor — probes for an already-running server (attaches read-only), otherwise spawns the binary hidden and waits for `/api/version` |
-| `Models/ApiClient.cs` | Chat tab's session — `/api/login` (Bearer after), `rooms` + `room?id=` reads, `stream?room=` SSE yield, `say` posts `/sys <text>` |
+| `Models/ApiClient.cs` | Chat tab's session — `x-bollocks-shell` key or `/api/shell/login` (Bearer after), `rooms` + `room?id=` reads, `stream?room=` SSE yield (dedicated no-timeout client), `say` posts `/sys <text>` |
 | `Models/LogLine.cs`, `Models/ServerState.cs`, `Models/ChatLine.cs` | Console line + lifecycle states (`Starting`/`Running`/`Attached`/`Exited`/`Failed`); `ChatLine`/`RoomRef` for the chat view |
-| `ViewModels/MainWindowViewModel.cs` | State → UI (status text + dot color, URL, version, button visibility), `OpenBrowser`/`Restart` commands, capped 5000-line log; chat tab: login, room load + SSE loop, `/sys` composer, 500-line cap |
+| `ViewModels/MainWindowViewModel.cs` | State → UI (status text + dot color, URL, version, button visibility), `OpenBrowser`/`Restart` commands, capped 5000-line log; chat tab: shell-key/password connect, room load + SSE loop, `/sys` composer, 500-line cap |
 | `MainWindow.axaml` | Header strip + Console/Chat tabs over the scrolling lists |
 | `Converters/ErrorBrushConverter.cs`, `Converters/KindBrushConverter.cs` | stderr lines render red; chat lines tinted by `kind` (sys/ai/say) |
 

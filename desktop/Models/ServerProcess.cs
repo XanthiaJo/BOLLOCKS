@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Bollocks.Desktop.Models;
@@ -27,6 +28,10 @@ public sealed class ServerProcess : IDisposable
     public DateTime? StartedUtc { get; private set; }
     public string? ServerPath { get; private set; }
     public string? DataDir { get; private set; }
+    // Per-launch trust token handed to the spawned child — loopback
+    // requests carrying it auth as the admin (the chat tab's login-free
+    // monitor). Null in attach mode.
+    public string? ShellKey { get; private set; }
 
     public async Task EnsureStartedAsync()
     {
@@ -66,6 +71,8 @@ public sealed class ServerProcess : IDisposable
         };
         psi.Environment["PORT"] = port.ToString();
         psi.Environment["BOLLOCKS_NO_OPEN"] = "1"; // the window's Open button is the browser path
+        ShellKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        psi.Environment["BOLLOCKS_SHELL_KEY"] = ShellKey;
         _child = new Process { StartInfo = psi, EnableRaisingEvents = true };
         _child.OutputDataReceived += (_, a) => { if (a.Data is { } d) Emit(d, false); };
         _child.ErrorDataReceived += (_, a) => { if (a.Data is { } d) Emit(d, true); };

@@ -90,7 +90,7 @@ const server = http.createServer(async (req, res) => {
     // Unauthenticated: /api/* is off-limits except login/logout; static files
     // redirect to the login page below (the session cookie authenticates them).
     const firstUser = key === 'POST /api/register' && !db.prepare('SELECT 1 FROM users LIMIT 1').get();
-    if (!user && url.pathname.startsWith('/api/') && key !== 'POST /api/login' && key !== 'GET /api/logout' && key !== 'GET /api/version' && !firstUser)
+    if (!user && url.pathname.startsWith('/api/') && key !== 'POST /api/login' && key !== 'POST /api/shell/login' && key !== 'GET /api/logout' && key !== 'GET /api/version' && !firstUser)
         return send(res, 401, { error: 'auth required' });
     if (router[key]) {
         try { return await router[key](req, res, user); }
