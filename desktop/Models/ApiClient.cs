@@ -23,6 +23,20 @@ public sealed class ApiClient
     public ApiClient(string baseUrl, string? shellKey = null)
     { _base = baseUrl.TrimEnd('/'); _shellKey = shellKey; }
     public bool Authed => _token.Length > 0 || _shellKey is not null;
+    public string BaseUrl => _base;
+
+    // Is a BOLLOCKS server answering here at all? Returns its version.
+    public async Task<string?> PingAsync()
+    {
+        try
+        {
+            var res = await _http.GetAsync($"{_base}/api/version");
+            if (!res.IsSuccessStatusCode) return null;
+            var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            return doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() : "?";
+        }
+        catch { return null; }
+    }
 
     // The shell password gate — admin account only, no handle.
     public async Task<bool> ShellLoginAsync(string password)

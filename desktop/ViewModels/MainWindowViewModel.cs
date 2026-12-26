@@ -45,6 +45,13 @@ public partial class MainWindowViewModel : ViewModelBase
     public ObservableCollection<RoomRef> Rooms { get; } = new();
     public ObservableCollection<ChatLine> ChatLines { get; } = new();
 
+    // --- launch chooser: start an instance or connect to one ---
+    [ObservableProperty] private bool _showChooser = true;
+    [ObservableProperty] private string _connectUrl = "";
+    [ObservableProperty] private string _connectPassword = "";
+    [ObservableProperty] private string _chooserError = "";
+    [ObservableProperty] private string _detectedText = "";
+
     [ObservableProperty] private bool _consoleTab = true;
     [ObservableProperty] private string _remoteUrl = "";
     [ObservableProperty] private string _remotePassword = "";
@@ -64,7 +71,55 @@ public partial class MainWindowViewModel : ViewModelBase
         _uptimeTimer.Tick += (_, _) => TickUptime();
     }
 
-    public Task StartAsync() => _server.EnsureStartedAsync();
+    public async Task StartAsync()
+    {
+        Status = "start a server, or connect to one";
+        await _server.ProbePreferredAsync();
+        if (_server.DetectedUrl is { } d)
+        {
+            DetectedText = $"found one running: {d} · v{_server.DetectedVersion ?? "?"}";
+            ConnectUrl = d;
+        }
+    }
+
+    [RelayCommand]
+    private async Task StartInstanceAsync()
+    {
+        ShowChooser = false;
+        await _server.RestartAsync(); // kill any child we spawned, spawn fresh
+    }
+
+    // Connect = probe the URL for a BOLLOCKS server, then unlock it with
+    // the admin password (/api/shell/login). Both gates live here so a
+    // failed connect never lands on a dead view.
+    [RelayCommand]
+    private async Task ConnectInstanceAsync()
+    {
+        var url = ConnectUrl.Trim();
+        if (url.Length == 0) { ChooserError = "enter a server url"; return; }
+        if (!url.Contains("://")) url = "http://" + url;
+        ChooserError = "";
+        try
+        {
+            var api = new ApiClient(url);
+            if (await api.PingAsync() is not { } ver)
+            { ChooserError = "no BOLLOCKS server answering there"; return; }
+            if (!await api.ShellLoginAsync(ConnectPassword))
+            { ChooserError = "server found — bad admin password"; return; }
+            _api = api;
+            RemoteUrl = url;
+            _server.AttachRemote(url, ver);
+            ShowChooser = false;
+            ConsoleTab = false; // nothing to watch on the console — the chat is the view
+            await LoadRoomsAsync();
+        }
+        catch (Exception e) { ChooserError = e.Message; }
+    }
+
+    // Header escape hatch — back to the chooser (an attached remote is just
+    // forgotten; a spawned child is left running until the window closes).
+    [RelayCommand]
+    private void SwitchServer() => ShowChooser = true;
 
     public void Shutdown() { _uptimeTimer.Stop(); _chatCts?.Cancel(); _server.Dispose(); }
 
@@ -222,15 +277,18 @@ public partial class MainWindowViewModel : ViewModelBase
             _ => Red,
         };
         IsLive = s is ServerState.Running or ServerState.Attached;
-        if (IsLive && _server.Port is int p)
+        if (IsLive && _server.TargetUrl is { } tu)
         {
-            Url = $"http://localhost:{p}";
+            Url = tu;
             var ip = LanIp();
-            LanUrl = ip is null ? "" : $"http://{ip}:{p}";
+            // The Wi-Fi share link only means something for a server this
+            // machine hosts — attached remotes keep their own address.
+            LanUrl = s == ServerState.Running && ip is not null ? $"http://{ip}:{_server.Port}" : "";
             HasLanUrl = LanUrl.Length > 0;
         }
         // A spawned child trusts the shell key — the chat tab just works.
-        // An attached server needs the admin password (the Connect row).
+        // An attached server is unlocked through the chooser's connect
+        // (or the chat tab's Connect row later).
         if (s == ServerState.Running && _server.ShellKey is { } key)
         {
             _api = new ApiClient(Url, key);
@@ -238,8 +296,8 @@ public partial class MainWindowViewModel : ViewModelBase
         }
         else if (s == ServerState.Attached)
         {
-            _api = new ApiClient(Url);
-            ChatAuthed = false;
+            if (_api?.BaseUrl != Url) _api = new ApiClient(Url);
+            ChatAuthed = _api.Authed;
             if (RemoteUrl.Length == 0) RemoteUrl = Url;
         }
         Version = _server.Version is { } v ? $"v{v}" : "";

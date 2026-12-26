@@ -28,30 +28,47 @@ public sealed class ServerProcess : IDisposable
     public DateTime? StartedUtc { get; private set; }
     public string? ServerPath { get; private set; }
     public string? DataDir { get; private set; }
+    // What the window points at — localhost for a spawned child, any URL
+    // for a connected remote.
+    public string? TargetUrl { get; private set; }
     // Per-launch trust token handed to the spawned child — loopback
     // requests carrying it auth as the admin (the chat tab's login-free
     // monitor). Null in attach mode.
     public string? ShellKey { get; private set; }
+    // Launch detection — a server already answering on the preferred port
+    // the chooser can offer to connect to.
+    public string? DetectedUrl { get; private set; }
+    public string? DetectedVersion { get; private set; }
 
-    public async Task EnsureStartedAsync()
+    private static int PreferredPort =>
+        int.TryParse(Environment.GetEnvironmentVariable("BOLLOCKS_DESKTOP_PORT"), out var p) ? p : 8100;
+
+    // Launch: look for something already on the preferred port — fills
+    // Detected* for the chooser but attaches nothing.
+    public async Task ProbePreferredAsync()
     {
-        var preferred = int.TryParse(Environment.GetEnvironmentVariable("BOLLOCKS_DESKTOP_PORT"), out var p) ? p : 8100;
-        if (await Probe(preferred))
-        {
-            Port = preferred; // already up — attach for display; never kill it
-            ProcessId = null;
-            SetState(ServerState.Attached);
-            Emit($"a server is already listening on :{preferred} — this window shows info only", false);
-            return;
-        }
-        await Spawn(FreePort(preferred));
+        var url = $"http://localhost:{PreferredPort}";
+        if (await ProbeVersion(url) is { } ver)
+        { DetectedUrl = url; DetectedVersion = ver; }
+    }
+
+    // Point the window at a server elsewhere — local or remote; the URL is
+    // already verified reachable (and password-gated) by the caller.
+    public void AttachRemote(string url, string? version)
+    {
+        Port = null;
+        ProcessId = null;
+        TargetUrl = url;
+        Version = version;
+        Emit($"watching {url} — not managed by this window", false);
+        SetState(ServerState.Attached);
     }
 
     public async Task RestartAsync()
     {
         Kill();
         SetState(ServerState.Starting);
-        await Spawn(Port ?? FreePort(8100));
+        await Spawn(Port ?? FreePort(PreferredPort));
     }
 
     private async Task Spawn(int port)
@@ -61,6 +78,7 @@ public sealed class ServerProcess : IDisposable
         catch (Exception e) { Emit(e.Message, true); SetState(ServerState.Failed); return; }
 
         Port = port;
+        TargetUrl = $"http://localhost:{port}";
         var psi = new ProcessStartInfo(exe)
         {
             UseShellExecute = false,
@@ -114,16 +132,22 @@ public sealed class ServerProcess : IDisposable
 
     private async Task<bool> Probe(int port)
     {
+        if (await ProbeVersion($"http://localhost:{port}") is { } ver)
+        { Version = ver; return true; }
+        return false;
+    }
+
+    private static async Task<string?> ProbeVersion(string baseUrl)
+    {
         try
         {
-            var res = await Http.GetAsync($"http://localhost:{port}/api/version");
-            if (!res.IsSuccessStatusCode) return false;
+            var res = await Http.GetAsync($"{baseUrl}/api/version");
+            if (!res.IsSuccessStatusCode) return null;
             var body = await res.Content.ReadAsStringAsync();
-            Version = JsonDocument.Parse(body).RootElement.TryGetProperty("version", out var v)
-                ? v.GetString() : null;
-            return true;
+            return JsonDocument.Parse(body).RootElement.TryGetProperty("version", out var v)
+                ? v.GetString() : "?";
         }
-        catch { return false; }
+        catch { return null; }
     }
 
     private static string FindServerBinary()

@@ -69,6 +69,8 @@
                     Spacing="10" VerticalAlignment="Center">
           <Ellipse Width="10" Height="10" VerticalAlignment="Center" Fill="{Binding StatusBrush}"/>
           <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Foreground="#9ab"/>
+          <Button Classes="navlink" Content="Switch server" Command="{Binding SwitchServerCommand}"
+                  IsVisible="{Binding !ShowChooser}"/>
           <Button Classes="navlink" Content="Open in browser" Command="{Binding OpenBrowserCommand}"
                   IsVisible="{Binding IsLive}"/>
           <Button Classes="navlink" Content="Restart" Command="{Binding RestartCommand}"
@@ -187,6 +189,25 @@
                        Text="This window is the server's console — the chat itself runs in the browser. Closing the window stops the server it spawned (an already-running server it only attached to is left alone)."/>
           </StackPanel>
         </ScrollViewer>
+      </Border>
+
+      <!-- launch chooser — covers the body until start/connect resolves -->
+      <Border Grid.ColumnSpan="2" IsVisible="{Binding ShowChooser}" Background="#0d0e10"
+              CornerRadius="6" BorderBrush="#2a2b2e" BorderThickness="1">
+        <StackPanel Spacing="14" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Text="Start or connect" FontWeight="SemiBold" FontSize="15" Foreground="#ddd"/>
+          <Button Classes="tab" Content="Start a server on this machine"
+                  Command="{Binding StartInstanceCommand}"
+                  HorizontalContentAlignment="Center" Padding="0,8"/>
+          <TextBlock Text="or connect to a running one:" Foreground="#789" FontSize="12"/>
+          <TextBox PlaceholderText="server url — http://host:port" Text="{Binding ConnectUrl}"/>
+          <TextBox PlaceholderText="admin password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
+          <Button Classes="tab" Content="Connect" Command="{Binding ConnectInstanceCommand}"
+                  HorizontalContentAlignment="Center" Padding="0,8"/>
+          <TextBlock Text="{Binding DetectedText}" Foreground="#7ac" FontSize="12"
+                     IsVisible="{Binding DetectedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <TextBlock Text="{Binding ChooserError}" Foreground="#ff7285" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
       </Border>
     </Grid>
   </Grid>

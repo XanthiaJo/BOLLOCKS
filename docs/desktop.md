@@ -2,9 +2,14 @@
 
 An Avalonia (C#/.NET 10) shell that replaces the console window when
 running the standalone server binary. Double-click `BOLLOCKS` → a window
-opens showing the server: status line, live log tail, an **Open in
-browser** button, and a **Restart** button. Closing the window kills the
-server child.
+opens asking **Start a server on this machine** or **Connect to a running
+one** (url + the admin password — `/api/shell/login`; a server already
+listening on :8100 is detected and prefilled). Start spawns the bundled
+`bollocks-server` hidden — status line, live log tail, **Open in
+browser**, **Restart**; closing the window kills that child. Connect
+attaches read-only — the **Chat** tab is the view (the console pane is
+empty for a server we didn't spawn). **Switch server** in the header
+returns to the chooser.
 
 It deliberately is **not** an embedded browser — the chat UI stays in the
 real browser; this window is the server's console with a face. The **Chat**
