@@ -225,16 +225,19 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         // search first — a later tool line would itself contain the term.
         const found = await s.post('say', { room, text: '/tool history search=two' });
         assert.match(found.json.text, /#\d+ \S+: two/);
+        assert.match(found.json.text, /"two" — 1 message:/); // the sys line says what was asked
         assert.doesNotMatch(found.json.text, /: one|: three/);
 
         // before=<id of 'four'> — the earlier tool line sits outside it.
         const page = await s.post('say', { room, text: `/tool history before=${four}` });
+        assert.match(page.json.text, /before #\d+ — \d+ messages:/);
         assert.match(page.json.text, /: one|: three/);
         assert.doesNotMatch(page.json.text, /: four|#\d+ \S+ → history →/); // 'four' and the earlier tool line are both outside
 
         // Unbounded reads back newest-first including tool sys lines —
         // that re-fetchability is the point.
         const all = await s.post('say', { room, text: '/tool history' });
+        assert.match(all.json.text, /latest — \d+ messages:/);
         assert.match(all.json.text, /#\d+ \S+: four/);
         assert.match(all.json.text, /#\d+ sys: \S+ → history →/); // earlier tool lines are re-fetchable
         await s.post('rooms/delete', { id: room });
