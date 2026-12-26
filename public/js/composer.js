@@ -134,13 +134,15 @@ function cmdNav(d) {
 // Tool picker — the /tool palette's dialog form: pick a bound tool,
 // optionally an own member card to run it as, fill schema-driven args,
 // Run builds the equivalent /tool line and sends it through say() — the
-// server keeps the single parse path. The tool list filters by the
-// chosen "as" (me → active profile, card → its pinned connection) so
-// every offered tool actually runs.
+// server keeps the single parse path. Runnable = bound to the active
+// profile or to an own member card's pinned connection — the same set
+// the palette's stage 1 offers; As then shows only the targets the
+// picked tool is bound to.
 const tpCards = () => roomMembers
     .map(m => allCards.find(c => c.id === m.cards_id_fk))
     .filter(c => c && c.owner === me);
 async function toolPick() {
+    toolIdx = null; // refetch — bindings may have changed since the palette last read them
     await toolData();
     let v = $('toolpop');
     if (!v) {
@@ -152,35 +154,39 @@ async function toolPick() {
     v.innerHTML = `<div class="mp-card">
         <h3 class="nomargin mb10">Run a tool</h3>
         <label class="cap db" for="tp_tool">Tool</label>
-        <select id="tp_tool" class="wfull" onchange="tpArgs()"></select>
+        <select id="tp_tool" class="wfull" onchange="tpAs()"></select>
         <label class="cap db mt8" for="tp_as">As — whose connection it runs under</label>
-        <select id="tp_as" class="wfull" onchange="tpTools()">
-            <option value="">me — active connection</option>
-            ${tpCards().map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}
-        </select>
+        <select id="tp_as" class="wfull"></select>
         <div id="tp_args" class="mt6"></div>
         <div id="tp_err" class="fs80 txd mt6"></div>
         <div class="frow mt10"><button id="tp_run" onclick="tpRun()">Run</button><button class="sec" onclick="$('toolpop').remove()">Cancel</button></div>
     </div>`;
-    tpTools();
-}
-// Rebuild the tool select for the picked "as"; keep the selection when
-// it's still bound. Empty states explain why (unpinned card, nothing bound).
-function tpTools() {
-    const card = allCards.find(c => c.id === Number($('tp_as').value)) || null;
-    const connId = card ? card.api_profiles_id_fk : profsIdx?.find(p => p.active)?.id;
-    const list = connId ? toolIdx.filter(t => t.conns.includes(connId)) : [];
-    const prev = $('tp_tool').value;
+    const activeId = profsIdx?.find(p => p.active)?.id;
+    const ownConns = new Set(tpCards().map(c => c.api_profiles_id_fk).filter(Boolean));
+    const list = toolIdx.filter(t => t.conns.includes(activeId) || t.conns.some(id => ownConns.has(id)));
     $('tp_tool').innerHTML = list.map(t => `<option>${esc(t.name)}</option>`).join('');
-    if (list.some(t => t.name === prev)) $('tp_tool').value = prev;
-    $('tp_err').textContent = '';
     $('tp_run').disabled = !list.length;
     if (!list.length) {
-        $('tp_args').innerHTML = `<div class="hint mt6">${card && !connId
-            ? esc(card.name) + ' has no connection pinned'
-            : 'no tools bound — set them on the Tools page'}</div>`;
+        $('tp_args').innerHTML = '<div class="hint mt6">no tools bound — set them on the Tools page</div>';
         return;
     }
+    tpAs();
+}
+// The picked tool → valid run targets: "me" when bound to the active
+// profile, each own member card whose pinned connection it's bound to.
+function tpAs() {
+    const tool = toolIdx.find(t => t.name === $('tp_tool').value);
+    if (!tool) return;
+    const activeId = profsIdx?.find(p => p.active)?.id;
+    const opts = [
+        ...(tool.conns.includes(activeId) ? [['', 'me — active connection']] : []),
+        ...tpCards().filter(c => c.api_profiles_id_fk && tool.conns.includes(c.api_profiles_id_fk))
+            .map(c => [c.id, c.name]),
+    ];
+    const prev = $('tp_as').value;
+    $('tp_as').innerHTML = opts.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
+    if (opts.some(([v]) => String(v) === prev)) $('tp_as').value = prev;
+    $('tp_err').textContent = '';
     tpArgs();
 }
 // Schema → field rows: enum/boolean → select (empty first option when
