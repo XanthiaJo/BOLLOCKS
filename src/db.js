@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS prompt_logs (
     response TEXT DEFAULT '',
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
+    reasoning_tokens INTEGER,
     warn TEXT,
     created TEXT DEFAULT (datetime('now'))
 );
@@ -532,6 +533,11 @@ export const MIGRATIONS = [
             try { fs.renameSync(p, path.join(dir, '_', f)); } catch { /* leave it */ }
         }
     }],
+    // Thinking-model usage: providers report it under
+    // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
+    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // thinking share of a reply's cost instead of hiding it in completion.
+    ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
 ];
 
 export function migrateSchema() {

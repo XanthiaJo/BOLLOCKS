@@ -111,12 +111,13 @@ function moveOrder(i,d){const j=i+d;if(j<0||j>=orderKeys.length)return;
 // The Models ▾ button remains for manual refresh and does alert on error.
 let modelList=[], modelsTried=false;
 function renderModelMenu(filter){
-  const q=filter?$('ed_model').value.trim().toLowerCase():'';
-  const hits=modelList.filter(m=>m.toLowerCase().includes(q));
-  $('modelmenu').innerHTML=(hits.length?hits:modelList).slice(0,200)
-    .map(m=>`<div class="opt ellip fs85" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
+  const cur=$('ed_model').value.trim().toLowerCase();
+  const hits=modelList.filter(m=>!filter||m.toLowerCase().includes(cur));
+  $('modelmenu').innerHTML=hits.slice(0,200)
+    .map(m=>`<div class="opt ellip fs85${cur&&m.toLowerCase()===cur?' sel':''}" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
     ||'<div class="opt note">no matches</div>';
   $('modelmenu').hidden=false;
+  $('modelmenu').querySelector('.opt.sel')?.scrollIntoView({block:'nearest'});
 }
 function pickModel(m){$('ed_model').value=m;$('modelmenu').hidden=true;$('ed_model').focus()}
 
@@ -165,7 +166,9 @@ async function fetchModels(quiet){
   modelList=r?.models||[];
   if(!modelList.length){$('modelmenu').innerHTML='<div class="opt note">endpoint returned no models</div>';return}
   if(document.activeElement!==$('ed_model'))$('ed_model').focus();
-  renderModelMenu(false);
+  // Quiet fetch (auto-opened by focusing the box) filters to the current
+  // value; the Models ▾ button asked for the list explicitly → show all.
+  renderModelMenu(!!quiet);
 }
 // Focus opens the suggestion: cached list re-renders filtered; otherwise
 // auto-fetch once per endpoint change (existing profiles can use the
@@ -179,6 +182,7 @@ $('ed_model').addEventListener('focus',()=>{
 // A new endpoint/headers/key means a different model list — drop the cache.
 for(const id of ['ed_url','ed_key','ed_headers'])$(id).addEventListener('input',()=>{modelList=[];modelsTried=false});
 $('ed_model').addEventListener('input',()=>{if(modelList.length)renderModelMenu(true)});
+$('ed_model').addEventListener('click',()=>{if(modelList.length&&$('modelmenu').hidden)renderModelMenu(true)});
 $('ed_model').addEventListener('keydown',e=>{
   if($('modelmenu').hidden)return;
   if(e.key==='Escape'){e.preventDefault();$('modelmenu').hidden=true}

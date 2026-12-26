@@ -61,6 +61,27 @@ describe('generation (mock LLM)', () => {
         assert.ok(logs[0].request.messages.at(-1).content.endsWith('Kira:'));
     });
 
+    test('thinking-model usage splits reasoning tokens into the log + genstats', async () => {
+        const think = await mockLLM({ content: 'Kira: thought it through.',
+            usage: { prompt_tokens: 42, completion_tokens: 203,
+                completion_tokens_details: { reasoning_tokens: 190 } } });
+        const prof = (await s.post('profiles', { name: 'ThinkMock', apiUrl: `${think.url}/v1`, model: 'mock-7b' })).json.id;
+        try {
+            await s.post('cards/update', { id: card, profileId: prof });
+            await s.post('generate', { room, card });
+            const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
+            assert.equal(logs[0].kind, 'reply');
+            assert.equal(logs[0].completion_tokens, 203);
+            assert.equal(logs[0].reasoning_tokens, 190);
+            const stats = (await s.get(`genstats?room=${room}`)).json.stats;
+            assert.equal(stats.reasoning_tokens, 190);
+        } finally {
+            await s.post('cards/update', { id: card, profileId: null });
+            await s.post('profiles/delete', { id: prof });
+            await think.close();
+        }
+    });
+
     test('the roster tags the room persona as the human player + addressee hint', async () => {
         // The owner's persona is auto-seated on room create — Kira should
         // see it in the cast, marked as the human.
