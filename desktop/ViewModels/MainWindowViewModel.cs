@@ -48,11 +48,13 @@ public partial class MainWindowViewModel : ViewModelBase
     // --- launch chooser: start an instance or connect to one ---
     [ObservableProperty] private bool _showChooser = true;
     [ObservableProperty] private string _connectUrl = "";
+    [ObservableProperty] private string _connectUser = "";
     [ObservableProperty] private string _connectPassword = "";
     [ObservableProperty] private string _chooserError = "";
 
     [ObservableProperty] private bool _consoleTab = true;
     [ObservableProperty] private string _remoteUrl = "";
+    [ObservableProperty] private string _remoteUser = "";
     [ObservableProperty] private string _remotePassword = "";
     [ObservableProperty] private bool _chatAuthed;
     [ObservableProperty] private string _chatError = "";
@@ -100,8 +102,8 @@ public partial class MainWindowViewModel : ViewModelBase
             var api = new ApiClient(url);
             if (await api.PingAsync() is not { } ver)
             { ChooserError = "no BOLLOCKS server answering there"; return; }
-            if (!await api.ShellLoginAsync(ConnectPassword))
-            { ChooserError = "server found — bad admin password"; return; }
+            if (!await api.ShellLoginAsync(ConnectUser.Trim(), ConnectPassword))
+            { ChooserError = "server found — bad credentials (admin account needed)"; return; }
             _api = api;
             RemoteUrl = url;
             _server.AttachRemote(url, ver);
@@ -141,8 +143,8 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             var api = new ApiClient(url);
-            if (!await api.ShellLoginAsync(RemotePassword))
-            { ChatError = "bad admin password"; return; }
+            if (!await api.ShellLoginAsync(RemoteUser.Trim(), RemotePassword))
+            { ChatError = "bad credentials (admin account needed)"; return; }
             _api = api;
             await LoadRoomsAsync();
         }

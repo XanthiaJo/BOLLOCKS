@@ -21,10 +21,12 @@ describe('desktop shell auth', () => {
         assert.equal(r.json.admin, true);
     });
 
-    test('/api/shell/login is the admin password gate — no handle needed', async () => {
+    test('/api/shell/login is the admin gate — handle+password, admins only', async () => {
         assert.equal((await pub(s).post('shell/login', {})).status, 400);
-        assert.equal((await pub(s).post('shell/login', { password: 'wrong' })).status, 401);
-        const r = await pub(s).post('shell/login', { password: 'changeme' });
+        assert.equal((await pub(s).post('shell/login', { handle: 'admin', password: 'wrong' })).status, 401);
+        // a non-admin's valid credentials still fail — the monitor is an admin console
+        assert.equal((await pub(s).post('shell/login', { handle: 'alice', password: 'changeme' })).status, 401);
+        const r = await pub(s).post('shell/login', { handle: 'admin', password: 'changeme' });
         assert.equal(r.status, 200);
         assert.ok(r.json.token);
         // The token is a real admin session.

@@ -12,21 +12,14 @@ export default {
         res.setHeader('Set-Cookie', `mp_token=${s.token}; Path=/; HttpOnly; SameSite=Lax`);
         send(res, 200, { token: s.token, handle: s.user.handle });
     },
-    // The desktop shell's password gate — the admin account alone, no
-    // handle. Tries each admin (there can be several) until one verifies.
+    // The desktop shell's gate — like /api/login but admin accounts only;
+    // the monitor is an admin console, not a general client login.
     'POST /api/shell/login': async (req, res) => {
         const b = await readBody(req);
-        if (!b.password) return send(res, 400, { error: 'password required' });
-        const handles = db.prepare('SELECT handle FROM users WHERE admin=1').all().map(r => r.handle);
-        if (!handles.length) {
-            const h = db.prepare('SELECT handle FROM users ORDER BY users_id_pk LIMIT 1').get()?.handle;
-            if (h) handles.push(h); // pre-admin-column DBs — first user is admin
-        }
-        for (const h of handles) {
-            const s = login(h, b.password);
-            if (s) return send(res, 200, { token: s.token, handle: s.user.handle });
-        }
-        send(res, 401, { error: 'bad credentials' });
+        if (!b.handle || !b.password) return send(res, 400, { error: 'handle+password required' });
+        const s = login(b.handle, b.password);
+        if (!s || !isAdmin(s.user)) return send(res, 401, { error: 'bad credentials' });
+        send(res, 200, { token: s.token, handle: s.user.handle });
     },
     'GET /api/logout': (req, res) => {
         const t = req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || new URL(req.url, 'http://x').searchParams.get('token');

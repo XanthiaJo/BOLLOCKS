@@ -38,11 +38,11 @@ public sealed class ApiClient
         catch { return null; }
     }
 
-    // The shell password gate — admin account only, no handle.
-    public async Task<bool> ShellLoginAsync(string password)
+    // The shell gate — like /api/login but restricted to admin accounts.
+    public async Task<bool> ShellLoginAsync(string handle, string password)
     {
         var res = await _http.PostAsync($"{_base}/api/shell/login",
-            new StringContent(JsonSerializer.Serialize(new { password }), Encoding.UTF8, "application/json"));
+            new StringContent(JsonSerializer.Serialize(new { handle, password }), Encoding.UTF8, "application/json"));
         if (!res.IsSuccessStatusCode) return false;
         _token = JsonDocument.Parse(await res.Content.ReadAsStringAsync())
             .RootElement.GetProperty("token").GetString()!;

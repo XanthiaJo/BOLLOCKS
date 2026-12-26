@@ -3,7 +3,7 @@
 An Avalonia (C#/.NET 10) shell that replaces the console window when
 running the standalone server binary. Double-click `BOLLOCKS` → a window
 opens asking **Start a server on this machine** or **Connect to a running
-one** (url + the admin password — `/api/shell/login`). Nothing is probed
+one** (url + an admin's handle+password — `/api/shell/login`). Nothing is probed
 or attached until a choice is made. Start spawns the bundled
 `bollocks-server` hidden — status line, live log tail, **Open in
 browser**, **Restart**; closing the window kills that child. Connect
@@ -16,7 +16,7 @@ real browser; this window is the server's console with a face. The **Chat**
 tab is a thin API client though — pick a room, watch messages live
 over SSE, and post `/sys` narration lines. There's no login: a spawned
 child is trusted via a per-launch `BOLLOCKS_SHELL_KEY` (loopback header →
-admin), and remote/attached servers unlock with the admin password alone
+admin), and remote/attached servers unlock with an admin handle+password
 (`POST /api/shell/login`). Admins read every room (`roomViewer`) and can
 `/sys` into them unseated.
 
@@ -25,7 +25,7 @@ admin), and remote/attached servers unlock with the admin password alone
 | Piece | Purpose |
 |---|---|
 | `Models/ServerProcess.cs` | Process supervisor — probes for an already-running server (attaches read-only), otherwise spawns the binary hidden and waits for `/api/version` |
-| `Models/ApiClient.cs` | Chat tab's session — `x-bollocks-shell` key or `/api/shell/login` (Bearer after), `rooms` + `room?id=` reads, `stream?room=` SSE yield (dedicated no-timeout client), `say` posts `/sys <text>` |
+| `Models/ApiClient.cs` | Chat tab's session — `x-bollocks-shell` key or `/api/shell/login` admin handle+password (Bearer after), `rooms` + `room?id=` reads, `stream?room=` SSE yield (dedicated no-timeout client), `say` posts `/sys <text>` |
 | `Models/LogLine.cs`, `Models/ServerState.cs`, `Models/ChatLine.cs` | Console line + lifecycle states (`Starting`/`Running`/`Attached`/`Exited`/`Failed`); `ChatLine`/`RoomRef` for the chat view |
 | `ViewModels/MainWindowViewModel.cs` | State → UI (status text + dot color, URL, version, button visibility), `OpenBrowser`/`Restart` commands, capped 5000-line log; chat tab: shell-key/password connect, room load + SSE loop, `/sys` composer, 500-line cap |
 | `MainWindow.axaml` | Header strip + Console/Chat tabs over the scrolling lists |

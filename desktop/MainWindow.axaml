@@ -110,8 +110,9 @@
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBox PlaceholderText="remote url — blank = this server" Text="{Binding RemoteUrl}" Width="210"/>
-            <TextBox PlaceholderText="admin password" PasswordChar="•" Text="{Binding RemotePassword}" Width="130"/>
+            <TextBox PlaceholderText="remote url — blank = this server" Text="{Binding RemoteUrl}" Width="170"/>
+            <TextBox PlaceholderText="admin handle" Text="{Binding RemoteUser}" Width="110"/>
+            <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding RemotePassword}" Width="110"/>
             <Button Classes="tab" Content="Connect" Command="{Binding ConnectRemoteCommand}" VerticalAlignment="Center"/>
             <TextBlock Text="{Binding ChatError}" Foreground="#ff7285" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
           </StackPanel>
@@ -201,7 +202,8 @@
                   HorizontalContentAlignment="Center" Padding="0,8"/>
           <TextBlock Text="or connect to a running one:" Foreground="#789" FontSize="12"/>
           <TextBox PlaceholderText="server url — http://host:port" Text="{Binding ConnectUrl}"/>
-          <TextBox PlaceholderText="admin password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
+          <TextBox PlaceholderText="admin handle" Text="{Binding ConnectUser}"/>
+          <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
           <Button Classes="tab" Content="Connect" Command="{Binding ConnectInstanceCommand}"
                   HorizontalContentAlignment="Center" Padding="0,8"/>
           <TextBlock Text="{Binding ChooserError}" Foreground="#ff7285" FontSize="12" TextWrapping="Wrap"/>
