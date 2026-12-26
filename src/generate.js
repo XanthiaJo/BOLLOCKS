@@ -275,7 +275,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         // "I already saw the answer in chat" so an explicit ask is optional.
         // No tools → null → the block drops out of the prompt.
         tool_use: toolCatalog(conn).length &&
-            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.',
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. ` +
@@ -442,7 +442,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
-    const MAX_TOOL_HOPS = 3;
+    // Generous but bounded — a real investigation is ~3 hops (list →
+    // overview → detail); 5 catches search→fetch→fetch chains without
+    // letting a stuck model spin.
+    const MAX_TOOL_HOPS = 5;
     const toolLog = [];
     let data, text = '';
     for (let hop = 0; ; hop++) {
