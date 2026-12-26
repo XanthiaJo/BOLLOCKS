@@ -61,6 +61,34 @@ describe('generation (mock LLM)', () => {
         assert.ok(logs[0].request.messages.at(-1).content.endsWith('Kira:'));
     });
 
+    test('reply failures log warn rows — http, api-error body, empty', async () => {
+        let n = 0;
+        const fail = await mockLLM(() => {
+            n++;
+            if (n === 1) return { status: 500, error: { message: 'model requires reasoning to be enabled' } };
+            if (n === 2) return { error: { message: 'upstream overloaded' } };
+            return { content: '' };
+        });
+        const prof = (await s.post('profiles', { name: 'FailMock', apiUrl: `${fail.url}/v1`, model: 'mock-7b' })).json.id;
+        try {
+            await s.post('cards/update', { id: card, profileId: prof });
+            for (const want of ['http 500', 'api error', 'empty']) {
+                const r = await s.post('generate', { room, card });
+                assert.equal(r.status, 500, 'generate surfaces the failure');
+                const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
+                assert.equal(logs[0].kind, 'reply');
+                assert.equal(logs[0].warn, want);
+            }
+            const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
+            assert.match(logs[1].response, /upstream overloaded/);
+            assert.match(logs[2].response, /reasoning/);
+        } finally {
+            await s.post('cards/update', { id: card, profileId: null });
+            await s.post('profiles/delete', { id: prof });
+            await fail.close();
+        }
+    });
+
     test('the roster tags the room persona as the human player + addressee hint', async () => {
         // The owner's persona is auto-seated on room create — Kira should
         // see it in the cast, marked as the human.

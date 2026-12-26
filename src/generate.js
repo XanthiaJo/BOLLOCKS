@@ -449,9 +449,21 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const toolLog = [];
     let data, text = '';
     for (let hop = 0; ; hop++) {
-        const resp = await llmFetch(conn, reqBody);
-        if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
+        // Every failure shape lands a warn row — an AI that "tried to
+        // respond but errored" must be diagnosable from the Debug log,
+        // not just a silent gap where a reply should be.
+        const fail = (warn, detail = '') => logPrompt(roomId, card.id, 'reply', reqBody, detail, null, warn);
+        let resp;
+        try { resp = await llmFetch(conn, reqBody); }
+        catch (e) { fail('http net'); throw e; }
+        if (!resp.ok) {
+            const errText = (await resp.text()).slice(0, 500);
+            fail(`http ${resp.status}`, errText);
+            throw new Error(`AI ${resp.status}: ${errText}`);
+        }
         data = await resp.json();
+        const apiErr = data?.error ? (typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error)) : null;
+        if (apiErr) { fail('api error', apiErr); throw new Error(`AI error: ${apiErr}`); }
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
         if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
@@ -474,7 +486,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }
-    if (!text) { console.log('[gen] empty — raw:', JSON.stringify(data).slice(0, 600)); throw new Error('empty AI response'); }
+    if (!text) {
+        logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty');
+        throw new Error('empty AI response');
+    }
     if (toolLog.length) {
         parts['Tool calls'] = tok(toolLog.join(''));
         texts['Tool calls'] = toolLog.join('\n\n');

@@ -132,9 +132,12 @@ export async function mockLLM(reply = 'Mock reply.') {
             if (req.method === 'GET' && req.url.endsWith('/models'))
                 return res.end(JSON.stringify({ data: [{ id: 'mock-13b' }, { id: 'mock-7b' }] }));
             // reply may be a string, a fn(body), or either returning
-            // {content, finish_reason, usage} for finer control.
+            // {content, finish_reason, usage} for finer control;
+            // {status} fails the request, {error} returns an api-error body.
             const r = typeof reply === 'function' ? reply(body) : reply;
             const ch = r && typeof r === 'object' ? r : { content: r };
+            if (ch.status) res.statusCode = ch.status;
+            if (ch.error) return res.end(JSON.stringify({ error: ch.error }));
             res.end(JSON.stringify({
                 choices: [{
                     message: { role: 'assistant', content: ch.content || '', ...(ch.tool_calls ? { tool_calls: ch.tool_calls } : {}) },
