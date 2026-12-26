@@ -190,6 +190,11 @@ small{color:var(--dim)}
 .edview select{background-image:none;padding-right:8px}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button{opacity:1;cursor:pointer}
+/* In view mode controls hug their labels instead of the row's far edge —
+   a .cbrow/.grow-line is 1fr/flex-wide by design, which reads as a void
+   between the text and its control once the boxes are invisible. */
+.edview .row.cbrow{grid-template-columns:auto auto;justify-content:start}
+.edview .grow-line .tx{flex:none}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
