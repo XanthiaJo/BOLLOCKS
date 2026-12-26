@@ -10,8 +10,8 @@ import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
-import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/vision.js';
+import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
+import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -97,6 +97,9 @@ export default {
         // No caption worker bound → every upload would arrive undescribed;
         // refuse before a file lands on the host's disk.
         if (!visionProfile(u.users_id_pk)) return send(res, 403, { error: 'no caption worker — pick one under Tools → Chat images' });
+        // Files land in the room's own dir — the uploader must sit in it.
+        const roomId = Number(b.room);
+        if (!roomId || !roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
         const buf = Buffer.from(b.img_b64 || '', 'base64');
         if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
@@ -106,16 +109,18 @@ export default {
         const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
         if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
         if (!cfg.types.includes(realExt)) return send(res, 400, { error: `${realExt.slice(1)} uploads are off` });
+        const dir = path.join(MSGIMG_DIR, String(roomId));
+        fs.mkdirSync(dir, { recursive: true });
         const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
-        fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
-        send(res, 200, { file });
+        fs.writeFileSync(path.join(dir, file), buf);
+        send(res, 200, { file: `${roomId}/${file}` });
     },
     // Serve a message's image — room members only.
     'GET /api/msgimg': (req, res, u) => {
         const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
         const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
-        const file = m?.image && path.join(MSGIMG_DIR, path.basename(m.image));
-        if (!m || !m.image || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
+        const file = m?.image && msgimgPath(m.image);
+        if (!m || !file || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': IMG_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
         fs.createReadStream(file).pipe(res);
@@ -205,19 +210,20 @@ export default {
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
-            // Image attachment: path must be a basename from /api/msgimg
-            // uploads — never trust a caller-supplied path. Attachments
-            // also honor the server-wide uploads switch (can't attach a
-            // previously uploaded file while uploads are off — and the
-            // uploader must still have a caption worker bound.
-            const img = imgSettings().on && visionProfile(u.users_id_pk) && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
-                && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
+            // Image attachment: '<roomId>/<file>' as the upload route
+            // returned it, confined to this room's msgimg dir — never
+            // trust a caller-supplied path. Attachments also honor the
+            // server-wide uploads switch and a bound caption worker.
+            const rel = String(b.image || ''), imgPath = msgimgPath(rel);
+            const img = imgSettings().on && visionProfile(u.users_id_pk)
+                && imgPath && rel.startsWith(`${roomId}/`) && fs.existsSync(imgPath) ? rel : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
-            // Caption it now — posts its own grey sys line when the worker
-            // answers; fire-and-forget so say doesn't block on the call.
-            if (img) describeImage(msg, roomId).catch(() => {});
+            // Retention bites on attach (rooms.img_keep), then caption it
+            // — posts its own grey sys line when the worker answers;
+            // fire-and-forget so say doesn't block on the call.
+            if (img) { purgeMsgImgs(roomId); describeImage(msg, roomId).catch(() => {}); }
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);
@@ -300,7 +306,7 @@ export default {
         const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
         db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
         db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
-        for (const r of rows) if (r.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(r.image))); } catch { /* already gone */ }
+        for (const r of rows) { const p = r.image && msgimgPath(r.image); if (p) try { fs.unlinkSync(p); } catch { /* already gone */ } }
         push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
         send(res, 200, { ok: true });
     },
