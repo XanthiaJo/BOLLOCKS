@@ -244,7 +244,7 @@ export const TOOLS = {
                     properties: {
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
-                        search: { type: 'string', description: 'Only messages containing this text' },
+                        search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
                         count: { type: 'integer', description: 'How many — default 20, max 40' },
                     },
                 },
@@ -259,7 +259,14 @@ export const TOOLS = {
             if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
             if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
             const q = String(search || '').trim();
-            if (q) { wh.push('m.text LIKE ?'); args.push(`%${q}%`); }
+            if (q) {
+                wh.push('m.text LIKE ?'); args.push(`%${q}%`);
+                // Sys lines are display noise for search (dice rolls, tool
+                // echoes, catch-ups) — except image captions, which carry
+                // real content. Mirrors MSG_SQL's sys-kind + 'image' stype.
+                wh.push(`(NOT (m.sys>0 OR m.cards_id_fk IS NULL)
+                    OR (m.sys<>2 AND m.text LIKE 'image →%'))`);
+            }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
                 .all(...args, n).reverse();
             if (!rows.length)

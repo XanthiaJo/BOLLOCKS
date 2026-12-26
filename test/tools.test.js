@@ -224,6 +224,20 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('/tool history search matches chat + image captions, not other sys', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist sys room' })).json.id;
+        await s.post('say', { room, text: 'needleword from a person' });
+        await s.post('say', { room, text: '/sys Tester → web_search → needleword in a tool echo' });
+        await s.post('say', { room, text: '/sys image → needleword caption on the door' });
+        const found = await s.post('say', { room, text: '/tool history search=needleword' });
+        assert.match(found.json.text, /: needleword from a person/);
+        assert.match(found.json.text, /sys: image → needleword caption/);
+        assert.doesNotMatch(found.json.text, /tool echo/); // non-image sys lines don't match
+        await s.post('rooms/delete', { id: room });
+    });
+
     test('tool sys lines drop from prompt history after a reply (history-bound)', async () => {
         const profId = (await s.get('profiles')).json.profiles[0].id;
         // web_search is bound to profiles[0] from the first test; history
