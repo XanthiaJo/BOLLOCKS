@@ -93,9 +93,13 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         card[k] = sub(card[k]);
 
     // Other characters in the scene — ST injects member context so NPCs
-    // know who's present. Descriptions only; no full cards.
-    const others = db.prepare(`SELECT c.name, c.description FROM room_members rm
-        JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 AND c.cards_id_pk!=?`)
+    // know who's present. Descriptions only; no full cards. Persona
+    // members are tagged as the human player — speaker lines like
+    // "Karima: …" resolve to a person, not an unnamed voice.
+    const others = db.prepare(`SELECT c.name, c.description, IFNULL(c.is_persona,0) pers, u.handle
+        FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+        JOIN users u ON u.users_id_pk=c.owner_users_id_fk
+        WHERE rm.rooms_id_fk=? AND c.cards_id_pk!=?`)
         .all(roomId, card.id);
 
     // Trigger matching: whole-word (with an optional plural s) — substring
@@ -256,7 +260,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         scenario: card.scenario && `Scenario:\n${card.scenario}`,
         examples: card.mes_example && `Example dialogue:\n${card.mes_example}`,
         roster: others.length && `Also present in the scene:\n` +
-            others.map(o => `${o.name}: ${o.description || o.name}`).join('\n'),
+            others.map(o => `${o.name}${o.pers ? ` (${o.handle}'s persona — the human player)` : ''}: ${o.description || o.name}`).join('\n'),
         canon: canonText,
         world: worldText,
         memories: memText,
@@ -269,7 +273,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
-            `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +
+            `do NOT speak for them or imitate them. ` +
+            `Note who each message is addressed to — 'you' usually means the previous addressee, not ${card.name}; ` +
+            `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
+            `Write ONLY ${card.name}'s next message.` +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),
     };
     // The card owner's active injection profile decides section order —

@@ -61,6 +61,16 @@ describe('generation (mock LLM)', () => {
         assert.equal(logs[0].request.messages.at(-1).content, 'Kira:');
     });
 
+    test('the roster tags the room persona as the human player + addressee hint', async () => {
+        // The owner's persona is auto-seated on room create — Kira should
+        // see it in the cast, marked as the human.
+        llm.requests.length = 0;
+        await s.post('generate', { room, card });
+        const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
+        assert.match(sys, /Also present in the scene:\n[^\n]*'s persona — the human player/);
+        assert.match(sys, /'you' usually means the previous addressee/);
+    });
+
     test('prompt_logs keeps the newest 500 per room; promptlog n reaches back to 500', async () => {
         // Seed old rows straight into the server's DB � next server-side
         // logPrompt insert runs the retention trim.
