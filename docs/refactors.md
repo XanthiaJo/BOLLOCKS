@@ -12,7 +12,7 @@ update them when you touch a listed file.
 ## Over threshold
 
 - [x] **`public/js/app.js`** (~280) — done: split into `msglist.js` (message
-  rows + paging), `composer.js` (typing/commands/say/NPC), `debug.js`
+  rows + paging), `composer.js` (typing/commands/say/NPC/tool picker), `debug.js`
   (Debug tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
   app.js keeps shared state + `loadRoom`/SSE dispatch + start().
 - [ ] **`src/memwriter.js`** (~630) — extraction pass, scene-state pass, LLM

@@ -206,7 +206,7 @@ row would crowd the layout.
 - `localStorage` keys: `mp_token` (session), `mp_room` (last room),
   `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults
   off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat
-  sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` —
+  sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc,img,tool:false}` —
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
   (`'books'`/`'places'` — world page tab), `mp_conntab`
