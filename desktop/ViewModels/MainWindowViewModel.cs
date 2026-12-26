@@ -37,6 +37,22 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _serverBinary = "—";
     [ObservableProperty] private string _dataDir = "—";
 
+    // --- chat monitor (Console/Chat tabs on the left pane) ---
+    private const int MaxChatLines = 500;
+    private ApiClient? _api;
+    private CancellationTokenSource? _chatCts;
+
+    public ObservableCollection<RoomRef> Rooms { get; } = new();
+    public ObservableCollection<ChatLine> ChatLines { get; } = new();
+
+    [ObservableProperty] private bool _consoleTab = true;
+    [ObservableProperty] private string _chatHandle = "";
+    [ObservableProperty] private string _chatPassword = "";
+    [ObservableProperty] private bool _chatAuthed;
+    [ObservableProperty] private string _chatError = "";
+    [ObservableProperty] private RoomRef? _selectedRoom;
+    [ObservableProperty] private string _sysText = "";
+
     public MainWindowViewModel()
     {
         _server.Line += line => Dispatcher.UIThread.Post(() =>
@@ -50,7 +66,78 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public Task StartAsync() => _server.EnsureStartedAsync();
 
-    public void Shutdown() { _uptimeTimer.Stop(); _server.Dispose(); }
+    public void Shutdown() { _uptimeTimer.Stop(); _chatCts?.Cancel(); _server.Dispose(); }
+
+    [RelayCommand] private void ShowConsole() => ConsoleTab = true;
+    [RelayCommand] private void ShowChat() => ConsoleTab = false;
+
+    [RelayCommand]
+    private async Task ChatLoginAsync()
+    {
+        if (_api is null) { ChatError = "server isn't up"; return; }
+        ChatError = "";
+        try
+        {
+            if (!await _api.LoginAsync(ChatHandle.Trim(), ChatPassword))
+            { ChatError = "login failed — check handle/password"; return; }
+            ChatAuthed = true;
+            foreach (var r in await _api.RoomsAsync()) Rooms.Add(r);
+            SelectedRoom ??= Rooms.FirstOrDefault();
+        }
+        catch (Exception e) { ChatError = e.Message; }
+    }
+
+    partial void OnSelectedRoomChanged(RoomRef? value)
+    {
+        if (value is { } r && _api is not null) _ = LoadRoomAsync(r.Id);
+    }
+
+    private async Task LoadRoomAsync(int room)
+    {
+        _chatCts?.Cancel();
+        _chatCts = new();
+        var ct = _chatCts.Token;
+        try
+        {
+            var history = await _api!.MessagesAsync(room, ct);
+            Dispatcher.UIThread.Post(() =>
+            {
+                ChatLines.Clear();
+                foreach (var m in history) ChatLines.Add(m);
+            });
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { ChatError = $"load: {e.Message}"; return; }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var m in _api!.StreamAsync(room, ct))
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        ChatLines.Add(m);
+                        while (ChatLines.Count > MaxChatLines) ChatLines.RemoveAt(0);
+                    });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Dispatcher.UIThread.Post(() => ChatError = $"stream: {e.Message}"); }
+        }, ct);
+    }
+
+    // The monitor's voice is the narrator — posts `/sys <text>` (server
+    // gates to room owner / admin; a refusal shows in ChatError).
+    [RelayCommand]
+    private async Task SendSysAsync()
+    {
+        if (_api is null || SelectedRoom is null || string.IsNullOrWhiteSpace(SysText)) return;
+        try
+        {
+            var err = await _api.SaySysAsync(SelectedRoom.Id, SysText.Trim());
+            if (err is null) { SysText = ""; ChatError = ""; }
+            else ChatError = err;
+        }
+        catch (Exception e) { ChatError = e.Message; }
+    }
 
     [RelayCommand]
     private void OpenBrowser()
@@ -111,6 +198,7 @@ public partial class MainWindowViewModel : ViewModelBase
         if (IsLive && _server.Port is int p)
         {
             Url = $"http://localhost:{p}";
+            _api ??= new ApiClient(Url);
             var ip = LanIp();
             LanUrl = ip is null ? "" : $"http://{ip}:{p}";
             HasLanUrl = LanUrl.Length > 0;
