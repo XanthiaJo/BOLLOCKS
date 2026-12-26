@@ -484,6 +484,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         est: Object.entries(parts).filter(([k]) => !k.startsWith('(')).reduce((a, [, b]) => a + b, 0),
         prompt_tokens: data?.usage?.prompt_tokens ?? null,
         completion_tokens: data?.usage?.completion_tokens ?? null,
+        reasoning_tokens: data?.usage?.completion_tokens_details?.reasoning_tokens ?? data?.usage?.reasoning_tokens ?? null,
         parts,
         texts,
         request: reqBody,

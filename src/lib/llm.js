@@ -5,8 +5,11 @@ import { db } from '../db.js';
 // warn marks a suspect call ('empty'/'truncated'/'http …'/'parse') so a
 // no-op pass is distinguishable from a quiet one.
 export function logPrompt(roomId, cardId, kind, reqBody, text, usage, warn = null) {
-    db.prepare('INSERT INTO prompt_logs (rooms_id_fk,cards_id_fk,kind,request,response,prompt_tokens,completion_tokens,warn) VALUES (?,?,?,?,?,?,?,?)')
-        .run(roomId, cardId, kind, JSON.stringify(reqBody), text || '', usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, warn);
+    // Reasoning sits inside completion_tokens on OpenAI-shaped reports —
+    // stored apart so the UI can split thinking spend from visible output.
+    const reasoning = usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens ?? null;
+    db.prepare('INSERT INTO prompt_logs (rooms_id_fk,cards_id_fk,kind,request,response,prompt_tokens,completion_tokens,reasoning_tokens,warn) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(roomId, cardId, kind, JSON.stringify(reqBody), text || '', usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, reasoning, warn);
     db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=? AND prompt_logs_id_pk NOT IN (SELECT prompt_logs_id_pk FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT 500)')
         .run(roomId, roomId);
 }

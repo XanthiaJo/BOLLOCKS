@@ -25,7 +25,7 @@ async function loadPlog() {
         const prev = (l.response || '').replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '').replace(/\s+/g, ' ').trim();
         const inline = !l.cards_id_fk && prev ? `<span class="presp">${esc(prev)}</span>` : '';
         const toks = l.prompt_tokens != null || l.completion_tokens != null
-            ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
+            ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t${l.reasoning_tokens ? ` (${l.reasoning_tokens} thinking)` : ''}` : '';
         return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
             `<div class="frow"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''}${who ? ` <b>${esc(who)}</b>` : ''}${inline}` +
             `<span class="meta">${hm}${toks ? ' · ' + toks : ''}</span></div>` +
@@ -77,7 +77,7 @@ async function renderToks() {
     $('toks').innerHTML =
         `<small class="txd">${stats.card} · <a href="#" onclick="showRequest();return false" class="txm" title="View full request JSON">${stats.prompt_tokens ? 'actual' : 'estimated'}</a></small>` +
         `<div class="frow between strong fs85"><span>Prompt tokens</span><span>${total}</span></div>` +
-        (stats.completion_tokens ? `<div class="frow between fs80 txd"><span>Reply tokens</span><span>${stats.completion_tokens}</span></div>` : '') +
+        (stats.completion_tokens ? `<div class="frow between fs80 txd"><span>Reply tokens${stats.reasoning_tokens ? ` (${stats.reasoning_tokens} thinking)` : ''}</span><span>${stats.completion_tokens}</span></div>` : '') +
         (scale !== 1 ? `<small class="txf">sections ≈ scaled to actual total</small>` : '') +
         entries.map(([k, v]) => {
             const shown = k.startsWith('(') ? v : Math.round(v * scale);
