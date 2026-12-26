@@ -114,6 +114,8 @@ export default [
         renderMProf: "readonly",
         renderCProf: "readonly",
         sysHidden: "readonly",
+        selOn: "writable",
+        selToggle: "readonly",
       },
     },
   },

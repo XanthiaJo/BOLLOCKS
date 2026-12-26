@@ -21,10 +21,11 @@
 
 <div id="content">
   <div id="chat">
-    <div class="cvhead"><h2 id="chatname">Chat</h2></div>
+    <div class="cvhead"><h2 id="chatname">Chat</h2><div class="cvbtns"><button id="selbtn" class="sec" onclick="selToggle()" title="Select messages to copy together">☑ Select</button></div></div>
     <ul id="msgs"></ul>
     <button id="newmsgs" onclick="jumpLatest()" hidden>↓ New</button>
     <div id="typing"></div>
+    <div id="selbar" class="frow between" hidden><span id="selcount" class="fs85 txd"></span><span class="frow"><button onclick="selCopy()">Copy</button><button class="sec" onclick="selClear()">Clear</button><button class="sec" onclick="selToggle()">Done</button></span></div>
     <div id="composer">
       <div id="cmdmenu" class="menu" hidden></div>
       <div id="imgprev" hidden></div>

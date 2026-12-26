@@ -119,6 +119,7 @@ applyComposerTools();
 // own their own state; app.js owns the shared globals they read.
 async function loadRoom() {
     typing.clear();
+    if (selOn) selToggle(); // a new room's rows shouldn't inherit the old selection
     renderTyping();
     // No chat picked — the header select is the way in; keep the sidebar's
     // chat-info tabs rendered but leave the message area empty.
