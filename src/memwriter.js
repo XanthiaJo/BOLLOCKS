@@ -10,7 +10,7 @@ import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcTitleSplit, arcVariant } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
-    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE,
+    MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE, MEM_STATE_AUDIT_PROMPT,
     MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
 } from './lib/memprompts.js';
 
@@ -269,6 +269,10 @@ export async function maybeSummarize(roomId) {
     // Optional LLM sweep on its own cadence — merges paraphrased duplicates
     // before the cap machinery below has to judge what's still over.
     if (mem.mem_sweep) await maybeLlmSweep(roomId, mem, conn);
+    // State audit rides the sweep cadence (#303) — re-verify live state
+    // rows against the chat; the pass anchors on its own previous set and
+    // can carry a wrong row forward indefinitely.
+    if (mem.mem_sweep && mem.mem_state) await maybeStateAudit(roomId, mem, conn);
     // Consolidation before eviction: under cap pressure, sweep for
     // retellings first — a merged pair frees a live slot without retiring
     // anything, so pileups collapse instead of evicting real memories.
@@ -686,6 +690,80 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
         if (mem.mem_activity && merged) { console.log(`[mem] activity: llm sweep merged ${merged} group(s) in room ${roomId}`); memNote(roomId, `sweep merged ${merged} group(s)`); }
     } catch (e) {
         if (mem.mem_activity) { console.log(`[mem] activity: llm sweep failed for room ${roomId} (${e.message})`); memNote(roomId, `sweep failed (${e.message})`); }
+    }
+}
+
+// Scene-state audit (#303): on the LLM sweep cadence, re-verify the live
+// state set against recent chat — a wider window than the pass's own
+// excerpt, since drift is what it's hunting. The chat wins: [fix] lines
+// supersede the row with the corrected value, [retract] tombstones it —
+// same machinery the state pass uses. Unknown subjects are ignored: the
+// audit repairs, it never creates. Same connection resolution as the
+// sweep (sweep profile, falling back to the caller's extraction conn).
+async function maybeStateAudit(roomId, mem, fallbackConn) {
+    const room = db.prepare('SELECT mem_extract_count, owner_users_id_fk FROM rooms WHERE rooms_id_pk=?').get(roomId);
+    const every = Math.max(1, mem.mem_sweep_every || 5);
+    if ((room.mem_extract_count || 0) % every !== 0) return;
+    let conn = fallbackConn;
+    if (mem.sweep_api_profiles_id_fk) {
+        const sw = db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(mem.sweep_api_profiles_id_fk);
+        if (sw?.api_url && sw.users_id_fk === room.owner_users_id_fk) conn = { ...sw, apiUrl: sw.api_url };
+    }
+    if (!conn) return;
+    const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.state_key, m.content FROM memories m
+        JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
+        AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk`).all(roomId);
+    if (!rows.length) return;
+    const excerpt = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.sys!=1 ORDER BY m.messages_id_pk DESC LIMIT 60')
+        .all(roomId).reverse();
+    if (!excerpt.length) return;
+    const reqBody = {
+        model: conn.model || 'local',
+        messages: [
+            { role: 'system', content: MEM_STATE_AUDIT_PROMPT },
+            { role: 'user', content: 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n')
+                + '\n\nRecent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
+        ],
+        temperature: 0.1, max_tokens: 800,
+    };
+    try {
+        const r = await llmCall(conn, reqBody, { roomId, kind: 'state-audit' });
+        const text = r.text;
+        if (!text) return;
+        const byKey = new Map(rows.map(r => [(r.state_key || '').toLowerCase(), r]));
+        const retired = new Set(), fixes = [], drops = [];
+        for (const line of text.split('\n')) {
+            const m = line.replace(/^\s*[-*•]\s*/, '').match(/^\[(fix|retract)\]\s*(.+)$/i);
+            if (!m) continue;
+            const mm = m[2].match(/^(.*?)\s+[—–:]\s+(.*)$/s);
+            const subject = (mm ? mm[1] : m[2]).trim().toLowerCase();
+            const row = byKey.get(subject);
+            if (!row || retired.has(row.id)) continue;
+            if (m[1].toLowerCase() === 'retract') { retired.add(row.id); drops.push(row); continue; }
+            const corrected = (mm ? mm[2] : '').trim();
+            if (!corrected || `${row.state_key} — ${corrected}` === row.content) continue;
+            retired.add(row.id);
+            fixes.push({ row, corrected });
+        }
+        if (!fixes.length && !drops.length) return;
+        const ins = db.prepare("INSERT INTO memories (content,type,origin,state_key,owner_users_id_fk) VALUES (?, 'state', 'smart', ?, ?)");
+        const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
+        const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
+        const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
+        db.exec('BEGIN');
+        try {
+            for (const f of fixes) {
+                const nid = ins.run(`${f.row.state_key} — ${f.corrected}`, f.row.state_key, room.owner_users_id_fk).lastInsertRowid;
+                linkRoom.run(roomId, nid);
+                sup.run(nid, f.row.id);
+            }
+            for (const d of drops) tomb.run(d.id);
+            db.exec('COMMIT');
+        } catch (e) { db.exec('ROLLBACK'); throw e; }
+        if (mem.mem_activity) { console.log(`[mem] activity: state audit corrected ${fixes.length}, retracted ${drops.length} in room ${roomId}`); memNote(roomId, `state audit: ${fixes.length} corrected, ${drops.length} retracted`); }
+    } catch (e) {
+        if (mem.mem_activity) { console.log(`[mem] activity: state audit failed for room ${roomId} (${e.message})`); memNote(roomId, `state audit failed (${e.message})`); }
     }
 }
 

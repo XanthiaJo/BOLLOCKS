@@ -1179,6 +1179,48 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('state audit corrects rows the pass anchored on (#303)', async () => {
+        // The pass sees its own previous set — the mock makes it carry the
+        // stale set forward verbatim (the anchoring failure the audit is
+        // for). The audit runs on the same sweep cadence and applies the
+        // chat's truth: fix supersedes, retract tombstones.
+        const ext = await mockLLM(body => {
+            if (body.includes('audit scene-state'))
+                return '- [fix] blue tin — in the cupboard\n- [retract] hearth fire\n- [fix] nobody — dropped unknown subject';
+            if (body.includes('keyed set'))
+                return '{"blue tin":"on the counter","hearth fire":"burning"}';
+            if (body.includes('deduplicate')) return '- none';
+            return '- [fact] Wren hums. (triggers: hum)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'Audit', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Audit', auto: true, every: 1,
+                state: 1, stateEvery: 1, sweep: 1, sweepEvery: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Audit room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const states = async () =>
+                ((await s.get(`memories?card=0&room=${mroom}`)).json.memories || []).filter(m => m.type === 'state');
+            await s.post('say', { room: mroom, text: 'Wren put the blue tin away in the cupboard, and the fire has gone out.' });
+            const all = await until(async () => {
+                const st = await states();
+                const live = st.filter(m => !m.superseded_by_memories_id_fk);
+                return live.length === 1 && live[0].content === 'blue tin — in the cupboard' ? st : null;
+            }, 'audited state set');
+            // The fix superseded the stale row (chain kept for history)…
+            const tin = all.filter(m => m.state_key === 'blue tin');
+            const liveTin = tin.find(m => !m.superseded_by_memories_id_fk);
+            const oldTin = tin.find(m => m.superseded_by_memories_id_fk);
+            assert.equal(oldTin?.content, 'blue tin — on the counter');
+            assert.equal(oldTin?.superseded_by_memories_id_fk, liveTin.memories_id_pk);
+            // …the retract tombstoned the fire (self-pointing supersede)…
+            const fire = all.find(m => m.state_key === 'hearth fire');
+            assert.equal(fire.superseded_by_memories_id_fk, fire.memories_id_pk);
+            // …and the unmatched subject created nothing.
+            assert.ok(!all.some(m => m.state_key === 'nobody'));
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('state pass drops container-keyed occupancy rows', async () => {
         // "beanbag: has admin on it" is the occupant's location keyed
         // backwards — the fact belongs under the occupant ("admin: on the
