@@ -416,7 +416,7 @@ describe('search backends (users.settings)', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'github']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'web_fetch', 'github']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
@@ -730,6 +730,35 @@ describe('github tool (mock api)', () => {
             if (p === '/repos/o/r/commits') return send(res, 200, [
                 { sha: 'abcdef1234567890', commit: { message: 'fix the thing\n\nlong body', author: { name: 'Cara', date: '2026-01-03T00:00:00Z' } } },
             ]);
+            if (p === '/repos/o/r/branches') return send(res, 200, [
+                { name: 'dev', protected: true }, { name: 'feat/x', protected: false },
+            ]);
+            if (p === '/repos/o/r/issues/3') return send(res, 200, {
+                number: 3, title: 'big bug', state: 'open', user: { login: 'alice' },
+                created_at: '2026-01-04T00:00:00Z', body: 'it broke',
+            });
+            if (p === '/repos/o/r/issues/3/comments') return send(res, 200, [
+                { user: { login: 'bob' }, body: 'confirmed, on it' },
+            ]);
+            if (p === '/repos/o/r/pulls/7') return send(res, 200, {
+                number: 7, title: 'the feature', state: 'open', merged_at: null,
+                user: { login: 'cara' }, created_at: '2026-01-05T00:00:00Z',
+                head: { ref: 'feat/y' }, base: { ref: 'dev' },
+                additions: 10, deletions: 2, changed_files: 2, body: 'does the thing',
+            });
+            if (p === '/repos/o/r/pulls/7/files') return send(res, 200, [
+                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1 },
+                { status: 'added', filename: 'src/c.js', additions: 2, deletions: 1 },
+            ]);
+            if (p === '/repos/o/r/pulls/7/reviews') return send(res, 200, [
+                { user: { login: 'dave' }, state: 'APPROVED', body: 'lgtm' },
+            ]);
+            if (p === '/repos/o/r/commits/abc1234') return send(res, 200, {
+                sha: 'abc1234deadbeef',
+                commit: { message: 'fix all\n\ndetails', author: { name: 'Cara', date: '2026-01-06T00:00:00Z' } },
+                stats: { additions: 5, deletions: 3 },
+                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3 }],
+            });
             return send(res, 404, { message: 'Not Found' });
         });
         await new Promise(r => gh.listen(0, '127.0.0.1', r));
@@ -768,6 +797,31 @@ describe('github tool (mock api)', () => {
         assert.match(commits, /abcdef1 fix the thing — Cara, 2026-01-03/);
     });
 
+    test('pr/issue/commit/branches drill into one item', async () => {
+        const pr = await ghRun({ repo: 'o/r', action: 'pr', number: 7 });
+        assert.match(pr, /#7 the feature — open, opened by cara/);
+        assert.match(pr, /feat\/y → dev/);
+        assert.match(pr, /modified src\/a\.js/);
+        assert.match(pr, /dave approved: lgtm/);
+
+        const issue = await ghRun({ repo: 'o/r', action: 'issue', number: 3 });
+        assert.match(issue, /#3 big bug — open, opened by alice/);
+        assert.match(issue, /it broke/);
+        assert.match(issue, /bob: confirmed, on it/);
+
+        const commit = await ghRun({ repo: 'o/r', action: 'commit', sha: 'abc1234' });
+        assert.match(commit, /abc1234dea — Cara, 2026-01-06/);
+        assert.match(commit, /fix all/);
+        assert.match(commit, /modified src\/a\.js/);
+
+        const branches = await ghRun({ repo: 'o/r', action: 'branches' });
+        assert.match(branches, /dev \(protected\)/);
+        assert.match(branches, /feat\/x/);
+        // missing identifiers name what they need
+        assert.match(await ghRun({ repo: 'o/r', action: 'pr' }), /needs a number/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'commit' }), /needs a sha/);
+    });
+
     test('errors name the problem — bad repo, missing path, 404, unknown action', async () => {
         assert.match(await ghRun({ repo: 'noslash' }), /owner\/name/);
         assert.match(await ghRun({ repo: 'o/r', action: 'file' }), /needs a path/);
@@ -775,5 +829,38 @@ describe('github tool (mock api)', () => {
         const nf = await ghRun({ repo: 'no/such' });
         assert.match(nf, /not found/);
         assert.match(nf, /public repos/);
+    });
+});
+
+describe('web_fetch tool', () => {
+    let srv;
+    before(async () => {
+        srv = http.createServer((req, res) => {
+            if (req.url === '/page') {
+                res.setHeader('Content-Type', 'text/html');
+                return res.end('<html><body><style>x{}</style><h1>Hello</h1><p>world &amp; friends</p><script>bad()</script></body></html>');
+            }
+            if (req.url === '/data') {
+                res.setHeader('Content-Type', 'application/json');
+                return res.end('{"a":1}');
+            }
+            res.statusCode = 404; res.end('no');
+        });
+        await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    });
+    after(() => srv.close());
+    const base = () => `http://127.0.0.1:${srv.address().port}`;
+
+    test('fetches a page and strips html to text', async () => {
+        const out = await runTool('web_fetch', JSON.stringify({ url: `${base()}/page` }));
+        assert.match(out, /Hello\s+world & friends/);
+        assert.doesNotMatch(out, /script|<|bad\(\)/);
+    });
+
+    test('json comes back readable; errors name the problem', async () => {
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: `${base()}/data` })), /"a": ?1/);
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: 'ftp://x' })), /http\(s\) urls only/);
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: `${base()}/missing` })), /HTTP 404/);
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: 'not a url' })), /bad url/);
     });
 });

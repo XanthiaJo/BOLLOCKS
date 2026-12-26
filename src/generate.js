@@ -272,7 +272,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         // prompt and use_tool answers "what's available" on demand.
         // No tools → null → the block drops out of the prompt.
         tool_use: toolCatalog(conn).length &&
-            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. ` +
@@ -439,7 +439,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
-    const MAX_TOOL_HOPS = 3;
+    // Generous but bounded — a real investigation is ~3 hops (list →
+    // overview → detail); 5 catches search→fetch→fetch chains without
+    // letting a stuck model spin.
+    const MAX_TOOL_HOPS = 5;
     const toolLog = [];
     let data, text = '';
     for (let hop = 0; ; hop++) {

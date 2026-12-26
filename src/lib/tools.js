@@ -153,6 +153,17 @@ const webSearchBackends = conn => searchConns(conn);
 // 60/hr rate limit. Output is capped so a fat tree can't flood context.
 const GH_MAX_OUT = 3500;
 const ghApi = () => process.env.BOLLOCKS_GITHUB_API || 'https://api.github.com';
+// web_fetch's readability pass — drop script/style entirely, tags to
+// spaces, collapse the whitespace soup into lines.
+const htmlToText = h => h
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n');
 async function ghFetch(p) {
     const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'BOLLOCKS' };
     if (process.env.BOLLOCKS_GITHUB_KEY) headers.Authorization = `Bearer ${process.env.BOLLOCKS_GITHUB_KEY}`;
@@ -260,31 +271,69 @@ export const TOOLS = {
                 : out + tail;
         },
     },
+    web_fetch: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'web_fetch',
+                description: 'Fetch a public URL (GET) and read its content — follow up a web_search result or read a linked page/doc. HTML pages are stripped to text; output is capped.',
+                parameters: {
+                    type: 'object',
+                    properties: { url: { type: 'string', description: 'The http(s) URL to fetch' } },
+                    required: ['url'],
+                },
+            },
+        },
+        run: async ({ url = '' } = {}) => {
+            let u;
+            try { u = new URL(String(url).trim()); } catch { return 'Error: bad url'; }
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Error: http(s) urls only';
+            try {
+                const resp = await fetch(u, {
+                    headers: { 'User-Agent': 'BOLLOCKS/1.0 (+github.com/XanthiaJo/BOLLOCKS)' },
+                    signal: AbortSignal.timeout(15000),
+                    redirect: 'follow',
+                });
+                if (!resp.ok) return `Error: HTTP ${resp.status} from ${u.host}`;
+                const ctype = resp.headers.get('content-type') || '';
+                let text = await resp.text();
+                if (ctype.includes('html')) text = htmlToText(text);
+                else if (ctype.includes('json')) { try { text = JSON.stringify(JSON.parse(text), null, 1); } catch { /* keep raw */ } }
+                text = text.trim();
+                if (!text) return `(empty response from ${u.host})`;
+                return text.length > GH_MAX_OUT ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated)` : text;
+            } catch (e) { return `Error: fetch failed — ${e.message}`; }
+        },
+    },
     github: {
         def: {
             type: 'function',
             function: {
                 name: 'github',
-                description: 'Read a public GitHub repository: action=info (default), tree (file listing, optional path prefix), file (contents — needs path), issues, pulls or commits. Public repos only.',
+                description: 'Read a public GitHub repository: action=info (default), tree, file (needs path), issues/pulls/commits (lists), pr/issue/commit (drill into one — needs number or sha), branches. Public repos only.',
                 parameters: {
                     type: 'object',
                     properties: {
                         repo: { type: 'string', description: '"owner/name", e.g. "XanthiaJo/BOLLOCKS"' },
-                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits'], description: 'What to read — default: info' },
+                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'], description: 'What to read — default: info' },
                         path: { type: 'string', description: 'File or directory path inside the repo — required for action=file, narrows action=tree' },
                         branch: { type: 'string', description: "Branch or tag — defaults to the repo's default branch" },
+                        number: { type: 'integer', description: 'Issue or pull-request number — required for action=issue and action=pr' },
+                        sha: { type: 'string', description: 'Commit sha — required for action=commit' },
                     },
                     required: ['repo'],
                 },
             },
         },
-        run: async ({ repo = '', action = 'info', path: fp = '', branch } = {}) => {
+        run: async ({ repo = '', action = 'info', path: fp = '', branch, number, sha } = {}) => {
             const m = String(repo).trim().match(/^([\w.-]+)\/([\w.-]+)$/);
             if (!m) return 'Error: repo must be "owner/name", e.g. "XanthiaJo/BOLLOCKS"';
             const r = `${m[1]}/${m[2]}`;
-            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits'];
+            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'];
             if (!acts.includes(action)) return `Error: unknown action "${action}" — one of: ${acts.join(', ')}`;
             if (action === 'file' && !String(fp).trim()) return 'Error: action=file needs a path';
+            if (['issue', 'pr'].includes(action) && !Number(number)) return `Error: action=${action} needs a number`;
+            if (action === 'commit' && !String(sha || '').trim()) return 'Error: action=commit needs a sha';
             try {
                 // Only tree/file/commits need a ref — resolve the default
                 // branch lazily instead of paying a lookup on every call.
@@ -323,6 +372,54 @@ export const TOOLS = {
                     return text.length > GH_MAX_OUT
                         ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated — file is ${f.size} bytes)`
                         : text;
+                }
+                if (action === 'branches') {
+                    const list = await ghFetch(`/repos/${r}/branches?per_page=40`);
+                    if (!list.length) return `No branches on ${r}.`;
+                    return list.map(b => `${b.name}${b.protected ? ' (protected)' : ''}`).join('\n');
+                }
+                if (action === 'issue') {
+                    const i = await ghFetch(`/repos/${r}/issues/${Number(number)}`);
+                    const comments = await ghFetch(`/repos/${r}/issues/${i.number}/comments?per_page=10`).catch(() => []);
+                    const lines = [
+                        `#${i.number} ${i.title} — ${i.state}, opened by ${i.user?.login || '?'} ${(i.created_at || '').slice(0, 10)}`,
+                        (i.body || '').trim(),
+                    ];
+                    if (comments.length) {
+                        lines.push('', '— comments —');
+                        for (const c of comments)
+                            lines.push(`${c.user?.login || '?'}: ${(c.body || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+                    }
+                    return lines.join('\n').slice(0, GH_MAX_OUT);
+                }
+                if (action === 'pr') {
+                    const p = await ghFetch(`/repos/${r}/pulls/${Number(number)}`);
+                    const files = await ghFetch(`/repos/${r}/pulls/${p.number}/files?per_page=30`).catch(() => []);
+                    const reviews = await ghFetch(`/repos/${r}/pulls/${p.number}/reviews?per_page=10`).catch(() => []);
+                    const lines = [
+                        `#${p.number} ${p.title} — ${p.merged_at ? 'merged' : p.state}, opened by ${p.user?.login || '?'} ${(p.created_at || '').slice(0, 10)}`,
+                        `${p.head?.ref || '?'} → ${p.base?.ref || '?'} · +${p.additions ?? '?'} −${p.deletions ?? '?'} · ${p.changed_files ?? '?'} files`,
+                        (p.body || '').trim().slice(0, 1200),
+                    ];
+                    if (files.length) {
+                        lines.push('', '— files —');
+                        for (const f of files) lines.push(`${f.status} ${f.filename} (+${f.additions} −${f.deletions})`);
+                    }
+                    if (reviews.length) {
+                        lines.push('', '— reviews —');
+                        for (const rv of reviews)
+                            lines.push(`${rv.user?.login || '?'} ${String(rv.state || '').toLowerCase()}${rv.body ? `: ${rv.body.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
+                    }
+                    return lines.filter(Boolean).join('\n').slice(0, GH_MAX_OUT);
+                }
+                if (action === 'commit') {
+                    const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);
+                    return [
+                        `${c.sha.slice(0, 10)} — ${c.commit?.author?.name || '?'}, ${(c.commit?.author?.date || '').slice(0, 10)}`,
+                        (c.commit?.message || '').trim(),
+                        `+${c.stats?.additions ?? '?'} −${c.stats?.deletions ?? '?'} · ${(c.files || []).length} files`,
+                        ...(c.files || []).slice(0, 30).map(f => `${f.status} ${f.filename} (+${f.additions} −${f.deletions})`),
+                    ].join('\n').slice(0, GH_MAX_OUT);
                 }
                 if (action === 'issues' || action === 'pulls') {
                     const list = await ghFetch(`/repos/${r}/${action === 'issues' ? 'issues' : 'pulls'}?state=open&per_page=15`);
