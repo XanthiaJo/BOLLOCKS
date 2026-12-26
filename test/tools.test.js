@@ -73,6 +73,22 @@ describe('tool registry', () => {
         assert.match(out, /\(Europe\/London\)/);
     });
 
+    test('use_tool tolerates envelope fumbles — invented names, aliases, flattened args', async () => {
+        const conn = boundConn(createUser('fumble_' + Date.now(), 'pw'), 4, { web_search: [4], get_time: [4] });
+        // An invented index name (the live 'list_functions' failure) gets
+        // the index back instead of a dead-end error.
+        const idx = await runTool('use_tool', '{"name":"list_functions"}', conn);
+        assert.match(idx, /Unknown tool: list_functions/);
+        assert.match(idx, /"name":"web_search"/);
+        // Missing required args carry the schema inline for self-repair.
+        assert.match(await runTool('use_tool', '{"name":"web_search"}', conn), /schema: .*"query"/);
+        // Name + arg-bag aliases.
+        assert.match(await runTool('use_tool', '{"tool":"get_time","args":{"timezone":"Europe/London"}}', conn), /\(Europe\/London\)/);
+        assert.match(await runTool('use_tool', '{"function_name":"get_time","parameters":{"timezone":"Europe/London"}}', conn), /\(Europe\/London\)/);
+        // Flattened top-level args ({name, timezone}) work too.
+        assert.match(await runTool('use_tool', '{"name":"get_time","timezone":"Europe/London"}', conn), /\(Europe\/London\)/);
+    });
+
     test('get_time returns UTC and honours a timezone arg', async () => {
         const utc = await runTool('get_time', '{}');
         assert.match(utc, /Current time \(UTC\): \d{4}-\d{2}-\d{2}T/);

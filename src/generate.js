@@ -489,6 +489,12 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         request: reqBody,
     };
     logPrompt(roomId, card.id, 'reply', reqBody, text, data?.usage);
+    // Strip reasoning-tag leaks — some providers fold chain-of-thought
+    // into content as <think>…</think>/<mm:think>… blocks, or leave a
+    // stray </mm:think> remnant behind. None of it is reply.
+    text = text.replace(/<[\w:.-]*think(?:ing)?\b[^>]*>[\s\S]*?<\/[\w:.-]*think(?:ing)?>/gi, '')
+        .replace(/<\/?[\w:.-]*think(?:ing)?\b[^>]*>/gi, '')
+        .trimStart();
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.
     {

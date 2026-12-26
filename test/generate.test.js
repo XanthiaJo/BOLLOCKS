@@ -132,6 +132,21 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('replies strip leaked reasoning tags', async () => {
+        const ext = await mockLLM('</mm:think>*fans spin up.*\n<think>still thinking</think>done.');
+        try {
+            const profId = (await s.post('profiles', { name: 'Think', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const rack = (await s.post('cards', { name: 'Rack', profileId: profId })).json.id;
+            const r2 = (await s.post('rooms', { name: 'Think room' })).json.id;
+            await s.post('members', { room: r2, cardId: rack });
+            const g = await s.post('generate', { room: r2, card: rack });
+            assert.equal(g.status, 200);
+            assert.equal(g.json.text, '*fans spin up.*\ndone.');
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: rack });
+        } finally { await ext.close(); }
+    });
+
     test('memory triggers phrase-match whole comma-separated keywords', async () => {
         const mem = (await s.post('memories', { room, content: 'SECRET PHRASE FACT', type: 'fact', triggers: 'dr pepper' })).json.id;
         const sysOf = async () => {

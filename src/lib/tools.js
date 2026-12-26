@@ -589,35 +589,55 @@ async function processResult(proc, raw, conn, roomId) {
 // use_tool — the catalog entry point. {name, describe:true} returns the
 // function's schema; {name, arguments} validates required params then
 // delegates to runTool so the inner tool's processor still applies.
+// Small models fumble the envelope — the code tolerates it: name also
+// reads tool/tool_name/function_name, the arg bag reads
+// arguments/args/params/parameters/input, flattened top-level keys are
+// collected as arguments, an unknown name returns the index, and a
+// missing-required error carries the schema it was missing.
+const index = conn => toolDefsFor(conn).map(d => ({
+    name: d.name,
+    description: d.def.function.description,
+    parameters: d.def.function.parameters,
+}));
+
+const ARG_BAG = ['arguments', 'args', 'params', 'parameters', 'input'];
+const NAME_KEYS = ['name', 'tool', 'tool_name', 'function_name'];
+const KNOWN = new Set([...NAME_KEYS, ...ARG_BAG, 'describe']);
+
 async function runUseTool(argsJson, conn, roomId) {
     let a = {};
     try { a = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
-    const tn = String(a.name || '').trim();
+    const tn = String(NAME_KEYS.map(k => a[k]).find(v => v != null) ?? '').trim();
     // No name → the index: the real defs (name + description + parameter
     // schema) for everything this connection can run.
     if (!tn) {
-        const defs = toolDefsFor(conn).map(d => ({
-            name: d.name,
-            description: d.def.function.description,
-            parameters: d.def.function.parameters,
-        }));
+        const defs = index(conn);
         return defs.length
             ? `Available functions:\n${JSON.stringify(defs)}\nCall use_tool with {name, arguments} to run one.`
             : 'No functions available on this connection.';
     }
     if (tn === 'use_tool') return 'Error: name a function to run';
     const inner = toolDefsFor(conn).find(d => d.name === tn);
-    if (!inner) return `Unknown tool: ${tn}. Available: ${toolDefsFor(conn).map(d => d.name).join(', ') || '(none)'}`;
+    // Unknown name — most likely an invented index request
+    // ('list_functions' etc.). Answer with the index itself so the next
+    // call can succeed instead of retrying the same guess.
+    if (!inner) return `Unknown tool: ${tn} — the index of what exists:\n${JSON.stringify(index(conn))}\nCall use_tool with {name, arguments} to run one.`;
     if (a.describe)
         return JSON.stringify({ name: tn, description: inner.def.function.description, parameters: inner.def.function.parameters });
-    let iargs = a.arguments;
+    let iargs = ARG_BAG.map(k => a[k]).find(v => v != null);
     if (typeof iargs === 'string') {
         try { iargs = JSON.parse(iargs); } catch { return 'Error: arguments must be a JSON object'; }
+    }
+    // No arg bag at all — treat leftover top-level keys as the arguments
+    // ({name:'github', repo:…, action:…} — a common small-model shape).
+    if (iargs == null) {
+        const rest = Object.fromEntries(Object.entries(a).filter(([k]) => !KNOWN.has(k)));
+        if (Object.keys(rest).length) iargs = rest;
     }
     if (iargs != null && (typeof iargs !== 'object' || Array.isArray(iargs))) return 'Error: arguments must be a JSON object';
     const missing = (inner.def.function.parameters?.required || []).filter(r => !(iargs && r in iargs));
     if (missing.length)
-        return `Error: missing required parameter(s): ${missing.join(', ')} — call use_tool with describe:true for ${tn}'s schema`;
+        return `Error: missing required parameter(s): ${missing.join(', ')} — ${tn}'s schema: ${JSON.stringify(inner.def.function.parameters)}`;
     return runTool(tn, JSON.stringify(iargs || {}), conn, roomId);
 }
 
