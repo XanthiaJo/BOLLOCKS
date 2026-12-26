@@ -518,6 +518,13 @@ button.gen{background:var(--ok)}
 .mes.ai .n{color:var(--ai)}
 .mes.sys .n{text-transform:capitalize}
 .mes.sys .t{color:var(--dim);font-style:italic}
+/* select mode (#359): rows are tap targets, action buttons stand down */
+#msgs.selmode .mes{cursor:pointer}
+#msgs.selmode .mes .macts,#msgs.selmode .mes .sw{display:none}
+.mes.msel{background:var(--surface2)}
+.mes.msel::before{content:'✓';position:absolute;right:10px;top:10px;color:var(--accent);font-weight:700}
+#selbar{padding:5px 18px;border-top:1px solid var(--edge);background:var(--panel);flex:none}
+.pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
 .mes img.msgimg{display:block;max-width:min(420px,90%);max-height:320px;border-radius:8px;margin-top:8px;cursor:pointer;border:1px solid var(--line2)}

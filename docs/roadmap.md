@@ -73,6 +73,8 @@ collapsed in a `<details>` block so open work stays visible.
   fetches older pages *(2026-12-19)*
 - [x] **Tool picker** — schema-driven composer dialog for bound tools;
   builds the `/tool` line and sends through `say` *(2026-12-26)*
+- [x] **Multi-select copy** — `☑ Select` mode, tap rows, `Copy` writes
+  `Name: text` lines in chat order *(2026-12-26)*
 
 </details>
 
