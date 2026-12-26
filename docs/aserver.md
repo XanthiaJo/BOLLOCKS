@@ -30,7 +30,21 @@ an embedded browser.
   + partial wake lock) — Android kills background processes; the
   notification is the price of a server that survives screen-off.
 - `MainActivity` shows the console: LAN IP (enumerated from
-  `NetworkInterface`), status, scrolling log, Start/Stop, Open.
+  `NetworkInterface`), status, scrolling log, Start/Stop, Open, Update.
+- `ServerService` respawns node when the process exits (unless stopped
+  via Stop) — crashes recover, and it's what lets the server's own
+  self-update finish: the site's update popover → `/api/update/pull`
+  overlays the release tarball onto `rt/app/` (no `.git` in there, so
+  it takes the managed-deploy path) then `process.exit(0)`; the service
+  respawns the updated source. Three sub-10s exits in a row give up.
+- The **Update** button covers the other layer — the APK shell itself
+  (`ApkUpdate.checkLatest` polls `releases/latest` for a newer
+  `bollocks-server-*-android.apk` asset, downloads to
+  `filesDir/updates/`, hands it to the package installer via the
+  hand-rolled `ApkFileProvider`). An auto-check on launch logs "app update available"
+  to the console. The install only succeeds when the asset carries
+  the same signing key as the installed build — a foreign-signed APK
+  is refused at the install prompt (debug keys are per-machine).
 
 ## Caveats
 

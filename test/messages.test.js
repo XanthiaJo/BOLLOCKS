@@ -221,7 +221,7 @@ describe('message edit and swipes', () => {
         assert.notEqual(s2.json.text, original);
         const req = llm.requests.at(-1);
         assert.ok(!req.body.includes(original));
-        assert.equal(JSON.parse(req.body).messages.at(-1).content, 'Kira:');
+        assert.ok(JSON.parse(req.body).messages.at(-1).content.endsWith('Kira:'));
 
         // Back to the first variant — a lookup, not a generation.
         llm.requests.length = 0;

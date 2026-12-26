@@ -4,10 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { boot, tmp, pub, asUser } from './helpers.js';
 import { cmpVersion, overlayDir, seaAsset, seaSwapScript, stageSeaUpdate } from '../src/routes/update.js';
 import { unzipEntry } from '../src/lib/unzip.mjs';
+import { untarGz } from '../src/lib/untar.mjs';
 import { zipStore } from '../scripts/lib/zip.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -77,6 +79,31 @@ test('stable channel: no release yet → latest null, not an update', async () =
         assert.equal(r.status, 200);
         assert.equal(r.json.latest, null);
         assert.equal(r.json.update, false);
+    } finally { await s.stop(); await gh.close(); }
+});
+
+test('stable channel: apk assets surface for the Android shells', async () => {
+    const asset = n => ({ name: n, browser_download_url: `https://x/${n}` });
+    const gh = await mockGH({ latest: { ...rel('v9.9.9'), assets: [
+        asset('bollocks-client-9.9.9-android.apk'), asset('bollocks-server-9.9.9-android.apk'),
+        asset('bollocks-server-9.9.9-linux-x64-console.zip'),
+    ] } });
+    const s = await boot(tmp('update-apk'), { BOLLOCKS_GH_API: gh.url });
+    try {
+        await s.login('admin');
+        // ?apk= reports the calling shell's versionName → apkUpdate flag.
+        const r = await s.get('update?channel=stable&apk=0.1.0');
+        assert.equal(r.status, 200);
+        assert.equal(r.json.apk.client.url, 'https://x/bollocks-client-9.9.9-android.apk');
+        assert.equal(r.json.apk.server.url, 'https://x/bollocks-server-9.9.9-android.apk');
+        assert.equal(r.json.apkUpdate, true);
+        // Same version as the release → no app update offered.
+        const r2 = await s.get('update?channel=stable&apk=9.9.9');
+        assert.equal(r2.json.apkUpdate, false);
+        // No ?apk= param (browser) → flag is null, assets still listed.
+        const r3 = await s.get('update?channel=stable');
+        assert.equal(r3.json.apkUpdate, null);
+        assert.equal(r3.json.apk.client.name, 'bollocks-client-9.9.9-android.apk');
     } finally { await s.stop(); await gh.close(); }
 });
 
@@ -231,6 +258,27 @@ test('unzipEntry reads deflated entries', async () => {
     eocd.writeUInt32LE(30 + nm.length + def.length, 16);
     const zip = Buffer.concat([local, nm, def, cd, nm, eocd]);
     assert.equal(unzipEntry(zip, 'bollocks').toString(), 'deflated binary payload');
+});
+
+test('untarGz extracts a GitHub-shaped tarball with strip=1', () => {
+    // Build a fixture the way GitHub's /tarball endpoint shapes it: one
+    // top-level dir containing the tree, a subdir, an exec file, and a
+    // symlink (materialized as a copy — the overlay wants real files).
+    const fix = tmp('untar-src'), out = tmp('untar-out');
+    fs.mkdirSync(path.join(fix, 'repo-abc123', 'src'), { recursive: true });
+    fs.writeFileSync(path.join(fix, 'repo-abc123', 'package.json'), '{"name":"x"}');
+    fs.writeFileSync(path.join(fix, 'repo-abc123', 'src', 'run.sh'), '#!/bin/sh\necho hi\n');
+    fs.chmodSync(path.join(fix, 'repo-abc123', 'src', 'run.sh'), 0o755);
+    fs.symlinkSync('package.json', path.join(fix, 'repo-abc123', 'pkg-link.json'));
+    const tgz = execFileSync('tar', ['-czf', '-', '-C', fix, 'repo-abc123'], { encoding: 'buffer', maxBuffer: 1 << 26 });
+    fs.mkdirSync(out, { recursive: true });
+    untarGz(tgz, out, { strip: 1 });
+    assert.equal(fs.readFileSync(path.join(out, 'package.json'), 'utf8'), '{"name":"x"}');
+    assert.equal(fs.readFileSync(path.join(out, 'src', 'run.sh'), 'utf8'), '#!/bin/sh\necho hi\n');
+    assert.equal(fs.statSync(path.join(out, 'src', 'run.sh')).mode & 0o111, 0o111);
+    // Symlink lands as a real copy.
+    assert.equal(fs.readFileSync(path.join(out, 'pkg-link.json'), 'utf8'), '{"name":"x"}');
+    assert.ok(!fs.lstatSync(path.join(out, 'pkg-link.json')).isSymbolicLink());
 });
 
 test('seaAsset matches the platform binary among release assets', () => {

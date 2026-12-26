@@ -114,11 +114,13 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
         + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
-    // Memory triggers scan message CONTENT only. Names in the speaker
-    // prefix and the replying card's own sheet are ambient — they make
-    // name-keyed triggers ("buddy", "kira") hit on every single reply,
-    // which is how the Memories block filled with unrelated old events.
-    const chatText = history.map(m => m.text).join('\n').toLowerCase();
+    // Memory triggers scan message CONTENT only, and only the RECENT
+    // tail — names in the speaker prefix and the replying card's own
+    // sheet are ambient hits on every reply, and a topic nobody has
+    // touched in ~10 lines is dead: memories keyed to it should stop
+    // injecting instead of helping the model circle back to it.
+    const TRIGGER_WINDOW = 10;
+    const chatText = history.slice(-TRIGGER_WINDOW).map(m => m.text).join('\n').toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -223,7 +225,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
             if (Date.now() - stAt >= ms) { const n = Math.round((Date.now() - stAt) / ms); sceneAge = `~${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
     const sceneText = sceneRows.length
-        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
+        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge} — sampled state, may be stale; the live chat wins):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
         : null;
 
     // Dormancy bookkeeping: a memory counts as fired only when it actually
@@ -276,6 +278,8 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             `do NOT speak for them or imitate them. ` +
             `Note who each message is addressed to — 'you' usually means the previous addressee, not ${card.name}; ` +
             `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
+            `The human player leads the conversation — follow their latest line; ` +
+            `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
             `Write ONLY ${card.name}'s next message.` +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),
     };
@@ -385,6 +389,28 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         }
     }
 
+    // Human-lead steering (#348-follow-up): the nudge always names the
+    // line being answered — and when the last human line shares no
+    // topical word (>3 chars, member names excluded — addressing isn't
+    // topic) with the real lines before it, they've changed the subject;
+    // say so outright rather than let the model fold back to the older
+    // thread scene-state/memories keep restating.
+    const lastSay = [...history].reverse().find(m => m.kind === 'say');
+    const memberWords = new Set([card.name, ...others.map(o => o.name)]
+        .flatMap(n => String(n).toLowerCase().match(/[a-z0-9']+/g) || []));
+    const topicWords = s => (String(s || '').toLowerCase().match(/[a-z0-9']+/g) || [])
+        .filter(w => w.length > 3 && !memberWords.has(w));
+    let steer = lastSay ? `Answer ${lastSay.name}'s latest line.` : '';
+    if (lastSay) {
+        const sayIdx = history.lastIndexOf(lastSay), w = new Set(topicWords(lastSay.text));
+        if (w.size) {
+            const ctx = new Set(history.slice(Math.max(0, sayIdx - 6), sayIdx)
+                .filter(m => m.kind !== 'sys').flatMap(m => topicWords(m.text)));
+            if (![...w].some(x => ctx.has(x)))
+                steer = `${lastSay.name} just changed the subject — answer their new line; the earlier thread is done unless they reopen it.`;
+        }
+    }
+
     const reqBody = {
         model: conn.model || 'local',
         messages: [
@@ -399,10 +425,10 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             // Blocks ordered below 'history' land here — recent context the
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
-            // Final nudge — primes the model to continue as this character.
-            // A caller-supplied nudge (e.g. the chatsweep's spontaneity
-            // aside) rides inside the same priming message.
-            { role: 'user', content: nudge ? `${nudge}\n\n${card.name}:` : `${card.name}:` },
+            // Final nudge — primes the model to continue as this character;
+            // the human-lead steer rides inside it. A caller-supplied
+            // nudge (e.g. the chatsweep's spontaneity aside) goes first.
+            { role: 'user', content: [nudge, steer, `${card.name}:`].filter(Boolean).join('\n\n') },
         ],
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,

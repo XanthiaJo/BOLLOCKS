@@ -157,6 +157,15 @@ public class MainActivity extends Activity {
 
             @android.webkit.JavascriptInterface
             public void reload() { runOnUiThread(() -> web.reload()); }
+
+            // The update popover offers an "Update app" action when a
+            // release newer than this build ships a client APK — it hands
+            // us the asset's download url.
+            @android.webkit.JavascriptInterface
+            public String apkVersion() { return BuildConfig.VERSION_NAME; }
+
+            @android.webkit.JavascriptInterface
+            public void updateApk(String url) { ApkUpdate.install(MainActivity.this, url); }
         }, "BOLLOCKS");
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
