@@ -189,6 +189,17 @@ clears it too. Non-edhead forms opt in with `data-dirty` on their
 root + `clearDirty()` on their cancel/save path (e.g. the character
 wizard).
 
+`data-edlock` (the settings pages): the editor opens as a locked
+view — fields disabled, the bar is `[Edit]`; Edit swaps in
+`[Cancel][Save]` and unlocks, so "did I change anything" can't be
+ambiguous. Pages call `edSetEditing(el, on)` when a flow opens the
+form already editing (new-item drafts → `on:true`) or returns it to
+view (existing item loaded → `on:false`). Locked fields carry a
+`data-edlock` flag (repeated locks + re-rendered fields stay correct);
+fields the page itself disabled are never flagged, never unlocked.
+View mode is visible, not just functional — `.edview` flattens inputs
+into plain text on the panel and dims in-form buttons.
+
 ### `.panel` / `.settings`
 
 `.panel` = bordered panel for forms/editor blocks. `.panel.settings`
@@ -206,7 +217,7 @@ row would crowd the layout.
 - `localStorage` keys: `mp_token` (session), `mp_room` (last room),
   `mp_entersend` (`'1'`/`'0'`, per-device "Enter key sends" — defaults
   off on touch devices), `mp_tts` (read-aloud), `mp_chatTab` (chat
-  sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc:false}` —
+  sidebar tab index), `mp_tools` (JSON `{emoji,mic,tts,npc,img,tool:false}` —
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
   (`'books'`/`'places'` — world page tab), `mp_conntab`
@@ -232,7 +243,8 @@ row would crowd the layout.
 | `rprofRow({name,meta,img,sel,onclick,btns})` | picker row markup |
 | `fillSel(elId,items,selId,ph?)` | fill a scope-picker `<select>` — optional `value=0` placeholder, `{id,name}` options, `selId` marked |
 | `setupAcc(panel,key,openDefault,{ph})` | accordionize `<h4>` sections; `{ph:false}` skips placeholder-dimming for read-only sections |
-| `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]` |
+| `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]`; `data-edlock` heads open locked behind `[Edit]` |
+| `edSetEditing(el, on)` | flip a `data-edlock` editor between view and edit — pass its panel, the `.edhead`, or a container |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
 | `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |
 | `draftFields(ids)` / `fillFields(d)` | preserve unsaved inputs across re-renders (call before/after `renderList()`) |

@@ -39,6 +39,7 @@ function fillProf(p){
   for(const [id,f] of Object.entries(PROMPT_TA)){const cb=$(id+'_app');if(cb)cb.checked=app.includes(f);}
   syncPromptApps();
   if(typeof updBudgetTotal==='function')updBudgetTotal();
+  edSetEditing($('profpanel'), selProf <= 0);
 }
 function selectProf(id){setSelProf(id);load()}
 function cancelProf(){if(selProf>0){const p=memProfiles.find(x=>x.mem_profiles_id_pk===selProf);if(p)fillProf(p);return}fillProf(BLANK_PROF);$('edtitle').textContent='New profile'}

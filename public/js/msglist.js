@@ -206,3 +206,58 @@ async function delMsgGo(id, after, btn) {
     await api('messages/delete', { id, ...(after ? { after: true } : {}) });
     delPopClose();
 }
+// Multi-select (#359) — "☑ Select" puts the list in select mode: taps
+// toggle .msel on rows, the row-action buttons hide (CSS), and #selbar
+// offers Copy / Clear / Done. Plain taps — the same on touch as on a
+// mouse, and nothing binds while the mode is off.
+let selOn = false;
+function selToggle() {
+    selOn = !selOn;
+    $('msgs').classList.toggle('selmode', selOn);
+    $('selbar').hidden = !selOn;
+    if (selOn) { selCount(); document.addEventListener('keydown', selEsc); }
+    else { selClear(); document.removeEventListener('keydown', selEsc); }
+}
+function selEsc(e) { if (e.key === 'Escape') selToggle(); }
+function selCount() {
+    const n = $('msgs').querySelectorAll('li.mes.msel').length;
+    $('selcount').textContent = n ? `${n} selected` : 'tap rows to select';
+    $('selbar').querySelector('button').disabled = !n;
+}
+function selClear() {
+    $('msgs').querySelectorAll('li.mes.msel').forEach(li => li.classList.remove('msel'));
+    selCount();
+}
+// $ lives in app.js, which loads after this file — the one parse-time
+// call here must use getElementById directly.
+document.getElementById('msgs').addEventListener('click', e => {
+    if (!selOn) return;
+    const li = e.target.closest('li.mes');
+    if (!li) return;
+    e.preventDefault();
+    li.classList.toggle('msel');
+    selCount();
+});
+// Copy the picked rows "Name: text", one per line, in DOM order — the
+// chat order regardless of click order. Sys rows take their who-label
+// (System/TL;DR/…) and image-only rows read "[image]".
+async function selCopy() {
+    const rows = [...$('msgs').querySelectorAll('li.mes.msel')];
+    if (!rows.length) return;
+    const text = rows.map(li => {
+        const raw = li.dataset.raw || '';
+        const img = li.querySelector('.msgimg') ? (raw ? ' ' : '') + '[image]' : '';
+        return `${li.querySelector('.n')?.textContent || ''}: ${raw}${img}`;
+    }).join('\n');
+    let ok = false;
+    if (navigator.clipboard?.writeText) { try { await navigator.clipboard.writeText(text); ok = true; } catch {} }
+    if (!ok) { // no async clipboard (insecure http context) — execCommand fallback
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.className = 'clipstage';
+        document.body.appendChild(ta); ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+    }
+    mpFlashSaved(ok ? `Copied ${rows.length} message${rows.length === 1 ? '' : 's'}` : 'Copy failed');
+    if (ok) selToggle();
+}

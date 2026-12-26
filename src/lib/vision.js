@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MSG_SQL, userSettings, setUserSetting } from '../db.js';
-import { MSGIMG_DIR } from './files.js';
+import { msgimgPath } from './files.js';
 import { llmCall } from './llm.js';
 import { push } from './sse.js';
 
@@ -23,10 +23,27 @@ export const imgSettings = () => ({ ...IMG_SETTINGS });
 // Read a stored msgimg file as a data URL for an image_url content part.
 export const imageDataUrl = file => {
     const ext = path.extname(file || '').toLowerCase();
-    const abs = file && path.join(MSGIMG_DIR, path.basename(file));
+    const abs = msgimgPath(file);
     if (!IMG_MIME[ext] || !abs || !fs.existsSync(abs)) return null;
     return `data:${IMG_MIME[ext]};base64,${fs.readFileSync(abs).toString('base64')}`;
 };
+
+// Per-room image retention (rooms.img_keep, 0 = keep everything). Runs
+// when an image attaches or the cap drops: the oldest image'd rows past
+// the keep-count lose their file and the image column clears — the row
+// degrades to plain text (the 'image →' caption line already said what
+// it was).
+export function purgeMsgImgs(roomId) {
+    const keep = db.prepare('SELECT img_keep FROM rooms WHERE rooms_id_pk=?').get(roomId)?.img_keep || 0;
+    if (keep < 1) return;
+    const rows = db.prepare('SELECT messages_id_pk AS id, image FROM messages WHERE rooms_id_fk=? AND image IS NOT NULL ORDER BY messages_id_pk DESC').all(roomId);
+    for (const r of rows.slice(keep)) {
+        const p = msgimgPath(r.image);
+        if (p) try { fs.unlinkSync(p); } catch { /* already gone */ }
+        db.prepare('UPDATE messages SET image=NULL WHERE messages_id_pk=?').run(r.id);
+        push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+    }
+}
 
 // Per-user vision binding in users.settings, edited on the Tools page:
 //   img_worker — the profile id that pays for describe calls

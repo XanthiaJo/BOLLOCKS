@@ -12,6 +12,7 @@ import { send, readBody } from '../lib/util.js';
 import { roomMember, memoryShared } from '../lib/access.js';
 import { consolidateArc } from '../memwriter.js';
 import { dedupeRoom } from '../lib/memdedupe.js';
+import { arcBeatShift } from '../lib/arcmatch.js';
 
 const MEMROW = 'SELECT memories_id_pk,created,superseded_by_memories_id_fk FROM memories WHERE memories_id_pk=?';
 // Follow superseded_by to the chain head — a live row (null) or a
@@ -176,7 +177,7 @@ export default {
     'GET /api/arcs': async (req, res, u) => {
         const room = Number(new URL(req.url, 'http://x').searchParams.get('room') || 0);
         if (!roomMember(room, u)) return send(res, 403, { error: 'not a room member' });
-        const arcs = db.prepare(`SELECT room_arcs_id_pk AS id, title, summary, status, origin, created, updated,
+        const arcs = db.prepare(`SELECT room_arcs_id_pk AS id, title, summary, beats, status, origin, created, updated,
             opened_messages_id_fk AS openedId, closed_messages_id_fk AS closedId
             FROM room_arcs WHERE rooms_id_fk=? ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, updated DESC`).all(room);
         // Extractions folded under each arc at close — the thread's detail
@@ -207,7 +208,8 @@ export default {
         // message and the stale close clears, so a second consolidation
         // covers only the continuation — not everything since the first
         // open (which would re-sweep unrelated memories into the arc).
-        db.prepare(`UPDATE room_arcs SET title=COALESCE(NULLIF(?,''),title), summary=COALESCE(?,summary),
+        const beats = arcBeatShift(b.id, b.summary);
+        db.prepare(`UPDATE room_arcs SET title=COALESCE(NULLIF(?,''),title), summary=COALESCE(?,summary), beats=COALESCE(?,beats),
             status=COALESCE(?,status), updated=datetime('now'),
             closed_messages_id_fk=CASE WHEN ?='open' AND status<>'open' THEN NULL
                 WHEN ? IN ('resolved','dropped') AND status='open'
@@ -215,7 +217,7 @@ export default {
             opened_messages_id_fk=CASE WHEN ?='open' AND status<>'open'
                 THEN (SELECT MAX(messages_id_pk) FROM messages WHERE rooms_id_fk=?) ELSE opened_messages_id_fk END
             WHERE room_arcs_id_pk=?`)
-            .run(b.title?.trim() ?? null, b.summary ?? null, status, status, status, arc.rooms_id_fk, status, arc.rooms_id_fk, b.id);
+            .run(b.title?.trim() ?? null, b.summary ?? null, beats, status, status, status, arc.rooms_id_fk, status, arc.rooms_id_fk, b.id);
         if (status && status !== 'open' && arc.status === 'open')
             consolidateArc(arc.rooms_id_fk, b.id).catch(e => console.error('[mem]', e.message));
         send(res, 200, { ok: true });

@@ -10,6 +10,21 @@ export const cookieToken = req =>
     (req.headers.cookie || '').split(';').map(c => c.trim()).find(c => c.startsWith('mp_token='))?.slice(9);
 export const auth = req =>
     userForToken(req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || new URL(req.url, 'http://x').searchParams.get('token'))
+    || shellUser(req)
     // Dev convenience — BOLLOCKS_DEV_USER=<handle> auto-authenticates every
     // request as that user when no session is present. Never set in prod.
     || (process.env.BOLLOCKS_DEV_USER && db.prepare('SELECT *, users_id_pk AS id FROM users WHERE handle=?').get(process.env.BOLLOCKS_DEV_USER));
+
+// BOLLOCKS_SHELL_KEY — the desktop app generates one per launch and sets it
+// on the server it spawns; loopback requests carrying it as
+// x-bollocks-shell authenticate as the site admin, giving the shell's
+// monitor its login-free view. Remote/attached servers use the
+// /api/shell/login password gate instead.
+const shellUser = req => {
+    const key = process.env.BOLLOCKS_SHELL_KEY;
+    const ip = req.socket.remoteAddress;
+    if (!key || req.headers['x-bollocks-shell'] !== key ||
+        (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1')) return undefined;
+    return db.prepare('SELECT *, users_id_pk AS id FROM users WHERE admin=1 LIMIT 1').get()
+        || db.prepare('SELECT *, users_id_pk AS id FROM users ORDER BY users_id_pk LIMIT 1').get();
+};

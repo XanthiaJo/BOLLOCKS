@@ -4,14 +4,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, MSG_SQL, activeProfile } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember, roomOwnerOnly } from '../lib/access.js';
+import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
-import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/vision.js';
+import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
+import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
@@ -59,20 +59,20 @@ async function regenChain(roomId, afterId) {
 export default {
     'GET /api/genstats': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         send(res, 200, { stats: genStats[roomId] || null });
     },
     'GET /api/promptlog': async (req, res, u) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
         const rows = db.prepare('SELECT * FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT ?').all(roomId, limit);
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
     'GET /api/stream': (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
@@ -97,6 +97,9 @@ export default {
         // No caption worker bound → every upload would arrive undescribed;
         // refuse before a file lands on the host's disk.
         if (!visionProfile(u.users_id_pk)) return send(res, 403, { error: 'no caption worker — pick one under Tools → Chat images' });
+        // Files land in the room's own dir — the uploader must sit in it.
+        const roomId = Number(b.room);
+        if (!roomId || !roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
         const buf = Buffer.from(b.img_b64 || '', 'base64');
         if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
@@ -106,24 +109,29 @@ export default {
         const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
         if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
         if (!cfg.types.includes(realExt)) return send(res, 400, { error: `${realExt.slice(1)} uploads are off` });
+        const dir = path.join(MSGIMG_DIR, String(roomId));
+        fs.mkdirSync(dir, { recursive: true });
         const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
-        fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
-        send(res, 200, { file });
+        fs.writeFileSync(path.join(dir, file), buf);
+        send(res, 200, { file: `${roomId}/${file}` });
     },
     // Serve a message's image — room members only.
     'GET /api/msgimg': (req, res, u) => {
         const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
         const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
-        const file = m?.image && path.join(MSGIMG_DIR, path.basename(m.image));
-        if (!m || !m.image || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const file = m?.image && msgimgPath(m.image);
+        if (!m || !file || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
+        if (!roomViewer(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': IMG_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
         fs.createReadStream(file).pipe(res);
     },
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        // Admins may narrate (/sys) into rooms they aren't seated in —
+        // the monitor's voice. Every other say path needs a seated card.
+        const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
+        if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
         const cardId = b.cardId ?? db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by
@@ -143,6 +151,13 @@ export default {
                 if (!roomOwnerOnly(roomId, u)) return send(res, 403, { error: 'only the room owner can issue rulings' });
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
+            } else if (cmd[1] === 'sys') {
+                // /sys <text> — a narration/system line (sys=1, the generic
+                // 'sys' subtype). Room owner or site admin — the system
+                // voice can steer the room's AIs, so it isn't communal.
+                if (!roomOwnerOnly(roomId, u) && !isAdmin(u)) return send(res, 403, { error: 'only the room owner or an admin can post system lines' });
+                if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /sys <text>' });
+                text = cmd[2].trim();
             } else if (cmd[1] === 'tool') {
                 // /tool <name> [<card>] <args> — run a bound function
                 // yourself. A leading own-member-card name after the tool
@@ -201,23 +216,24 @@ export default {
                 text = `${who0} → ${tname} → ${out}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
-                .run(roomId, text, cmd[1] === 'tool' ? 1 : 2);
+                .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
-            // Image attachment: path must be a basename from /api/msgimg
-            // uploads — never trust a caller-supplied path. Attachments
-            // also honor the server-wide uploads switch (can't attach a
-            // previously uploaded file while uploads are off — and the
-            // uploader must still have a caption worker bound.
-            const img = imgSettings().on && visionProfile(u.users_id_pk) && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
-                && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
+            // Image attachment: '<roomId>/<file>' as the upload route
+            // returned it, confined to this room's msgimg dir — never
+            // trust a caller-supplied path. Attachments also honor the
+            // server-wide uploads switch and a bound caption worker.
+            const rel = String(b.image || ''), imgPath = msgimgPath(rel);
+            const img = imgSettings().on && visionProfile(u.users_id_pk)
+                && imgPath && rel.startsWith(`${roomId}/`) && fs.existsSync(imgPath) ? rel : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
-            // Caption it now — posts its own grey sys line when the worker
-            // answers; fire-and-forget so say doesn't block on the call.
-            if (img) describeImage(msg, roomId).catch(() => {});
+            // Retention bites on attach (rooms.img_keep), then caption it
+            // — posts its own grey sys line when the worker answers;
+            // fire-and-forget so say doesn't block on the call.
+            if (img) { purgeMsgImgs(roomId); describeImage(msg, roomId).catch(() => {}); }
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);
@@ -300,7 +316,7 @@ export default {
         const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
         db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
         db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
-        for (const r of rows) if (r.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(r.image))); } catch { /* already gone */ }
+        for (const r of rows) { const p = r.image && msgimgPath(r.image); if (p) try { fs.unlinkSync(p); } catch { /* already gone */ } }
         push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
         send(res, 200, { ok: true });
     },

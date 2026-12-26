@@ -25,10 +25,11 @@ let lastTypePing = 0;
 // Slash-command palette: typing "/…" opens completions above the composer.
 // Server resolves these in /api/say — /roll for contested outcomes, /ruling
 // for owner adjudication (hidden from non-owners; server 403s anyway),
-// /tool to run a bound function yourself.
+// /sys for owner/admin narration lines, /tool to run a bound function yourself.
 const COMMANDS = [
     { cmd: '/roll', usage: '/roll NdS±K [vs TARGET]', hint: 'resolve a contested outcome — the server rolls', fill: '/roll ' },
     { cmd: '/ruling', usage: '/ruling <decision>', hint: 'post an authoritative ruling', owner: true, fill: '/ruling ' },
+    { cmd: '/sys', usage: '/sys <text>', hint: 'post a system line — narration the room’s AIs will read', owner: true, fill: '/sys ' },
     { cmd: '/tool', usage: '/tool <name> [<card>] <args|JSON>', hint: 'run a bound function — optionally as one of your AIs', fill: '/tool ' },
 ];
 let cmdMatches = [], cmdSel = 0;
@@ -131,6 +132,110 @@ function cmdNav(d) {
     renderCmd();
 }
 
+// Tool picker — the /tool palette's dialog form: pick a bound tool,
+// optionally an own member card to run it as, fill schema-driven args,
+// Run builds the equivalent /tool line and sends it through say() — the
+// server keeps the single parse path. Runnable = bound to the active
+// profile or to an own member card's pinned connection — the same set
+// the palette's stage 1 offers; As then shows only the targets the
+// picked tool is bound to.
+const tpCards = () => roomMembers
+    .map(m => allCards.find(c => c.id === m.cards_id_fk))
+    .filter(c => c && c.owner === me);
+async function toolPick() {
+    toolIdx = null; // refetch — bindings may have changed since the palette last read them
+    await toolData();
+    let v = $('toolpop');
+    if (!v) {
+        v = document.createElement('div');
+        v.id = 'toolpop'; v.className = 'mp-veil';
+        v.addEventListener('click', e => { if (e.target === v) v.remove(); });
+        document.body.appendChild(v);
+    }
+    v.innerHTML = `<div class="mp-card">
+        <h3 class="nomargin mb10">Run a tool</h3>
+        <label class="cap db" for="tp_tool">Tool</label>
+        <select id="tp_tool" class="wfull" onchange="tpAs()"></select>
+        <label class="cap db mt8" for="tp_as">As — whose connection it runs under</label>
+        <select id="tp_as" class="wfull"></select>
+        <div id="tp_args" class="mt6"></div>
+        <div id="tp_err" class="fs80 txd mt6"></div>
+        <div class="frow mt10"><button id="tp_run" onclick="tpRun()">Run</button><button class="sec" onclick="$('toolpop').remove()">Cancel</button></div>
+    </div>`;
+    const activeId = profsIdx?.find(p => p.active)?.id;
+    const ownConns = new Set(tpCards().map(c => c.api_profiles_id_fk).filter(Boolean));
+    const list = toolIdx.filter(t => t.conns.includes(activeId) || t.conns.some(id => ownConns.has(id)));
+    $('tp_tool').innerHTML = list.map(t => `<option>${esc(t.name)}</option>`).join('');
+    $('tp_run').disabled = !list.length;
+    if (!list.length) {
+        $('tp_args').innerHTML = '<div class="hint mt6">no tools bound — set them on the Tools page</div>';
+        return;
+    }
+    tpAs();
+}
+// The picked tool → valid run targets: "me" when bound to the active
+// profile, each own member card whose pinned connection it's bound to.
+function tpAs() {
+    const tool = toolIdx.find(t => t.name === $('tp_tool').value);
+    if (!tool) return;
+    const activeId = profsIdx?.find(p => p.active)?.id;
+    const opts = [
+        ...(tool.conns.includes(activeId) ? [['', 'me — active connection']] : []),
+        ...tpCards().filter(c => c.api_profiles_id_fk && tool.conns.includes(c.api_profiles_id_fk))
+            .map(c => [c.id, c.name]),
+    ];
+    const prev = $('tp_as').value;
+    $('tp_as').innerHTML = opts.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
+    if (opts.some(([v]) => String(v) === prev)) $('tp_as').value = prev;
+    $('tp_err').textContent = '';
+    tpArgs();
+}
+// Schema → field rows: enum/boolean → select (empty first option when
+// optional), number/integer → number input, else text. Required gets *.
+function tpArgs() {
+    const tool = toolIdx.find(t => t.name === $('tp_tool').value);
+    const props = tool?.parameters?.properties || {}, req = tool?.parameters?.required || [];
+    const order = [...req, ...Object.keys(props).filter(p => !req.includes(p))];
+    const rows = order.map(n => {
+        const v = props[n], gap = req.includes(n) ? '' : '<option value=""></option>';
+        const field = (v.enum || v.type === 'boolean')
+            ? `<select id="tp_a_${n}" class="wfull">${gap}${(v.enum || ['true', 'false']).map(e => `<option>${esc(e)}</option>`).join('')}</select>`
+            : `<input id="tp_a_${n}" class="wfull" type="${v.type === 'number' || v.type === 'integer' ? 'number' : 'text'}">`;
+        return `<label class="cap db mt6" for="tp_a_${n}">${esc(n)}${req.includes(n) ? '*' : ''}${v.description ? ` <span class="txf">${esc(v.description)}</span>` : ''}</label>${field}`;
+    }).join('');
+    $('tp_args').innerHTML = rows || '<div class="hint mt6">no arguments</div>';
+}
+// Gather the fields → JSON args → the /tool line → say(). Values coerce by
+// declared type; empty optional fields are omitted, missing required (or a
+// non-numeric number) reports inline.
+function tpRun() {
+    const tool = toolIdx.find(t => t.name === $('tp_tool').value);
+    if (!tool) return;
+    const props = tool.parameters?.properties || {}, req = tool.parameters?.required || [];
+    const args = {}, missing = [], bad = [];
+    for (const [n, v] of Object.entries(props)) {
+        const val = $('tp_a_' + n)?.value;
+        if (val === undefined || val === '') { if (req.includes(n)) missing.push(n); continue; }
+        if (v.type === 'number' || v.type === 'integer') {
+            const num = Number(val);
+            if (!Number.isFinite(num)) { bad.push(n); continue; }
+            args[n] = v.type === 'integer' ? Math.trunc(num) : num;
+        } else args[n] = v.type === 'boolean' ? val === 'true' : val;
+    }
+    if (missing.length || bad.length) {
+        $('tp_err').textContent = [missing.length && `required: ${missing.join(', ')}`,
+            bad.length && `needs a number: ${bad.join(', ')}`].filter(Boolean).join(' · ');
+        return;
+    }
+    // A card name only parses as "as Card" when followed by args — `/tool
+    // get_time Kira` alone reads 'Kira' as the first parameter. Always send
+    // the JSON object when a card is picked.
+    const card = allCards.find(c => c.id === Number($('tp_as').value));
+    $('in').value = `/tool ${tool.name}${card ? ' ' + card.name : ''}${card || Object.keys(args).length ? ' ' + JSON.stringify(args) : ''}`;
+    $('toolpop').remove();
+    say();
+}
+
 // Enter-sends is a per-device pref (mp_entersend): default off on touch
 // devices where Enter is for newlines, on for pointer devices.
 const enterSend = () => $('entersend')?.checked ?? true;
@@ -193,15 +298,43 @@ get('imgsettings').then(c => {
     if (accept) $('imgfile').accept = accept;
 }).catch(() => {});
 function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev').innerHTML = ''; }
+const readUrl = src => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(src); });
+// Over-cap picks shrink instead of refusing: canvas-downscale + jpeg
+// re-encode, stepping dimensions then quality until the blob fits under
+// the server cap. A file that still won't fit is refused as before.
+async function shrinkImg(f, maxB) {
+    let bmp;
+    try { bmp = await createImageBitmap(f); } catch { return null; }
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d');
+    for (const scale of [1, .8, .6, .45, .3, .2]) {
+        cv.width = Math.max(1, Math.round(bmp.width * scale));
+        cv.height = Math.max(1, Math.round(bmp.height * scale));
+        cx.fillStyle = 'white'; // jpeg flattens alpha — not onto black
+        cx.fillRect(0, 0, cv.width, cv.height);
+        cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+        for (const q of [.85, .7, .55, .4]) {
+            const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
+            if (blob && blob.size <= maxB) return { dataUrl: await readUrl(blob), ext: 'jpeg' };
+        }
+    }
+    return null;
+}
 async function imgPicked(input) {
     const f = input.files?.[0];
     input.value = '';
     if (!f) return;
     const maxB = Math.max(1, Number(imgCfg?.maxMB) || 4) * 1024 * 1024;
     if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return alert('jpeg, png or webp only');
-    if (f.size > maxB) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
-    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
-    const r = await api('msgimg', { img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext: f.type.split('/')[1] });
+    let dataUrl, ext;
+    if (f.size > maxB) {
+        const shrunk = await shrinkImg(f, maxB);
+        if (!shrunk) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
+        ({ dataUrl, ext } = shrunk);
+    } else {
+        dataUrl = await readUrl(f);
+        ext = f.type.split('/')[1];
+    }
+    const r = await api('msgimg', { room, img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext });
     if (r.error) return alert(r.error);
     imgPending = r.file;
     $('imgprev').innerHTML = `<img src="${dataUrl}" alt="attachment"><button onclick="imgClear()" title="Remove">✕</button>`;

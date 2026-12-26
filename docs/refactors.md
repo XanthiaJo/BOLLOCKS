@@ -12,7 +12,7 @@ update them when you touch a listed file.
 ## Over threshold
 
 - [x] **`public/js/app.js`** (~280) — done: split into `msglist.js` (message
-  rows + paging), `composer.js` (typing/commands/say/NPC), `debug.js`
+  rows + paging + multi-select), `composer.js` (typing/commands/say/NPC/tool picker), `debug.js`
   (Debug tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
   app.js keeps shared state + `loadRoom`/SSE dispatch + start().
 - [ ] **`src/memwriter.js`** (~630) — extraction pass, scene-state pass, LLM
@@ -24,6 +24,10 @@ update them when you touch a listed file.
   session helpers + seed. The migration body is the bulk; issue #93
   already flags its readability — revisit only when a rebuild is next
   touched, per that issue's advice.
+- [ ] **`src/routes/chat.js`** (~400) — crossed the line with the msgimg
+  room-tree work. Seams: the msgimg upload/serve trio and the `/roll` +
+  `/ruling` + `/tool` command resolvers are each self-contained enough
+  for their own module.
 - [ ] **`public/js/layout.js`** (~460) — shared shell: nav, sidebar
   framework, editor helpers, accordions, `.rprof` builder. Seams:
   `initSidebar` machinery vs. edhead/dirty-guard helpers vs. `rprofRow`.

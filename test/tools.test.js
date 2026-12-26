@@ -4,7 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { boot, tmp, mockLLM, asUser } from './helpers.js';
+import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
@@ -71,6 +71,22 @@ describe('tool registry', () => {
         // arguments may arrive as a JSON string too.
         const out = await runTool('use_tool', '{"name":"get_time","arguments":"{\\"timezone\\":\\"Europe/London\\"}"}', conn);
         assert.match(out, /\(Europe\/London\)/);
+    });
+
+    test('use_tool tolerates envelope fumbles — invented names, aliases, flattened args', async () => {
+        const conn = boundConn(createUser('fumble_' + Date.now(), 'pw'), 4, { web_search: [4], get_time: [4] });
+        // An invented index name (the live 'list_functions' failure) gets
+        // the index back instead of a dead-end error.
+        const idx = await runTool('use_tool', '{"name":"list_functions"}', conn);
+        assert.match(idx, /Unknown tool: list_functions/);
+        assert.match(idx, /"name":"web_search"/);
+        // Missing required args carry the schema inline for self-repair.
+        assert.match(await runTool('use_tool', '{"name":"web_search"}', conn), /schema: .*"query"/);
+        // Name + arg-bag aliases.
+        assert.match(await runTool('use_tool', '{"tool":"get_time","args":{"timezone":"Europe/London"}}', conn), /\(Europe\/London\)/);
+        assert.match(await runTool('use_tool', '{"function_name":"get_time","parameters":{"timezone":"Europe/London"}}', conn), /\(Europe\/London\)/);
+        // Flattened top-level args ({name, timezone}) work too.
+        assert.match(await runTool('use_tool', '{"name":"get_time","timezone":"Europe/London"}', conn), /\(Europe\/London\)/);
     });
 
     test('get_time returns UTC and honours a timezone arg', async () => {
@@ -195,6 +211,107 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.equal((await s.post('say', { room, text: '/tool github XanthiaJo/BOLLOCKS' })).status, 400);
         assert.equal((await s.post('say', { room, text: '/tool github Sir Toolsworth x' })).status, 400);
         assert.equal((await s.post('say', { room, text: '/tool' })).status, 400);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/tool history searches and pages the room', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist room' })).json.id;
+        for (const t of ['one', 'two', 'three', 'four']) await s.post('say', { room, text: t });
+        // A real message id for the before= boundary — pull it from the room view.
+        const four = (await s.get(`room?id=${room}`)).json.messages.find(m => m.text === 'four').id;
+
+        // search first — a later tool line would itself contain the term.
+        const found = await s.post('say', { room, text: '/tool history search=two' });
+        assert.match(found.json.text, /#\d+ \S+: two/);
+        assert.match(found.json.text, /"two" — 1 message:/); // the sys line says what was asked
+        assert.doesNotMatch(found.json.text, /: one|: three/);
+
+        // before=<id of 'four'> — the earlier tool line sits outside it.
+        const page = await s.post('say', { room, text: `/tool history before=${four}` });
+        assert.match(page.json.text, /before #\d+ — \d+ messages:/);
+        assert.match(page.json.text, /: one|: three/);
+        assert.doesNotMatch(page.json.text, /: four|#\d+ \S+ → history →/); // 'four' and the earlier tool line are both outside
+
+        // Unbounded reads back newest-first including tool sys lines —
+        // that re-fetchability is the point.
+        const all = await s.post('say', { room, text: '/tool history' });
+        assert.match(all.json.text, /latest — \d+ messages:/);
+        assert.match(all.json.text, /#\d+ \S+: four/);
+        assert.match(all.json.text, /#\d+ sys: \S+ → history →/); // earlier tool lines are re-fetchable
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/tool history search matches chat + image captions, not other sys', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist sys room' })).json.id;
+        await s.post('say', { room, text: 'needleword from a person' });
+        await s.post('say', { room, text: '/sys Tester → web_search → needleword in a tool echo' });
+        await s.post('say', { room, text: '/sys image → needleword caption on the door' });
+        const found = await s.post('say', { room, text: '/tool history search=needleword' });
+        assert.match(found.json.text, /: needleword from a person/);
+        assert.match(found.json.text, /sys: image → needleword caption/);
+        assert.doesNotMatch(found.json.text, /tool echo/); // non-image sys lines don't match
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('tool sys lines drop from prompt history after a reply (history-bound)', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        // web_search is bound to profiles[0] from the first test; history
+        // being bound is the recall path that enables ephemerality.
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Rem', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Recall room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'What tea?' });
+        await s.post('generate', { room, card }); // → 'Rem → web_search → …' + reply
+
+        const hop1Of = async () => {
+            const at = llm.requests.length;
+            await s.post('generate', { room, card });
+            return llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions'))
+                .map(r => JSON.parse(r.body))
+                .find(r => !r.messages.some(m => m.role === 'tool'));
+        };
+        // The tool line has a real reply after it — gone from history.
+        assert.doesNotMatch(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
+
+        // Without a recall path the same lines stay injected.
+        await s.post('tools/conns', { name: 'history', conns: [] });
+        assert.match(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('edit regen re-calls the tool — the reply\'s own old echo stays out of the prompt', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        const card = (await s.post('cards', { name: 'ReKira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Regen tools room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        const said = (await s.post('say', { room, text: 'What tea is this?' })).json;
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+
+        const before = llm.requests.length;
+        assert.equal((await s.post('messages/update', { id: said.id, text: 'What tea is it REALLY?', regen: true })).status, 200);
+        await until(async () => {
+            const a = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'ai');
+            return (a?.swipes ? JSON.parse(a.swipes).length : 0) === 2 ? a : null;
+        }, 'regen swipe variant');
+
+        // The regen's first hop must not contain the reply's OWN stale
+        // echo ('ReKira → web_search → …') — that line is an output of
+        // the generation being replaced; read back as a chat line it
+        // hands the model the old result and the tool never re-fires.
+        const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        assert.doesNotMatch(JSON.stringify(gens[0].messages), /→ web_search →/);
+        // The tool did re-fire: a later hop carries a role:tool result…
+        assert.ok(gens.some(g => g.messages.some(m => m.role === 'tool')));
+        // …and a fresh echo posted as its own sys line (appended at the
+        // tail — the reply's slot is mid-transcript; the old echo stays
+        // put as the first swipe's provenance).
+        const echoes = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.stype === 'tool');
+        assert.equal(echoes.length, 2);
         await s.post('rooms/delete', { id: room });
     });
 });
@@ -332,7 +449,7 @@ describe('search backends (users.settings)', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'github']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'web_fetch', 'github']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
@@ -646,6 +763,35 @@ describe('github tool (mock api)', () => {
             if (p === '/repos/o/r/commits') return send(res, 200, [
                 { sha: 'abcdef1234567890', commit: { message: 'fix the thing\n\nlong body', author: { name: 'Cara', date: '2026-01-03T00:00:00Z' } } },
             ]);
+            if (p === '/repos/o/r/branches') return send(res, 200, [
+                { name: 'dev', protected: true }, { name: 'feat/x', protected: false },
+            ]);
+            if (p === '/repos/o/r/issues/3') return send(res, 200, {
+                number: 3, title: 'big bug', state: 'open', user: { login: 'alice' },
+                created_at: '2026-01-04T00:00:00Z', body: 'it broke',
+            });
+            if (p === '/repos/o/r/issues/3/comments') return send(res, 200, [
+                { user: { login: 'bob' }, body: 'confirmed, on it' },
+            ]);
+            if (p === '/repos/o/r/pulls/7') return send(res, 200, {
+                number: 7, title: 'the feature', state: 'open', merged_at: null,
+                user: { login: 'cara' }, created_at: '2026-01-05T00:00:00Z',
+                head: { ref: 'feat/y' }, base: { ref: 'dev' },
+                additions: 10, deletions: 2, changed_files: 2, body: 'does the thing',
+            });
+            if (p === '/repos/o/r/pulls/7/files') return send(res, 200, [
+                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1 },
+                { status: 'added', filename: 'src/c.js', additions: 2, deletions: 1 },
+            ]);
+            if (p === '/repos/o/r/pulls/7/reviews') return send(res, 200, [
+                { user: { login: 'dave' }, state: 'APPROVED', body: 'lgtm' },
+            ]);
+            if (p === '/repos/o/r/commits/abc1234') return send(res, 200, {
+                sha: 'abc1234deadbeef',
+                commit: { message: 'fix all\n\ndetails', author: { name: 'Cara', date: '2026-01-06T00:00:00Z' } },
+                stats: { additions: 5, deletions: 3 },
+                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3 }],
+            });
             return send(res, 404, { message: 'Not Found' });
         });
         await new Promise(r => gh.listen(0, '127.0.0.1', r));
@@ -684,6 +830,31 @@ describe('github tool (mock api)', () => {
         assert.match(commits, /abcdef1 fix the thing — Cara, 2026-01-03/);
     });
 
+    test('pr/issue/commit/branches drill into one item', async () => {
+        const pr = await ghRun({ repo: 'o/r', action: 'pr', number: 7 });
+        assert.match(pr, /#7 the feature — open, opened by cara/);
+        assert.match(pr, /feat\/y → dev/);
+        assert.match(pr, /modified src\/a\.js/);
+        assert.match(pr, /dave approved: lgtm/);
+
+        const issue = await ghRun({ repo: 'o/r', action: 'issue', number: 3 });
+        assert.match(issue, /#3 big bug — open, opened by alice/);
+        assert.match(issue, /it broke/);
+        assert.match(issue, /bob: confirmed, on it/);
+
+        const commit = await ghRun({ repo: 'o/r', action: 'commit', sha: 'abc1234' });
+        assert.match(commit, /abc1234dea — Cara, 2026-01-06/);
+        assert.match(commit, /fix all/);
+        assert.match(commit, /modified src\/a\.js/);
+
+        const branches = await ghRun({ repo: 'o/r', action: 'branches' });
+        assert.match(branches, /dev \(protected\)/);
+        assert.match(branches, /feat\/x/);
+        // missing identifiers name what they need
+        assert.match(await ghRun({ repo: 'o/r', action: 'pr' }), /needs a number/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'commit' }), /needs a sha/);
+    });
+
     test('errors name the problem — bad repo, missing path, 404, unknown action', async () => {
         assert.match(await ghRun({ repo: 'noslash' }), /owner\/name/);
         assert.match(await ghRun({ repo: 'o/r', action: 'file' }), /needs a path/);
@@ -691,5 +862,38 @@ describe('github tool (mock api)', () => {
         const nf = await ghRun({ repo: 'no/such' });
         assert.match(nf, /not found/);
         assert.match(nf, /public repos/);
+    });
+});
+
+describe('web_fetch tool', () => {
+    let srv;
+    before(async () => {
+        srv = http.createServer((req, res) => {
+            if (req.url === '/page') {
+                res.setHeader('Content-Type', 'text/html');
+                return res.end('<html><body><style>x{}</style><h1>Hello</h1><p>world &amp; friends</p><script>bad()</script></body></html>');
+            }
+            if (req.url === '/data') {
+                res.setHeader('Content-Type', 'application/json');
+                return res.end('{"a":1}');
+            }
+            res.statusCode = 404; res.end('no');
+        });
+        await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    });
+    after(() => srv.close());
+    const base = () => `http://127.0.0.1:${srv.address().port}`;
+
+    test('fetches a page and strips html to text', async () => {
+        const out = await runTool('web_fetch', JSON.stringify({ url: `${base()}/page` }));
+        assert.match(out, /Hello\s+world & friends/);
+        assert.doesNotMatch(out, /script|<|bad\(\)/);
+    });
+
+    test('json comes back readable; errors name the problem', async () => {
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: `${base()}/data` })), /"a": ?1/);
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: 'ftp://x' })), /http\(s\) urls only/);
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: `${base()}/missing` })), /HTTP 404/);
+        assert.match(await runTool('web_fetch', JSON.stringify({ url: 'not a url' })), /bad url/);
     });
 });

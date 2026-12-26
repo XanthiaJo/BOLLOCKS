@@ -59,12 +59,17 @@ export async function boot(dataDir, env = {}) {
     // Raw request: no redirect following, optional JSON body, creds unless
     // disabled. Response bodies are drained by default — undici's connection
     // pool stalls new requests when unread responses pile up. Pass
-    // {drain:false} to keep the body (e.g. SSE).
+    // {drain:false} to keep the body (e.g. SSE). `connection: close` opts
+    // out of socket reuse: the server's 5s keepAliveTimeout can close a
+    // pooled socket while a test does slow synchronous work (seeded inserts
+    // on a network mount), and undici then dies with 'other side closed'
+    // on the next send.
     const raw = async (method, p, { body, headers = {}, creds: useCreds = true, drain = true } = {}) => {
         const r = await fetch(base + p, {
             method,
             redirect: 'manual',
             headers: {
+                connection: 'close',
                 ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
                 ...(useCreds ? creds() : {}),
                 ...headers,
@@ -122,14 +127,17 @@ export async function mockLLM(reply = 'Mock reply.') {
         let body = '';
         req.on('data', d => { body += d; });
         req.on('end', () => {
-            requests.push({ method: req.method, url: req.url, body });
+            requests.push({ method: req.method, url: req.url, headers: req.headers, body });
             res.setHeader('Content-Type', 'application/json');
             if (req.method === 'GET' && req.url.endsWith('/models'))
                 return res.end(JSON.stringify({ data: [{ id: 'mock-13b' }, { id: 'mock-7b' }] }));
             // reply may be a string, a fn(body), or either returning
-            // {content, finish_reason, usage} for finer control.
+            // {content, finish_reason, usage} for finer control;
+            // {status} fails the request, {error} returns an api-error body.
             const r = typeof reply === 'function' ? reply(body) : reply;
             const ch = r && typeof r === 'object' ? r : { content: r };
+            if (ch.status) res.statusCode = ch.status;
+            if (ch.error) return res.end(JSON.stringify({ error: ch.error }));
             res.end(JSON.stringify({
                 choices: [{
                     message: { role: 'assistant', content: ch.content || '', ...(ch.tool_calls ? { tool_calls: ch.tool_calls } : {}) },

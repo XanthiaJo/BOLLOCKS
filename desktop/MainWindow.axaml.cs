@@ -18,6 +18,11 @@ public partial class MainWindow : Window
             if (e.Action == NotifyCollectionChangedAction.Add && Log.Items.Count > 0)
                 Log.ScrollIntoView(Log.Items[^1]!);
         };
+        vm.ChatLines.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == NotifyCollectionChangedAction.Add && ChatList.Items.Count > 0)
+                ChatList.ScrollIntoView(ChatList.Items[^1]!);
+        };
         Opened += async (_, _) => await vm.StartAsync();
         Closing += (_, _) => vm.Shutdown();
     }

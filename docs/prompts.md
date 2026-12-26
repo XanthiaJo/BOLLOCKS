@@ -27,7 +27,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
+| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -35,9 +35,9 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `roster` | `Also present in the scene:` + the other room members' names/descriptions |
 | `canon` | `Canon:` + untriggered (always-on) memories |
 | `world` | `World info:` + triggered lorebook entries |
-| `memories` | `Memories:` + triggered smart/user memories |
+| `memories` | `Memories:` + triggered smart/user memories (trigger scan: last ~10 history lines — dead topics decay out) |
 | `arcs` | `Open threads:` + open story arcs |
-| `scene` | `Scene (as of …):` + the current scene-state set |
+| `scene` | `Scene (as of … — sampled state, may be stale; the live chat wins):` + the current scene-state set |
 | `instructions` | The fixed "speak only as yourself" text (below) + the card's **Post-history instructions** field |
 | `history` | Position marker for the message log |
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |
@@ -48,7 +48,12 @@ appended when set):
 ```text
 You are <name> and ONLY <name> — an NPC in a shared roleplay. The other
 characters listed are separate people speaking for themselves; do NOT
-speak for them or imitate them. Write ONLY <name>'s next message.
+speak for them or imitate them. Note who each message is addressed to —
+'you' usually means the previous addressee, not <name>; when a line is
+meant for someone else a bystander's comment fits better than a personal
+reaction. The human player leads the conversation — follow their latest
+line; when they change the subject go with them instead of pulling the
+chat back to an earlier thread. Write ONLY <name>'s next message.
 ```
 
 **Overrides:** card fields (system prompt, post-history instructions,
@@ -100,7 +105,7 @@ Threads: after the memory bullet, ALWAYS check the excerpt for a pending situati
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST among the arc lines — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.

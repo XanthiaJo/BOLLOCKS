@@ -38,6 +38,7 @@ public class ServerService extends Service {
     public static volatile boolean running = false;
 
     private Process proc;
+    private volatile boolean stopped;
     private PowerManager.WakeLock wakeLock;
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -51,31 +52,51 @@ public class ServerService extends Service {
 
     private synchronized void startServer() {
         if (proc != null) return;
+        stopped = false;
         goForeground();
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bollocks:server");
         wakeLock.acquire();
 
         new Thread(() -> {
-            try {
-                emit("extracting runtime…", false);
-                ServerRuntime.ensureExtracted(this);
-                emit("starting node on :" + PORT, false);
-                proc = ServerRuntime.spawn(this, PORT);
-            } catch (Exception e) {
-                emit("spawn failed: " + e.getMessage(), true);
-                state(false, "failed — see log");
-                stopSelf();
-                return;
+            int fastDeaths = 0;
+            String endState = "stopped";
+            while (!stopped) {
+                Process p;
+                try {
+                    emit("extracting runtime…", false);
+                    ServerRuntime.ensureExtracted(this);
+                    emit("starting node on :" + PORT, false);
+                    p = ServerRuntime.spawn(this, PORT);
+                    proc = p;
+                } catch (Exception e) {
+                    emit("spawn failed: " + e.getMessage(), true);
+                    endState = "failed — see log";
+                    break;
+                }
+                long t0 = System.currentTimeMillis();
+                running = true;
+                state(true, "running on :" + PORT);
+                pump(p.getInputStream(), false);
+                pump(p.getErrorStream(), true);
+                try { p.waitFor(); } catch (InterruptedException ignored) {}
+                running = false;
+                if (stopped) break;
+                int code = p.exitValue();
+                // exit(0) is the server's own /api/update/pull completing —
+                // the tarball is already overlaid on rt/app, so a respawn
+                // picks the new code up. Crashes get the same restart, but
+                // a crash-loop gives up after three sub-10s deaths.
+                fastDeaths = System.currentTimeMillis() - t0 < 10_000 ? fastDeaths + 1 : 0;
+                if (fastDeaths >= 3) {
+                    emit("repeated early exits — giving up", true);
+                    break;
+                }
+                emit("— process exited (" + code + "), restarting", true);
             }
-            running = true;
-            state(true, "running on :" + PORT);
-            Process p = proc;
-            pump(p.getInputStream(), false);
-            pump(p.getErrorStream(), true);
-            try { p.waitFor(); } catch (InterruptedException ignored) {}
+            proc = null;
             running = false;
-            state(false, "stopped (exit " + p.exitValue() + ")");
+            state(false, endState);
             stopSelf();
         }, "bollocks-server").start();
     }
@@ -89,6 +110,7 @@ public class ServerService extends Service {
     }
 
     private synchronized void stopServer() {
+        stopped = true;
         Process p = proc;
         proc = null;
         if (p != null) {

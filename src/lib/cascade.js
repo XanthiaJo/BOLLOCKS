@@ -2,11 +2,17 @@
 // ON DELETE CASCADE clauses are a safety net, not the mechanism — FK
 // actions can't reach through junctions anyway (e.g. room → memories
 // goes via room_memories), and a partial chain just means a 500.
+import fs from 'node:fs';
+import path from 'node:path';
 import { db } from '../db.js';
+import { MSGIMG_DIR } from './files.js';
 
 export function deleteRoomCascade(rid) {
     const memIds = 'SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?';
     db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=?').run(rid);
+    // The room's whole image dir goes with it — the messages DELETE
+    // below can't reach the files once the rows are gone.
+    try { fs.rmSync(path.join(MSGIMG_DIR, String(rid)), { recursive: true, force: true }); } catch { /* fs cleanup is best-effort */ }
     db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM messages WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM room_members WHERE rooms_id_fk=?').run(rid);

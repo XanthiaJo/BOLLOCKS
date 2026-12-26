@@ -121,7 +121,7 @@ describe('catch-up recaps (tldr)', () => {
         await s.post('members', { room: r5, cardId: kiraId });
         await s.post('tools/image', { worker: profId }); // caption worker → same mock
         await s.post('tldr', { room: r5, profileId: profId, len: 'short', minMsgs: 1 });
-        const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+        const up = await s.post('msgimg', { room: r5, img_b64: PNG, ext: 'png' });
         await s.post('say', { room: r5, cardId: kiraId, text: 'look at this', image: up.json.file });
         // The caption lands async — poll /messages (room?id= would fire tldr early).
         const mlist = async () => (await s.get(`messages?room=${r5}`)).json.messages;

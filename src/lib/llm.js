@@ -5,8 +5,11 @@ import { db } from '../db.js';
 // warn marks a suspect call ('empty'/'truncated'/'http …'/'parse') so a
 // no-op pass is distinguishable from a quiet one.
 export function logPrompt(roomId, cardId, kind, reqBody, text, usage, warn = null) {
-    db.prepare('INSERT INTO prompt_logs (rooms_id_fk,cards_id_fk,kind,request,response,prompt_tokens,completion_tokens,warn) VALUES (?,?,?,?,?,?,?,?)')
-        .run(roomId, cardId, kind, JSON.stringify(reqBody), text || '', usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, warn);
+    // Reasoning sits inside completion_tokens on OpenAI-shaped reports —
+    // stored apart so the UI can split thinking spend from visible output.
+    const reasoning = usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens ?? null;
+    db.prepare('INSERT INTO prompt_logs (rooms_id_fk,cards_id_fk,kind,request,response,prompt_tokens,completion_tokens,reasoning_tokens,warn) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(roomId, cardId, kind, JSON.stringify(reqBody), text || '', usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, reasoning, warn);
     db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=? AND prompt_logs_id_pk NOT IN (SELECT prompt_logs_id_pk FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT 500)')
         .run(roomId, roomId);
 }
@@ -17,7 +20,7 @@ const extraBody = conn => { try { return JSON.parse(conn.extra_body || '{}'); } 
 // POST /chat/completions — one place for the connection boilerplate
 // (url normalize, bearer key, custom headers, profile extra_body params
 // like OpenRouter's reasoning/exclude_reasoning — caller fields win).
-export const llmFetch = (conn, reqBody) => fetch(`${conn.apiUrl.replace(/\/$/, '')}/chat/completions`, {
+export const llmFetch = (conn, reqBody, opts = {}) => fetch(`${conn.apiUrl.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: {
         'Content-Type': 'application/json',
@@ -25,6 +28,7 @@ export const llmFetch = (conn, reqBody) => fetch(`${conn.apiUrl.replace(/\/$/, '
         ...(() => { try { return JSON.parse(conn.headers || '{}'); } catch { return {}; } })(),
     },
     body: JSON.stringify({ ...extraBody(conn), ...reqBody }),
+    ...opts,
 });
 
 /* One logged LLM call with a rescue retry — replaces the

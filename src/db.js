@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     mem_profiles_id_fk INTEGER REFERENCES mem_profiles(mem_profiles_id_pk) ON DELETE SET NULL,
     chat_profiles_id_fk INTEGER REFERENCES chat_profiles(chat_profiles_id_pk) ON DELETE SET NULL,
     max_context INTEGER DEFAULT 0,
+    img_keep INTEGER DEFAULT 0,
     tool_msgs INTEGER DEFAULT 0,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
@@ -250,6 +251,7 @@ CREATE TABLE IF NOT EXISTS prompt_logs (
     response TEXT DEFAULT '',
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
+    reasoning_tokens INTEGER,
     warn TEXT,
     created TEXT DEFAULT (datetime('now'))
 );
@@ -500,6 +502,42 @@ export const MIGRATIONS = [
     ['msg-for-user', () => {
         addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
     }],
+    // #349 — per-room image retention: 0 keeps every chat image forever;
+    // N trims the oldest image'd rows past N on each new attachment.
+    ['room-img-keep', () => addCol('rooms', 'img_keep', 'INTEGER DEFAULT 0')],
+    // Chat images move under msgimg/<roomId>/ — messages.image stores the
+    // relative path '<roomId>/<file>'; leftover top-level files nothing
+    // references drop into msgimg/_/ rather than being silently unlinked.
+    // #145 — arc beats timeline: prior advance notes move here instead of
+    // being overwritten by the next summary.
+    ['arc-beats', () => addCol('room_arcs', 'beats', "TEXT NOT NULL DEFAULT ''")],
+    ['msgimg-room-tree', () => {
+        const dir = path.join(DATA_DIR, 'msgimg');
+        fs.mkdirSync(dir, { recursive: true });
+        for (const m of db.prepare('SELECT messages_id_pk AS id, rooms_id_fk AS room, image FROM messages WHERE image IS NOT NULL').all()) {
+            const rel = String(m.image);
+            if (!/^[\w-]+\.[a-z0-9]+$/i.test(rel)) continue; // treed or untrusted — leave it
+            const src = path.join(dir, rel), dst = path.join(dir, String(m.room), rel);
+            try {
+                if (fs.existsSync(src)) {
+                    fs.mkdirSync(path.join(dir, String(m.room)), { recursive: true });
+                    fs.renameSync(src, dst);
+                }
+            } catch { /* the column still rewrites — the file may be gone */ }
+            db.prepare('UPDATE messages SET image=? WHERE messages_id_pk=?').run(`${m.room}/${rel}`, m.id);
+        }
+        for (const f of fs.readdirSync(dir)) {
+            const p = path.join(dir, f);
+            if (!fs.statSync(p).isFile()) continue;
+            fs.mkdirSync(path.join(dir, '_'), { recursive: true });
+            try { fs.renameSync(p, path.join(dir, '_', f)); } catch { /* leave it */ }
+        }
+    }],
+    // Thinking-model usage: providers report it under
+    // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
+    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // thinking share of a reply's cost instead of hiding it in completion.
+    ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
 ];
 
 export function migrateSchema() {

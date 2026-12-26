@@ -7,7 +7,7 @@
 // (users.settings — managed on the Tools page), first hit wins on
 // error/empty. An entry's spec selects the generic JSON runner; without
 // one the entry is a SearXNG base url (formats:[json] in settings.yml).
-import { db, userSettings, setUserSetting } from '../db.js';
+import { db, userSettings, setUserSetting, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 
 const MAX_RESULTS = 5;
@@ -153,6 +153,17 @@ const webSearchBackends = conn => searchConns(conn);
 // 60/hr rate limit. Output is capped so a fat tree can't flood context.
 const GH_MAX_OUT = 3500;
 const ghApi = () => process.env.BOLLOCKS_GITHUB_API || 'https://api.github.com';
+// web_fetch's readability pass — drop script/style entirely, tags to
+// spaces, collapse the whitespace soup into lines.
+const htmlToText = h => h
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n');
 async function ghFetch(p) {
     const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'BOLLOCKS' };
     if (process.env.BOLLOCKS_GITHUB_KEY) headers.Authorization = `Bearer ${process.env.BOLLOCKS_GITHUB_KEY}`;
@@ -222,31 +233,123 @@ export const TOOLS = {
             } catch { return `Error: unknown timezone "${timezone}"`; }
         },
     },
+    history: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'history',
+                description: 'Read messages in this chat that scrolled out of what you can see. `before`/`after` page around a message id, `search` finds text — results are tagged #id so you can page again.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        before: { type: 'integer', description: 'Message id — return messages older than this' },
+                        after: { type: 'integer', description: 'Message id — return messages newer than this' },
+                        search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
+                        count: { type: 'integer', description: 'How many — default 20, max 40' },
+                    },
+                },
+            },
+        },
+        // Same visibility as prompt history: this room, shared messages
+        // only (for_users catch-up lines are private to their member).
+        run: async ({ before, after, search, count } = {}, conn, roomId) => {
+            if (!roomId) return 'Error: no room context';
+            const n = Math.min(Math.max(Number(count) || 20, 1), 40);
+            const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
+            if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
+            if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
+            const q = String(search || '').trim();
+            if (q) {
+                wh.push('m.text LIKE ?'); args.push(`%${q}%`);
+                // Sys lines are display noise for search (dice rolls, tool
+                // echoes, catch-ups) — except image captions, which carry
+                // real content. Mirrors MSG_SQL's sys-kind + 'image' stype.
+                wh.push(`(NOT (m.sys>0 OR m.cards_id_fk IS NULL)
+                    OR (m.sys<>2 AND m.text LIKE 'image →%'))`);
+            }
+            const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
+                .all(...args, n).reverse();
+            if (!rows.length)
+                return `No messages${q ? ` containing "${q}"` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
+            // The query rides on top of the results — the room's sys line
+            // is "<card> → history → <out>", so humans see what was
+            // asked for ("pizza", before #104 — 12 messages:), not just
+            // an unexplained transcript dump.
+            const spec = [q && `"${q}"`,
+                          Number(before) && `before #${Number(before)}`,
+                          Number(after) && `after #${Number(after)}`,
+                          Number(count) && `n=${n}`].filter(Boolean).join(', ');
+            const head = `${spec || 'latest'} — ${rows.length} message${rows.length === 1 ? '' : 's'}:`;
+            const out = rows.map(m => `#${m.id} ${m.name}: ${m.text}${m.image ? ' [image]' : ''}`).join('\n');
+            const tail = rows.length === n ? `\n…paged — before #${rows[0].id} for older, after #${rows.at(-1).id} for newer` : '';
+            return out.length > GH_MAX_OUT
+                ? `${head}\n` + out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + `\n…truncated — narrow it with count/before/after${tail}`
+                : `${head}\n` + out + tail;
+        },
+    },
+    web_fetch: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'web_fetch',
+                description: 'Fetch a public URL (GET) and read its content — follow up a web_search result or read a linked page/doc. HTML pages are stripped to text; output is capped.',
+                parameters: {
+                    type: 'object',
+                    properties: { url: { type: 'string', description: 'The http(s) URL to fetch' } },
+                    required: ['url'],
+                },
+            },
+        },
+        run: async ({ url = '' } = {}) => {
+            let u;
+            try { u = new URL(String(url).trim()); } catch { return 'Error: bad url'; }
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Error: http(s) urls only';
+            try {
+                const resp = await fetch(u, {
+                    headers: { 'User-Agent': 'BOLLOCKS/1.0 (+github.com/XanthiaJo/BOLLOCKS)' },
+                    signal: AbortSignal.timeout(15000),
+                    redirect: 'follow',
+                });
+                if (!resp.ok) return `Error: HTTP ${resp.status} from ${u.host}`;
+                const ctype = resp.headers.get('content-type') || '';
+                let text = await resp.text();
+                if (ctype.includes('html')) text = htmlToText(text);
+                else if (ctype.includes('json')) { try { text = JSON.stringify(JSON.parse(text), null, 1); } catch { /* keep raw */ } }
+                text = text.trim();
+                if (!text) return `(empty response from ${u.host})`;
+                return text.length > GH_MAX_OUT ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated)` : text;
+            } catch (e) { return `Error: fetch failed — ${e.message}`; }
+        },
+    },
     github: {
         def: {
             type: 'function',
             function: {
                 name: 'github',
-                description: 'Read a public GitHub repository: action=info (default), tree (file listing, optional path prefix), file (contents — needs path), issues, pulls or commits. Public repos only.',
+                description: 'Read a public GitHub repository: action=info (default), tree, file (needs path), issues/pulls/commits (lists), pr/issue/commit (drill into one — needs number or sha), branches. Public repos only.',
                 parameters: {
                     type: 'object',
                     properties: {
                         repo: { type: 'string', description: '"owner/name", e.g. "XanthiaJo/BOLLOCKS"' },
-                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits'], description: 'What to read — default: info' },
+                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'], description: 'What to read — default: info' },
                         path: { type: 'string', description: 'File or directory path inside the repo — required for action=file, narrows action=tree' },
                         branch: { type: 'string', description: "Branch or tag — defaults to the repo's default branch" },
+                        number: { type: 'integer', description: 'Issue or pull-request number — required for action=issue and action=pr' },
+                        sha: { type: 'string', description: 'Commit sha — required for action=commit' },
                     },
                     required: ['repo'],
                 },
             },
         },
-        run: async ({ repo = '', action = 'info', path: fp = '', branch } = {}) => {
+        run: async ({ repo = '', action = 'info', path: fp = '', branch, number, sha } = {}) => {
             const m = String(repo).trim().match(/^([\w.-]+)\/([\w.-]+)$/);
             if (!m) return 'Error: repo must be "owner/name", e.g. "XanthiaJo/BOLLOCKS"';
             const r = `${m[1]}/${m[2]}`;
-            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits'];
+            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'];
             if (!acts.includes(action)) return `Error: unknown action "${action}" — one of: ${acts.join(', ')}`;
             if (action === 'file' && !String(fp).trim()) return 'Error: action=file needs a path';
+            if (['issue', 'pr'].includes(action) && !Number(number)) return `Error: action=${action} needs a number`;
+            if (action === 'commit' && !String(sha || '').trim()) return 'Error: action=commit needs a sha';
             try {
                 // Only tree/file/commits need a ref — resolve the default
                 // branch lazily instead of paying a lookup on every call.
@@ -285,6 +388,54 @@ export const TOOLS = {
                     return text.length > GH_MAX_OUT
                         ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated — file is ${f.size} bytes)`
                         : text;
+                }
+                if (action === 'branches') {
+                    const list = await ghFetch(`/repos/${r}/branches?per_page=40`);
+                    if (!list.length) return `No branches on ${r}.`;
+                    return list.map(b => `${b.name}${b.protected ? ' (protected)' : ''}`).join('\n');
+                }
+                if (action === 'issue') {
+                    const i = await ghFetch(`/repos/${r}/issues/${Number(number)}`);
+                    const comments = await ghFetch(`/repos/${r}/issues/${i.number}/comments?per_page=10`).catch(() => []);
+                    const lines = [
+                        `#${i.number} ${i.title} — ${i.state}, opened by ${i.user?.login || '?'} ${(i.created_at || '').slice(0, 10)}`,
+                        (i.body || '').trim(),
+                    ];
+                    if (comments.length) {
+                        lines.push('', '— comments —');
+                        for (const c of comments)
+                            lines.push(`${c.user?.login || '?'}: ${(c.body || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+                    }
+                    return lines.join('\n').slice(0, GH_MAX_OUT);
+                }
+                if (action === 'pr') {
+                    const p = await ghFetch(`/repos/${r}/pulls/${Number(number)}`);
+                    const files = await ghFetch(`/repos/${r}/pulls/${p.number}/files?per_page=30`).catch(() => []);
+                    const reviews = await ghFetch(`/repos/${r}/pulls/${p.number}/reviews?per_page=10`).catch(() => []);
+                    const lines = [
+                        `#${p.number} ${p.title} — ${p.merged_at ? 'merged' : p.state}, opened by ${p.user?.login || '?'} ${(p.created_at || '').slice(0, 10)}`,
+                        `${p.head?.ref || '?'} → ${p.base?.ref || '?'} · +${p.additions ?? '?'} −${p.deletions ?? '?'} · ${p.changed_files ?? '?'} files`,
+                        (p.body || '').trim().slice(0, 1200),
+                    ];
+                    if (files.length) {
+                        lines.push('', '— files —');
+                        for (const f of files) lines.push(`${f.status} ${f.filename} (+${f.additions} −${f.deletions})`);
+                    }
+                    if (reviews.length) {
+                        lines.push('', '— reviews —');
+                        for (const rv of reviews)
+                            lines.push(`${rv.user?.login || '?'} ${String(rv.state || '').toLowerCase()}${rv.body ? `: ${rv.body.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
+                    }
+                    return lines.filter(Boolean).join('\n').slice(0, GH_MAX_OUT);
+                }
+                if (action === 'commit') {
+                    const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);
+                    return [
+                        `${c.sha.slice(0, 10)} — ${c.commit?.author?.name || '?'}, ${(c.commit?.author?.date || '').slice(0, 10)}`,
+                        (c.commit?.message || '').trim(),
+                        `+${c.stats?.additions ?? '?'} −${c.stats?.deletions ?? '?'} · ${(c.files || []).length} files`,
+                        ...(c.files || []).slice(0, 30).map(f => `${f.status} ${f.filename} (+${f.additions} −${f.deletions})`),
+                    ].join('\n').slice(0, GH_MAX_OUT);
                 }
                 if (action === 'issues' || action === 'pulls') {
                     const list = await ghFetch(`/repos/${r}/${action === 'issues' ? 'issues' : 'pulls'}?state=open&per_page=15`);
@@ -447,35 +598,55 @@ async function processResult(proc, raw, conn, roomId) {
 // use_tool — the catalog entry point. {name, describe:true} returns the
 // function's schema; {name, arguments} validates required params then
 // delegates to runTool so the inner tool's processor still applies.
+// Small models fumble the envelope — the code tolerates it: name also
+// reads tool/tool_name/function_name, the arg bag reads
+// arguments/args/params/parameters/input, flattened top-level keys are
+// collected as arguments, an unknown name returns the index, and a
+// missing-required error carries the schema it was missing.
+const index = conn => toolDefsFor(conn).map(d => ({
+    name: d.name,
+    description: d.def.function.description,
+    parameters: d.def.function.parameters,
+}));
+
+const ARG_BAG = ['arguments', 'args', 'params', 'parameters', 'input'];
+const NAME_KEYS = ['name', 'tool', 'tool_name', 'function_name'];
+const KNOWN = new Set([...NAME_KEYS, ...ARG_BAG, 'describe']);
+
 async function runUseTool(argsJson, conn, roomId) {
     let a = {};
     try { a = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
-    const tn = String(a.name || '').trim();
+    const tn = String(NAME_KEYS.map(k => a[k]).find(v => v != null) ?? '').trim();
     // No name → the index: the real defs (name + description + parameter
     // schema) for everything this connection can run.
     if (!tn) {
-        const defs = toolDefsFor(conn).map(d => ({
-            name: d.name,
-            description: d.def.function.description,
-            parameters: d.def.function.parameters,
-        }));
+        const defs = index(conn);
         return defs.length
             ? `Available functions:\n${JSON.stringify(defs)}\nCall use_tool with {name, arguments} to run one.`
             : 'No functions available on this connection.';
     }
     if (tn === 'use_tool') return 'Error: name a function to run';
     const inner = toolDefsFor(conn).find(d => d.name === tn);
-    if (!inner) return `Unknown tool: ${tn}. Available: ${toolDefsFor(conn).map(d => d.name).join(', ') || '(none)'}`;
+    // Unknown name — most likely an invented index request
+    // ('list_functions' etc.). Answer with the index itself so the next
+    // call can succeed instead of retrying the same guess.
+    if (!inner) return `Unknown tool: ${tn} — the index of what exists:\n${JSON.stringify(index(conn))}\nCall use_tool with {name, arguments} to run one.`;
     if (a.describe)
         return JSON.stringify({ name: tn, description: inner.def.function.description, parameters: inner.def.function.parameters });
-    let iargs = a.arguments;
+    let iargs = ARG_BAG.map(k => a[k]).find(v => v != null);
     if (typeof iargs === 'string') {
         try { iargs = JSON.parse(iargs); } catch { return 'Error: arguments must be a JSON object'; }
+    }
+    // No arg bag at all — treat leftover top-level keys as the arguments
+    // ({name:'github', repo:…, action:…} — a common small-model shape).
+    if (iargs == null) {
+        const rest = Object.fromEntries(Object.entries(a).filter(([k]) => !KNOWN.has(k)));
+        if (Object.keys(rest).length) iargs = rest;
     }
     if (iargs != null && (typeof iargs !== 'object' || Array.isArray(iargs))) return 'Error: arguments must be a JSON object';
     const missing = (inner.def.function.parameters?.required || []).filter(r => !(iargs && r in iargs));
     if (missing.length)
-        return `Error: missing required parameter(s): ${missing.join(', ')} — call use_tool with describe:true for ${tn}'s schema`;
+        return `Error: missing required parameter(s): ${missing.join(', ')} — ${tn}'s schema: ${JSON.stringify(inner.def.function.parameters)}`;
     return runTool(tn, JSON.stringify(iargs || {}), conn, roomId);
 }
 
@@ -496,7 +667,7 @@ export async function runTool(name, argsJson, conn, roomId = null) {
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     try {
-        let out = String(await (t ? t.run(args, conn) : runHttpTool(custom, args)));
+        let out = String(await (t ? t.run(args, conn, roomId) : runHttpTool(custom, args)));
         const proc = procFor(name, conn, custom);
         if (proc) out = (await processResult(proc, out, conn, roomId)) || out;
         return out;

@@ -21,10 +21,11 @@
 
 <div id="content">
   <div id="chat">
-    <div class="cvhead"><h2 id="chatname">Chat</h2></div>
+    <div class="cvhead"><h2 id="chatname">Chat</h2><div class="cvbtns"><button id="selbtn" class="sec" onclick="selToggle()" title="Select messages to copy together">☑ Select</button></div></div>
     <ul id="msgs"></ul>
     <button id="newmsgs" onclick="jumpLatest()" hidden>↓ New</button>
     <div id="typing"></div>
+    <div id="selbar" class="frow between" hidden><span id="selcount" class="fs85 txd"></span><span class="frow"><button onclick="selCopy()">Copy</button><button class="sec" onclick="selClear()">Clear</button><button class="sec" onclick="selToggle()">Done</button></span></div>
     <div id="composer">
       <div id="cmdmenu" class="menu" hidden></div>
       <div id="imgprev" hidden></div>
@@ -32,10 +33,11 @@
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp" hidden onchange="imgPicked(this)">
       <button id="imgbtn" onclick="$('imgfile').click()" title="Attach an image">📎</button>
       <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker">😀</button>
-      <button onclick="say()">Send</button>
+      <button id="toolbtn" onclick="toolPick()" title="Run a bound tool">🔧</button>
       <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
       <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" hidden>🎤</button>
-      <button id="npcbtn" class="gen" onclick="npcMenu()">NPC ▸</button>
+      <button id="npcbtn" onclick="npcMenu()">NPC ▸</button>
+      <button class="gen" onclick="say()">Send</button>
       <div id="npcmenu" class="menu" hidden></div>
       <div id="emojimenu" class="menu" hidden></div>
     </div>

@@ -12,6 +12,15 @@ export default {
         res.setHeader('Set-Cookie', `mp_token=${s.token}; Path=/; HttpOnly; SameSite=Lax`);
         send(res, 200, { token: s.token, handle: s.user.handle });
     },
+    // The desktop shell's gate — like /api/login but admin accounts only;
+    // the monitor is an admin console, not a general client login.
+    'POST /api/shell/login': async (req, res) => {
+        const b = await readBody(req);
+        if (!b.handle || !b.password) return send(res, 400, { error: 'handle+password required' });
+        const s = login(b.handle, b.password);
+        if (!s || !isAdmin(s.user)) return send(res, 401, { error: 'bad credentials' });
+        send(res, 200, { token: s.token, handle: s.user.handle });
+    },
     'GET /api/logout': (req, res) => {
         const t = req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || new URL(req.url, 'http://x').searchParams.get('token');
         if (t) db.prepare('DELETE FROM sessions WHERE sessions_token_pk=?').run(t);

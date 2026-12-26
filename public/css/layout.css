@@ -180,6 +180,13 @@ small{color:var(--dim)}
 .edhead h3{margin:0;flex:1}
 .edhead .edbtns{display:flex;gap:6px}
 .edhead .edbtns button{margin:0}
+/* data-edlock view mode: fields flatten into plain text on the panel —
+   same position and size as editing, just no input chrome — so read-only
+   vs editing is unmistakable and Edit restores the boxes. */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;resize:none;cursor:default}
+.edview select{background-image:none;padding-right:8px}
+.edview input[type=range],.edview button{opacity:.45;cursor:default}
+.edview .edbtns button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
@@ -235,6 +242,9 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .settings .row>:last-child{grid-column:2;grid-row:1/3;justify-self:end}
 .settings .row input[type=checkbox]{margin:0}
 .settings label.cbrow{cursor:pointer}
+/* A .cbrow sharing a .frow takes its own line — beside a field it squeezes
+   into a narrow column and the label wraps away from the toggle. */
+.settings .frow>.cbrow{flex-basis:100%}
 .settings .row input[type=number]{width:80px}
 .settings .row input:not([type=number]):not([type=checkbox]){width:200px}
 .settings input[type=number]{display:inline-block}
@@ -518,6 +528,13 @@ button.gen{background:var(--ok)}
 .mes.ai .n{color:var(--ai)}
 .mes.sys .n{text-transform:capitalize}
 .mes.sys .t{color:var(--dim);font-style:italic}
+/* select mode (#359): rows are tap targets, action buttons stand down */
+#msgs.selmode .mes{cursor:pointer}
+#msgs.selmode .mes .macts,#msgs.selmode .mes .sw{display:none}
+.mes.msel{background:var(--surface2)}
+.mes.msel::before{content:'✓';position:absolute;right:10px;top:10px;color:var(--accent);font-weight:700}
+#selbar{padding:5px 18px;border-top:1px solid var(--edge);background:var(--panel);flex:none}
+.pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
 .mes img.msgimg{display:block;max-width:min(420px,90%);max-height:320px;border-radius:8px;margin-top:8px;cursor:pointer;border:1px solid var(--line2)}
@@ -536,6 +553,7 @@ button.gen{background:var(--ok)}
 .plog:hover{background:var(--surface2)}
 .plog .kind{color:var(--dim);font-size:.8em;text-transform:uppercase;letter-spacing:.03em}
 .plog .pwarn{color:var(--err);font-size:.75em}
+.plog .presp{color:var(--faint);font-size:.85em;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plog .meta{margin-left:auto;color:var(--faint);font-size:.8em;white-space:nowrap}
 .plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
 .plog pre{max-height:180px;overflow:auto}
@@ -609,4 +627,7 @@ button.gen{background:var(--ok)}
 /* ===== connection.html — page rules carry the .pg-conn scope ===== */
 
 #modelmenu{top:calc(100% + 4px);left:0;right:0;max-height:260px;overflow-y:auto}
+.tres{font-size:.85em}
+.tres.tok{color:var(--ok)}
+.tres.terr{color:var(--err)}
 

@@ -78,12 +78,12 @@ function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   $('ed_grp').value=p.grp||'';
-  showEd('editor')}
+  showEd('editor');edSetEditing($('editor'),false)}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
   $('injtitle').textContent='Edit '+p.name;$('inj_id').value=id;$('inj_name').value=p.name;$('inj_time').checked=!!p.include_time;
   orderKeys=orderFrom(p.prompt_order);renderOrder();
-  showEd('injeditor')}
+  showEd('injeditor');edSetEditing($('injeditor'),false)}
 
 // Prompt-order list: stored order wins; unknown keys dropped, missing keys
 // appended so new blocks can't silently vanish from the prompt.
@@ -111,12 +111,13 @@ function moveOrder(i,d){const j=i+d;if(j<0||j>=orderKeys.length)return;
 // The Models ▾ button remains for manual refresh and does alert on error.
 let modelList=[], modelsTried=false;
 function renderModelMenu(filter){
-  const q=filter?$('ed_model').value.trim().toLowerCase():'';
-  const hits=modelList.filter(m=>m.toLowerCase().includes(q));
-  $('modelmenu').innerHTML=(hits.length?hits:modelList).slice(0,200)
-    .map(m=>`<div class="opt ellip fs85" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
+  const cur=$('ed_model').value.trim().toLowerCase();
+  const hits=modelList.filter(m=>!filter||m.toLowerCase().includes(cur));
+  $('modelmenu').innerHTML=hits.slice(0,200)
+    .map(m=>`<div class="opt ellip fs85${cur&&m.toLowerCase()===cur?' sel':''}" data-m="${esc(m)}" onmousedown="pickModel(this.dataset.m);event.preventDefault()" title="${esc(m)}">${esc(m)}</div>`).join('')
     ||'<div class="opt note">no matches</div>';
   $('modelmenu').hidden=false;
+  $('modelmenu').querySelector('.opt.sel')?.scrollIntoView({block:'nearest'});
 }
 function pickModel(m){$('ed_model').value=m;$('modelmenu').hidden=true;$('ed_model').focus()}
 
@@ -165,7 +166,9 @@ async function fetchModels(quiet){
   modelList=r?.models||[];
   if(!modelList.length){$('modelmenu').innerHTML='<div class="opt note">endpoint returned no models</div>';return}
   if(document.activeElement!==$('ed_model'))$('ed_model').focus();
-  renderModelMenu(false);
+  // Quiet fetch (auto-opened by focusing the box) filters to the current
+  // value; the Models ▾ button asked for the list explicitly → show all.
+  renderModelMenu(!!quiet);
 }
 // Focus opens the suggestion: cached list re-renders filtered; otherwise
 // auto-fetch once per endpoint change (existing profiles can use the
@@ -179,6 +182,7 @@ $('ed_model').addEventListener('focus',()=>{
 // A new endpoint/headers/key means a different model list — drop the cache.
 for(const id of ['ed_url','ed_key','ed_headers'])$(id).addEventListener('input',()=>{modelList=[];modelsTried=false});
 $('ed_model').addEventListener('input',()=>{if(modelList.length)renderModelMenu(true)});
+$('ed_model').addEventListener('click',()=>{if(modelList.length&&$('modelmenu').hidden)renderModelMenu(true)});
 $('ed_model').addEventListener('keydown',e=>{
   if($('modelmenu').hidden)return;
   if(e.key==='Escape'){e.preventDefault();$('modelmenu').hidden=true}
@@ -190,9 +194,32 @@ function clearEd(){
   $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
-function newProf(){clearEd();showEd(curTab==='inj'?'injeditor':'editor');$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
+function newProf(){clearEd();const ed=curTab==='inj'?'injeditor':'editor';showEd(ed);edSetEditing($(ed),true);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
 function cancelEd(){const inj=curTab==='inj';const id=Number($(inj?'inj_id':'ed_id').value)||0;if(!id)return clearEd();inj?editInj(id):edit(id)}
 
+// Headers field accepts JSON or "name: value" lines — normalize to a
+// JSON string for both save and test (null = malformed, caller alerts).
+function headersJson(raw){
+  const v=(raw||'').trim()||'{}';
+  try{JSON.parse(v);return v}catch{
+    const h={};
+    for(const line of v.split(/[\n,]+/)){const i=line.indexOf(':');if(i<1)return null;h[line.slice(0,i).trim()]=line.slice(i+1).trim()}
+    return JSON.stringify(h);
+  }
+}
+async function testConn(){
+  const el=$('ed_testres');
+  const headers=headersJson($('ed_headers').value);
+  if(headers===null)return alert('Headers must be JSON or "name: value" lines');
+  if($('ed_xbody').value.trim()){try{JSON.parse($('ed_xbody').value)}catch{return alert('Extra body must be JSON')}}
+  el.className='tres';el.textContent='testing…';
+  const r=await api('profiles/test',{profileId:$('ed_id').value?Number($('ed_id').value):null,
+    apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),
+    headers,extraBody:$('ed_xbody').value.trim()}).catch(e=>({error:String(e?.message||e)}));
+  if(r?.ok)el.className='tres tok',
+    el.textContent=`ok · ${(r.latency/1000).toFixed(1)}s${r.reply?` — “${r.reply.slice(0,60)}”`:''}${r.finish==='length'?' (truncated)':''}${r.usage?` · ${r.usage.total_tokens??(r.usage.prompt_tokens??0)+(r.usage.completion_tokens??0)}t`:''}`;
+  else{el.className='tres terr';el.textContent='✗ '+(r?.error||'test failed')+(r?.status?` (http ${r.status})`:'')}
+}
 async function saveProf(){
   if(curTab==='inj'){
     const id=Number($('inj_id').value)||0;
@@ -204,18 +231,10 @@ async function saveProf(){
     mpFlashSaved();load();return;
   }
   const id=$('ed_id').value;
-  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:$('ed_headers').value.trim()||'{}',extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
+  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:headersJson($('ed_headers').value),extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
     grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
-  if(b.headers!=='{}'){
-    try{JSON.parse(b.headers)}
-    catch{
-      // Accept "name: value" lines and convert to JSON
-      const h={};
-      for(const line of b.headers.split(/[\n,]+/)){const i=line.indexOf(':');if(i<1)return alert('Headers must be JSON or "name: value" lines');h[line.slice(0,i).trim()]=line.slice(i+1).trim();}
-      b.headers=JSON.stringify(h);
-    }
-  }
+  if(b.headers===null)return alert('Headers must be JSON or "name: value" lines');
   if(!b.name)return alert('needs a name');
   if(id)await api('profiles/update',{id:Number(id),...b});
   else await api('profiles',b);
