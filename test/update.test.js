@@ -80,6 +80,31 @@ test('stable channel: no release yet → latest null, not an update', async () =
     } finally { await s.stop(); await gh.close(); }
 });
 
+test('stable channel: apk assets surface for the Android shells', async () => {
+    const asset = n => ({ name: n, browser_download_url: `https://x/${n}` });
+    const gh = await mockGH({ latest: { ...rel('v9.9.9'), assets: [
+        asset('bollocks-client-9.9.9-android.apk'), asset('bollocks-server-9.9.9-android.apk'),
+        asset('bollocks-server-9.9.9-linux-x64-console.zip'),
+    ] } });
+    const s = await boot(tmp('update-apk'), { BOLLOCKS_GH_API: gh.url });
+    try {
+        await s.login('admin');
+        // ?apk= reports the calling shell's versionName → apkUpdate flag.
+        const r = await s.get('update?channel=stable&apk=0.1.0');
+        assert.equal(r.status, 200);
+        assert.equal(r.json.apk.client.url, 'https://x/bollocks-client-9.9.9-android.apk');
+        assert.equal(r.json.apk.server.url, 'https://x/bollocks-server-9.9.9-android.apk');
+        assert.equal(r.json.apkUpdate, true);
+        // Same version as the release → no app update offered.
+        const r2 = await s.get('update?channel=stable&apk=9.9.9');
+        assert.equal(r2.json.apkUpdate, false);
+        // No ?apk= param (browser) → flag is null, assets still listed.
+        const r3 = await s.get('update?channel=stable');
+        assert.equal(r3.json.apkUpdate, null);
+        assert.equal(r3.json.apk.client.name, 'bollocks-client-9.9.9-android.apk');
+    } finally { await s.stop(); await gh.close(); }
+});
+
 test('beta channel: picks the newest -beta.N prerelease only', async () => {
     const gh = await mockGH({ releases: [rel('v9.9.9-beta.2', true), rel('v0.2.0'), rel('v0.4.0-alpha.1', true)] });
     const s = await boot(tmp('update-beta'), { BOLLOCKS_GH_API: gh.url });

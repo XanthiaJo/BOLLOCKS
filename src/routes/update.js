@@ -147,11 +147,28 @@ export async function stageSeaUpdate(asset, exe = process.execPath) {
     return { file };
 }
 
+// The release assets the Android shells update from: releases ship
+// bollocks-client-<ver>-android.apk + bollocks-server-<ver>-android.apk.
+// The WebView app gets the client URL via the update popover's bridge;
+// the server-host app checks GitHub itself but matches the same names.
+export function apkAssets(release) {
+    const out = {};
+    for (const a of release?.assets || []) {
+        const m = /^bollocks-(client|server)-.+-android\.apk$/.exec(a.name);
+        if (m) out[m[1]] = { name: a.name, url: a.browser_download_url };
+    }
+    return Object.keys(out).length ? out : null;
+}
+
 export default {
     'GET /api/update': async (req, res) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const ch = q.get('channel');
         const channel = ch === 'branch' ? 'branch' : (CHANNELS.includes(ch) ? ch : 'stable');
+        // ?apk=<version> — the calling Android shell's own versionName, so
+        // apkUpdate can flag a newer APK release independently of the
+        // server's version. Only meaningful on release channels.
+        const apkVer = q.get('apk') || null;
         const current = { version: VERSION, sha: SHA || null };
         try {
             // The branch tab: with no branch it answers the remote's branch
@@ -171,7 +188,7 @@ export default {
                 }
                 return send(res, 200, { channel, branch: name || null, branches, current, latest, update });
             }
-            let latest = null, update = false;
+            let latest = null, update = false, apk = null, apkUpdate = null;
             if (channel === 'nightly') {
                 const [c] = await gh('commits?sha=dev&per_page=1') || [];
                 if (c) {
@@ -184,6 +201,8 @@ export default {
                 if (r) {
                     latest = { tag: r.tag_name, url: r.html_url, published: r.published_at };
                     update = cmpVersion(r.tag_name, VERSION) > 0;
+                    apk = apkAssets(r);
+                    apkUpdate = apkVer ? cmpVersion(r.tag_name, apkVer) > 0 : null;
                 }
             } else {
                 const rels = await gh('releases?per_page=30') || [];
@@ -191,9 +210,11 @@ export default {
                 if (r) {
                     latest = { tag: r.tag_name, url: r.html_url, published: r.published_at };
                     update = cmpVersion(r.tag_name, VERSION) > 0;
+                    apk = apkAssets(r);
+                    apkUpdate = apkVer ? cmpVersion(r.tag_name, apkVer) > 0 : null;
                 }
             }
-            send(res, 200, { channel, current, latest, update });
+            send(res, 200, { channel, current, latest, update, apk, apkUpdate });
         } catch (e) {
             send(res, 502, { error: `update check failed: ${e?.message || e}` });
         }

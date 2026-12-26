@@ -11,9 +11,14 @@ avatars, card import — all the app's own UI. The WebView exposes a
 `window.BOLLOCKS` JS bridge and the site's nav then shows a ⚙ icon left
 of the account icon with *Change server* / *Reload*; if the server is
 unreachable the app drops back to the address screen automatically.
+The bridge also reports `apkVersion()` and exposes `updateApk(url)` —
+the site's update-check popover uses them to offer an in-app install
+when a release ships a newer `bollocks-client-*-android.apk` asset.
 
-There are zero androidx/third-party dependencies — one `Activity`, one
-`WebView`. Version comes from `package.json` at build time.
+One third-party dependency: `androidx.core` for the `FileProvider` that
+hands the downloaded APK a `content://` uri. Otherwise it's one
+`Activity`, one `WebView`. Version comes from `package.json` at build
+time.
 
 ## Building
 
@@ -54,6 +59,7 @@ other artifacts.
 | Mic/camera | `onPermissionRequest` — app holds RECORD_AUDIO/CAMERA, granted when the page asks (dictation, avatar capture) |
 | Errors | Main-frame load failure → back to the address screen with the error |
 | Back button | `webView.goBack()` first, then system back |
+| App update | The site's update popover passes `?apk=<versionName>` to `GET /api/update`; when the release beats it and ships a client APK, an *Update this app* button calls `BOLLOCKS.updateApk(url)` → `ApkUpdate.install` downloads to `filesDir/updates/` → FileProvider → install intent (first run detours through the unknown-sources settings toggle) |
 
 ## Limitations
 
@@ -64,3 +70,8 @@ other artifacts.
   fix if this matters later.
 - Debug-signed only by default; each build machine's debug key differs, so
   switching machines means uninstall/reinstall (data = server-side anyway).
+  The same applies to the in-app update: the installer refuses an APK
+  signed by a different key, so an update only installs when the new
+  asset came from the *same* signing identity as the installed build —
+  cross-builder attempts fail at the install prompt and need a manual
+  sideload (or a committed/shared keystore, deliberately not done).
