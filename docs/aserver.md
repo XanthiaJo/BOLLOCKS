@@ -21,8 +21,11 @@ an embedded browser.
 - On first run `ServerRuntime.ensureExtracted` copies assets →
   `filesDir/rt/` (version-marker gated), chmods the binary, and spawns
   `node src/server.js` with `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`,
-  `PORT`, `BOLLOCKS_DATA`, `BOLLOCKS_NO_OPEN` set. App-private exec is
-  allowed — same uid; SELinux only forbids exec from *shared* storage.
+  `PORT`, `BOLLOCKS_DATA`, `BOLLOCKS_NO_OPEN` set. Direct exec of the
+  private-dir binary is NOT allowed — Android ≥10 denies `execute_no_trans`
+  on `app_data_file` for targetSdk ≥ 29 (error=13) — so `spawn` execs
+  `/system/bin/linker64` and lets the dynamic linker map node; mapping
+  (`execute`) is still permitted, same rule Termux-style apps rely on.
 - `ServerService` is a **foreground service** (persistent notification
   + partial wake lock) — Android kills background processes; the
   notification is the price of a server that survives screen-off.
