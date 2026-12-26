@@ -4,7 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { boot, tmp, mockLLM, asUser } from './helpers.js';
+import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
 
@@ -248,6 +248,37 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         // Without a recall path the same lines stay injected.
         await s.post('tools/conns', { name: 'history', conns: [] });
         assert.match(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('edit regen re-calls the tool — the reply\'s own old echo stays out of the prompt', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        const card = (await s.post('cards', { name: 'ReKira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Regen tools room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        const said = (await s.post('say', { room, text: 'What tea is this?' })).json;
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+
+        const before = llm.requests.length;
+        assert.equal((await s.post('messages/update', { id: said.id, text: 'What tea is it REALLY?', regen: true })).status, 200);
+        await until(async () => {
+            const a = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'ai');
+            return (a?.swipes ? JSON.parse(a.swipes).length : 0) === 2 ? a : null;
+        }, 'regen swipe variant');
+
+        // The regen's first hop must not contain the reply's OWN stale
+        // echo ('ReKira → web_search → …') — that line is an output of
+        // the generation being replaced; read back as a chat line it
+        // hands the model the old result and the tool never re-fires.
+        const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        assert.doesNotMatch(JSON.stringify(gens[0].messages), /→ web_search →/);
+        // The tool did re-fire: a later hop carries a role:tool result…
+        assert.ok(gens.some(g => g.messages.some(m => m.role === 'tool')));
+        // …and a fresh echo posted as its own sys line (appended at the
+        // tail — the reply's slot is mid-transcript; the old echo stays
+        // put as the first swipe's provenance).
+        const echoes = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.stype === 'tool');
+        assert.equal(echoes.length, 2);
         await s.post('rooms/delete', { id: room });
     });
 });

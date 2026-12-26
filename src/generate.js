@@ -38,8 +38,22 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // mirrors MSG_SQL's stype='tool' CASE: sys>0, ' → ' text, minus the
     // image/memory/catch-up prefixes, and not sys=2 (dice/rulings stay).
     const canRecall = toolDefsFor(conn).some(d => d.name === 'history');
+    // A regen must also not see the reply's OWN tool echoes — the
+    // 'Card → tool → result' sys lines its original generation emitted
+    // (they sit between the previous real message and the reply). They
+    // are outputs of the call being replaced, not inputs: left in, the
+    // model reads the stale result as a chat line and answers without
+    // re-calling, or mimics the echo as text. Other sys lines (user
+    // /tool calls, captions, dice, mem activity) were real context and
+    // stay. (canRecall already drops them — the reply follows them —
+    // so this clause only adds coverage when history isn't bound.)
+    const echoPat = String(card.name).replace(/[\\%_]/g, c => '\\' + c) + ' → %';
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? 'AND m.messages_id_pk<?' : ''}
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? `AND m.messages_id_pk<?
+            AND NOT (IFNULL(m.sys,0)>0 AND m.text LIKE ? ESCAPE '\\' AND m.messages_id_pk >
+                COALESCE((SELECT MAX(p.messages_id_pk) FROM messages p
+                    WHERE p.rooms_id_fk=m.rooms_id_fk AND p.messages_id_pk<?
+                    AND IFNULL(p.sys,0)=0 AND p.cards_id_fk IS NOT NULL), 0))` : ''}
         ${canRecall ? `AND NOT (
             (m.sys>0 OR m.cards_id_fk IS NULL) AND m.sys!=2
             AND m.text LIKE '% → %'
@@ -52,7 +66,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
                 AND n.sys=0 AND n.cards_id_fk IS NOT NULL)
         )` : ''}
         ORDER BY m.messages_id_pk  DESC LIMIT 30`
-    ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
+    ).all(roomId, ...(beforeId ? [beforeId, echoPat, beforeId] : [])).reverse();
     // Chat images are caption-only: every image gets one describe call
     // paid by the UPLOADER's bound vision connection (posted as a sys
     // line), and models see text — direct image_url attach is a
