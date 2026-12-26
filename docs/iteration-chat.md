@@ -1,4 +1,4 @@
-# Behavior & prompt iteration log
+# Chat prompt/code iteration log
 
 Reverse-chronological log of observed chat-behavior bugs and the
 prompt/code changes tried against them — what was observed, what the
@@ -7,8 +7,17 @@ open. The point is to not go in circles: check here before re-trying a
 lever that already landed (or was deliberately rejected).
 
 Scope: chat *behavior* problems — fixation, tone, steering, recall,
-tool-use oddities. Pure plumbing bugs (routes, storage, auth) don't
-belong here.
+tool-use oddities — i.e. what `generate.js`'s prompt assembly and the
+reply loop produce. Memory-system behavior (extraction, triggers,
+dormancy, arcs, state snapshots) lives in `docs/iteration-memory.md`;
+pure plumbing bugs (routes, storage, auth) belong in neither.
+
+**When you ship a prompt/behavior lever, append an entry** — observed
+symptom, suspected mechanism, what shipped (PR #), what's still open.
+Deliberately rejected levers go in too: they're the anti-circling
+record. Date entries `YYYY-MM`, newest first; keep one entry per bug —
+append follow-ups to the existing entry rather than starting a second
+one for the same symptom.
 
 How to observe: the room's **Debug tab** (prompt log + prompt-token
 inspector) shows the exact request per reply; `prompt_logs` keeps the
@@ -17,6 +26,44 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 `llm.requests`.
 
 ---
+
+## 2026-12 — tool calls narrated or declined outright
+
+**Observed:** on live, Sir Rackington (qwen/qwen3.8-flash via
+OpenRouter) never emits `tool_calls` — he narrates the call in prose
+(*a caster taps the table leg like a key on Enter*) or declines a
+direct ask because the information already appeared in chat ("I saw
+it, so the call is unnecessary"). Ellie (glm-5-3-flash) calls fine
+through identical plumbing.
+
+**Mechanism:** not plumbing — `use_tool` is offered on every request,
+and a direct probe of the model under a minimal prompt returns a real
+`tool_calls` response immediately. In the ~19.5k-char RP prompt the
+one-line Functions pointer competes with persona narration and loses;
+the model also treats "the answer is already in history" as discharging
+the request.
+
+**Shipped (PR #361):** the pointer now carries the sell —
+"Emit the actual function call — narrating or describing a call in
+your reply text does not run it. When someone asks you to use a
+function that request is not optional — call it even if you believe
+you already know the answer; information seen earlier in chat may be
+stale, the call is what makes it current."
+
+**Deliberately not done / open:**
+- *Inline tool catalog in the prompt* — rejected by the user; the lazy
+  index (call `use_tool` with no name) stays the design.
+- *Block order* — `tool_use` sits early in the prompt; the owner's
+  injection profile `prompt_order` can move it late (near
+  `instructions`) for recency. Untried, zero code.
+- *Per-card slot* — `post_history_instructions` lands in the priming
+  position; a card-specific "calls, not narration" line is available.
+- *Server-side enforcement* — nudge when a human line addresses the
+  card and names a bound tool, or one corrective re-ask when a direct
+  ask returns prose instead of a call. Deterministic but heavier;
+  unbuilt pending evidence the prompt text isn't enough.
+- *Verdict pending* — watch `prompt_logs` for `reply-tool` rows on
+  fetch-worthy moments post-deploy.
 
 ## 2026-02 — AI fixation on a dead topic ("the jigsaw")
 
