@@ -59,12 +59,17 @@ export async function boot(dataDir, env = {}) {
     // Raw request: no redirect following, optional JSON body, creds unless
     // disabled. Response bodies are drained by default — undici's connection
     // pool stalls new requests when unread responses pile up. Pass
-    // {drain:false} to keep the body (e.g. SSE).
+    // {drain:false} to keep the body (e.g. SSE). `connection: close` opts
+    // out of socket reuse: the server's 5s keepAliveTimeout can close a
+    // pooled socket while a test does slow synchronous work (seeded inserts
+    // on a network mount), and undici then dies with 'other side closed'
+    // on the next send.
     const raw = async (method, p, { body, headers = {}, creds: useCreds = true, drain = true } = {}) => {
         const r = await fetch(base + p, {
             method,
             redirect: 'manual',
             headers: {
+                connection: 'close',
                 ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
                 ...(useCreds ? creds() : {}),
                 ...headers,
