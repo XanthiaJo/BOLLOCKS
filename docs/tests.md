@@ -118,6 +118,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `POST /api/profiles/groups` — add/rename/delete; rename moves members (merges into an existing name), delete ungroups; freehand `grp` auto-registers; `GET /api/profiles` returns the group list
 - [x] API key is never exposed by `GET /api/profiles` (`has_key` boolean only)
 - [x] `/api/models` proxies the connection; bad URL → 502; missing URL → 400
+- [x] `POST /api/profiles/test` fires a minimal chat call — typed fields work unsaved, a blank key falls back to the stored one, failures return `ok:false`
 - [x] Memory profile CRUD; room assignment; deletion re-points rooms at another profile
 
 **`test/tldr.test.js` — catch-up recaps**
@@ -146,6 +147,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
 - [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change
 - [x] `prompt_logs` retention trims to the newest 500 per room; `GET /api/promptlog` fetches up to `n=500` while the Debug tab's default page stays 25
+- [x] Thinking-model usage: `completion_tokens_details.reasoning_tokens` (and the flat `reasoning_tokens` alias) land on the log row + genstats, shown as `(N thinking)` in Debug
 - [x] Scene-state: rows inject as a `Scene (as of … — sampled state, may be stale; the live chat wins)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
 - [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
 - [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first

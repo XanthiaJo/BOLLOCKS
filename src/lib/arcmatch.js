@@ -24,8 +24,9 @@ const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\
 // summary: a paragraph-length title breaks fuzzy matching (it shares ≥2
 // words with everything) and makes the closed-arc headline fire on every
 // reappearing word.
-// Stored summaries/beat lines cap at a sentence boundary — a hard char
-// cut leaves mid-word fragments ("before fleeing to") in the prompt and UI.
+const ARC_TITLE_MAX = 80;
+// Stored summaries/beat lines cap at a sentence boundary — a hard char cut
+// leaves mid-word fragments ("before fleeing to") in the prompt and UI.
 const ARC_SUM_MAX = 400;
 export function arcSentence(t) {
     t = String(t || '').trim();
@@ -37,7 +38,6 @@ export function arcSentence(t) {
     return (sp > ARC_SUM_MAX / 2 ? cut.slice(0, sp) : cut).replace(/[.,:;\s]+$/, '') + '…';
 }
 
-const ARC_TITLE_MAX = 80;
 export function arcTitleSplit(fact) {
     const m = fact.match(/^(.*?)(?:\s+[—–]\s+|:\s+)(.*)$/s);
     let title = (m ? m[1] : fact).trim().replace(/[.\s]+$/, '');
