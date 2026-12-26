@@ -18,11 +18,12 @@ async function loadPlog() {
         const hm = d ? (d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
             : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toTimeString().slice(0, 5)}`) : '';
         const msgs = l.request?.messages || [];
-        // Cardless LLM calls name their model instead of a bare '—';
-        // bookkeeping rows (mem/mem-skip — no request messages) carry
-        // their payload in the response, so it rides the row inline.
-        const who = cardName(l.cards_id_fk) || l.request?.model || '';
-        const inline = !msgs.length && l.response ? `<span class="presp">${esc(l.response)}</span>` : '';
+        // Cardless rows inline their response — what was extracted or
+        // snapshotted is the row's information; the model lives in the
+        // expanded request caption.
+        const who = cardName(l.cards_id_fk) || '';
+        const prev = (l.response || '').replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '').replace(/\s+/g, ' ').trim();
+        const inline = !l.cards_id_fk && prev ? `<span class="presp">${esc(prev)}</span>` : '';
         const toks = l.prompt_tokens != null || l.completion_tokens != null
             ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
         return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
