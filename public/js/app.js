@@ -65,6 +65,8 @@ $('optbox').innerHTML = `
     <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
     <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
+    <div class="fs80 txd mt8" title="Keep only the newest N images posted in this chat — older ones are deleted for good">Keep chat images (0 = keep all)</div>
+    <input type="number" id="imgkeep" min="0" step="5" onchange="setImgKeep(this.value)" class="wfull">
     <div class="cap">Chat background</div>
     <div class="frow">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
@@ -213,7 +215,7 @@ async function loadRoom() {
     $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
-    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); renderCProf(rmeta); }
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; $('imgkeep').value = rmeta.img_keep || 0; renderMProf(rmeta); renderCProf(rmeta); }
     $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
@@ -233,7 +235,7 @@ function roomSel(s) {
     if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
 }
 function applyOwnerUI() {
-    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'bgfile']) {
+    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'imgkeep', 'bgfile']) {
         const el = $(id); if (el) el.disabled = !roomIsOwner;
     }
     document.querySelectorAll('#members .talk').forEach(el => el.disabled = !(roomIsOwner || el.dataset.mine === '1'));

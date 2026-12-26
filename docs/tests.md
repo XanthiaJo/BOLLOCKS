@@ -89,7 +89,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `message` and `delete` events fan out to connected streams
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
-- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff) and 403s when the uploader has no `img_worker` bound (`GET /api/imgsettings` exposes `hasWorker` so the composer hides the attach button); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
+- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff), 403s when the uploader has no `img_worker` bound (`GET /api/imgsettings` exposes `hasWorker` so the composer hides the attach button) or isn't a member of the target room, and writes under `msgimg/<roomId>/` returning `<roomId>/<file>`; `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the relative path but ignores a forged path (traversal, bare basename, or another room's file); `messages/delete` unlinks it
+- [x] `rooms.img_keep` retention: attaching an image past the cap — or lowering the cap — unlinks the oldest files and clears `messages.image` so those rows degrade to plain text (the `image →` caption sys line already preserved the content); over-cap client picks are canvas-shrunk to fit before upload
 - [x] `GET /api/imgsettings` returns the fixed caps + `hasWorker` to any member; `POST` 404s (the Images page is gone — policy is constants, the caption prompt is per-user `img_prompt` on the Tools page)
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
 - [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, memory notes → `mem`, recaps → `tldr` — the per-device chat-page toggles key off it
@@ -129,13 +130,14 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/generate.test.js` — generation (mock OpenAI-compatible endpoint)**
 
 - [x] `/api/generate` assembles and posts the prompt: system message, `{{char}}` macro substitution, trailing `Name:` nudge
+- [x] Human-lead steering: the nudge always carries `Answer <lastSpeaker>'s latest line.`; a last human line sharing no >3-char content word (member names excluded) with the ~6 real lines before it is a detected pivot and escalates the anchor to "just changed the subject — the earlier thread is done"; the standing "human player leads the conversation" clause sits in the instructions block
 - [x] Leading `Name:` tag stripped from the reply; message stored as `kind:'ai'`; `genstats` recorded
 - [x] Lines the model wrote for other members (`Name:` at line-start, name or nickname) are stripped; mid-line mentions stay
 - [x] No AI member → 404; owner with no connection → 500 with a clear error
 - [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned — by card name or a `nicknames` alias; picked AIs reply one at a time, each seeing the previous reply
 - [x] Prompt profiles: `prompt_order` reorders system blocks (missing keys slot into canonical position); `include_time` injects a current-time block below history
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match. Canon is manual-only — extraction hard-drops any smart bullet without trigger keywords
-- [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans the full fetched history, not just recent lines
+- [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans a ~10-line recent window — a trigger that falls out of the window stops firing so dead topics decay out
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
 - [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings); `sys=1` echoes don't advance the extraction interval either
 - [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (stype `mem`)
@@ -144,7 +146,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
 - [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change
 - [x] `prompt_logs` retention trims to the newest 500 per room; `GET /api/promptlog` fetches up to `n=500` while the Debug tab's default page stays 25
-- [x] Scene-state: rows inject as a `Scene (as of …)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
+- [x] Scene-state: rows inject as a `Scene (as of … — sampled state, may be stale; the live chat wins)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
 - [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
 - [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first
 - [x] Dormancy pruning tombstones triggered memories that stop firing into prompts; firing stamps `last_fired` and resets the clock; canon and user memories are exempt

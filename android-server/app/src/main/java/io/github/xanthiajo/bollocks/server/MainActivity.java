@@ -55,6 +55,7 @@ public class MainActivity extends Activity implements ServerService.Listener {
         if (Build.VERSION.SDK_INT >= 33)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         refresh();
+        checkForUpdate(false);
     }
 
     private int dp(int v) {
@@ -104,10 +105,14 @@ public class MainActivity extends Activity implements ServerService.Listener {
         startStop = new Button(this);
         openBtn = new Button(this);
         openBtn.setText("Open");
+        Button updBtn = new Button(this);
+        updBtn.setText("Update");
         startStop.setOnClickListener(v -> toggle());
         openBtn.setOnClickListener(v -> openBrowser());
+        updBtn.setOnClickListener(v -> checkForUpdate(true));
         row2.addView(startStop);
         row2.addView(openBtn);
+        row2.addView(updBtn);
         head.addView(row2);
         root.addView(head);
 
@@ -139,6 +144,20 @@ public class MainActivity extends Activity implements ServerService.Listener {
         String lan = lanUrl();
         if (lan == null) return;
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(lan))); } catch (Exception ignored) {}
+    }
+
+    // The console's own updater: checks GitHub for a newer
+    // bollocks-server-*-android.apk. On launch this only reports; the
+    // Update button downloads + fires the install prompt. (The server
+    // code inside updates separately via the site's update popover —
+    // the tarball overlay lands and ServerService respawns node.)
+    private void checkForUpdate(boolean install) {
+        onLog("checking for app update…", false);
+        ApkUpdate.checkLatest(hit -> runOnUiThread(() -> {
+            if (hit == null) { if (install) onLog("app is up to date (" + BuildConfig.VERSION_NAME + ")", false); return; }
+            if (install) { ApkUpdate.install(this, hit[1]); return; }
+            onLog("app update available: " + hit[0] + " — tap Update", false);
+        }));
     }
 
     private String lanUrl() {

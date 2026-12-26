@@ -270,6 +270,12 @@ function mpUpdRender(d) {
         res.innerHTML = (d.update
             ? `New release available: <b>${mpEsc(d.latest.tag)}</b><br><a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View release</a>`
             : `Up to date — latest ${d.channel} is <b>${mpEsc(d.latest.tag)}</b>`) + (d.update ? pull(d.channel) : '');
+        // Running inside the Android shell: when this build is older than
+        // the release and it ships a client APK, offer the in-app install.
+        // (The install itself is refused if the asset was built by a
+        // different signing key — the installer says so plainly.)
+        if (d.apkUpdate === true && d.apk?.client && typeof window.BOLLOCKS?.updateApk === 'function')
+            res.innerHTML += `<br><button class="act" onclick="BOLLOCKS.updateApk('${mpEsc(d.apk.client.url)}')">Update this app → ${mpEsc(d.latest.tag)}</button>`;
     } else {
         res.textContent = `No ${d.channel} releases yet.`;
     }
@@ -284,7 +290,11 @@ function mpUpdCheck(ch, branch) {
     if (!res) return;
     res.textContent = 'Checking…';
     mpUpdPlace();
-    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : ''),
+    // Inside the Android shell, report the APK's own version so the check
+    // can flag an app update independently of the server's.
+    const apkV = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
+    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : '')
+        + (apkV ? '&apk=' + encodeURIComponent(apkV) : ''),
         { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
         .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
