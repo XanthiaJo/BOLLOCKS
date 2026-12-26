@@ -7,7 +7,7 @@ import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
-import { arcNames, arcTitleSplit, arcVariant } from './lib/arcmatch.js';
+import { arcNames, arcTitleSplit, arcVariant, arcBeatShift, arcSentence } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE, MEM_STATE_AUDIT_PROMPT,
@@ -157,7 +157,7 @@ export async function maybeSummarize(roomId) {
     // A closed thread revived by an [arc] beat re-anchors its span at the
     // current message — same rule as the reopen route, so a second close
     // consolidates only the continuation.
-    const upArc = db.prepare(`UPDATE room_arcs SET summary=?, status='open', updated=datetime('now'),
+    const upArc = db.prepare(`UPDATE room_arcs SET summary=?, beats=COALESCE(?,beats), status='open', updated=datetime('now'),
         opened_messages_id_fk=CASE WHEN status<>'open' THEN ? ELSE opened_messages_id_fk END,
         closed_messages_id_fk=CASE WHEN status<>'open' THEN NULL ELSE closed_messages_id_fk END
         WHERE room_arcs_id_pk=?`);
@@ -165,7 +165,7 @@ export async function maybeSummarize(roomId) {
     // without it a failed/empty close pass leaves the last advance's
     // note as the chapter summary forever.
     const closeArc = db.prepare(`UPDATE room_arcs SET status='resolved', closed_messages_id_fk=?,
-        summary=COALESCE(NULLIF(?,''),summary), updated=datetime('now') WHERE room_arcs_id_pk=?`);
+        summary=COALESCE(NULLIF(?,''),summary), beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?`);
     const closedArcs = [];
     // A memory bullet that narrates a thread beat files under that thread
     // immediately — the model just made the association with the full
@@ -201,8 +201,8 @@ export async function maybeSummarize(roomId) {
             if (!title || (mem.mem_max_arcs ?? 10) <= 0) continue;
             const ex = findArcFuzzy(title);
             let arcId = null;
-            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, summary, ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
-            else if (ex) { if (summary) upArc.run(summary, lastId, ex.id); arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
+            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, summary, arcBeatShift(ex.id, summary), ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
+            else if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), lastId, ex.id); arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
             else { arcId = insArc.run(roomId, title, summary, lastId).lastInsertRowid; ops.push(`opened arc ${arcId} "${title}"`); }
             if (arcId && addedId && !memLinked) {
                 db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, addedId);
@@ -603,7 +603,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
         // [arc-done N,M] names a completed one — it lands as a resolved
         // chapter with the cited members folded under it.
         const findArc = db.prepare('SELECT room_arcs_id_pk AS id, status FROM room_arcs WHERE rooms_id_fk=? AND LOWER(title)=LOWER(?)');
-        const upArc = db.prepare(`UPDATE room_arcs SET summary=?, status='open', updated=datetime('now'),
+        const upArc = db.prepare(`UPDATE room_arcs SET summary=?, beats=COALESCE(?,beats), status='open', updated=datetime('now'),
             opened_messages_id_fk=CASE WHEN status<>'open' THEN ? ELSE opened_messages_id_fk END,
             closed_messages_id_fk=CASE WHEN status<>'open' THEN NULL ELSE closed_messages_id_fk END
             WHERE room_arcs_id_pk=?`);
@@ -612,7 +612,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
         // [arc-done] naming an open thread resolves it in place: close anchor
         // = first message at/after the last cited beat, members fold under it.
         const doneArc = db.prepare(`UPDATE room_arcs SET status='resolved',
-            summary=COALESCE(NULLIF(?,''),summary), closed_messages_id_fk=?,
+            summary=COALESCE(NULLIF(?,''),summary), beats=COALESCE(?,beats), closed_messages_id_fk=?,
             updated=datetime('now') WHERE room_arcs_id_pk=?`);
         const foldMem = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         const retired = new Set();
@@ -656,14 +656,14 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
                     const anchorAfter = db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date>=? ORDER BY messages_id_pk LIMIT 1').get(roomId, dates.at(-1))?.id
                         ?? db.prepare('SELECT MAX(messages_id_pk) AS id FROM messages WHERE rooms_id_fk=?').get(roomId).id;
                     if (arcKind === 'open') {
-                        if (ex) { if (summary) upArc.run(summary, anchorBefore, ex.id); }
+                        if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), anchorBefore, ex.id); }
                         else insArc.run(roomId, title, summary, anchorBefore);
                     } else if (ex) {
                         // Done names an existing thread: open → resolve it
                         // in place + fold the cited beats; already closed →
                         // a stale proposal, leave the chapter alone.
                         if (ex.status === 'open') {
-                            doneArc.run(summary, anchorAfter, ex.id);
+                            doneArc.run(summary, arcBeatShift(ex.id, summary), anchorAfter, ex.id);
                             for (const r of members) { foldMem.run(ex.id, r.id); retired.add(r.id); }
                         }
                     } else {
@@ -823,7 +823,7 @@ export async function consolidateArc(roomId, arcId) {
             temperature: 0.3, max_tokens: 300,
         };
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-summary' });
-        if (r.text) db.prepare("UPDATE room_arcs SET summary=?, updated=datetime('now') WHERE room_arcs_id_pk=?").run(r.text, arcId);
+        if (r.text) db.prepare("UPDATE room_arcs SET summary=?, beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?").run(arcSentence(r.text), arcBeatShift(arcId, r.text), arcId);
     }
     // Fold the memories the model identifies as beats of THIS thread.
     // The candidate pool is every smart, triggered memory created since

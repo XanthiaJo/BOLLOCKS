@@ -52,6 +52,20 @@ export function arcTitleSplit(fact) {
     return { title, summary: arcSentence(summary) };
 }
 
+// Beats timeline (#145): when a write replaces an arc's summary, the
+// outgoing line becomes a dated beat — newline-separated, newest last,
+// capped. Returns the new beats text, or null when nothing should move
+// (no incoming note, or it re-asserts the current summary).
+export const ARC_BEATS_MAX = 10;
+export function arcBeatShift(arcId, incoming) {
+    if (!incoming) return null;
+    const a = db.prepare('SELECT summary, beats FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId);
+    if (!a?.summary || a.summary === incoming) return null;
+    const list = a.beats ? a.beats.split('\n').filter(Boolean) : [];
+    list.push(`${new Date().toISOString().slice(0, 10)}: ${a.summary}`);
+    return list.slice(-ARC_BEATS_MAX).join('\n');
+}
+
 /** Match a proposed arc title against the room's OPEN arcs: subset
  *  containment, ≥2 shared content words, or one shared word unique across
  *  the open titles. Exactly one hit → that arc; zero or ambiguous → null

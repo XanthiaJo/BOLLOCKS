@@ -184,9 +184,14 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         ORDER BY m.memories_id_pk`).all(roomId, card.id), mem?.mem_canon_budget ?? 800);
     const canonText = canonRows.length ? 'Canon:\n' + canonRows.map(m => `- ${stamp(m)}${m.content}`).join('\n') : null;
 
-    // Open story arcs: tracked threads the AI should keep advancing.
-    const arcRows = cap(db.prepare(`SELECT title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content
-        FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId), mem?.mem_arc_budget ?? 700);
+    // Open story arcs: tracked threads the AI should keep advancing. The
+    // headline is the latest note; prior advance notes ride as dated
+    // sub-lines — the beats timeline (#145) keeps a long thread's
+    // development instead of losing it to each summary overwrite.
+    const arcRows = cap(db.prepare(`SELECT title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+        FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
+        .map(a => ({ content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
+        mem?.mem_arc_budget ?? 700);
     // Closed arcs are consolidated chapters: the headline injects when a
     // title word reappears in context OR a folded memory's trigger fires —
     // the detail pulls its chapter back up, and any matching details ride
