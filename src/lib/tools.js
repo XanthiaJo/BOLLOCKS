@@ -271,11 +271,20 @@ export const TOOLS = {
                 .all(...args, n).reverse();
             if (!rows.length)
                 return `No messages${q ? ` containing "${q}"` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
+            // The query rides on top of the results — the room's sys line
+            // is "<card> → history → <out>", so humans see what was
+            // asked for ("pizza", before #104 — 12 messages:), not just
+            // an unexplained transcript dump.
+            const spec = [q && `"${q}"`,
+                          Number(before) && `before #${Number(before)}`,
+                          Number(after) && `after #${Number(after)}`,
+                          Number(count) && `n=${n}`].filter(Boolean).join(', ');
+            const head = `${spec || 'latest'} — ${rows.length} message${rows.length === 1 ? '' : 's'}:`;
             const out = rows.map(m => `#${m.id} ${m.name}: ${m.text}${m.image ? ' [image]' : ''}`).join('\n');
             const tail = rows.length === n ? `\n…paged — before #${rows[0].id} for older, after #${rows.at(-1).id} for newer` : '';
             return out.length > GH_MAX_OUT
-                ? out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + `\n…truncated — narrow it with count/before/after${tail}`
-                : out + tail;
+                ? `${head}\n` + out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + `\n…truncated — narrow it with count/before/after${tail}`
+                : `${head}\n` + out + tail;
         },
     },
     web_fetch: {
