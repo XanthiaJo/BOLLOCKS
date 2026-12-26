@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, MSG_SQL, activeProfile } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember, roomOwnerOnly } from '../lib/access.js';
+import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
@@ -59,20 +59,20 @@ async function regenChain(roomId, afterId) {
 export default {
     'GET /api/genstats': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         send(res, 200, { stats: genStats[roomId] || null });
     },
     'GET /api/promptlog': async (req, res, u) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
         const rows = db.prepare('SELECT * FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT ?').all(roomId, limit);
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
     'GET /api/stream': (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
@@ -121,14 +121,17 @@ export default {
         const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
         const file = m?.image && msgimgPath(m.image);
         if (!m || !file || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': IMG_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
         fs.createReadStream(file).pipe(res);
     },
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        // Admins may narrate (/sys) into rooms they aren't seated in —
+        // the monitor's voice. Every other say path needs a seated card.
+        const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
+        if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
         const cardId = b.cardId ?? db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by
@@ -148,6 +151,13 @@ export default {
                 if (!roomOwnerOnly(roomId, u)) return send(res, 403, { error: 'only the room owner can issue rulings' });
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
+            } else if (cmd[1] === 'sys') {
+                // /sys <text> — a narration/system line (sys=1, the generic
+                // 'sys' subtype). Room owner or site admin — the system
+                // voice can steer the room's AIs, so it isn't communal.
+                if (!roomOwnerOnly(roomId, u) && !isAdmin(u)) return send(res, 403, { error: 'only the room owner or an admin can post system lines' });
+                if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /sys <text>' });
+                text = cmd[2].trim();
             } else if (cmd[1] === 'tool') {
                 // /tool <name> [<card>] <args> — run a bound function
                 // yourself. A leading own-member-card name after the tool
@@ -206,7 +216,7 @@ export default {
                 text = `${who0} → ${tname} → ${out}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
-                .run(roomId, text, cmd[1] === 'tool' ? 1 : 2);
+                .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {

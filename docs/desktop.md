@@ -2,22 +2,34 @@
 
 An Avalonia (C#/.NET 10) shell that replaces the console window when
 running the standalone server binary. Double-click `BOLLOCKS` → a window
-opens showing the server: status line, live log tail, an **Open in
-browser** button, and a **Restart** button. Closing the window kills the
-server child.
+opens asking **Start a server on this machine** or **Connect to a running
+one** (url + an admin's handle+password — `/api/shell/login`). Nothing is probed
+or attached until a choice is made. Start spawns the bundled
+`bollocks-server` hidden — status line, live log tail, **Open in
+browser**, **Restart**; closing the window kills that child. Connect
+attaches read-only — the **Chat** tab is the view (the console pane is
+empty for a server we didn't spawn). **Switch server** in the header
+returns to the chooser.
 
 It deliberately is **not** an embedded browser — the chat UI stays in the
-real browser; this window is the server's console with a face.
+real browser; this window is the server's console with a face. The **Chat**
+tab is a thin API client though — pick a room, watch messages live
+over SSE, and post `/sys` narration lines. There's no login: a spawned
+child is trusted via a per-launch `BOLLOCKS_SHELL_KEY` (loopback header →
+admin), and remote/attached servers unlock with an admin handle+password
+(`POST /api/shell/login`). Admins read every room (`roomViewer`) and can
+`/sys` into them unseated.
 
 ## Layout
 
 | Piece | Purpose |
 |---|---|
 | `Models/ServerProcess.cs` | Process supervisor — probes for an already-running server (attaches read-only), otherwise spawns the binary hidden and waits for `/api/version` |
-| `Models/LogLine.cs`, `Models/ServerState.cs` | Console line + lifecycle states (`Starting`/`Running`/`Attached`/`Exited`/`Failed`) |
-| `ViewModels/MainWindowViewModel.cs` | State → UI (status text + dot color, URL, version, button visibility), `OpenBrowser`/`Restart` commands, capped 5000-line log |
-| `MainWindow.axaml` | Header strip + scrolling log (`ListBox`) |
-| `Converters/ErrorBrushConverter.cs` | stderr lines render red |
+| `Models/ApiClient.cs` | Chat tab's session — `x-bollocks-shell` key or `/api/shell/login` admin handle+password (Bearer after), `rooms` + `room?id=` reads, `stream?room=` SSE yield (dedicated no-timeout client), `say` posts `/sys <text>` |
+| `Models/LogLine.cs`, `Models/ServerState.cs`, `Models/ChatLine.cs` | Console line + lifecycle states (`Starting`/`Running`/`Attached`/`Exited`/`Failed`); `ChatLine`/`RoomRef` for the chat view |
+| `ViewModels/MainWindowViewModel.cs` | State → UI (status text + dot color, URL, version, button visibility), `OpenBrowser`/`Restart` commands, capped 5000-line log; chat tab: shell-key/password connect, room load + SSE loop, `/sys` composer, 500-line cap |
+| `MainWindow.axaml` | Header strip + Console/Chat tabs over the scrolling lists |
+| `Converters/ErrorBrushConverter.cs`, `Converters/KindBrushConverter.cs` | stderr lines render red; chat lines tinted by `kind` (sys/ai/say) |
 
 MVVM via `CommunityToolkit.Mvvm` (`[ObservableProperty]`, `[RelayCommand]`).
 View concerns only stay in the code-behind (auto-scroll, window lifecycle).

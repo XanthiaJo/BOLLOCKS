@@ -8,7 +8,7 @@ import { db, MSG_SQL } from '../db.js';
 // window without shipping a room's whole history on every load.
 const MSG_PAGE = 100;
 import { send, readBody } from '../lib/util.js';
-import { roomOwnerOnly, roomMember } from '../lib/access.js';
+import { roomOwnerOnly, roomMember, roomViewer, isAdmin } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
 import { purgeMsgImgs } from '../lib/vision.js';
@@ -52,13 +52,17 @@ export default {
         send(res, 200, { ok: true });
     },
     'GET /api/rooms': async (req, res, u) => {
-        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context, r.img_keep,
+        const cols = `SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context, r.img_keep,
             r.mem_profiles_id_fk, r.chat_profiles_id_fk, r.owner_users_id_fk AS owner,
             (SELECT name FROM mem_profiles WHERE mem_profiles_id_pk=r.mem_profiles_id_fk) AS mem_profile_name,
             (SELECT name FROM chat_profiles WHERE chat_profiles_id_pk=r.chat_profiles_id_fk) AS chat_profile_name,
             (r.owner_users_id_fk=?) AS is_owner,
-            (SELECT COUNT(*) FROM room_members rm2 WHERE rm2.rooms_id_fk=r.rooms_id_pk) AS members, r.bg FROM rooms r
-            JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
+            (SELECT COUNT(*) FROM room_members rm2 WHERE rm2.rooms_id_fk=r.rooms_id_pk) AS members, r.bg FROM rooms r`;
+        // Admins monitor every room; members only the ones their cards sit in.
+        const rooms = isAdmin(u)
+            ? db.prepare(`${cols} ORDER BY r.rooms_id_pk`).all(u.users_id_pk)
+            : db.prepare(`${cols} JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
         send(res, 200, { rooms });
     },
     // Per-room unread counts behind the home-screen app badge and the sidebar
@@ -106,7 +110,7 @@ export default {
     },
     'GET /api/room': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('id') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         // Return the newest PAGE messages, not the whole log — loading a
         // room is constant-cost; scroll-up fetches older pages via
         // GET /api/messages?before=<id>.
@@ -135,7 +139,7 @@ export default {
     'GET /api/messages': (req, res, u) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room'));
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
         const n = Math.min(Math.max(Number(q.get('n') || MSG_PAGE), 1), 200);
         const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, u.users_id_pk, n).reverse();
