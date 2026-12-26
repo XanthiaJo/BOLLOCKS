@@ -71,6 +71,8 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
+- [x] **Tool picker** — schema-driven composer dialog for bound tools;
+  builds the `/tool` line and sends through `say` *(2026-12-26)*
 
 </details>
 

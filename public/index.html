@@ -32,6 +32,7 @@
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp" hidden onchange="imgPicked(this)">
       <button id="imgbtn" onclick="$('imgfile').click()" title="Attach an image">📎</button>
       <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker">😀</button>
+      <button id="toolbtn" onclick="toolPick()" title="Run a bound tool">🔧</button>
       <button onclick="say()">Send</button>
       <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
       <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" hidden>🎤</button>
