@@ -6,7 +6,7 @@
 
 - Group chat that allows a mixture of AI and humans while maintaining control over your own AI character's API key and personality
 
-**Using it?** The friendly [user guide lives in the wiki](https://github.com/XanthiaJo/BOLLOCKS/wiki) — install, first chat, and every page explained. This README and `docs/` are for people running or developing the server itself.
+**Using or running it?** The [wiki](https://github.com/XanthiaJo/BOLLOCKS/wiki) is the guide — install (including the no-prerequisites easy modes), first chat, every page explained, and the [dev options](https://github.com/XanthiaJo/BOLLOCKS/wiki/Developing). This README is the what-it-does tour; `docs/` is the internals.
 
 ## Why over SillyTavern?
 
@@ -41,33 +41,9 @@
 - **Voice** — read-aloud (TTS) and dictation (STT) composer buttons
 - **Installable PWA + Android app** — per-room unread badges; the APK is a thin WebView shell ([docs/android.md](docs/android.md))
 
-# Getting started
+# Running it
 
-```bash
-npm install
-npm start          # http://localhost:8100
-```
-
-Environment overrides:
-
-| Var | Effect |
-|---|---|
-| `PORT` | Listen port (default 8100) |
-| `BOLLOCKS_DATA` | Data directory — database + avatars + backgrounds (point a local dev server at a copied prod `data/` for realistic testing) |
-| `BOLLOCKS_SEED=0` | Skip seeding demo users + example content |
-| `BOLLOCKS_DEV_USER` | Auto-log every request in as that handle — dev only, never in prod |
-| `BOLLOCKS_STT_URL` | Dictation backend (OpenAI-shaped `/v1/audio/transcriptions`, e.g. a Whisper server) |
-| `BOLLOCKS_CHATSWEEP_MS` | Spontaneous-speech sweep interval (default 60s) |
-| `BOLLOCKS_NO_OPEN` | Suppress the standalone exe's browser auto-open |
-| `GIT_SHA` | Commit hash shown in the version badge (set by docker/deploy builds) |
-| `LIVE_URL` + `LIVE_TOKEN` | **Required** by `scripts/backfill-triggers.mjs` + `scripts/retag-memories.mjs` — target server's URL and a session token |
-| `BOLLOCKS_SSH` / `BOLLOCKS_REMOTE_CONTAINER` / `BOLLOCKS_REMOTE_DATA` | **Required** by `scripts/pull-remote-connection.mjs` — ssh host, container name, and data dir of the remote app to pull a connection from |
-
-Dev commands: `npm test` (route + generation suites against mock LLMs), `npm run lint`.
-
-First run seeds a demo: four demo users (`admin` — the site admin — plus `alice`, `bob`, `carol`, all password `changeme`), a chat called *The House* with the character *Wren* seated in it, a linked lorebook, and some example memories — so there's something to click through straight away. Skip it with `BOLLOCKS_SEED=0` and register your own account instead.
-
-To actually generate replies, sign in and set up an API connection under *Settings → Connections* (any OpenAI-compatible endpoint works).
+The fastest way is the standalone exe — [grab a release](https://github.com/XanthiaJo/BOLLOCKS/releases), double-click, play. Docker, plain `npm install && npm start`, an Android host app, and a desktop app all work too. **Setup lives in the wiki** — [Installing](https://github.com/XanthiaJo/BOLLOCKS/wiki/Installing) walks every option easiest-first, then [Getting Started](https://github.com/XanthiaJo/BOLLOCKS/wiki/Getting-Started) takes you to your first AI reply.
 
 # The tour
 
