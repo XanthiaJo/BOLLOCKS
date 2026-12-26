@@ -3,8 +3,8 @@
 An Avalonia (C#/.NET 10) shell that replaces the console window when
 running the standalone server binary. Double-click `BOLLOCKS` → a window
 opens asking **Start a server on this machine** or **Connect to a running
-one** (url + the admin password — `/api/shell/login`; a server already
-listening on :8100 is detected and prefilled). Start spawns the bundled
+one** (url + the admin password — `/api/shell/login`). Nothing is probed
+or attached until a choice is made. Start spawns the bundled
 `bollocks-server` hidden — status line, live log tail, **Open in
 browser**, **Restart**; closing the window kills that child. Connect
 attaches read-only — the **Chat** tab is the view (the console pane is

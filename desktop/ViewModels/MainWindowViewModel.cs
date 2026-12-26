@@ -50,7 +50,6 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _connectUrl = "";
     [ObservableProperty] private string _connectPassword = "";
     [ObservableProperty] private string _chooserError = "";
-    [ObservableProperty] private string _detectedText = "";
 
     [ObservableProperty] private bool _consoleTab = true;
     [ObservableProperty] private string _remoteUrl = "";
@@ -71,15 +70,12 @@ public partial class MainWindowViewModel : ViewModelBase
         _uptimeTimer.Tick += (_, _) => TickUptime();
     }
 
-    public async Task StartAsync()
+    // Nothing happens until a choice is made — the app never attaches on
+    // its own; Connect takes an explicit URL, Start spawns fresh.
+    public Task StartAsync()
     {
         Status = "start a server, or connect to one";
-        await _server.ProbePreferredAsync();
-        if (_server.DetectedUrl is { } d)
-        {
-            DetectedText = $"found one running: {d} · v{_server.DetectedVersion ?? "?"}";
-            ConnectUrl = d;
-        }
+        return Task.CompletedTask;
     }
 
     [RelayCommand]

@@ -35,22 +35,8 @@ public sealed class ServerProcess : IDisposable
     // requests carrying it auth as the admin (the chat tab's login-free
     // monitor). Null in attach mode.
     public string? ShellKey { get; private set; }
-    // Launch detection — a server already answering on the preferred port
-    // the chooser can offer to connect to.
-    public string? DetectedUrl { get; private set; }
-    public string? DetectedVersion { get; private set; }
-
     private static int PreferredPort =>
         int.TryParse(Environment.GetEnvironmentVariable("BOLLOCKS_DESKTOP_PORT"), out var p) ? p : 8100;
-
-    // Launch: look for something already on the preferred port — fills
-    // Detected* for the chooser but attaches nothing.
-    public async Task ProbePreferredAsync()
-    {
-        var url = $"http://localhost:{PreferredPort}";
-        if (await ProbeVersion(url) is { } ver)
-        { DetectedUrl = url; DetectedVersion = ver; }
-    }
 
     // Point the window at a server elsewhere — local or remote; the URL is
     // already verified reachable (and password-gated) by the caller.

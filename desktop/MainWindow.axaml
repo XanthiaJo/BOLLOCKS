@@ -204,8 +204,6 @@
           <TextBox PlaceholderText="admin password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
           <Button Classes="tab" Content="Connect" Command="{Binding ConnectInstanceCommand}"
                   HorizontalContentAlignment="Center" Padding="0,8"/>
-          <TextBlock Text="{Binding DetectedText}" Foreground="#7ac" FontSize="12"
-                     IsVisible="{Binding DetectedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
           <TextBlock Text="{Binding ChooserError}" Foreground="#ff7285" FontSize="12" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
