@@ -37,15 +37,12 @@
                 android:value="Hosts the BOLLOCKS chat server as a local process so the phone can serve the app to browsers on the network." />
         </service>
 
-        <!-- Serves filesDir/updates/ to the package installer. -->
+        <!-- Serves filesDir/updates/ to the package installer (hand-rolled
+             — androidx's FileProvider would drag in the whole androidx tree). -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".ApkFileProvider"
             android:authorities="${applicationId}.apkfiles"
             android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

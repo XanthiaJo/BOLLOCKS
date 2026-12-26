@@ -40,8 +40,8 @@ an embedded browser.
 - The **Update** button covers the other layer — the APK shell itself
   (`ApkUpdate.checkLatest` polls `releases/latest` for a newer
   `bollocks-server-*-android.apk` asset, downloads to
-  `filesDir/updates/`, hands it to the package installer via
-  FileProvider). An auto-check on launch logs "app update available"
+  `filesDir/updates/`, hands it to the package installer via the
+  hand-rolled `ApkFileProvider`). An auto-check on launch logs "app update available"
   to the console. The install only succeeds when the asset carries
   the same signing key as the installed build — a foreign-signed APK
   is refused at the install prompt (debug keys are per-machine).

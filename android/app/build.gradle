@@ -33,8 +33,3 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-
-dependencies {
-    // FileProvider — content:// uri for the in-app APK update install.
-    implementation 'androidx.core:core:1.13.1'
-}

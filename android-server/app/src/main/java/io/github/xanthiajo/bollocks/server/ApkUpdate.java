@@ -8,8 +8,6 @@ import android.os.Build;
 import android.provider.Settings;
 import android.widget.Toast;
 
-import androidx.core.content.FileProvider;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -107,7 +105,7 @@ final class ApkUpdate {
                     Uri.parse("package:" + ctx.getPackageName())));
             return;
         }
-        Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".apkfiles", apk);
+        Uri uri = ApkFileProvider.uriFor(ctx, apk);
         ctx.startActivity(new Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));

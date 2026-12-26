@@ -15,10 +15,11 @@ The bridge also reports `apkVersion()` and exposes `updateApk(url)` —
 the site's update-check popover uses them to offer an in-app install
 when a release ships a newer `bollocks-client-*-android.apk` asset.
 
-One third-party dependency: `androidx.core` for the `FileProvider` that
-hands the downloaded APK a `content://` uri. Otherwise it's one
-`Activity`, one `WebView`. Version comes from `package.json` at build
-time.
+There are zero androidx/third-party dependencies — one `Activity`, one
+`WebView`, plus a hand-rolled `ApkFileProvider` ContentProvider that
+hands the downloaded APK a `content://` uri (androidx's FileProvider
+would drag in the whole androidx tree). Version comes from
+`package.json` at build time.
 
 ## Building
 
@@ -59,7 +60,7 @@ other artifacts.
 | Mic/camera | `onPermissionRequest` — app holds RECORD_AUDIO/CAMERA, granted when the page asks (dictation, avatar capture) |
 | Errors | Main-frame load failure → back to the address screen with the error |
 | Back button | `webView.goBack()` first, then system back |
-| App update | The site's update popover passes `?apk=<versionName>` to `GET /api/update`; when the release beats it and ships a client APK, an *Update this app* button calls `BOLLOCKS.updateApk(url)` → `ApkUpdate.install` downloads to `filesDir/updates/` → FileProvider → install intent (first run detours through the unknown-sources settings toggle) |
+| App update | The site's update popover passes `?apk=<versionName>` to `GET /api/update`; when the release beats it and ships a client APK, an *Update this app* button calls `BOLLOCKS.updateApk(url)` → `ApkUpdate.install` downloads to `filesDir/updates/` → `ApkFileProvider` → install intent (first run detours through the unknown-sources settings toggle) |
 
 ## Limitations
 

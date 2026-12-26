@@ -13,6 +13,7 @@ import { isAdmin } from '../lib/access.js';
 import { PUB } from '../lib/files.js';
 import { VERSION, SHA } from '../lib/version.js';
 import { unzipEntry } from '../lib/unzip.mjs';
+import { untarGz } from '../lib/untar.mjs';
 
 const REPO = process.env.BOLLOCKS_REPO || 'XanthiaJo/BOLLOCKS';
 const GH = process.env.BOLLOCKS_GH_API || 'https://api.github.com';
@@ -276,7 +277,9 @@ export default {
                 if (!t.ok) return send(res, 502, { error: `tarball fetch: HTTP ${t.status}` });
                 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'bollocks-up-'));
                 try {
-                    execFileSync('tar', ['-xzf', '-', '--strip-components=1', '-C', stage], { input: Buffer.from(await t.arrayBuffer()) });
+                    // Pure-JS extract — no tar binary on Android hosts (and
+                    // PATH there is only rt/node/bin anyway).
+                    untarGz(Buffer.from(await t.arrayBuffer()), stage, { strip: 1 });
                     overlayDir(stage, root);
                     fs.writeFileSync(path.join(root, '.deploy-sha'), sha);
                 } finally {

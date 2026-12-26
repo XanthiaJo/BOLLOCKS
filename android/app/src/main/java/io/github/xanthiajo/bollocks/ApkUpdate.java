@@ -7,8 +7,6 @@ import android.os.Build;
 import android.provider.Settings;
 import android.widget.Toast;
 
-import androidx.core.content.FileProvider;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -60,7 +58,7 @@ final class ApkUpdate {
                     Uri.parse("package:" + act.getPackageName())));
             return;
         }
-        Uri uri = FileProvider.getUriForFile(act, act.getPackageName() + ".apkfiles", apk);
+        Uri uri = ApkFileProvider.uriFor(act, apk);
         act.startActivity(new Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
