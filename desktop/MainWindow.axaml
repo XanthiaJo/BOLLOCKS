@@ -201,7 +201,10 @@
                   Command="{Binding StartInstanceCommand}"
                   HorizontalContentAlignment="Center" Padding="0,8"/>
           <TextBlock Text="or connect to a running one:" Foreground="#789" FontSize="12"/>
-          <TextBox PlaceholderText="server url — http://host:port" Text="{Binding ConnectUrl}"/>
+          <Grid ColumnDefinitions="*,90">
+            <TextBox PlaceholderText="server address — host or ip" Text="{Binding ConnectUrl}"/>
+            <TextBox Grid.Column="1" PlaceholderText="port" Text="{Binding ConnectPort}"/>
+          </Grid>
           <TextBox PlaceholderText="admin handle" Text="{Binding ConnectUser}"/>
           <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
           <Button Classes="tab" Content="Connect" Command="{Binding ConnectInstanceCommand}"

@@ -48,6 +48,7 @@ public partial class MainWindowViewModel : ViewModelBase
     // --- launch chooser: start an instance or connect to one ---
     [ObservableProperty] private bool _showChooser = true;
     [ObservableProperty] private string _connectUrl = "";
+    [ObservableProperty] private string _connectPort = "8100";
     [ObservableProperty] private string _connectUser = "";
     [ObservableProperty] private string _connectPassword = "";
     [ObservableProperty] private string _chooserError = "";
@@ -94,8 +95,8 @@ public partial class MainWindowViewModel : ViewModelBase
     private async Task ConnectInstanceAsync()
     {
         var url = ConnectUrl.Trim();
-        if (url.Length == 0) { ChooserError = "enter a server url"; return; }
-        if (!url.Contains("://")) url = "http://" + url;
+        if (url.Length == 0) { ChooserError = "enter a server address"; return; }
+        url = NormalizeAddress(url, ConnectPort);
         ChooserError = "";
         try
         {
@@ -138,7 +139,7 @@ public partial class MainWindowViewModel : ViewModelBase
             url = Url; // attached — falls through to the password gate
         }
         if (url.Length == 0) { ChatError = "server isn't up"; return; }
-        if (!url.Contains("://")) url = "http://" + url;
+        url = NormalizeAddress(url, "");
         ChatError = "";
         try
         {
@@ -149,6 +150,15 @@ public partial class MainWindowViewModel : ViewModelBase
             await LoadRoomsAsync();
         }
         catch (Exception e) { ChatError = e.Message; }
+    }
+
+    // Bare host → scheme + the port box; an explicit host:port wins.
+    private static string NormalizeAddress(string url, string port)
+    {
+        if (!url.Contains("://")) url = "http://" + url;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(url, @":\d+(/|$)"))
+            url += ":" + (port.Trim().Length > 0 ? port.Trim() : "8100");
+        return url.TrimEnd('/');
     }
 
     private async Task LoadRoomsAsync()
