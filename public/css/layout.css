@@ -190,6 +190,9 @@ small{color:var(--dim)}
 .edview select{background-image:none;padding-right:8px}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button{opacity:1;cursor:pointer}
+/* In view mode a toggle row's text right-aligns against its toggle —
+   label left + switch far right reads as a void once nothing is boxed. */
+.edview.settings .row.cbrow{justify-items:end}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
