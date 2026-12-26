@@ -269,10 +269,13 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         arcs: arcText,
         scene: sceneText,
         // Enabled tools → a one-line pointer; the index stays out of the
-        // prompt and use_tool answers "what's available" on demand.
+        // prompt and use_tool answers "what's available" on demand. The
+        // wording has to carry the whole sell — a model that decides a tool
+        // is needed but narrates the call instead of emitting it is the
+        // failure this pushes against.
         // No tools → null → the block drops out of the prompt.
         tool_use: toolCatalog(conn).length &&
-            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. ` +
