@@ -528,15 +528,16 @@ function initEdHeads(root = document) {
             let setEditing;
             const editBtn = mk('Edit', 'act', () => setEditing(true));
             setEditing = on => {
-                editBtn.classList.toggle('voff', on);
-                canBtn.classList.toggle('voff', !on);
-                savBtn.classList.toggle('voff', !on);
-                // Only the fields this lock pass disabled get re-enabled —
-                // permanently-disabled rows (.ph vestiges) stay put.
-                if (on) { form.__edLocked?.forEach(el => { el.disabled = false; }); form.__edLocked = null; }
-                else form.__edLocked = [...(form?.querySelectorAll('input,select,textarea,button') || [])]
-                    .filter(el => !el.closest('.edbtns') && !el.disabled)
-                    .map(el => (el.disabled = true, el));
+                editBtn.hidden = on;
+                canBtn.hidden = !on;
+                savBtn.hidden = !on;
+                // Locked fields carry data-edlock so repeated locks and
+                // re-rendered fields stay correct; fields the page itself
+                // disabled (.ph vestiges) are never flagged, never unlocked.
+                if (on) form?.querySelectorAll('[data-edlock]')
+                    .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
+                else form?.querySelectorAll('input,select,textarea,button')
+                    .forEach(el => { if (!el.closest('.edbtns') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
                 form?.classList.toggle('edview', !on);
             };
             h.__edSetEditing = setEditing;

@@ -180,6 +180,13 @@ small{color:var(--dim)}
 .edhead h3{margin:0;flex:1}
 .edhead .edbtns{display:flex;gap:6px}
 .edhead .edbtns button{margin:0}
+/* data-edlock view mode: fields flatten into plain text on the panel so
+   read-only vs editing is unmistakable — clicking Edit restores the full
+   input chrome. */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;resize:none;cursor:default}
+.edview select{background-image:none;padding-right:8px}
+.edview input[type=range],.edview button{opacity:.45;cursor:default}
+.edview .edbtns button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}

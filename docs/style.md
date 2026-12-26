@@ -194,8 +194,11 @@ view — fields disabled, the bar is `[Edit]`; Edit swaps in
 `[Cancel][Save]` and unlocks, so "did I change anything" can't be
 ambiguous. Pages call `edSetEditing(el, on)` when a flow opens the
 form already editing (new-item drafts → `on:true`) or returns it to
-view (existing item loaded → `on:false`). Only fields the lock pass
-disabled get re-enabled — permanently-disabled rows stay put.
+view (existing item loaded → `on:false`). Locked fields carry a
+`data-edlock` flag (repeated locks + re-rendered fields stay correct);
+fields the page itself disabled are never flagged, never unlocked.
+View mode is visible, not just functional — `.edview` flattens inputs
+into plain text on the panel and dims in-form buttons.
 
 ### `.panel` / `.settings`
 
