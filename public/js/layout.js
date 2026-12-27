@@ -349,6 +349,25 @@ new MutationObserver(muts => {
 }).observe(document.body, { childList: true, subtree: true });
 window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
 
+/* Wheel-over-anything scrolling — the page body never scrolls (the
+   chat log / <main> is the scroller), so wheel input landing on dead
+   chrome (shell gaps, margins, a capped sidebar) forwards to the page
+   scroller. A scrollable element under the cursor that still has room
+   in the wheel direction keeps the event. */
+document.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.shiftKey) return;
+    const sc = document.getElementById('msgs') || document.querySelector('main');
+    if (!sc || sc.contains(e.target)) return;
+    for (let el = e.target; el && el !== document.documentElement; el = el.parentElement) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+            const room = e.deltaY > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+            if (room > 0) return;
+        }
+    }
+    sc.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sc.clientHeight : e.deltaY;
+}, { passive: true });
+
 /* Editor form header — every editor's first child is
    <div class="edhead" data-save="fnName" data-cancel="fnName"><h3 id="…">…</h3></div>
    and this injects the shared [Cancel][Save] pair wired to those globals.
