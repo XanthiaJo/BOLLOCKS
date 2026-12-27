@@ -29,6 +29,10 @@ describe('generation (mock LLM)', () => {
         card = (await s.post('cards', { name: 'Kira', description: 'Kira is {{char}}.' })).json.id;
         await s.post('members', { room, cardId: card });
         await s.post('say', { room, text: 'Hi Kira' });
+        // Trigger-gating assertions need the recency grace off — a fresh
+        // memory would otherwise inject as one of the newest mem_recent.
+        const gp = (await s.post('memprofiles', { name: 'GateOff', recent: 0 })).json.id;
+        await s.post('room/memsettings', { room, memProfile: gp });
     });
     after(async () => {
         await s.post('rooms/delete', { id: room });
@@ -197,10 +201,6 @@ describe('generation (mock LLM)', () => {
     });
 
     test('memory triggers phrase-match whole comma-separated keywords', async () => {
-        // Strict gating needs the recency grace off — the shared room
-        // follows this recent:0 profile from here on.
-        const gp = (await s.post('memprofiles', { name: 'GateOff', recent: 0 })).json.id;
-        await s.post('room/memsettings', { room, memProfile: gp });
         const mem = (await s.post('memories', { room, content: 'SECRET PHRASE FACT', type: 'fact', triggers: 'dr pepper' })).json.id;
         const sysOf = async () => {
             llm.requests.length = 0;
