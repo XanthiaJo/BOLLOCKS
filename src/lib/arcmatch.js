@@ -24,7 +24,7 @@ export const arcWords = (title, names) => new Set(title.toLowerCase().replace(/[
 // summary: a paragraph-length title breaks fuzzy matching (it shares ≥2
 // words with everything) and makes the closed-arc headline fire on every
 // reappearing word.
-const ARC_TITLE_MAX = 80;
+export const ARC_TITLE_MAX = 80;
 // Stored summaries/beat lines cap at a sentence boundary — a hard char cut
 // leaves mid-word fragments ("before fleeing to") in the prompt and UI.
 const ARC_SUM_MAX = 400;

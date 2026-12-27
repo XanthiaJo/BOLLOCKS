@@ -87,7 +87,7 @@ Output only fix/retract lines, one per row. If every row holds, reply exactly "-
 // Arc close-out summary prompt — when a thread closes, the chronicler
 // writes its one-to-two-sentence ending from the chat span it played out
 // in. mem_close_prompt overrides.
-export const MEM_CLOSE_PROMPT = `You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.`;
+export const MEM_CLOSE_PROMPT = `You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish. End with a final line "Title: <name>" — keep the thread's current title if it still fits, else name what it actually covered in up to eight words.`;
 
 // Prepended to the state pass's user message when chat resumed after a long
 // silence — the snapshot was frozen for the gap but the scene wasn't: people

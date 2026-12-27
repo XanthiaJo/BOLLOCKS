@@ -1922,6 +1922,66 @@ describe('generation (mock LLM)', () => {
         } finally { await srv.stop(); await ext.close(); }
     });
 
+    test('opening a quiet room drifts its frozen scene — view-refresh carries the silence', async () => {
+        const dir = tmp('data');
+        const srv = await boot(dir);
+        await srv.login('admin');
+        const stateBodies = [];
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? (stateBodies.push(body), '{"Wren":"drifted to the sofa"}')
+            : '- [event] A filler beat. (triggers: filler)');
+        try {
+            const profId = (await srv.post('profiles', { name: 'DriftV', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await srv.post('memprofiles', { name: 'DriftV', every: 1,
+                state: 1, stateEvery: 1, profileId: profId })).json.id;
+            const mroom = (await srv.post('rooms', { name: 'Drift-view room' })).json.id;
+            await srv.post('room/memsettings', { room: mroom, memProfile: mp });
+            const cardId = (await srv.post('cards', { name: 'Wren' })).json.id;
+            await srv.post('members', { room: mroom, cardId });
+            await srv.post('say', { room: mroom, text: 'scene one' });
+            await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
+            // Rewind 2h: snapshot and the last message both stale — nobody
+            // speaks, the room just gets opened.
+            const old = new Date(Date.now() - 2 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
+            const db = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
+            db.prepare('UPDATE memories SET created=?').run(old);
+            db.prepare('UPDATE messages SET send_date=?').run(old);
+            db.close();
+            await srv.get(`room?id=${mroom}`);
+            const lapse = await until(() => stateBodies.find(b => b.includes('passed in silence')) || null, 'view lapse pass');
+            assert.match(lapse, /About 2 hours passed in silence/);
+            const st = (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .filter(m => m.type === 'state' && !m.superseded_by_memories_id_fk);
+            assert.ok(st.some(m => m.content === 'Wren — drifted to the sofa'));
+        } finally { await srv.stop(); await ext.close(); }
+    });
+
+    test('arc close retitles the record to what the thread became', async () => {
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: none';
+            if (sys.includes('chronicler')) return 'Wren lost the trial but kept the spoon.\nTitle: The Spoon Verdict';
+            return 'A filler beat. (triggers: filler)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'Retitle', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Retitle', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Retitle room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The Tea Protocol' })).json.id;
+            await s.post('say', { room: mroom, text: 'the verdict came down' });
+            await s.post('arcs/resolve', { id: arcId });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.summary?.includes('spoon') ? a : null;
+            }, 'consolidated summary');
+            // The drifted title is renamed; the summary carries no Title line.
+            assert.equal(arc.title, 'The Spoon Verdict');
+            assert.equal(arc.summary, 'Wren lost the trial but kept the spoon.');
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('save-and-regen refreshes the AI replies after an edit, in order', async () => {
         const r2 = (await s.post('rooms', { name: 'Regen room' })).json.id;
         const vesper = (await s.post('cards', { name: 'Vesper' })).json.id;

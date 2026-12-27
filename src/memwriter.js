@@ -7,7 +7,7 @@ import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
-import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence } from './lib/arcmatch.js';
+import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
@@ -411,7 +411,15 @@ export async function consolidateArc(roomId, arcId) {
             temperature: 0.3, max_tokens: 300,
         };
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-summary' });
-        if (r.text) db.prepare("UPDATE room_arcs SET summary=?, beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?").run(arcSentence(r.text), arcBeatShift(arcId, r.text), arcId);
+        if (r.text) {
+            // A title drifts as beats accrue — the chronicler closes with
+            // a "Title: …" line naming what the thread actually became.
+            const tm = r.text.match(/(?:^|\n)\s*Title:\s*["'“”]?(.+?)["'“”]?\s*(?=\n|$)/m);
+            const summary = arcSentence(r.text.replace(/(?:^|\n)\s*Title:.*$/m, '').trim());
+            const title = tm ? tm[1].trim().slice(0, ARC_TITLE_MAX) : null;
+            db.prepare("UPDATE room_arcs SET summary=?, title=COALESCE(?,title), beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?")
+                .run(summary, title && title.toLowerCase() !== arc.title.toLowerCase() ? title : null, arcBeatShift(arcId, summary), arcId);
+        }
     }
     // Fold the memories the model identifies as beats of THIS thread.
     // The candidate pool is every smart, triggered memory created since

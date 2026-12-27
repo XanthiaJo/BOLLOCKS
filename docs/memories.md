@@ -207,11 +207,14 @@ any other location change. The model's own entry for a member wins over
 the inversion, and a value naming no member ("fire: burned low") stays a
 plain container row.
 
-Outside the cadence, `refreshStaleState` (in `generate.js`, before every
-reply) re-runs the pass when the snapshot is >30min stale and new
-messages exist — so post-silence replies don't read last night's scene.
-When the silence itself is long (≥45min between the newest message and
-the one before it), the pass gets a time-lapse note (`MEM_STATE_LAPSE`):
+Outside the cadence, `refreshStaleState` re-runs the pass when the
+snapshot is >30min stale — before every reply (`generate.js`) and on
+`GET /api/room` (`rooms.js`), so post-silence replies don't read last
+night's scene and a room left mid-action doesn't stay frozen for the
+reader either. A view with no new chat only earns the pass once the
+silence itself is ≥45min. When the silence is long (≥45min between the
+newest message and the one before it, or up to the view), the pass gets
+a time-lapse note (`MEM_STATE_LAPSE`):
 the elapsed gap and an instruction to advance subjects to where they
 plausibly settled — characters may have moved, finished activities, or
 turned in. Characters "moving themselves" during quiet hours is therefore
@@ -468,7 +471,9 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   truncated) into `room_arcs.summary` (the outgoing line shifts to `beats`
   here as well); missing anchors are derived from
   `arc.created`/`arc.updated` rather than widening the span to the room's
-  whole history. Then a member-selection pass
+  whole history, and the chronicler's closing `Title:` line renames the
+  record to what the thread actually became (beats drift; titles stay
+  put otherwise). Then a member-selection pass
   (`MEM_ARC_MEMBERS_PROMPT`) names which of the candidate memories fold
   under it via `memories.room_arcs_id_fk` (`ON DELETE SET NULL` — deleting
   an arc unfolds them). Most folds never reach this pass: extraction links

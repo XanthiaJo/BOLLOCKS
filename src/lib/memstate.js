@@ -50,7 +50,7 @@ const fmtDur = ms => {
     return h < 24 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.round(h / 24)} day${h < 36 ? '' : 's'}`;
 };
 const stateRefreshTried = new Map();
-export async function refreshStaleState(roomId) {
+export async function refreshStaleState(roomId, viewed = false) {
     const room = db.prepare('SELECT * FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const mem = room && memProfileFor(room);
     if (!mem?.mem_state) return;
@@ -61,16 +61,21 @@ export async function refreshStaleState(roomId) {
     if (!lastMsg?.send_date) return;
     const stAt = lastAt ? Date.parse(lastAt.replace(' ', 'T') + 'Z') : 0;
     const msgAt = Date.parse(lastMsg.send_date.replace(' ', 'T') + 'Z');
-    if (msgAt <= stAt || Date.now() - stAt < STATE_STALE_MS) return;
+    const resumed = msgAt > stAt;
+    // A room view with no new chat only earns a drift pass once the
+    // silence is itself old enough that nobody plausibly stayed frozen.
+    if (!resumed && !(viewed && Date.now() - msgAt >= STATE_LAPSE_MS)) return;
+    if (Date.now() - stAt < STATE_STALE_MS) return;
     if (Date.now() - (stateRefreshTried.get(roomId) || 0) < STATE_STALE_MS) return;
     stateRefreshTried.set(roomId, Date.now());
-    // Silence length: gap between the newest message and the one before it
-    // (fall back to snapshot age if older messages were pruned). Passed to
-    // the state pass so the scene can drift plausibly over quiet hours.
+    // Silence length: the gap between the two newest messages when chat
+    // resumed, else the quiet stretch up to this view (fall back to
+    // snapshot age if older messages were pruned). Passed to the state
+    // pass so the scene can drift plausibly over quiet hours.
     const prev = db.prepare('SELECT send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1 OFFSET 1').get(roomId);
     const prevAt = prev ? Date.parse(prev.send_date.replace(' ', 'T') + 'Z') : stAt;
     const conn = extractionConn(room, mem);
-    if (conn) await maybeUpdateState(roomId, mem, conn, true, msgAt - prevAt);
+    if (conn) await maybeUpdateState(roomId, mem, conn, true, resumed ? msgAt - prevAt : Date.now() - msgAt);
 }
 
 export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
