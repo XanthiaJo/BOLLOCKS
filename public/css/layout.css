@@ -92,6 +92,18 @@ nav a.on{background:var(--accent);color:var(--white)}
 .userdrop a{display:block;padding:8px 14px;font-size:.9em;color:var(--muted);text-decoration:none;white-space:nowrap}
 .userdrop a:hover{background:var(--surface2);color:var(--text)}
 .userdrop hr{border:none;border-top:1px solid var(--edge);margin:4px 0}
+/* Header search — input sits in the nav right of the link strip; its
+   .userdrop reuses the menu chrome, rows carry field label + page. */
+.hsearch{position:relative;display:flex;align-items:center;flex:none}
+.hsearch input{width:170px;max-width:34vw;margin:0;padding:5px 10px;font-size:.9em}
+#mpsdrop{min-width:230px;max-height:60vh;overflow-y:auto}
+#mpsdrop a{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+#mpsdrop a .w{font-size:.85em;color:var(--dim);flex:none}
+#mpsdrop a.sel{background:var(--surface2);color:var(--text)}
+#mpsdrop a.none{cursor:default}
+/* search deep-link flash on the target field */
+@keyframes seekflash{0%,55%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+.seek-hi{animation:seekflash 2.2s ease-out;border-radius:4px}
 /* Sidebar version badge (sticky bottom) + its update-check popover */
 
 .mp-upd{display:none;position:fixed;z-index:60;min-width:240px;max-width:320px;max-height:calc(100dvh - 16px);overflow-y:auto;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:10px;box-shadow:0 8px 24px var(--veil-soft);font-size:.9em}
@@ -631,7 +643,7 @@ button.gen{background:var(--ok)}
   /* Big boxes are the point of the accordion layout — an open section
      should give the field nearly half the screen to write in. */
   .pg-chars #editor textarea{min-height:40dvh}
-  #editor #ed_sysp,#editor #ed_phi{min-height:18dvh}
+  .pg-chars #editor #ed_sysp,.pg-chars #editor #ed_phi{min-height:18dvh}
 }
 .cropv{position:fixed;inset:0;background:var(--veil-deep);z-index:100;display:flex;align-items:center;justify-content:center}
 .cropv .cropc{background:var(--panel);padding:16px;border-radius:10px;text-align:center}
