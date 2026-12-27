@@ -146,18 +146,19 @@ function reasonApply(on){
 }
 $('ed_noreason').addEventListener('change',e=>{if(!reasonApply(e.target.checked))e.target.checked=reasonRead()});
 $('ed_xbody').addEventListener('input',()=>{$('ed_noreason').checked=reasonRead()});
-// ? chips — click fills the .qtips slot under the section subheading
+// ? chips — click opens the explanation under that field's own hint row
 // (hover tooltips don't exist on touch). One open at a time per panel;
 // clicking the lit chip closes it.
 document.addEventListener('click',e=>{
   const q=e.target.closest('.q[data-tip]');if(!q)return;
-  const group=q.closest('.pgroup'),box=group?.querySelector('.qtips');if(!box)return;
+  const group=q.closest('.pgroup'),row=q.closest('.row');if(!group||!row)return;
+  const box=group._qbox||(group._qbox=Object.assign(document.createElement('div'),{className:'qtips',hidden:true}));
   const was=q.classList.contains('on');
   group.querySelectorAll('.q.on').forEach(x=>x.classList.remove('on'));
   if(was){box.hidden=true;return}
   q.classList.add('on');
   box.innerHTML=`<b>${esc(q.parentElement.firstChild.textContent.trim())}</b> — ${esc(q.dataset.tip)}`;
-  box.hidden=false;
+  row.appendChild(box);box.hidden=false;
 });
 async function fetchModels(quiet){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;

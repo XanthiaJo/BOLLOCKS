@@ -258,12 +258,14 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .pgroup{background:var(--accent-bg);border:1px solid var(--accent);border-radius:8px;padding:10px;margin:14px 0}
 .pgt{font-weight:700;color:var(--text);margin:0 0 2px;font-size:.95em}
 
-/* field-level help — a small ? chip; clicking fills the .qtips slot under
-   the section subheading (hover tooltips don't exist on touch). */
+/* field-level help — a small ? chip; clicking opens a .qtips strip under
+   that field's own hint row (hover tooltips don't exist on touch). */
 .q{display:inline-block;min-width:14px;text-align:center;border-radius:50%;background:var(--input);color:var(--muted);font-size:.78em;cursor:pointer;margin-left:5px;vertical-align:2px;user-select:none}
 .q:hover,.q.on{background:var(--accent);color:var(--text)}
 .qtips{margin:6px 0 2px;padding:6px 8px;background:var(--input);border-left:2px solid var(--accent);border-radius:4px;font-size:.85em;color:var(--muted)}
 .qtips b{color:var(--text)}
+/* inside a settings .row the tip spans full width under the field it opened from */
+.settings .row .qtips{grid-column:1/-1;grid-row:auto;justify-self:stretch}
 
 /* accordion — setupAcc() wraps <h4> sections; usable on any page */
 .acc{background:var(--surface3);border:1px solid var(--line2);border-radius:8px;margin:10px 0;overflow:hidden;box-shadow:0 2px 6px var(--shadow)}
