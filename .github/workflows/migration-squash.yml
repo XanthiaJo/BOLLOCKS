@@ -1,0 +1,52 @@
+name: Migration squash
+
+# Keeps the MIGRATIONS registry under MIGRATION_CAP without a manual step:
+# any push that touches src/db.js runs scripts/squash-migrations.mjs — when
+# the registry crossed the cap it folds the oldest steps into a fresh
+# v<version>-baseline entry and the bot commits the rewrite back onto the
+# same branch (PR branches included, so a cap-crossing PR goes green on its
+# own instead of failing the registry test until a release). A no-op run
+# leaves the tree untouched, so bot pushes don't loop. The Stable Release
+# workflow also runs it at version-bump time, where the baseline takes the
+# new release version as its name.
+
+on:
+  push:
+    paths: ['src/db.js', 'scripts/squash-migrations.mjs']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: migration-squash-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  squash:
+    name: Squash migrations if over cap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # node:sqlite — the verify pass imports db.js against a throwaway dir.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Squash migrations
+        run: node scripts/squash-migrations.mjs
+
+      - name: Commit and push the squash
+        run: |
+          if git diff --quiet; then
+            echo "registry within cap — nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/db.js
+          git commit -m "chore(db): squash oldest migrations into a new baseline"
+          git push

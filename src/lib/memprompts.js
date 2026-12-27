@@ -26,7 +26,7 @@ export const MEM_ARCS_SUFFIX = ` Threads: after the memory bullet, ALWAYS check 
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST among the arc lines — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). Meta talk is never a thread — chatter about the chat system, prompts, or the memory system itself is not a storyline. A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Ongoing work counts too — a project, repair, plan, or obligation that resurfaces periodically is one long-running thread, even when quiet for stretches; a fresh mention is an [arc] advance on the existing title, never a lone [event] or a second thread. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.
@@ -50,7 +50,7 @@ export const MEM_SWEEP_ARCS_SUFFIX = `
 Finally — story threads. When several numbered events are clearly beats of ONE situation (an errand, a dispute, a scheme unfolding across messages), name it with its member numbers:
 - [arc-open 3, 7] Title — what is still pending   (only when the situation remains unresolved)
 - [arc-done 3, 7] Title — how it settled          (when the situation completed)
-A sequence that merely shares a subject is not a thread — do not name one.`;
+A sequence that merely shares a subject is not a thread — do not name one. But a recurring situation IS one long thread: events about the same project, errand or obligation raised weeks apart are beats of it — later mentions go under the existing thread, not a fresh [arc-open].`;
 
 // Member-selection prompt for arc consolidation: at close the model is
 // shown the thread and the smart memories extracted during its span, and
@@ -67,12 +67,27 @@ A memory belongs only if it recounts this specific situation — sharing charact
 // a subject's new value supersedes its old one, subjects absent from the set
 // are retracted. Unlike extracted memories it is not cumulative.
 export const MEM_STATE_PROMPT = `You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
-Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.`;
+Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. The previous set is context, not evidence — a row the chat contradicts must be corrected or dropped, not carried. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.`;
+
+// Scene-state audit (#303) — folded into the LLM sweep cadence. The state
+// pass is shown its own previous set, so a hallucinated or stale row can
+// anchor and persist run after run; this pass re-checks each live row
+// against the recent chat. The chat wins: contradicted rows come back as
+// [fix] lines (superseded with the corrected value), ended ones as
+// [retract] (tombstoned). Unmentioned rows stay — silence isn't a
+// contradiction.
+export const MEM_STATE_AUDIT_PROMPT = `You audit scene-state rows from a roleplay chat against what the chat actually says. Below is the current state set (subject — state), then the recent chat.
+For each row:
+- Contradicted by the chat → "- [fix] <subject> — <what the chat says is true>", using the row's exact subject.
+- The chat shows it ended for good — someone left for good, a condition resolved, an object destroyed → "- [retract] <subject>".
+- A self-expiring claim — a countdown ("15 minutes left"), an object just picked up still "in hand" scenes later, an activity mid-motion → retract it if the chat has since moved on without reaffirming it. These expire by nature; they don't need a contradiction.
+- Otherwise stay silent about it. An unmentioned row stays — silence is not a contradiction; when unsure, keep it.
+Output only fix/retract lines, one per row. If every row holds, reply exactly "- none".`;
 
 // Arc close-out summary prompt — when a thread closes, the chronicler
 // writes its one-to-two-sentence ending from the chat span it played out
 // in. mem_close_prompt overrides.
-export const MEM_CLOSE_PROMPT = `You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.`;
+export const MEM_CLOSE_PROMPT = `You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish. End with a final line "Title: <name>" — keep the thread's current title if it still fits, else name what it actually covered in up to eight words.`;
 
 // Prepended to the state pass's user message when chat resumed after a long
 // silence — the snapshot was frozen for the gap but the scene wasn't: people
@@ -84,12 +99,26 @@ export const MEM_STATE_LAPSE = gap => `About ${gap} passed in silence after this
 export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_max_fact',
     'mem_max_event', 'mem_max_relationship', 'mem_max_preference', 'mem_extraction_prompt',
     'mem_context_threshold', 'mem_response_length', 'mem_gen_budget', 'mem_unlimited',
-    'mem_unified', 'mem_triggers', 'mem_autotune', 'mem_refresh', 'mem_activity',
+    'mem_unified', 'mem_triggers', 'mem_autotune', 'mem_refresh', 'mem_activity', 'mem_activity_detail',
     'extraction_api_profiles_id_fk', 'mem_canon_budget', 'mem_max_arcs', 'mem_arc_budget',
     'arc_api_profiles_id_fk', 'mem_state', 'mem_state_every', 'mem_max_state', 'mem_prune_messages',
     'mem_state_budget', 'mem_state_prompt', 'mem_readonly',
     'mem_sweep', 'mem_sweep_every', 'sweep_api_profiles_id_fk',
+    'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt', 'mem_prompt_append',
+    'mem_recent'];
+
+// The prompt-template fields — each replaces its built-in default, or
+// rides after it when the field is listed in the profile's
+// mem_prompt_append (JSON array of field names).
+export const MEM_PROMPT_FIELDS = ['mem_extraction_prompt', 'mem_state_prompt',
     'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt'];
+export function memPrompt(mem, field, def) {
+    const custom = String(mem?.[field] || '').trim();
+    if (!custom) return def;
+    let app = [];
+    try { app = JSON.parse(mem.mem_prompt_append || '[]'); } catch { /* bad json = no appends */ }
+    return app.includes(field) ? `${def}\n\n${custom}` : custom;
+}
 
 // Named system-prompt sections in cache-optimal order (stable content first —
 // see the assembly comment in generateReply). The user's active
@@ -99,7 +128,7 @@ export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
     { key: 'tool_use', label: 'Functions',
-        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.' },
+        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.' },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',

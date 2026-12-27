@@ -1,11 +1,7 @@
 // --- Memory profiles page: presets a chat's memory-writer follows ---
 /* global selProf, setSelProf, fillProf, BLANK_PROF, newMP, delMP, selectProf */
 let booted=false;
-const H=()=>({'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.mp_token||'')});
-const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringify(b||{})}).then(r=>r.status===401?location='/login.html':r.json());
-const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 initHead($('pagehead'),{
   title:'Memory profiles',
   nav:mpSettingsTabs(),
@@ -18,6 +14,10 @@ async function load(){
   const [{profiles},mps]=await Promise.all([get('profiles'),get('memprofiles')]);
   memProfiles=mps?.profiles||[];defPrompt=mps?.defaultPrompt||'';defStatePrompt=mps?.defaultStatePrompt||'';
   defSweepPrompt=mps?.defaultSweepPrompt||'';defClosePrompt=mps?.defaultClosePrompt||'';defArcMembersPrompt=mps?.defaultArcMembersPrompt||'';
+  // The built-in prompt sits inside its override box as placeholder text
+  // (title carries the full text on hover) — blank still runs it.
+  const defs={set_prompt:defPrompt,set_stateprompt:defStatePrompt,set_sweepprompt:defSweepPrompt,set_closeprompt:defClosePrompt,set_arcmembersprompt:defArcMembersPrompt};
+  for(const [id,def] of Object.entries(defs)){const ta=$(id);if(ta&&def){ta.placeholder=def;ta.title=def;}}
   const profOpts='<option value="0">— none (extraction off) —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('set_profile').innerHTML=profOpts;
   $('set_sweepprofile').innerHTML='<option value="0">— same as extraction —</option>'+(profiles||[]).filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');

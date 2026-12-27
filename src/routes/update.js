@@ -13,6 +13,7 @@ import { isAdmin } from '../lib/access.js';
 import { PUB } from '../lib/files.js';
 import { VERSION, SHA } from '../lib/version.js';
 import { unzipEntry } from '../lib/unzip.mjs';
+import { untarGz } from '../lib/untar.mjs';
 
 const REPO = process.env.BOLLOCKS_REPO || 'XanthiaJo/BOLLOCKS';
 const GH = process.env.BOLLOCKS_GH_API || 'https://api.github.com';
@@ -29,10 +30,12 @@ const branchOk = b => BRANCH_RE.test(b) && !b.includes('..') && !b.includes('//'
 const TTL = 5 * 60 * 1000; // anonymous GitHub rate limit is 60/h per IP
 const cache = new Map();
 
-/** GET a GitHub API path (cached briefly). 404 → null, other errors throw. */
-async function gh(pathname) {
+/** GET a GitHub API path (cached briefly). 404 → null, other errors throw.
+    fresh skips the read — user-initiated checks want the live answer, not
+    a tip frozen up to TTL ago; the result still re-fills the cache. */
+async function gh(pathname, fresh = false) {
     const hit = cache.get(pathname);
-    if (hit && Date.now() - hit.at < TTL) return hit.data;
+    if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data;
     const r = await fetch(`${GH}/repos/${REPO}/${pathname}`, {
         headers: { 'User-Agent': 'BOLLOCKS', Accept: 'application/vnd.github+json' },
     });
@@ -147,23 +150,41 @@ export async function stageSeaUpdate(asset, exe = process.execPath) {
     return { file };
 }
 
+// The release assets the Android shells update from: releases ship
+// bollocks-client-<ver>-android.apk + bollocks-server-<ver>-android.apk.
+// The WebView app gets the client URL via the update popover's bridge;
+// the server-host app checks GitHub itself but matches the same names.
+export function apkAssets(release) {
+    const out = {};
+    for (const a of release?.assets || []) {
+        const m = /^bollocks-(client|server)-.+-android\.apk$/.exec(a.name);
+        if (m) out[m[1]] = { name: a.name, url: a.browser_download_url };
+    }
+    return Object.keys(out).length ? out : null;
+}
+
 export default {
     'GET /api/update': async (req, res) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const ch = q.get('channel');
+        const fresh = q.get('fresh') === '1'; // user-initiated check — bypass the 5min GitHub cache
         const channel = ch === 'branch' ? 'branch' : (CHANNELS.includes(ch) ? ch : 'stable');
+        // ?apk=<version> — the calling Android shell's own versionName, so
+        // apkUpdate can flag a newer APK release independently of the
+        // server's version. Only meaningful on release channels.
+        const apkVer = q.get('apk') || null;
         const current = { version: VERSION, sha: SHA || null };
         try {
             // The branch tab: with no branch it answers the remote's branch
             // list for the picker; with one it reports that ref's tip like
             // nightly does (branches list rides along so the picker stays).
             if (channel === 'branch') {
-                const branches = ((await gh('branches?per_page=100')) || []).map(b => b.name);
+                const branches = ((await gh('branches?per_page=100', fresh)) || []).map(b => b.name);
                 const name = q.get('branch') || '';
                 if (name && !branchOk(name)) return send(res, 400, { error: 'bad branch name' });
                 let latest = null, update = false;
                 if (name) {
-                    const [c] = await gh(`commits?sha=${encodeURIComponent(name)}&per_page=1`) || [];
+                    const [c] = await gh(`commits?sha=${encodeURIComponent(name)}&per_page=1`, fresh) || [];
                     if (c) {
                         latest = { sha: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0], url: c.html_url };
                         update = SHA ? latest.sha !== SHA.slice(0, 7) : null;
@@ -171,29 +192,33 @@ export default {
                 }
                 return send(res, 200, { channel, branch: name || null, branches, current, latest, update });
             }
-            let latest = null, update = false;
+            let latest = null, update = false, apk = null, apkUpdate = null;
             if (channel === 'nightly') {
-                const [c] = await gh('commits?sha=dev&per_page=1') || [];
+                const [c] = await gh('commits?sha=dev&per_page=1', fresh) || [];
                 if (c) {
                     latest = { sha: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0], url: c.html_url };
                     // update: true/false, or null when the running build has no SHA to compare.
                     update = SHA ? latest.sha !== SHA.slice(0, 7) : null;
                 }
             } else if (channel === 'stable') {
-                const r = await gh('releases/latest');
+                const r = await gh('releases/latest', fresh);
                 if (r) {
                     latest = { tag: r.tag_name, url: r.html_url, published: r.published_at };
                     update = cmpVersion(r.tag_name, VERSION) > 0;
+                    apk = apkAssets(r);
+                    apkUpdate = apkVer ? cmpVersion(r.tag_name, apkVer) > 0 : null;
                 }
             } else {
-                const rels = await gh('releases?per_page=30') || [];
+                const rels = await gh('releases?per_page=30', fresh) || [];
                 const r = rels.find(x => x.prerelease && /-beta\.\d+$/.test(x.tag_name));
                 if (r) {
                     latest = { tag: r.tag_name, url: r.html_url, published: r.published_at };
                     update = cmpVersion(r.tag_name, VERSION) > 0;
+                    apk = apkAssets(r);
+                    apkUpdate = apkVer ? cmpVersion(r.tag_name, apkVer) > 0 : null;
                 }
             }
-            send(res, 200, { channel, current, latest, update });
+            send(res, 200, { channel, current, latest, update, apk, apkUpdate });
         } catch (e) {
             send(res, 502, { error: `update check failed: ${e?.message || e}` });
         }
@@ -255,7 +280,9 @@ export default {
                 if (!t.ok) return send(res, 502, { error: `tarball fetch: HTTP ${t.status}` });
                 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'bollocks-up-'));
                 try {
-                    execFileSync('tar', ['-xzf', '-', '--strip-components=1', '-C', stage], { input: Buffer.from(await t.arrayBuffer()) });
+                    // Pure-JS extract — no tar binary on Android hosts (and
+                    // PATH there is only rt/node/bin anyway).
+                    untarGz(Buffer.from(await t.arrayBuffer()), stage, { strip: 1 });
                     overlayDir(stage, root);
                     fs.writeFileSync(path.join(root, '.deploy-sha'), sha);
                 } finally {

@@ -10,6 +10,7 @@
         Icon="/Assets/icon.png">
   <Window.Resources>
     <conv:ErrorBrushConverter x:Key="ErrorBrush"/>
+    <conv:KindBrushConverter x:Key="KindBrush"/>
   </Window.Resources>
   <Window.Styles>
     <!-- mirrors nav a / .navtoggle -->
@@ -68,6 +69,8 @@
                     Spacing="10" VerticalAlignment="Center">
           <Ellipse Width="10" Height="10" VerticalAlignment="Center" Fill="{Binding StatusBrush}"/>
           <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Foreground="#9ab"/>
+          <Button Classes="navlink" Content="Switch server" Command="{Binding SwitchServerCommand}"
+                  IsVisible="{Binding !ShowChooser}"/>
           <Button Classes="navlink" Content="Open in browser" Command="{Binding OpenBrowserCommand}"
                   IsVisible="{Binding IsLive}"/>
           <Button Classes="navlink" Content="Restart" Command="{Binding RestartCommand}"
@@ -76,18 +79,65 @@
       </Grid>
     </Border>
 
-    <!-- body: console left, info panel right -->
+    <!-- body: console/chat tabs left, info panel right -->
     <Grid Grid.Row="1" ColumnDefinitions="*,288" Margin="14,10,14,12">
-      <ListBox x:Name="Log" ItemsSource="{Binding Log}"
-               FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12"
-               Background="#0d0e10" Padding="8" Foreground="#cde" CornerRadius="6"
-               BorderBrush="#2a2b2e" BorderThickness="1">
-        <ListBox.ItemTemplate>
-          <DataTemplate DataType="models:LogLine">
-            <TextBlock Text="{Binding Text}" Foreground="{Binding Err, Converter={StaticResource ErrorBrush}}" TextWrapping="Wrap"/>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+      <Grid RowDefinitions="Auto,*">
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+          <Button Classes="tab" Content="Console" Command="{Binding ShowConsoleCommand}" IsEnabled="{Binding !ConsoleTab}"/>
+          <Button Classes="tab" Content="Chat" Command="{Binding ShowChatCommand}" IsEnabled="{Binding ConsoleTab}"/>
+        </StackPanel>
+
+        <ListBox x:Name="Log" Grid.Row="1" ItemsSource="{Binding Log}"
+                 IsVisible="{Binding ConsoleTab}"
+                 FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12"
+                 Background="#0d0e10" Padding="8" Foreground="#cde" CornerRadius="6"
+                 BorderBrush="#2a2b2e" BorderThickness="1">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="models:LogLine">
+              <TextBlock Text="{Binding Text}" Foreground="{Binding Err, Converter={StaticResource ErrorBrush}}" TextWrapping="Wrap"/>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- chat view: room picker + remote connect on top, messages, /sys composer -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" IsVisible="{Binding !ConsoleTab}">
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <ComboBox ItemsSource="{Binding Rooms}" SelectedItem="{Binding SelectedRoom}"
+                      Width="170" HorizontalAlignment="Left" IsVisible="{Binding ChatAuthed}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="models:RoomRef">
+                  <TextBlock Text="{Binding Name}"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBox PlaceholderText="remote url — blank = this server" Text="{Binding RemoteUrl}" Width="170"/>
+            <TextBox PlaceholderText="admin handle" Text="{Binding RemoteUser}" Width="110"/>
+            <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding RemotePassword}" Width="110"/>
+            <Button Classes="tab" Content="Connect" Command="{Binding ConnectRemoteCommand}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding ChatError}" Foreground="#ff7285" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </StackPanel>
+
+          <ListBox x:Name="ChatList" Grid.Row="1" ItemsSource="{Binding ChatLines}"
+                   FontSize="13" Background="#0d0e10" Padding="8" Foreground="#cde"
+                   CornerRadius="6" BorderBrush="#2a2b2e" BorderThickness="1">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="models:ChatLine">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                             Foreground="{Binding Kind, Converter={StaticResource KindBrush}}"/>
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
+                             Foreground="{Binding Kind, Converter={StaticResource KindBrush}}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0" IsVisible="{Binding ChatAuthed}">
+            <TextBox Text="{Binding SysText}" PlaceholderText="narrate — posts /sys into the room"/>
+            <Button Grid.Column="1" Classes="tab" Content="/sys" Command="{Binding SendSysCommand}"/>
+          </Grid>
+        </Grid>
+      </Grid>
 
       <Border Grid.Column="1" Margin="10,0,0,0" Padding="12" Background="#141517"
               BorderBrush="#2a2b2e" BorderThickness="1" CornerRadius="6">
@@ -140,6 +190,27 @@
                        Text="This window is the server's console — the chat itself runs in the browser. Closing the window stops the server it spawned (an already-running server it only attached to is left alone)."/>
           </StackPanel>
         </ScrollViewer>
+      </Border>
+
+      <!-- launch chooser — covers the body until start/connect resolves -->
+      <Border Grid.ColumnSpan="2" IsVisible="{Binding ShowChooser}" Background="#0d0e10"
+              CornerRadius="6" BorderBrush="#2a2b2e" BorderThickness="1">
+        <StackPanel Spacing="14" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Text="Start or connect" FontWeight="SemiBold" FontSize="15" Foreground="#ddd"/>
+          <Button Classes="tab" Content="Start a server on this machine"
+                  Command="{Binding StartInstanceCommand}"
+                  HorizontalContentAlignment="Center" Padding="16,8"/>
+          <TextBlock Text="or connect to a running one:" Foreground="#789" FontSize="12"/>
+          <Grid ColumnDefinitions="*,90">
+            <TextBox PlaceholderText="server address — host or ip" Text="{Binding ConnectUrl}"/>
+            <TextBox Grid.Column="1" PlaceholderText="port" Text="{Binding ConnectPort}"/>
+          </Grid>
+          <TextBox PlaceholderText="admin handle" Text="{Binding ConnectUser}"/>
+          <TextBox PlaceholderText="password" PasswordChar="•" Text="{Binding ConnectPassword}"/>
+          <Button Classes="tab" Content="Connect" Command="{Binding ConnectInstanceCommand}"
+                  HorizontalContentAlignment="Center" Padding="16,8"/>
+          <TextBlock Text="{Binding ChooserError}" Foreground="#ff7285" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
       </Border>
     </Grid>
   </Grid>

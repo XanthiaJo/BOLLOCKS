@@ -1,9 +1,5 @@
 // --- Catch-up recaps (TLDR) settings: one settings panel per room you sit in ---
-const H=()=>({'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.mp_token||'')});
-const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringify(b||{})}).then(r=>r.status===401?location='/login.html':r.json());
-const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 initHead($('pagehead'),{title:'Catch-up recaps',nav:mpSettingsTabs()});
 
 let rooms=[],subs={},profiles=[];
@@ -13,7 +9,7 @@ function render(){
   $('roomlist').innerHTML=rooms.length?rooms.map(r=>{
     const s=subs[r.id];
     return `<div class="panel settings">
-      <div class="edhead" data-save="tldrSave_${r.id}" data-cancel="tldrCancel_${r.id}"><h3>${esc(r.name)}</h3>${s?`<span class="edbtns"><button class="del" onclick="delSub(${r.id})">Off</button></span>`:''}</div>
+      <div class="edhead" data-edlock data-save="tldrSave_${r.id}" data-cancel="tldrCancel_${r.id}"><h3>${esc(r.name)}</h3>${s?`<span class="edbtns"><button class="del" onclick="delSub(${r.id})">Off</button></span>`:''}</div>
       <div class="row"><span class="lbl" title="The connection the recap runs on — must be one of yours.">Connection</span><span class="hint">Pick the cheap profile this room's recaps run on, or "no recap" to pause them.</span><select id="tp_${r.id}"><option value="">— no recap —</option>${profiles.map(p=>`<option value="${p.id}"${s&&s.profileId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div class="row"><span class="lbl" title="One line, short, a compact paragraph, or bullet points.">Recap length</span><span class="hint">How much the recap says — the prose shape, not the token cap.</span><select id="tl_${r.id}">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select></div>
       <div class="row"><span class="lbl" title="Max tokens the recap may use.">Max tokens</span><span class="hint">0 = no cap — local models often need the room.</span><input type="number" id="tt_${r.id}" min="0" step="50" value="${s?s.maxTokens||0:0}"></div>

@@ -18,13 +18,14 @@
   <div id="pagehead"></div>
   <div class="panel settings" id="toolpanel" hidden>
 
-    <div class="edhead" data-save="saveToolEd" data-cancel="cancelToolEd"><h3 id="tedtitle"></h3></div>
+    <div class="edhead" data-edlock data-save="saveToolEd" data-cancel="cancelToolEd"><h3 id="tedtitle"></h3></div>
     <div id="tedit"></div>
 
   </div>
 </main>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script>
   initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),

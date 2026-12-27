@@ -1,0 +1,92 @@
+// Tool settings plumbing — the per-user knobs the Tools page edits and
+// the reply path reads. Everything is a users.settings JSON bag: search
+// backends, the tool→profile invocation gate, parameter overrides, and
+// per-tool processor config.
+import { userSettings, setUserSetting } from '../db.js';
+
+// Search backends live in users.settings.search_backends — an ordered
+// [{name,url,key,spec?}] list managed on the Tools page (same pattern as
+// conn_groups). A spec picks the generic JSON runner; without one the
+// entry is a SearXNG base url.
+export function searchBackends(uid) {
+    const b = userSettings(uid).search_backends;
+    return Array.isArray(b) ? b : [];
+}
+export function setSearchBackends(uid, list) {
+    setUserSetting(uid, 'search_backends', list);
+}
+
+// Invocation gate: which api_profiles may call which tool —
+// users.settings.tool_conns is {toolName: [profileId,…]} for built-ins
+// AND custom tools (keyed by name), edited on the Tools page.
+export function toolConns(uid) {
+    const m = userSettings(uid).tool_conns;
+    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+}
+export function setToolConns(uid, map) {
+    setUserSetting(uid, 'tool_conns', map);
+}
+
+// Per-user parameter overrides for built-in tools, stored in
+// users.settings.tool_params as {toolName: [{name,type,required,description}]}.
+// Names are locked — run() destructures them — so overrides only retune
+// type/required/description. Same settings-JSON pattern as search_backends.
+export function paramOverrides(uid) {
+    return userSettings(uid).tool_params || {};
+}
+export function setParamOverrides(uid, map) {
+    setUserSetting(uid, 'tool_params', map);
+}
+
+// Fallback instruction when a processor profile is picked but no custom
+// prompt is written.
+export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.';
+
+// Per-tool processor config for built-in tools, stored in
+// users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
+// a cheap model distills the raw tool result before the calling AI sees it.
+export function toolCfg(uid) {
+    return userSettings(uid).tool_cfg || {};
+}
+export function setToolCfg(uid, map) {
+    setUserSetting(uid, 'tool_cfg', map);
+}
+
+// Reply-loop tool budget — users.settings.tool_max_hops controls how many
+// tool-result rounds one reply may execute before the forced no-tools wrap-up.
+export const DEFAULT_TOOL_MAX_HOPS = 5;
+export const TOOL_MAX_HOPS_LIMIT = 20;
+export function validateToolMaxHops(raw) {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > TOOL_MAX_HOPS_LIMIT)
+        throw new Error(`tool hop count must be an integer from 1 to ${TOOL_MAX_HOPS_LIMIT}`);
+    return n;
+}
+export function toolMaxHops(uid) {
+    try { return validateToolMaxHops(userSettings(uid).tool_max_hops ?? DEFAULT_TOOL_MAX_HOPS); }
+    catch { return DEFAULT_TOOL_MAX_HOPS; }
+}
+export function setToolMaxHops(uid, hops) {
+    setUserSetting(uid, 'tool_max_hops', validateToolMaxHops(hops));
+}
+
+const OVR_TYPES = ['string', 'number', 'integer', 'boolean'];
+// Merge a stored override onto a built-in def's parameter schema. Params the
+// override doesn't mention keep their base type/required; names not in the
+// base schema are ignored (they'd be dead args anyway).
+export function withParamOverride(def, params) {
+    if (!Array.isArray(params) || !params.length || !def?.function) return def;
+    const base = def.function.parameters || {};
+    const ov = new Map(params.map(p => [p?.name, p]));
+    const properties = {}, required = [];
+    for (const [n, b] of Object.entries(base.properties || {})) {
+        const o = ov.get(n), prop = { ...b };
+        if (o) {
+            if (OVR_TYPES.includes(o.type)) prop.type = o.type;
+            if (o.description) prop.description = String(o.description); else delete prop.description;
+            if (o.required) required.push(n);
+        } else if ((base.required || []).includes(n)) required.push(n);
+        properties[n] = prop;
+    }
+    return { type: 'function', function: { ...def.function, parameters: { type: 'object', properties, required } } };
+}

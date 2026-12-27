@@ -89,10 +89,11 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `message` and `delete` events fan out to connected streams
 - [x] `POST /api/typing` fans a `typing` event to room members only (non-members 403); AI replies bracket `typing` on → `message` → `typing` off
 - [x] `/api/room` returns only the newest `MSG_PAGE` (100) messages + `hasMore`; `GET /api/messages?room=&before=` returns the contiguous older page
-- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff) and 403s when the uploader has no `img_worker` bound (`GET /api/imgsettings` exposes `hasWorker` so the composer hides the attach button); `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the file but ignores a forged path; `messages/delete` unlinks it
+- [x] `POST /api/msgimg` accepts jpeg/png/webp ≤4MB with magic-byte sniffing (declared ext is a hint, tiny buffers don't crash the sniff), 403s when the uploader has no `img_worker` bound (`GET /api/imgsettings` exposes `hasWorker` so the composer hides the attach button) or isn't a member of the target room, and writes under `msgimg/<roomId>/` returning `<roomId>/<file>`; `GET /api/msgimg` is room-member-gated (anon 401, non-member 403); `say` stores the relative path but ignores a forged path (traversal, bare basename, or another room's file); `messages/delete` unlinks it
+- [x] `rooms.img_keep` retention: attaching an image past the cap — or lowering the cap — unlinks the oldest files and clears `messages.image` so those rows degrade to plain text (the `image →` caption sys line already preserved the content); over-cap client picks are canvas-shrunk to fit before upload
 - [x] `GET /api/imgsettings` returns the fixed caps + `hasWorker` to any member; `POST` 404s (the Images page is gone — policy is constants, the caption prompt is per-user `img_prompt` on the Tools page)
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
-- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, recaps → `tldr` — the per-device chat-page toggles key off it
+- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, memory notes → `mem`, recaps → `tldr` — the per-device chat-page toggles key off it
 
 **`test/world.test.js` — lorebook**
 
@@ -117,6 +118,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `POST /api/profiles/groups` — add/rename/delete; rename moves members (merges into an existing name), delete ungroups; freehand `grp` auto-registers; `GET /api/profiles` returns the group list
 - [x] API key is never exposed by `GET /api/profiles` (`has_key` boolean only)
 - [x] `/api/models` proxies the connection; bad URL → 502; missing URL → 400
+- [x] `POST /api/profiles/test` fires a minimal chat call — typed fields work unsaved, a blank key falls back to the stored one, failures return `ok:false`
 - [x] Memory profile CRUD; room assignment; deletion re-points rooms at another profile
 
 **`test/tldr.test.js` — catch-up recaps**
@@ -129,30 +131,37 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 **`test/generate.test.js` — generation (mock OpenAI-compatible endpoint)**
 
 - [x] `/api/generate` assembles and posts the prompt: system message, `{{char}}` macro substitution, trailing `Name:` nudge
+- [x] Human-lead steering: the nudge always carries `Answer <lastSpeaker>'s latest line.`; a last human line sharing no >3-char content word (member names excluded) with the ~6 real lines before it is a detected pivot and escalates the anchor to "just changed the subject — the earlier thread is done"; the standing "human player leads the conversation" clause sits in the instructions block
 - [x] Leading `Name:` tag stripped from the reply; message stored as `kind:'ai'`; `genstats` recorded
 - [x] Lines the model wrote for other members (`Name:` at line-start, name or nickname) are stripped; mid-line mentions stay
 - [x] No AI member → 404; owner with no connection → 500 with a clear error
 - [x] `ai_trigger: 'all'` fires replies after a say (talkativeness 100); `'named'` fires only when the character is mentioned — by card name or a `nicknames` alias; picked AIs reply one at a time, each seeing the previous reply
 - [x] Prompt profiles: `prompt_order` reorders system blocks (missing keys slot into canonical position); `include_time` injects a current-time block below history
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match. Canon is manual-only — extraction hard-drops any smart bullet without trigger keywords
-- [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans the full fetched history, not just recent lines
+- [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans a ~10-line recent window — a trigger that falls out of the window stops firing so dead topics decay out
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
-- [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings)
+- [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings); `sys=1` echoes don't advance the extraction interval either
+- [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (stype `mem`)
+- [x] `promptAppend` (`mem_prompt_append`) rides a custom prompt after the built-in default; unflagged text still replaces it outright
 - [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
 - [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change
 - [x] `prompt_logs` retention trims to the newest 500 per room; `GET /api/promptlog` fetches up to `n=500` while the Debug tab's default page stays 25
-- [x] Scene-state: rows inject as a `Scene (as of …)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
+- [x] Thinking-model usage: `completion_tokens_details.reasoning_tokens` (and the flat `reasoning_tokens` alias) land on the log row + genstats, shown as `(N thinking)` in Debug
+- [x] Scene-state: rows inject as a `Scene (as of … — sampled state, may be stale; the live chat wins)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
 - [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
 - [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first
 - [x] Dormancy pruning tombstones triggered memories that stop firing into prompts; firing stamps `last_fired` and resets the clock; canon and user memories are exempt
-- [x] LLM sweep (`mem_sweep`) merges duplicates on its own profile and `sweepEvery` cadence, and proposes threads: `[arc-done]` lands a resolved chapter folding the cited beats, `[arc-open]` opens one
+- [x] LLM sweep (`mem_sweep`) merges duplicates on its own profile and `sweepEvery` cadence, and proposes threads: `[arc-done]` lands a resolved chapter folding the cited beats — or resolves a matching *open* thread in place — `[arc-open]` opens one
 - [x] Arcs: API create/resolve/delete lifecycle (`origin='user'`); open threads inject under `Open threads:`; `[arc-open]`/`[arc]`/`[arc-close]` extraction tags drive `room_arcs` (`origin='smart'`); variant titles advance the open thread instead of duplicating
 - [x] Spontaneous chat sweep (#231): a chat-profile-linked room goes quiet past `chat_after` → an AI member posts through the normal path with the spontaneity nudge in the last prompt message; `chat_max_chain` caps the monologue; unlinked rooms stay silent
-- [x] Arc consolidation: resolving writes a chronicler summary, folds only the smart memories the member-selection pass names as beats of the thread (`room_arcs_id_fk`; an unrelated memory in the same span stays top-level — the selection is content-picked, not positional), the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt, and a memory dated after the close anchor can never fold; `GET /api/memories` returns `arc_title` so the Memories tab renders the fold as a `story ▸` link
+- [x] Arc consolidation: resolving writes a chronicler summary, folds only the smart memories the member-selection pass names as beats of the thread (`room_arcs_id_fk`; an unrelated memory in the same span stays top-level — the selection is content-picked, not positional), the folded detail's trigger pulls `Earlier events:` headline + indented detail into the prompt, and a memory dated after the close anchor can never fold (both the `arcs/resolve` and cap-drop paths anchor the close — a cap-drop's fold window ends at the arc's last activity, not the drop moment); `GET /api/memories` returns `arc_title` so the Memories tab renders the fold as a `story ▸` link
 - [x] Extraction files the run's memory under the first `[arc*]` line that follows it — the write-time link so beats land under their thread without waiting for close
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
+- [x] Stale snapshot (>30min) re-runs the pass before a reply and on `GET /api/room` — a ≥45min-quiet room opened carries the `MEM_STATE_LAPSE` drift note measured to the view
+- [x] Arc close retitles the record from the chronicler's `Title:` line (beats drift while titles stay fixed); the line is stripped from the summary, and a same-name title is a no-op
+- [x] `mem_recent` recency grace: the newest N triggered memories inject without a keyword hit (0 disables; state/canon excluded)
 - [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
 - [x] Chat images: the caption posts into the room as a `sys: image → <caption>` line (grey, extraction-skip) and rides history as its own message — one describe call through the **uploader's** bound `img_worker` connection, cached in `image_desc`— no `image_url` parts ever reach a reply request (direct attach for VL connections is a deferred feature)
 
@@ -168,7 +177,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] stable = `releases/latest`; no release yet (404) → `latest: null`, not an update
 - [x] beta = newest `vX.Y.Z-beta.N` prerelease only (stable/alpha releases skipped)
 - [x] nightly = dev tip commit (short sha + message + link); `update` is true/false, null when the running build has no git sha to compare
-- [x] branch = origin branch list for the picker, then a named ref's tip like nightly (`?branch=`); junk ref names 400 before they reach git or the GitHub path
+- [x] branch = origin branch list for the picker, then a named ref's tip like nightly (`?branch=`); junk ref names 400 before they reach git or the GitHub path; `?fresh=1` bypasses the 5-min GitHub response cache (a moved branch tip shows without waiting it out)
 - [x] unknown channel falls back to stable; the route requires a session (401 otherwise)
 - [x] `overlayDir` (the tarball self-update's file sync): adds, replaces, and deletes to mirror the staged tree; `data/`, `node_modules`, `.deploy-sha` are preserved
 - [x] `update/pull`: bogus channel 400, `branch` without/with malformed `branch` 400, non-admin 403, unauthenticated 401 (the happy path stays manual — it runs git/tar against the real install)
@@ -185,6 +194,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `toolsFor` collapses `tool_conns`-bound tools into the single `use_tool` catalog def (no owner/bindings → none; binding is per-connection; an unbound direct `tool_call` is rejected); `use_tool` no-name index returns full defs (name/description/schema), describe/required-param validation covered
 - [x] `runTool` returns text for unknown tools and malformed args instead of throwing
 - [x] `get_time` returns UTC ISO and honours an IANA `timezone` arg (bad zone → error text)
+- [x] `github` (mock api via `BOLLOCKS_GITHUB_API`) — info/tree/file (base64-decode, dir path lists it)/issues (PRs filtered out)/pulls/commits; errors name bad repo shape, missing path, unknown action and 404 (public-only note)
 - [x] `generate` runs the loop end-to-end: model emits `tool_calls` → tool result rides back as a `role:'tool'` message on the next request → final content lands; hops logged as `reply-tool`; each tool result posts as a sys message unconditionally (per-device display is the chat-page sys toggles)
 - [x] `search_backends` settings entries round-trip via `POST /api/tools/backend` + `backend/delete`
 - [x] spec-backed search backends: `{{query}}`/`{{count}}` URL template + auth header + dotted results path resolve any JSON search API (validation + end-to-end reply loop)
@@ -194,6 +204,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
 - [x] custom tools join the `use_tool` index per-user via the same `tool_conns` binding (no-name list + describe expose their schema; other users' tools invisible)
+- [x] `tools/connTools` — the invocation gate transposed for the Connection page: one call rewrites a connection's tool set (removed elsewhere, added to the named ones), unknown tools 400, foreign profile 404, empty set unbinds everywhere
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`

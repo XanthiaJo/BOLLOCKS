@@ -2,41 +2,81 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, MSG_SQL } from '../db.js';
+import { db, MSG_SQL, activeProfile } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember, roomOwnerOnly } from '../lib/access.js';
+import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
+import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats } from '../generate.js';
 import { maybeSummarize } from '../memwriter.js';
-import { MSGIMG_DIR } from '../lib/files.js';
-import { IMG_MIME, describeImage, imgSettings, visionProfile } from '../lib/vision.js';
+import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
+import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
 // doesn't start a second one; it's already in history, so the running
 // chain's next pick sees it like any other context.
 export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
 
+// Regenerate the run of AI replies after `afterId`, in original speaking
+// order — each reply regenerates against history ending just before
+// itself, so an earlier regen is part of the next speaker's context.
+// New text lands as a fresh active swipe variant (the swipe UI's model).
+// A human's message ends the run; sys lines (tool echoes, catch-ups)
+// don't regenerate but don't break it either.
+async function regenChain(roomId, afterId) {
+    const tail = db.prepare(`SELECT m.messages_id_pk AS id, m.cards_id_fk AS cid,
+        IFNULL(m.sys,0) AS sys, IFNULL(c.is_persona,0) AS persona
+        FROM messages m LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk
+        WHERE m.rooms_id_fk=? AND m.messages_id_pk>? ORDER BY m.messages_id_pk`).all(roomId, afterId);
+    const run = [];
+    for (const r of tail) {
+        if (r.sys) continue;
+        if (!r.cid || r.persona) break;
+        run.push(r);
+    }
+    for (const r of run) {
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
+            JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
+            WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(roomId, r.cid);
+        if (!card) continue; // member left since — leave the reply be
+        push(roomId, { type: 'typing', name: card.name, ai: 1 });
+        try {
+            const text = await generateReply(roomId, card, r.id);
+            if (text?.trim()) {
+                const m = db.prepare('SELECT swipes, text FROM messages WHERE messages_id_pk=?').get(r.id);
+                const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
+                swipes.push(text);
+                db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
+                    .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
+                push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+            }
+        } catch (e) { console.error('[regen]', e.message); }
+        finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+    }
+}
+
 export default {
     'GET /api/genstats': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         send(res, 200, { stats: genStats[roomId] || null });
     },
     'GET /api/promptlog': async (req, res, u) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
         const rows = db.prepare('SELECT * FROM prompt_logs WHERE rooms_id_fk=? ORDER BY prompt_logs_id_pk DESC LIMIT ?').all(roomId, limit);
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
     'GET /api/stream': (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
         if (!streams.has(roomId)) streams.set(roomId, new Set());
+        res.mpUserId = u.users_id_pk; // push() filters user-targeted sys lines on this
         streams.get(roomId).add(res);
         // Heartbeat — a real event (a comment would be invisible to the
         // client). The chat page watches for ~75s of silence to catch the
@@ -57,6 +97,9 @@ export default {
         // No caption worker bound → every upload would arrive undescribed;
         // refuse before a file lands on the host's disk.
         if (!visionProfile(u.users_id_pk)) return send(res, 403, { error: 'no caption worker — pick one under Tools → Chat images' });
+        // Files land in the room's own dir — the uploader must sit in it.
+        const roomId = Number(b.room);
+        if (!roomId || !roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const ext = ('.' + String(b.ext || '')).toLowerCase().replace(/^\.jpeg$/, '.jpg');
         const buf = Buffer.from(b.img_b64 || '', 'base64');
         if (!IMG_MIME[ext]) return send(res, 400, { error: 'jpeg, png or webp only' });
@@ -66,24 +109,29 @@ export default {
         const realExt = buf[0] === 0x89 ? '.png' : buf[0] === 0xFF ? '.jpg' : buf.length >= 12 && buf.readUInt32BE(8) === 0x57454250 ? '.webp' : null;
         if (!realExt) return send(res, 400, { error: 'not a jpeg/png/webp image' });
         if (!cfg.types.includes(realExt)) return send(res, 400, { error: `${realExt.slice(1)} uploads are off` });
+        const dir = path.join(MSGIMG_DIR, String(roomId));
+        fs.mkdirSync(dir, { recursive: true });
         const file = `${crypto.randomBytes(8).toString('hex')}${realExt}`;
-        fs.writeFileSync(path.join(MSGIMG_DIR, file), buf);
-        send(res, 200, { file });
+        fs.writeFileSync(path.join(dir, file), buf);
+        send(res, 200, { file: `${roomId}/${file}` });
     },
     // Serve a message's image — room members only.
     'GET /api/msgimg': (req, res, u) => {
         const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
         const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
-        const file = m?.image && path.join(MSGIMG_DIR, path.basename(m.image));
-        if (!m || !m.image || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const file = m?.image && msgimgPath(m.image);
+        if (!m || !file || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
+        if (!roomViewer(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': IMG_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400' });
         fs.createReadStream(file).pipe(res);
     },
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        // Admins may narrate (/sys) into rooms they aren't seated in —
+        // the monitor's voice. Every other say path needs a seated card.
+        const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
+        if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
         const cardId = b.cardId ?? db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by
@@ -103,24 +151,138 @@ export default {
                 if (!roomOwnerOnly(roomId, u)) return send(res, 403, { error: 'only the room owner can issue rulings' });
                 if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /ruling <decision>' });
                 text = `Ruling: ${cmd[2].trim()}`;
+            } else if (cmd[1] === 'sys') {
+                // /sys <text> — a narration/system line (sys=1, the generic
+                // 'sys' subtype). Room owner or site admin — the system
+                // voice can steer the room's AIs, so it isn't communal.
+                if (!roomOwnerOnly(roomId, u) && !isAdmin(u)) return send(res, 403, { error: 'only the room owner or an admin can post system lines' });
+                if (!cmd[2]?.trim()) return send(res, 400, { error: 'usage: /sys <text>' });
+                text = cmd[2].trim();
+            } else if (cmd[1] === 'tool') {
+                // /tool <name> [<card>] <args> — run a bound function
+                // yourself. A leading own-member-card name after the tool
+                // runs the call under that card's pinned connection; no
+                // card → your active profile. The sys line always names
+                // the caller — 'You (as Card) → tool → …'. Args: a JSON
+                // object, `name=value` words, or bare words filling
+                // params in declared order (extras join the last).
+                const tm = String(cmd[2] || '').match(/^(\S+)\s*([\s\S]*)$/) || [];
+                const tname = tm[1];
+                if (!tname) return send(res, 400, { error: 'usage: /tool <name> [<card>] <args — words, name=value, or {…} JSON>' });
+                let rest0 = tm[2] || '', conn, who0 = who;
+                const tcard = db.prepare(`SELECT c.* FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                        WHERE rm.rooms_id_fk=? AND c.owner_users_id_fk=? ORDER BY length(c.name) DESC`)
+                    .all(roomId, u.users_id_pk)
+                    .find(c => rest0.toLowerCase().startsWith(c.name.toLowerCase() + ' '));
+                if (tcard) {
+                    rest0 = rest0.slice(tcard.name.length + 1);
+                    who0 = tcard.name === who ? who : `${who} (as ${tcard.name})`;
+                    const pr = tcard.api_profiles_id_fk &&
+                        db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
+                    if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
+                    conn = { ...pr, apiUrl: pr.api_url };
+                } else conn = activeProfile(u.users_id_pk);
+                const def = tname === 'use_tool' ? null : toolDefsFor(conn).find(d => d.name === tname);
+                if (tname !== 'use_tool' && !def) return send(res, 400, { error: `unknown or unbound tool: ${tname} — bind it to ${tcard ? tcard.name + "'s" : 'your active'} connection on the Tools page` });
+                const reqd = def?.def.function.parameters?.required || [];
+                let rest = rest0.trim(), argsJson;
+                if (!rest) {
+                    if (reqd.length) return send(res, 400, { error: `usage: /tool ${tname} <${reqd[0]}> or /tool ${tname} {…} — required: ${reqd.join(', ')}` });
+                    argsJson = '{}';
+                } else if (rest.startsWith('{')) {
+                    try { JSON.parse(rest); } catch { return send(res, 400, { error: 'args must be a JSON object' }); }
+                    argsJson = rest;
+                } else if (tname === 'use_tool') {
+                    argsJson = JSON.stringify({ name: rest }); // acts like the model's call
+                } else {
+                    // `name=value` words go to that param; bare words fill
+                    // params in declared order (required first), extras
+                    // joining the last — `earl grey` is one query and
+                    // `<repo> pulls` reaches action.
+                    const props = def.def.function.parameters?.properties || {};
+                    const order = [...reqd, ...Object.keys(props).filter(p => !reqd.includes(p))];
+                    if (!order.length) return send(res, 400, { error: `${tname} takes named args — /tool ${tname} {"param":"value"}` });
+                    const args = {}; let pos = 0;
+                    for (const w of rest.split(/\s+/)) {
+                        const kv = w.match(/^(\w+)=(\S*)$/);
+                        if (kv && props[kv[1]]) { args[kv[1]] = kv[2]; continue; }
+                        const p = order[Math.min(pos, order.length - 1)];
+                        args[p] = args[p] ? `${args[p]} ${w}` : w;
+                        if (pos < order.length - 1) pos++;
+                    }
+                    argsJson = JSON.stringify(args);
+                }
+                const out = await runTool(tname, argsJson, conn, roomId, tcard?.cards_id_pk);
+                text = `${who0} → ${tname} → ${out}`;
+            } else if (cmd[1] === 'continue') {
+                // /continue [<card>] — nudge an AI to keep going: retry
+                // after a couldn't-reply line or carry a cut-short reply
+                // forward. Default target: the card that last tried to
+                // speak (a couldn't-reply line counts), else the last AI
+                // message's speaker. A marker line posts first so the
+                // model reads the nudge in its history, like tool echoes.
+                const aisql = `SELECT c.*, c.cards_id_pk AS id FROM room_members rm
+                    JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                    WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
+                let cont;
+                if (cmd[2]?.trim()) {
+                    cont = db.prepare(`${aisql} AND c.name=?`).get(roomId, cmd[2].trim());
+                    if (!cont) return send(res, 400, { error: `no AI member named ${cmd[2].trim()}` });
+                } else {
+                    const last = db.prepare('SELECT cards_id_fk, text, sys FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1').get(roomId);
+                    const failName = last?.sys ? last.text.match(/^(.+?) → couldn't reply/)?.[1] : null;
+                    cont = failName && db.prepare(`${aisql} AND c.name=?`).get(roomId, failName);
+                    if (!cont && last?.cards_id_fk)
+                        cont = db.prepare(`${aisql} AND c.cards_id_pk=?`).get(roomId, last.cards_id_fk);
+                    if (!cont) cont = db.prepare(`${aisql} ORDER BY rm.cards_id_fk`).get(roomId);
+                    if (!cont) return send(res, 400, { error: 'no AI member to continue' });
+                }
+                // Only the card's owner may nudge it — in a shared room a
+                // continue steers somebody else's character.
+                if (cont.owner_users_id_fk !== u.users_id_pk)
+                    return send(res, 403, { error: `only ${cont.name}'s owner can nudge them` });
+                if (genBusy.has(roomId)) return send(res, 409, { error: 'generation in progress' });
+                const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                    .run(roomId, `${who} → continue ${cont.name}`);
+                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mark.lastInsertRowid) });
+                genBusy.add(roomId);
+                push(roomId, { type: 'typing', name: cont.name, ai: 1 });
+                try {
+                    const ctext = await generateReply(roomId, cont, undefined,
+                        `(${who} asked you to carry on — continue where you left off, in character.)`);
+                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
+                        .run(roomId, cont.id, ctext);
+                    msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
+                    push(roomId, { type: 'message', message: msg });
+                    send(res, 200, msg);
+                    maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
+                } catch (err) {
+                    send(res, 500, { error: String(err?.message || err) });
+                } finally {
+                    push(roomId, { type: 'typing', name: cont.name, off: 1 });
+                    genBusy.delete(roomId);
+                }
+                return;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,2)').run(roomId, text);
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
+                .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
-            // Image attachment: path must be a basename from /api/msgimg
-            // uploads — never trust a caller-supplied path. Attachments
-            // also honor the server-wide uploads switch (can't attach a
-            // previously uploaded file while uploads are off — and the
-            // uploader must still have a caption worker bound.
-            const img = imgSettings().on && visionProfile(u.users_id_pk) && b.image && /^[\w-]+\.(png|jpe?g|webp)$/i.test(String(b.image))
-                && fs.existsSync(path.join(MSGIMG_DIR, path.basename(b.image))) ? path.basename(b.image) : null;
+            // Image attachment: '<roomId>/<file>' as the upload route
+            // returned it, confined to this room's msgimg dir — never
+            // trust a caller-supplied path. Attachments also honor the
+            // server-wide uploads switch and a bound caption worker.
+            const rel = String(b.image || ''), imgPath = msgimgPath(rel);
+            const img = imgSettings().on && visionProfile(u.users_id_pk)
+                && imgPath && rel.startsWith(`${roomId}/`) && fs.existsSync(imgPath) ? rel : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
             msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
-            // Caption it now — posts its own grey sys line when the worker
-            // answers; fire-and-forget so say doesn't block on the call.
-            if (img) describeImage(msg, roomId).catch(() => {});
+            // Retention bites on attach (rooms.img_keep), then caption it
+            // — posts its own grey sys line when the worker answers;
+            // fire-and-forget so say doesn't block on the call.
+            if (img) { purgeMsgImgs(roomId); describeImage(msg, roomId).catch(() => {}); }
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);
@@ -168,7 +330,7 @@ export default {
                             const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                             push(msg.rooms_id_fk, { type: 'message', message: m2 });
                         } catch (e) { console.error('[gen]', e.message); }
-                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1 }); }
+                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
                     }
                 } finally {
                     genBusy.delete(msg.rooms_id_fk);
@@ -203,7 +365,7 @@ export default {
         const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
         db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
         db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
-        for (const r of rows) if (r.image) try { fs.unlinkSync(path.join(MSGIMG_DIR, path.basename(r.image))); } catch { /* already gone */ }
+        for (const r of rows) { const p = r.image && msgimgPath(r.image); if (p) try { fs.unlinkSync(p); } catch { /* already gone */ } }
         push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
         send(res, 200, { ok: true });
     },
@@ -222,7 +384,17 @@ export default {
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
         const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
-        send(res, 200, msg);
+        // Save-and-regen: refresh the AI replies that followed, in their
+        // original speaking order — regenChain answers via SSE.
+        const regenSkipped = b.regen && genBusy.has(m.rooms_id_fk);
+        send(res, 200, b.regen ? { ...msg, regenSkipped } : msg);
+        if (b.regen && !regenSkipped) {
+            genBusy.add(m.rooms_id_fk);
+            (async () => {
+                try { await regenChain(m.rooms_id_fk, m.messages_id_pk); }
+                finally { genBusy.delete(m.rooms_id_fk); }
+            })();
+        }
     },
     // ST-style swipes: flip between alternative replies on an AI message.
     // Stepping past the end generates a fresh variant against history as it
@@ -252,15 +424,28 @@ export default {
         if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
         genBusy.add(m.rooms_id_fk);
         push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+        let chain = false;
         try {
             const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk);
             if (!text?.trim()) return send(res, 502, { error: 'empty AI response' });
             apply(text);
+            chain = !!b.chain;
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1 });
+            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 });
             genBusy.delete(m.rooms_id_fk);
+        }
+        // chain:true — the swipe prompt's "regen everything after" — refreshes
+        // the contiguous AI run like the edit's save&regen. Detached, answers
+        // over SSE, and owns genBusy until done.
+        if (chain) {
+            genBusy.add(m.rooms_id_fk);
+            (async () => {
+                try { await regenChain(m.rooms_id_fk, m.messages_id_pk); }
+                catch (e) { console.error('[regen]', e.message); }
+                finally { genBusy.delete(m.rooms_id_fk); }
+            })();
         }
     },
     'POST /api/generate': async (req, res, u) => {
@@ -282,7 +467,7 @@ export default {
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(roomId, { type: 'typing', name: npc.name, off: 1 });
+            push(roomId, { type: 'typing', name: npc.name, off: 1, ai: 1 });
         }
     },
 };

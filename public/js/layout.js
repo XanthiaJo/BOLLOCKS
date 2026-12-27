@@ -5,6 +5,19 @@
      <div id="content">…main…</div>
      <script src="layout.js"></script>
 */
+/* Shared page helpers — every page loads layout.js first, so these are
+   window props (not consts — a page-level `const esc` would collide with
+   a lexical decl; a window prop just gets shadowed, harmlessly). They go
+   FIRST: the IIFE below uses them too, and an unassigned window.get takes
+   the whole script down with it. */
+window.H = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') });
+window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
+    method, headers: H(),
+    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
+}).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 (() => {
     const NAV = [
         ['Chat', '/'],
@@ -157,8 +170,8 @@
     }
     // Admins get the server-policy section tabs on settings pages (they live
     // in the header card's section row — appended once /api/me confirms).
-    fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.ok ? r.json() : null).then(d => {
+    get('me')
+        .then(d => {
             if (d?.admin) {
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
                     SETTINGS.filter(s => s[3])
@@ -169,160 +182,7 @@
                         .map(([label, href, desc]) => `<a class="rprof" href="${href}"><div class="txt"><div class="n">${label}</div><div class="m">${desc}</div></div></a>`).join(''));
             }
         }).catch(() => {});
-    fetch('/api/version').then(r => r.json()).then(d => {
-        mpVer = d.version || '';
-        mpVerSha = d.sha || null;
-        mpVerBadge();
-    }).catch(() => {});
 })();
-
-/* Version badge + update check.
-   The badge sits right of the brand name in the nav and opens a popover
-   that checks GitHub for updates on a chosen channel: stable = latest
-   release, beta = latest vX.Y.Z-beta.N prerelease, nightly = latest dev
-   commit (compared against the running build's git sha). */
-let mpVer = '', mpVerSha = null, mpUpd, mpUpdAnchor, mpUpdLast, mpAdmin = false;
-
-function mpVerBadge() {
-    const el = document.getElementById('mpver');
-    if (!el) return;
-    el.onclick = e => { e.preventDefault(); mpUpdOpen(el); };
-    if (!mpVer) return;
-    el.textContent = 'v' + mpVer;
-    if (mpVerSha) {
-        const s = document.createElement('span');
-        s.textContent = ' ' + mpVerSha;
-        s.style.opacity = '.7';
-        el.appendChild(s);
-    }
-}
-
-const mpEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// Anchor the popover to the badge (clamped to the viewport), flipping above
-// it when the badge sits low. Re-run whenever the popover's content grows —
-// the check result lands async, so the skeleton's height isn't final.
-function mpUpdPlace() {
-    if (!mpUpd || !mpUpdAnchor || !mpUpd.classList.contains('open')) return;
-    mpUpd.style.top = mpUpd.style.left = '';
-    const r = mpUpdAnchor.getBoundingClientRect();
-    mpUpd.style.left = Math.max(8, Math.min(r.left, innerWidth - mpUpd.offsetWidth - 8)) + 'px';
-    if (r.bottom + mpUpd.offsetHeight + 8 > innerHeight) mpUpd.style.top = Math.max(8, r.top - mpUpd.offsetHeight - 6) + 'px';
-    else mpUpd.style.top = (r.bottom + 6) + 'px';
-}
-
-function mpUpdOpen(anchor) {
-    if (!mpUpd) {
-        mpUpd = document.createElement('div');
-        mpUpd.className = 'mp-upd';
-        document.body.appendChild(mpUpd);
-        document.addEventListener('click', e => { if (!e.target.closest('.mp-upd,#mpver')) mpUpd.classList.remove('open'); });
-        addEventListener('keydown', e => { if (e.key === 'Escape') mpUpd.classList.remove('open'); });
-    }
-    if (mpUpd.classList.contains('open')) return mpUpd.classList.remove('open');
-    mpUpdAnchor = anchor;
-    const saved = localStorage.mp_updchan || 'stable';
-    mpUpd.innerHTML = '<div class="updh">Check for updates</div>' +
-        '<div class="updchans">' +
-        ['stable', 'beta', 'nightly', 'branch'].map(c =>
-            `<button${c === saved ? ' class="on"' : ''} onclick="mpUpdCheck('${c}')">${c[0].toUpperCase() + c.slice(1)}</button>`).join('') +
-        '</div><div class="updres" id="mpupdres"></div>';
-    mpUpd.classList.add('open');
-    mpUpdPlace();
-    mpUpdCheck(saved);
-    // Am I admin? Decides whether the pull/update action is offered.
-    fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin) { mpAdmin = true; if (mpUpdLast) mpUpdRender(mpUpdLast); }
-        }).catch(() => {});
-}
-
-function mpUpdRender(d) {
-    const res = document.getElementById('mpupdres');
-    if (!res) return;
-    if (d.error) { res.textContent = d.error; return; }
-    const pull = (ch, br) => mpAdmin
-        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
-    if (d.channel === 'branch') {
-        const sel = `<br><select onchange="mpUpdCheck('branch',this.value)">` +
-            `<option value="">— pick a branch —</option>` +
-            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${mpEsc(n)}</option>`).join('') +
-            '</select>';
-        if (!d.branch) { res.innerHTML = 'Track a specific origin branch:' + sel; mpUpdPlace(); return; }
-        if (!d.latest) { res.innerHTML = `No commits found on ${mpEsc(d.branch)}.` + sel; mpUpdPlace(); return; }
-        res.innerHTML = sel +
-            `<br>${mpEsc(d.branch)} tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
-            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
-            (d.update === true ? '<br><b>New commit available.</b>'
-                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
-            (d.update !== false ? pull('branch', d.branch) : '');
-        mpUpdPlace(); return;
-    }
-    if (d.channel === 'nightly') {
-        if (!d.latest) { res.textContent = 'No commits found on dev.'; return; }
-        res.innerHTML = `Dev tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
-            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
-            (d.update === true ? '<br><b>New commit available.</b>'
-                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
-            // Nightly can always be synced by an admin (null = sha unknown).
-            (d.update !== false ? pull('nightly') : '');
-    } else if (d.latest) {
-        res.innerHTML = (d.update
-            ? `New release available: <b>${mpEsc(d.latest.tag)}</b><br><a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View release</a>`
-            : `Up to date — latest ${d.channel} is <b>${mpEsc(d.latest.tag)}</b>`) + (d.update ? pull(d.channel) : '');
-    } else {
-        res.textContent = `No ${d.channel} releases yet.`;
-    }
-    mpUpdPlace();
-}
-
-function mpUpdCheck(ch, branch) {
-    localStorage.mp_updchan = ch;
-    for (const b of mpUpd.querySelectorAll('.updchans button'))
-        b.classList.toggle('on', b.getAttribute('onclick') === `mpUpdCheck('${ch}')`);
-    const res = document.getElementById('mpupdres');
-    if (!res) return;
-    res.textContent = 'Checking…';
-    mpUpdPlace();
-    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : ''),
-        { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.status === 401 ? (location = '/login.html') : r.json())
-        .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
-        .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
-}
-
-// Admin action: fast-forward the checkout to the channel's branch and let the
-// server restart itself; poll /api/version until the new build answers.
-function mpUpdPull(ch, branch) {
-    const res = document.getElementById('mpupdres');
-    if (!res) return;
-    res.textContent = 'Pulling…';
-    fetch('/api/update/pull', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') },
-        body: JSON.stringify({ channel: ch, branch }),
-    })
-        .then(r => r.status === 401 ? (location = '/login.html') : r.json())
-        .then(d => {
-            if (!d) return;
-            if (d.error) { res.textContent = d.error; mpUpdPlace(); return; }
-            res.innerHTML = `Updated to <b>${mpEsc(d.sha)}</b> (${mpEsc(d.branch)}) — restarting…`;
-            mpUpdPlace();
-            const t0 = Date.now();
-            const iv = setInterval(() => {
-                fetch('/api/version').then(r => r.json()).then(v => {
-                    if ((v.sha && v.sha !== mpVerSha) || (!v.sha && Date.now() - t0 > 4000)) {
-                        clearInterval(iv);
-                        location.reload();
-                    } else if (Date.now() - t0 > 20000) {
-                        clearInterval(iv);
-                        res.textContent = 'Restart pending — reload the page in a moment.';
-                    }
-                }).catch(() => {});
-            }, 1200);
-        })
-        .catch(() => { res.textContent = 'Update failed.'; });
-}
 
 // Right-sidebar profile quick-activate (used by connection page's rail).
 function activateProf(id) {
@@ -359,6 +219,9 @@ function mpCloseEditor(){
 // Transient "saved" toast — every explicit save flashes this so a write is
 // always acknowledged, whether the form stays open or collapses.
 function mpFlashSaved(msg = 'Saved') {
+    // stamp marks a completed save — initEdHeads' Save flips the locked
+    // editor back to view only when the save fn actually flashed.
+    mpFlashSaved.stamp = (mpFlashSaved.stamp || 0) + 1;
     let t = document.getElementById('mpsaved');
     if (!t) {
         t = document.createElement('div');
@@ -376,13 +239,12 @@ function mpFlashSaved(msg = 'Saved') {
    #smart_mprof / #smart_mprof_hint; the room owner picks from their own
    profiles, everyone else just sees the followed name. */
 function renderMprofPicker(rm, memProfiles) {
-    const escP = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
-    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${escP(p.name)}</option>`).join('');
+        const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
+    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
     // Non-owners can't see the owner's profile list — show the followed name only.
     const followedName = followed?.name || rm?.mem_profile_name || null;
     const sel = document.getElementById('smart_mprof');
-    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${escP(followedName || 'Disabled')}</option>`;
+    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${esc(followedName || 'Disabled')}</option>`;
     sel.value = String(rm?.mem_profiles_id_fk ?? 0);
     document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
         ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
@@ -490,22 +352,91 @@ new MutationObserver(muts => {
 }).observe(document.body, { childList: true, subtree: true });
 window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
 
+/* Wheel-over-anything scrolling — the page body never scrolls (the
+   chat log / <main> is the scroller), so wheel input landing on dead
+   chrome (shell gaps, margins, a capped sidebar) forwards to the page
+   scroller. A scrollable element under the cursor that still has room
+   in the wheel direction keeps the event. */
+document.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.shiftKey) return;
+    const sc = document.getElementById('msgs') || document.querySelector('main');
+    if (!sc || sc.contains(e.target)) return;
+    for (let el = e.target; el && el !== document.documentElement; el = el.parentElement) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+            const room = e.deltaY > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+            if (room > 0) return;
+        }
+    }
+    sc.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sc.clientHeight : e.deltaY;
+}, { passive: true });
+
 /* Editor form header — every editor's first child is
    <div class="edhead" data-save="fnName" data-cancel="fnName"><h3 id="…">…</h3></div>
    and this injects the shared [Cancel][Save] pair wired to those globals.
    Call initEdHeads(root) again after adding form markup dynamically.
-   Cancel convention: editing → reset fields to the loaded item; new → discard. */
+   Cancel convention: editing → reset fields to the loaded item; new → discard.
+
+   data-edlock (settings-page editors): the form opens as a locked view —
+   fields disabled, the bar is [Edit]; Edit swaps the bar to
+   [Cancel][Save] and unlocks. "Did I change anything" is then
+   unambiguous — fields only take input in edit mode. Pages call
+   edSetEditing(el, on) when a flow opens the form already editing
+   (new-item drafts) or returns it to view (existing item loaded).
+   The injected Save is centralised: it awaits the data-save fn and,
+   when mpFlashSaved fired (i.e. the save succeeded — failure paths
+   return before the flash), flips a locked editor back to view. */
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
-        h.parentElement?.setAttribute('data-dirty', '1');
+        const form = h.parentElement;
+        form?.setAttribute('data-dirty', '1');
         const bar = document.createElement('span'); bar.className = 'edbtns';
-        for (const [fn, label, cls] of [[h.dataset.cancel, 'Cancel', 'sec'], [h.dataset.save, 'Save', 'act']]) {
+        const mk = (label, cls, onclick) => {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-            b.onclick = () => { window[fn]?.(); clearDirty(); }; bar.appendChild(b);
+            b.onclick = onclick; bar.appendChild(b); return b;
+        };
+        const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
+        // Save is awaited: a successful save flashes (mpFlashSaved.stamp
+        // advances) → a data-edlock editor returns to view mode. Validation/
+        // API failures return before the flash, so the form stays editing.
+        // Panels the save re-renders rebuild locked anyway — the flip is a
+        // no-op on the detached head.
+        const savBtn = mk('Save', 'act', async () => {
+            const t = mpFlashSaved.stamp;
+            try { await window[h.dataset.save]?.(); }
+            finally {
+                if (mpFlashSaved.stamp !== t) h.__edSetEditing?.(false);
+                clearDirty();
+            }
+        });
+        if (h.hasAttribute('data-edlock')) {
+            let setEditing;
+            const editBtn = mk('Edit', 'act', () => setEditing(true));
+            setEditing = on => {
+                editBtn.hidden = on;
+                canBtn.hidden = !on;
+                savBtn.hidden = !on;
+                // Locked fields carry data-edlock so repeated locks and
+                // re-rendered fields stay correct; fields the page itself
+                // disabled (.ph vestiges) are never flagged, never unlocked.
+                if (on) form?.querySelectorAll('[data-edlock]')
+                    .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
+                else form?.querySelectorAll('input,select,textarea,button')
+                    .forEach(el => { if (!el.closest('.edbtns') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
+                form?.classList.toggle('edview', !on);
+            };
+            h.__edSetEditing = setEditing;
+            setEditing(false);
         }
         h.appendChild(bar);
     });
+}
+// Flip a data-edlock editor between view and edit — pass its form panel,
+// the .edhead, or a container holding one.
+function edSetEditing(el, on) {
+    const h = el?.closest?.('.edhead[data-wired]') || el?.querySelector?.('.edhead[data-wired]');
+    h?.__edSetEditing?.(on);
 }
 initEdHeads();
 
@@ -515,8 +446,7 @@ initEdHeads();
    setupAcc(document.getElementById('profpanel'), 'mp_mem_acc') */
 function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
     if (!panel) return;
-    const escAcc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const stored = localStorage[key];
+        const stored = localStorage[key];
     let openSet = null; try { openSet = stored == null ? null : new Set(JSON.parse(stored)); } catch { }
     if (!openSet) openSet = new Set(openDefault);
     const saveAcc = () => { localStorage[key] = JSON.stringify([...panel.querySelectorAll('.acc-h.open')].map(h => h.dataset.acc)); };
@@ -525,7 +455,7 @@ function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
         const header = document.createElement('div'); header.className = 'acc-h';
         header.dataset.acc = h.textContent.trim();
         const title = document.createElement('div'); title.className = 'acc-t';
-        title.innerHTML = escAcc(h.textContent);
+        title.innerHTML = esc(h.textContent);
         const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '▸';
         header.append(title, arrow);
         const body = document.createElement('div'); body.className = 'acc-b';

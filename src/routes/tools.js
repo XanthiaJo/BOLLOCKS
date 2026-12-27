@@ -1,8 +1,10 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns } from '../lib/tools.js';
-import { imgPrefs, setImgPrefs } from '../lib/vision.js';
+import { TOOLS } from '../lib/tooldefs.js';
+import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, PROC_DEFAULT } from '../lib/toolcfg.js';
+import { customToolsFor } from '../lib/tools.js';
+import { imgPrefs, setImgPrefs, DESCRIBE } from '../lib/vision.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const PARAM_RE = /^[\w-]{1,64}$/;
@@ -47,7 +49,8 @@ function toolSpec(b, uid) {
         method, url: String(b.url || ''), headers,
         ...(b.body ? { body: String(b.body) } : {}),
         // Blank prompt stays blank — procFor falls back to PROC_DEFAULT.
-        ...(procProfileId ? { proc_profile_id: procProfileId, proc_prompt: procPrompt.slice(0, 2000) } : {}),
+        ...(procProfileId ? { proc_profile_id: procProfileId, proc_prompt: procPrompt.slice(0, 2000),
+            ...(b.procAppend ? { proc_append: 1 } : {}) } : {}),
     };
     return { parameters, config };
 }
@@ -69,11 +72,15 @@ export default {
                 parameters: withParamOverride(t.def, ov[name])?.function?.parameters || null,
                 overridden: !!ov[name],
                 conns: Array.isArray(conns[name]) ? conns[name] : [],
-                proc: tcfg[name] ? { profile_id: tcfg[name].proc_profile_id, profile_name: pname(tcfg[name].proc_profile_id), prompt: tcfg[name].proc_prompt } : null,
+                proc: tcfg[name] ? { profile_id: tcfg[name].proc_profile_id, profile_name: pname(tcfg[name].proc_profile_id), prompt: tcfg[name].proc_prompt, append: !!tcfg[name].proc_append } : null,
             })),
             customTools: customToolsFor(u.users_id_pk)
                 .map(t => ({ ...t, conns: Array.isArray(conns[t.name]) ? conns[t.name] : [] })),
             img: imgPrefs(u.users_id_pk),
+            maxHops: toolMaxHops(u.users_id_pk),
+            // The built-in prompts the override boxes fall back to — the
+            // editors show them as placeholder text inside the input.
+            procDefault: PROC_DEFAULT, imgDefault: DESCRIBE,
             backends: {
                 searchConns,
                 // No env fallbacks — the user's saved list is the whole chain.
@@ -103,7 +110,7 @@ export default {
                 name: n, type: v.type, required: (p.required || []).includes(n), description: v.description || '',
             })),
             method: c.method, url: c.url, headers: c.headers, body: c.body,
-            procProfileId: c.proc_profile_id, procPrompt: c.proc_prompt,
+            procProfileId: c.proc_profile_id, procPrompt: c.proc_prompt, procAppend: c.proc_append,
         };
         for (const [k, v] of Object.entries(fields)) if (v !== undefined) merged[k] = v;
         const spec = toolSpec(merged, u.users_id_pk);
@@ -158,7 +165,7 @@ export default {
             if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
                 return send(res, 400, { error: 'unknown processor profile' });
             // Blank prompt stays blank — procFor falls back to PROC_DEFAULT.
-            map[b.tool] = { proc_profile_id: pid, proc_prompt: prompt.slice(0, 2000) };
+            map[b.tool] = { proc_profile_id: pid, proc_prompt: prompt.slice(0, 2000), ...(b.procAppend ? { proc_append: 1 } : {}) };
         } else delete map[b.tool];
         setToolCfg(u.users_id_pk, map);
         send(res, 200, { ok: true });
@@ -178,6 +185,32 @@ export default {
         setToolConns(u.users_id_pk, map);
         send(res, 200, { ok: true });
     },
+    // The same gate, transposed for the Connection page: {conn, tools:[names]}
+    // rewrites one connection's whole tool set — it's removed from every
+    // other tool's list, then added to the named ones.
+    'POST /api/tools/connTools': async (req, res, u) => {
+        const b = await readBody(req);
+        const pid = Number(b.conn);
+        if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+            return send(res, 404, { error: 'unknown profile' });
+        const names = [...new Set((Array.isArray(b.tools) ? b.tools : []).map(String))];
+        const known = n => TOOLS[n] || db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, n);
+        if (names.some(n => !known(n))) return send(res, 400, { error: 'unknown tool' });
+        const map = toolConns(u.users_id_pk);
+        for (const k of Object.keys(map)) map[k] = map[k].filter(id => id !== pid);
+        for (const n of names) map[n] = [...(map[n] || []), pid];
+        for (const k of Object.keys(map)) if (!map[k].length) delete map[k];
+        setToolConns(u.users_id_pk, map);
+        send(res, 200, { ok: true });
+    },
+    // Reply-loop budget — {maxHops} is user-wide, 1..20 tool-result rounds.
+    'POST /api/tools/hops': async (req, res, u) => {
+        const b = await readBody(req);
+        try {
+            setToolMaxHops(u.users_id_pk, b.maxHops);
+            send(res, 200, { ok: true, maxHops: toolMaxHops(u.users_id_pk) });
+        } catch (e) { send(res, 400, { error: String(e.message || e) }); }
+    },
     // Chat images — the user's caption worker (the connection paying for
     // describe calls) + their describe-prompt override. Replaces
     // api_profiles.is_vision.
@@ -186,7 +219,7 @@ export default {
         const owns = db.prepare('SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=? AND api_profiles_id_pk=?');
         const worker = b.worker ? Number(b.worker) : null;
         if (worker && !owns.get(u.users_id_pk, worker)) return send(res, 400, { error: 'unknown profile' });
-        setImgPrefs(u.users_id_pk, worker, b.prompt);
+        setImgPrefs(u.users_id_pk, worker, b.prompt, b.append);
         send(res, 200, { ok: true });
     },
     'POST /api/tools/delete': async (req, res, u) => {

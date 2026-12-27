@@ -12,21 +12,28 @@ async function loadPlog() {
     if (chatTabCur !== 2) return;
     const { logs } = await get(`promptlog?room=${room}&n=25`).catch(() => ({}));
     if (!Array.isArray(logs) || !logs.length) { $('plog').innerHTML = '<div class="hint">no LLM calls yet</div>'; return; }
-    const cardName = id => roomMembers.find(m => m.cards_id_fk === id)?.card_name || (id ? `#${id}` : '—');
+    const cardName = id => roomMembers.find(m => m.cards_id_fk === id)?.card_name || (id ? `#${id}` : null);
     $('plog').innerHTML = logs.map(l => {
         const d = l.created ? new Date(l.created.replace(' ', 'T') + 'Z') : null; // stored UTC
         const hm = d ? (d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
             : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toTimeString().slice(0, 5)}`) : '';
         const msgs = l.request?.messages || [];
+        // Cardless rows inline their response — what was extracted or
+        // snapshotted is the row's information; the model lives in the
+        // expanded request caption.
+        const who = cardName(l.cards_id_fk) || '';
+        const prev = (l.response || '').replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '').replace(/\s+/g, ' ').trim();
+        const inline = !l.cards_id_fk && prev ? `<span class="presp">${esc(prev)}</span>` : '';
         const toks = l.prompt_tokens != null || l.completion_tokens != null
-            ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t` : '';
+            ? `${l.prompt_tokens ?? '—'}→${l.completion_tokens ?? '—'}t${l.reasoning_tokens ? ` (${l.reasoning_tokens} thinking)` : ''}` : '';
         return `<div class="plog" onclick="togglePlog(${l.prompt_logs_id_pk})">` +
-            `<div class="frow"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''} <b>${esc(cardName(l.cards_id_fk))}</b>` +
+            `<div class="frow"><span class="kind">${esc(l.kind)}</span>${l.warn ? ` <span class="pwarn">⚠ ${esc(l.warn)}</span>` : ''}${who ? ` <b>${esc(who)}</b>` : ''}${inline}` +
             `<span class="meta">${hm}${toks ? ' · ' + toks : ''}</span></div>` +
             `<div class="plb"${plogOpen.has(l.prompt_logs_id_pk) ? '' : ' hidden'}>` +
             `<div class="cap">response</div><pre class="defpre">${esc(l.response || '(empty)')}</pre>` +
-            `<div class="cap">request · ${msgs.length} messages${l.request?.model ? ' · ' + esc(l.request.model) : ''}</div>` +
-            msgs.map(m => `<div class="role">${esc(m.role)}</div><pre class="defpre">${esc(m.content)}</pre>`).join('') +
+            `<div class="cap">request${msgs.length ? ` · ${msgs.length} messages` : ' · no LLM call'}${l.request?.model ? ' · ' + esc(l.request.model) : ''}</div>` +
+            (msgs.length ? msgs.map(m => `<div class="role">${esc(m.role)}</div><pre class="defpre">${esc(m.content)}</pre>`).join('')
+                : `<pre class="defpre">${esc(JSON.stringify(l.request ?? {}, null, 1))}</pre>`) +
             `</div></div>`;
     }).join('');
 }
@@ -70,7 +77,7 @@ async function renderToks() {
     $('toks').innerHTML =
         `<small class="txd">${stats.card} · <a href="#" onclick="showRequest();return false" class="txm" title="View full request JSON">${stats.prompt_tokens ? 'actual' : 'estimated'}</a></small>` +
         `<div class="frow between strong fs85"><span>Prompt tokens</span><span>${total}</span></div>` +
-        (stats.completion_tokens ? `<div class="frow between fs80 txd"><span>Reply tokens</span><span>${stats.completion_tokens}</span></div>` : '') +
+        (stats.completion_tokens ? `<div class="frow between fs80 txd"><span>Reply tokens${stats.reasoning_tokens ? ` (${stats.reasoning_tokens} thinking)` : ''}</span><span>${stats.completion_tokens}</span></div>` : '') +
         (scale !== 1 ? `<small class="txf">sections ≈ scaled to actual total</small>` : '') +
         entries.map(([k, v]) => {
             const shown = k.startsWith('(') ? v : Math.round(v * scale);

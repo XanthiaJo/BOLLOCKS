@@ -1,20 +1,23 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
 import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
+import { llmFetch } from '../lib/llm.js';
+import { validateSampling, storedSampling, saveProfileSampling, deleteProfileSampling } from '../lib/sampling.js';
+import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, MEM_PROMPT_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
 const MEM_VALS = {
     mem_every: b => b.every ?? 10, mem_budget: b => b.budget ?? 800,
-    mem_max: b => b.max ?? 50, mem_max_fact: b => b.maxFact ?? 50,
-    mem_max_event: b => b.maxEvent ?? 50, mem_max_relationship: b => b.maxRel ?? 50,
-    mem_max_preference: b => b.maxPref ?? 50, mem_extraction_prompt: b => b.extractionPrompt || '',
+    mem_max: b => b.max ?? 50, mem_max_fact: b => b.maxFact ?? 15,
+    mem_max_event: b => b.maxEvent ?? 15, mem_max_relationship: b => b.maxRel ?? 15,
+    mem_max_preference: b => b.maxPref ?? 15, mem_extraction_prompt: b => b.extractionPrompt || '',
     mem_context_threshold: b => b.contextThreshold ?? 80, mem_response_length: b => b.responseLength ?? 2000,
     mem_gen_budget: b => b.genBudget ?? 2000, mem_unlimited: b => b.unlimited ? 1 : 0,
-    mem_unified: b => (b.unified ?? 1) ? 1 : 0, mem_triggers: b => b.triggers ? 1 : 0,
+    mem_unified: b => (b.unified ?? 1) ? 1 : 0, mem_triggers: b => (b.triggers ?? 1) ? 1 : 0,
     mem_autotune: b => b.autotune ? 1 : 0, mem_refresh: b => b.refresh ?? 1,
-    mem_activity: b => b.activity ? 1 : 0, extraction_api_profiles_id_fk: b => b.profileId || null,
+    mem_activity: b => b.activity ? 1 : 0, mem_activity_detail: b => b.activityDetail ? 1 : 0,
+    extraction_api_profiles_id_fk: b => b.profileId || null,
     mem_canon_budget: b => b.canonBudget ?? 800, mem_max_arcs: b => b.maxArcs ?? 10,
     mem_arc_budget: b => b.arcBudget ?? 700, arc_api_profiles_id_fk: b => b.arcProfileId || null,
     mem_state: b => b.state ? 1 : 0, mem_state_every: b => b.stateEvery ?? 1,
@@ -26,6 +29,9 @@ const MEM_VALS = {
     mem_sweep_prompt: b => b.sweepPrompt || '',
     mem_close_prompt: b => b.closePrompt || '',
     mem_arc_members_prompt: b => b.arcMembersPrompt || '',
+    mem_recent: b => b.recent ?? 3,
+    mem_prompt_append: b => JSON.stringify((Array.isArray(b.promptAppend) ? b.promptAppend : [])
+        .filter(f => MEM_PROMPT_FIELDS.includes(f))),
 };
 const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 
@@ -75,6 +81,49 @@ export default {
         } catch (e) { send(res, 502, { error: String(e.message || e) }); }
     },
 
+    // Connection test — fires a minimal chat completion through llmFetch,
+    // the same path real calls take (extra_body merged, headers, bearer).
+    // Fields resolve like /models: typed values win, the stored profile
+    // fills gaps — so a blank key field tests the saved key, and a
+    // profileless POST tests a not-yet-saved endpoint.
+    'POST /api/profiles/test': async (req, res, u) => {
+        const b = await readBody(req);
+        const p = b.profileId ? db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(b.profileId, u.users_id_pk) : null;
+        if (b.profileId && !p) return send(res, 404, { error: 'profile not found' });
+        const conn = {
+            apiUrl: b.apiUrl || p?.api_url || '',
+            key: b.key || p?.key || '',
+            headers: b.headers === undefined ? (p?.headers || '{}') : b.headers,
+            extra_body: b.extraBody === undefined ? (p?.extra_body || '') : b.extraBody,
+        };
+        const model = b.model || p?.model || '';
+        if (!conn.apiUrl) return send(res, 400, { error: 'api url required' });
+        if (!model) return send(res, 400, { error: 'model required' });
+        let sampling;
+        try { sampling = b.sampling === undefined ? storedSampling(u.users_id_pk, b.profileId) : validateSampling(b.sampling); }
+        catch (e) { return send(res, 400, { error: String(e.message || e) }); }
+        if ((sampling.seed ?? 0) < 0) delete sampling.seed; // the random sentinel never goes on the wire
+        const t0 = Date.now();
+        try {
+            const r = await llmFetch(conn, {
+                model,
+                messages: [{ role: 'user', content: 'Reply with just the word ok.' }],
+                max_tokens: 8,
+                ...sampling,
+            }, { signal: AbortSignal.timeout(15000) });
+            const d = await r.json().catch(() => null);
+            const latency = Date.now() - t0;
+            if (!r.ok) return send(res, 200, { ok: false, status: r.status, latency,
+                error: (typeof d?.error === 'object' ? d.error?.message : d?.error) || d?.message || r.statusText || `http ${r.status}` });
+            const reply = d?.choices?.[0]?.message?.content?.trim() || '';
+            send(res, 200, { ok: true, status: r.status, latency, reply,
+                finish: d?.choices?.[0]?.finish_reason || '', usage: d?.usage || null });
+        } catch (e) {
+            send(res, 200, { ok: false, latency: Date.now() - t0,
+                error: e.name === 'TimeoutError' ? 'timed out (15s)' : String(e.message || e) });
+        }
+    },
+
     // Sidebar grouping for the connection list: named labels stored per
     // user; rename/delete cascade onto the profiles carrying the label.
     'POST /api/profiles/groups': async (req, res, u) => {
@@ -99,15 +148,20 @@ export default {
     },
 
     'GET /api/profiles': async (req, res, u) => {
-        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk').all(u.users_id_pk);
+        const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk')
+            .all(u.users_id_pk).map(p => ({ ...p, sampling: storedSampling(u.users_id_pk, p.id) }));
         send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });
     },
     'POST /api/profiles': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
+        let sampling;
+        try { sampling = b.sampling === undefined ? null : validateSampling(b.sampling); }
+        catch (e) { return send(res, 400, { error: String(e.message || e) }); }
         const first = !db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
         const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,grp) VALUES (?,?,?,?,?,?,?,?)')
             .run(u.users_id_pk, b.name, b.apiUrl || '', b.model || '', b.key || '', first ? 1 : 0, b.stripPrefix === false ? 0 : 1, b.grp || '').lastInsertRowid;
+        if (sampling !== null) saveProfileSampling(u.users_id_pk, id, sampling);
         if (b.grp) { const g = connGroups(u.users_id_pk); if (!g.includes(b.grp)) setConnGroups(u.users_id_pk, [...g, b.grp]); }
         send(res, 200, { id });
     },
@@ -117,6 +171,8 @@ export default {
         if (!p) return send(res, 404, { error: 'not found' });
         const id = db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active,strip_prefix,headers,context_size,max_response,extra_body,grp) VALUES (?,?,?,?,?,0,?,?,?,?,?,?)')
             .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.grp || '').lastInsertRowid;
+        const sampling = storedSampling(u.users_id_pk, p.api_profiles_id_pk);
+        if (Object.keys(sampling).length) saveProfileSampling(u.users_id_pk, id, sampling);
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
@@ -128,6 +184,10 @@ export default {
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
+        if (b.sampling !== undefined) {
+            try { saveProfileSampling(u.users_id_pk, b.id || b.world_books_id_pk, b.sampling); }
+            catch (e) { return send(res, 400, { error: String(e.message || e) }); }
+        }
         if (b.grp !== undefined) {
             const grp = String(b.grp || '').trim();
             sets.push('grp=?'); args.push(grp);
@@ -151,6 +211,7 @@ export default {
         db.prepare('UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk=?').run(id);
+        deleteProfileSampling(u.users_id_pk, id);
         db.prepare('DELETE FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').run(id, u.users_id_pk);
         send(res, 200, { ok: true });
     },

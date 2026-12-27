@@ -2,7 +2,7 @@
 // live fan-out that keeps every client in sync.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, tmp, pub, asUser, mockLLM, openStream } from './helpers.js';
+import { boot, tmp, pub, asUser, mockLLM, openStream, until } from './helpers.js';
 
 let s;
 before(async () => { s = await boot(tmp('data')); await s.login('admin'); });
@@ -48,19 +48,26 @@ describe('messages and SSE', () => {
         // No caption worker bound → uploads refused outright (undescribed
         // images would arrive as a bare "[image]" marker for everyone).
         assert.equal((await s.get('imgsettings')).json.hasWorker, false);
-        assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'png' })).status, 403);
+        assert.equal((await s.post('msgimg', { room: 1, img_b64: PNG, ext: 'png' })).status, 403);
         const vpid = (await s.post('profiles', { name: 'Msgimg Vis', apiUrl: 'http://x/v1', model: 'mock-vl' })).json.id;
         await s.post('tools/image', { worker: vpid });
         assert.equal((await s.get('imgsettings')).json.hasWorker, true);
-        assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'gif' })).status, 400);
-        assert.equal((await s.post('msgimg', { img_b64: 'AAAA', ext: 'png' })).status, 400); // magic sniff
-        const up = await s.post('msgimg', { img_b64: PNG, ext: 'png' });
+        assert.equal((await s.post('msgimg', { room: 1, img_b64: PNG, ext: 'gif' })).status, 400);
+        assert.equal((await s.post('msgimg', { room: 1, img_b64: 'AAAA', ext: 'png' })).status, 400); // magic sniff
+        // Uploads are room-scoped — no room, or one you're not in, is a 403.
+        assert.equal((await s.post('msgimg', { img_b64: PNG, ext: 'png' })).status, 403);
+        const up = await s.post('msgimg', { room: 1, img_b64: PNG, ext: 'png' });
         assert.equal(up.status, 200);
+        assert.match(up.json.file, /^1\/[\w-]+\.png$/); // '<roomId>/<file>'
         const msg = await s.post('say', { room: 1, text: 'look at this', image: up.json.file });
         assert.equal(msg.json.image, up.json.file);
-        // Forged/bogus image paths are ignored, not stored.
-        const forged = await s.post('say', { room: 1, text: 'nope', image: '../../etc/passwd.png' });
-        assert.equal(forged.json.image, null);
+        // Forged/bogus image paths are ignored, not stored — traversal,
+        // bare basenames, and files staged under a different room.
+        for (const bad of ['../../etc/passwd.png', '1/../../etc/passwd.png', 'passwd.png'])
+            assert.equal((await s.post('say', { room: 1, text: 'nope', image: bad })).json.image, null, bad);
+        const room2 = (await s.post('rooms', { name: 'Img Room 2' })).json.id;
+        const up2 = await s.post('msgimg', { room: room2, img_b64: PNG, ext: 'png' });
+        assert.equal((await s.post('say', { room: 1, text: 'nope', image: up2.json.file })).json.image, null);
         const img = await s.get(`msgimg?id=${msg.json.id}`);
         assert.equal(img.status, 200);
         assert.equal(img.headers.get('content-type'), 'image/png');
@@ -71,8 +78,34 @@ describe('messages and SSE', () => {
         const token = (await s.post('login', { handle, password: 'pw123456' })).json.token;
         const r = await fetch(s.base + `/api/msgimg?id=${msg.json.id}`, { headers: { Cookie: 'mp_token=' + token } });
         assert.equal(r.status, 403);
+        await s.post('rooms/delete', { id: room2 });
         await s.post('messages/delete', { id: msg.json.id });
         assert.equal((await s.get(`msgimg?id=${msg.json.id}`)).status, 404);
+    });
+
+    test('msgimg retention: rooms.img_keep trims the oldest image rows to plain text', async () => {
+        const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        const room = (await s.post('rooms', { name: 'Keep Room' })).json.id;
+        assert.equal((await s.get('rooms')).json.rooms.find(r => r.id === room).img_keep, 0);
+        const sayImg = async text => {
+            const up = await s.post('msgimg', { room, img_b64: PNG, ext: 'png' });
+            return s.post('say', { room, text, image: up.json.file });
+        };
+        const m1 = await sayImg('first'), m2 = await sayImg('second');
+        // Cap of 2 — the third attach drops the oldest; dropping the cap
+        // to 1 purges immediately, not on the next upload.
+        await s.post('room/settings', { room, imgKeep: 2 });
+        const m3 = await sayImg('third');
+        await s.post('room/settings', { room, imgKeep: 1 });
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        assert.equal(msgs.find(m => m.id === m1.json.id).image, null);
+        assert.equal(msgs.find(m => m.id === m2.json.id).image, null);
+        assert.equal(msgs.find(m => m.id === m3.json.id).image, m3.json.image);
+        // The files went too — purged rows degrade to plain text.
+        assert.equal((await s.get(`msgimg?id=${m1.json.id}`)).status, 404);
+        assert.equal((await s.get(`msgimg?id=${m2.json.id}`)).status, 404);
+        assert.equal((await s.get(`msgimg?id=${m3.json.id}`)).status, 200);
+        await s.post('rooms/delete', { id: room });
     });
 
     test('imgsettings: members read caps; POST is gone (policy is fixed)', async () => {
@@ -133,6 +166,33 @@ describe('messages and SSE', () => {
         });
         await s.post('rooms/delete', { id: room });
     });
+
+    test('/sys posts a narration line; members refuse, admins override', async () => {
+        const room = (await s.post('rooms', { name: 'Sys Room' })).json.id;
+        const ok = await s.post('say', { room, text: '/sys the lights flicker and die' });
+        assert.equal(ok.json.kind, 'sys');
+        assert.equal(ok.json.stype, 'sys'); // generic class — not dice/tool
+        assert.equal(ok.json.text, 'the lights flicker and die');
+        assert.equal((await s.post('say', { room, text: '/sys' })).status, 400);
+        // A plain member can't narrate.
+        const alice = (await s.get('users')).json.users.find(u => u.handle === 'alice');
+        await s.post('members', { room, userId: alice.id });
+        await asUser(s, 'alice')(async () => {
+            assert.equal((await s.post('say', { room, text: '/sys it is fine actually' })).status, 403);
+        });
+        // A site admin can — even in a room they don't own, as a member.
+        const admin = (await s.get('me')).json;
+        const foreign = await asUser(s, 'alice')(async () => {
+            const r = (await s.post('rooms', { name: 'Alice room' })).json.id;
+            await s.post('members', { room: r, userId: admin.id });
+            return r;
+        });
+        const adm = await s.post('say', { room: foreign, text: '/sys a hush falls over the room' });
+        assert.equal(adm.status, 200);
+        assert.equal(adm.json.text, 'a hush falls over the room');
+        await s.post('rooms/delete', { id: foreign });
+        await s.post('rooms/delete', { id: room });
+    });
 });
 
 describe('message edit and swipes', () => {
@@ -188,7 +248,7 @@ describe('message edit and swipes', () => {
         assert.notEqual(s2.json.text, original);
         const req = llm.requests.at(-1);
         assert.ok(!req.body.includes(original));
-        assert.equal(JSON.parse(req.body).messages.at(-1).content, 'Kira:');
+        assert.ok(JSON.parse(req.body).messages.at(-1).content.endsWith('Kira:'));
 
         // Back to the first variant — a lookup, not a generation.
         llm.requests.length = 0;
@@ -197,6 +257,38 @@ describe('message edit and swipes', () => {
         assert.equal(back.json.text, original);
         assert.equal(llm.requests.length, 0);
         assert.equal((await s.post('messages/swipe', { id: mid, dir: -1 })).status, 400);
+    });
+
+    test('swipe with chain:true regens the AI replies that follow', async () => {
+        const r2 = (await s.post('rooms', { name: 'Swipe chain' })).json.id;
+        const vesper = (await s.post('cards', { name: 'Vesper' })).json.id;
+        try {
+            await s.post('members', { room: r2, cardId: card });
+            await s.post('members', { room: r2, cardId: vesper });
+            await s.post('say', { room: r2, text: 'chain me' });
+            const first = (await s.post('generate', { room: r2, card })).json;
+            await s.post('generate', { room: r2, card: vesper });
+            // A human line ends the run — replies past it must not regen.
+            await s.post('say', { room: r2, text: 'human tail' });
+            await s.post('generate', { room: r2, card });
+
+            const before = llm.requests.length;
+            const sw = await s.post('messages/swipe', { id: first.id, dir: 1, chain: true });
+            assert.equal(sw.status, 200);
+            assert.equal(sw.json.swipe_idx, 1);
+            const tail = await until(async () => {
+                const ai = (await s.get(`room?id=${r2}`)).json.messages.filter(m => m.kind === 'ai');
+                return ai.length === 3 && ai.slice(0, 2).every(m => (m.swipes ? JSON.parse(m.swipes).length : 0) === 2) ? ai : null;
+            }, 'chain regen variants');
+            assert.equal(tail[2].swipes || null, null); // past the human break — untouched
+            // Vesper regenerated after Kira, against the swiped variant.
+            const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+            assert.equal(gens.length, 2);
+            assert.deepEqual(gens.map(g => g.messages.at(-1).content.split('\n\n').at(-1)), ['Kira:', 'Vesper:']);
+        } finally {
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: vesper });
+        }
     });
 
     test('editing a swiped message updates the active variant', async () => {

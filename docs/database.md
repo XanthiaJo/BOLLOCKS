@@ -46,6 +46,7 @@ erDiagram
         string name
         string ai_trigger
         int max_context
+        int img_keep "per-room chat-image retention; 0 = keep all"
         int tool_msgs "legacy — posting gate removed; kept for schema compat"
         int owner_users_id_fk FK
     }
@@ -63,7 +64,7 @@ erDiagram
         string swipes "JSON variants"
         int swipe_idx
         int sys "0 speech, 1 mechanical, 2 adjudication"
-        string image "msgimg file"
+        string image "msgimg <room>/<file>"
         string image_desc "cached caption"
     }
 
@@ -116,6 +117,7 @@ erDiagram
         string mem_sweep_prompt "sweep override"
         string mem_close_prompt "thread-close override"
         string mem_arc_members_prompt "member-selection override"
+        string mem_prompt_append "JSON list of prompt fields in append mode"
     }
     MEMORIES {
         int memories_id_pk PK
@@ -225,7 +227,7 @@ erDiagram
         int prompt_logs_id_pk PK
         int rooms_id_fk FK
         int cards_id_fk FK "null = extraction"
-        string kind "reply|reply-tool|tool-process|extract|state|sweep"
+        string kind "reply|reply-tool|tool-process|extract|arc-summary|arc-members|state|sweep"
         string request
         string response
         int prompt_tokens
@@ -239,13 +241,13 @@ erDiagram
 ```
 ## Table guide
 
-- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key,spec?}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt}}` — built-in result processing on a cheap model; `POST /api/tools/config`)
+- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key,spec?}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt, proc_append}}` — built-in result processing on a cheap model; `POST /api/tools/config`)
 - **sessions** — bearer tokens (`sessions_token_pk`)
 - **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles. `tools`/`is_vision` are dormant (superseded by `users.settings.tool_conns`/`img_worker` — the `tool-conns` migration ported existing values)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
-- **rooms** — chats (`ai_trigger`, `max_context`, `tool_msgs` (legacy — posting gate removed, kept for schema compat), `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
-- **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text`, `supersedes_messages_id_fk` edit chain, `swipes` JSON + `swipe_idx` ST-style alternative replies; `text` is always the active variant; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept); `image` is a `data/msgimg/` filename for a chat attachment and `image_desc` its cached caption — written once by the uploader's vision profile on first need, then shared by every text model and the memory-writer). `MSG_SQL` also derives `stype` — the sys subtype the chat page's per-type visibility toggles read: `dice` (sys=2), `tldr` (`Catch-up for%`), `image` (`image →%`), `tool` (`<word> →%`), else `sys`
+- **rooms** — chats (`ai_trigger`, `max_context`, `img_keep` per-room chat-image retention count (0 = keep everything; files past it unlink and `messages.image` clears so the row degrades to plain text — purge runs on each new attach and when the cap drops), `tool_msgs` (legacy — posting gate removed, kept for schema compat), `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
+- **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text`, `supersedes_messages_id_fk` edit chain, `swipes` JSON + `swipe_idx` ST-style alternative replies; `text` is always the active variant; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept); `image` is a `data/msgimg/<roomId>/` relative path (`<roomId>/<file>`; `msgimg/_/` holds orphaned strays — `msgimgPath` resolves it, confined) for a chat attachment and `image_desc` its cached caption — written once by the uploader's vision profile on first need, then shared by every text model and the memory-writer; `for_users_id_fk` targets a sys line at one user — NULL broadcasts, a value restricts room view/paging/SSE/unread to that user and drops the line from generation history). `MSG_SQL` also derives `stype` — the sys subtype the chat page's per-type visibility toggles read: `dice` (sys=2), `tldr` (`Catch-up for%`), `image` (`image →%`), `mem` (`memory →%` — mem_activity notices), `tool` (`<word> →%`), else `sys`
 - **memories** — facts shared via junctions, not room/card columns: `type` (fact/event/relationship/preference), `origin` (`user` manual vs `smart` extracted); no `memory_triggers` rows = canon (always injected). Lifecycle columns: `state_key` (scene-state slot, replaced values supersede), `superseded_by_memories_id_fk` (replacement chain — NULL = live; self-reference = retired), `last_fired_*` (dormancy watermarks), `user_sorted` (drag-arranged rows exempt from dedupe)
 - **room_memories** — junction: which memories a room can inject
 - **memory_cards** — junction: narrows a memory to one character (unlinked = room-shared)
@@ -253,10 +255,10 @@ erDiagram
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers, per-pass prompt overrides (extraction/state/sweep/thread-close/member-selection). `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
-- **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a system line
+- **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a subscriber-targeted system line
 - **prompt_profiles** — named prompt-assembly presets (`prompt_order` block sequence, `active`, `include_time`)
-- **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
-- **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|state|sweep|mem-skip|tldr, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
+- **custom_tools** — user-defined HTTP tools (`UNIQUE(users_id_fk,name)`): `description` + `parameters` (JSON schema the model sees) + `config` (`{method,url,headers,body}` — `{{param}}` placeholders, URL-encoded in the url, raw in the body; `proc_profile_id`+`proc_prompt` (+`proc_append`) route the raw result through a cheap model first). Offered to replies when a connection's `tools` list names them; `runTool` executes the request and returns response text (≤4k chars raw, ≤3k distilled). Read/fetch only — no app state changes
+- **prompt_logs** — newest 500 LLM calls per room (`kind` reply|reply-tool|tool-process|extract|arc-summary|arc-members|state|sweep|mem-skip|tldr, `warn` empty|truncated|parse|http, request JSON, raw response, token usage) — the prompt inspector's durable half
 - **world_books** — lorebooks (owner, name)
 - **room_books** — junction: which books feed which rooms
 - **world_entries** — lore entries (`content`, `constant`, `enabled`, `ord`, `comment`)
@@ -281,7 +283,9 @@ Rules for adding changes:
 - **Idempotent** — use the `addCol(table, col, decl)` helper or
   existence guards. A crash mid-step re-runs it cleanly next boot.
 - **Cap** — `MIGRATION_CAP` (30) bounds the list; `upgrade.test.js`
-  enforces it. When crossed, squash: fold the oldest non-baseline steps
-  into a NEW `v<x.y>-baseline` entry placed after the previous baseline
-  and delete the folded entries. Never merge into a baseline name a DB
-  may already have logged — its folded steps would be skipped there.
+  enforces it. The Stable Release workflow squashes automatically —
+  `scripts/squash-migrations.mjs` (also `npm run migrations:squash`)
+  folds the oldest non-baseline steps into a NEW `v<x.y>-baseline` entry
+  placed after the previous baseline and deletes the folded entries.
+  Never merge into a baseline name a DB may already have logged — its
+  folded steps would be skipped there.

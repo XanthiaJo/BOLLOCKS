@@ -8,6 +8,14 @@ fires, and how to change it. Sources live in `src/lib/memprompts.js`
 logs every request per room — kind `reply`, `extract`, `state`, `sweep` —
 with the full request/response inline, plus a token inspector.
 
+**Override boxes:** each overridable prompt below has an editor box whose
+placeholder text IS its built-in default (hover shows it in full). A
+blank box runs the default; text replaces it — unless the box's **Append
+to the built-in prompt** flag is set, which rides the stored text after
+the whole default instead (mem profiles: `mem_prompt_append` field list;
+tool result processing: `proc_append`; image captions:
+`img_prompt_append`).
+
 ## Chat replies — `generateReply()` in `src/generate.js`
 
 The reply system prompt isn't one template — it's assembled from named
@@ -19,7 +27,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
+| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -27,9 +35,9 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `roster` | `Also present in the scene:` + the other room members' names/descriptions |
 | `canon` | `Canon:` + untriggered (always-on) memories |
 | `world` | `World info:` + triggered lorebook entries |
-| `memories` | `Memories:` + triggered smart/user memories |
+| `memories` | `Memories:` + triggered smart/user memories (trigger scan: last ~10 history lines — dead topics decay out) |
 | `arcs` | `Open threads:` + open story arcs |
-| `scene` | `Scene (as of …):` + the current scene-state set |
+| `scene` | `Scene (as of … — sampled state, may be stale; the live chat wins):` + the current scene-state set |
 | `instructions` | The fixed "speak only as yourself" text (below) + the card's **Post-history instructions** field |
 | `history` | Position marker for the message log |
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |
@@ -40,7 +48,12 @@ appended when set):
 ```text
 You are <name> and ONLY <name> — an NPC in a shared roleplay. The other
 characters listed are separate people speaking for themselves; do NOT
-speak for them or imitate them. Write ONLY <name>'s next message.
+speak for them or imitate them. Note who each message is addressed to —
+'you' usually means the previous addressee, not <name>; when a line is
+meant for someone else a bystander's comment fits better than a personal
+reaction. The human player leads the conversation — follow their latest
+line; when they change the subject go with them instead of pulling the
+chat back to an earlier thread. Write ONLY <name>'s next message.
 ```
 
 **Overrides:** card fields (system prompt, post-history instructions,
@@ -92,7 +105,7 @@ Threads: after the memory bullet, ALWAYS check the excerpt for a pending situati
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST among the arc lines — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.
@@ -108,14 +121,18 @@ If the memory you write restates, updates, or gives a newer version of ANY numbe
 ```
 
 A custom `mem_extraction_prompt` replaces the **whole** system prompt —
-the suffixes above only attach to the built-in.
+the suffixes above only attach to the built-in (unless the field is
+flagged append, which rides the custom text after the whole built-in,
+suffixes included).
 
 ---
 
-## Scene state — `maybeUpdateState()` / `refreshStaleState()` in `src/memwriter.js`
+## Scene state — `maybeUpdateState()` / `refreshStaleState()` in `src/lib/memstate.js`
 
-Fires every `mem_state_every` extraction runs, and inside generation when
-the snapshot is >30 min stale. Emits a keyed JSON set; the script owns
+Fires every `mem_state_every` extraction runs, inside generation when
+the snapshot is >30 min stale, and on `GET /api/room` when both the
+snapshot is stale and the silence is ≥45 min — a dormant room's scene
+drifts on open instead of reading frozen until somebody speaks. Emits a keyed JSON set; the script owns
 the diff (supersede on change, tombstone on absence, occupant claims
 inverted to per-member rows). Runs on the **extraction connection**.
 
@@ -136,7 +153,7 @@ About <gap> passed in silence after this conversation — the snapshot predates 
 
 ---
 
-## Memory sweep — `maybeLlmSweep()` in `src/memwriter.js`
+## Memory sweep — `maybeLlmSweep()` in `src/lib/memsweep.js`
 
 Periodic dedupe every `mem_sweep_every` extraction runs — merges true
 duplicates the scripted trigger-overlap sweep can't see (paraphrased
@@ -145,7 +162,7 @@ connection** (`sweep_api_profiles_id_fk`), falling back to extraction.
 
 Override via the profile's `mem_sweep_prompt` — replaces the **whole**
 system prompt, including the arc suffix (so a custom sweep prompt drops
-retrospective thread proposals).
+retrospective thread proposals) — or appends after it when flagged.
 
 ```text
 You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
@@ -174,11 +191,13 @@ on the **arc connection** (`arc_api_profiles_id_fk`), falling back to the
 extraction connection; neither configured → consolidation is off.
 
 **1. Chronicler** (`MEM_CLOSE_PROMPT`) — writes the arc's `summary` (the
-chapter headline) from the thread's message span; override via
-`mem_close_prompt`:
+chapter headline) from the thread's message span, then a `Title:` line
+renaming the record to what the thread actually became (beats drift;
+titles otherwise stay put — a missing line keeps the old title);
+override via `mem_close_prompt`:
 
 ```text
-You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.
+You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish. End with a final line "Title: <name>" — keep the thread's current title if it still fits, else name what it actually covered in up to eight words.
 ```
 
 **2. Member selection** (`MEM_ARC_MEMBERS_PROMPT`) — names which
@@ -230,12 +249,15 @@ reads it as text; no `image_url` parts reach reply requests. User
 message = one text part (this prompt) + one `image_url` part (the file as
 a data URL), temperature 0.2, `max_tokens` 300, logged as `vision` rows.
 Override per user with `img_prompt` (Tools → Chat images → Caption
-prompt; blank = this default). "Describe only what is visible" is
+prompt; blank = this default; `img_prompt_append` appends after it).
+"Describe only what is visible" is
 deliberate — captions asserting an *ongoing* project prime replies to
-ignore "last week"-style qualifiers in chat.
+ignore "last week"-style qualifiers in chat (the intent clause describes
+the depicted state — what a jigsaw shows done or missing — never claims
+the work continues).
 
 ```text
-Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
+Describe this image for a roleplay scene — its intent first: what the sender means to show. Say who or what is in it, the setting, mood, notable details. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
 ```
 
 ---

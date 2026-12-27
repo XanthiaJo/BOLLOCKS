@@ -12,13 +12,6 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 
 const AS = '';
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
-}).then(r => r.status === 401 ? location = '/login.html' : r.json());
-const get = p => api(p, null, 'GET');
 
 // Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
@@ -42,7 +35,7 @@ initSidebar({
 // Sys-line visibility — Options → Tools sliders hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
-const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['mem', 'Memory activity'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
 const sysHidden = k => sysShow[k] === false;
 function setSysMsg(k, on) {
@@ -65,6 +58,8 @@ $('optbox').innerHTML = `
     <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
     <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
+    <div class="fs80 txd mt8" title="Keep only the newest N images posted in this chat — older ones are deleted for good">Keep chat images (0 = keep all)</div>
+    <input type="number" id="imgkeep" min="0" step="5" onchange="setImgKeep(this.value)" class="wfull">
     <div class="cap">Chat background</div>
     <div class="frow">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
@@ -78,7 +73,8 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_tts" onchange="setTool('tts',this.checked)"> Read-aloud button</label>
     <label class="cb"><input type="checkbox" id="tool_mic" onchange="setTool('mic',this.checked)"> Mic button (when available)</label>
     <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
-    <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>`;
+    <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>
+    <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
@@ -97,7 +93,7 @@ chatTab(Math.min(Number(localStorage.mp_chatTab) || 0, CHAT_TAB_WRAPS.length - 1
 // Options → Composer. mp_tools is a {emoji,mic,tts,npc:true/false} map;
 // absent key = on. stt.js/tts.js may still .remove() a button entirely
 // when the browser/backend can't support it.
-const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn', img: 'imgbtn' };
+const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn', img: 'imgbtn', tool: 'toolbtn' };
 const toolOn = k => JSON.parse(localStorage.mp_tools || '{}')[k] !== false;
 function applyComposerTools() {
     for (const [k, id] of Object.entries(TOOL_BTNS)) {
@@ -116,6 +112,7 @@ applyComposerTools();
 // own their own state; app.js owns the shared globals they read.
 async function loadRoom() {
     typing.clear();
+    if (selOn) selToggle(); // a new room's rows shouldn't inherit the old selection
     renderTyping();
     // No chat picked — the header select is the way in; keep the sidebar's
     // chat-info tabs rendered but leave the message area empty.
@@ -213,7 +210,7 @@ async function loadRoom() {
     $('chatname').textContent = rmeta?.name || `room ${room}`;
     roomIsOwner = !!rmeta?.is_owner;
     applyOwnerUI();
-    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; renderMProf(rmeta); renderCProf(rmeta); }
+    if (rmeta) { $('trigsel').value = rmeta.ai_trigger || 'manual'; $('ctxmax').value = rmeta.max_context || 0; $('imgkeep').value = rmeta.img_keep || 0; renderMProf(rmeta); renderCProf(rmeta); }
     $('chat').style.setProperty('--bg', rmeta?.bg ? `url(/api/roombg?id=${room})` : 'none');
 }
 
@@ -233,7 +230,7 @@ function roomSel(s) {
     if (id) pick(id); else s.value = String(room); // chat can't be roomless — snap back
 }
 function applyOwnerUI() {
-    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'bgfile']) {
+    for (const id of ['trigsel', 'worldsel', 'mprofsel', 'cprofsel', 'ctxmax', 'imgkeep', 'bgfile']) {
         const el = $(id); if (el) el.disabled = !roomIsOwner;
     }
     document.querySelectorAll('#members .talk').forEach(el => el.disabled = !(roomIsOwner || el.dataset.mine === '1'));
@@ -299,7 +296,7 @@ async function newRoom() {
 let persona = null;
 let meId = 0;
 function renderLastMem(m) {
-    $('lastmem').innerHTML = m ? `<div class="txm">${m.text}</div>` : '<div class="txn">none yet</div>';
+    $('lastmem').innerHTML = m ? `<div class="txm">${esc(m.text)}</div>` : '<div class="txn">none yet</div>';
 }
 async function start() {
     $('entersend').checked = localStorage.mp_entersend === undefined

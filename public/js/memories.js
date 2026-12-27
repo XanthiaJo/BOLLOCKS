@@ -1,8 +1,4 @@
-const H=()=>({'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.mp_token||'')});
-const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringify(b||{})}).then(r=>r.status===401?location='/login.html':r.json());
-const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let ROOM=Number(localStorage.mp_room||0);
 initHead($('pagehead'),{
   title:'Memories',
@@ -62,9 +58,9 @@ function renderList(){
   // Live set = superseded_by NULL for every type (tombstones live in the
   // Retracted section instead). The search hides .rcard wrappers directly
   // — no re-render, so the input keeps focus while typing.
-  const ret=mems.filter(m=>m.superseded_by_memories_id_fk===m.id);
+  const ret=mems.filter(m=>m.superseded_by_memories_id_fk===m.id).sort((a,b)=>b.id-a.id);
   $('list').innerHTML=TYPE_ORDER.map(t=>{
-    const rows=groups[t]||[];
+    const rows=(groups[t]||[]).sort((a,b)=>b.id-a.id);
     const show=rows.filter(m=>!m.superseded_by_memories_id_fk);
     return `<h4>${esc(t[0].toUpperCase()+t.slice(1))}</h4><span class="hint">${show.length}</span>${show.length?show.map(m=>editId===m.id?editForm(m):memRow(m)).join(''):'<small>None</small>'}`;
   }).join('')+`<h4>Retracted</h4><span class="hint">${ret.length}</span>${ret.length

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     mem_profiles_id_fk INTEGER REFERENCES mem_profiles(mem_profiles_id_pk) ON DELETE SET NULL,
     chat_profiles_id_fk INTEGER REFERENCES chat_profiles(chat_profiles_id_pk) ON DELETE SET NULL,
     max_context INTEGER DEFAULT 0,
+    img_keep INTEGER DEFAULT 0,
     tool_msgs INTEGER DEFAULT 0,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
@@ -71,7 +72,8 @@ CREATE TABLE IF NOT EXISTS messages (
     swipe_idx INTEGER DEFAULT 0,
     sys INTEGER DEFAULT 0,
     image TEXT,
-    image_desc TEXT
+    image_desc TEXT,
+    for_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 CREATE TABLE IF NOT EXISTS world_books (
@@ -185,6 +187,7 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_autotune INTEGER DEFAULT 0,
     mem_refresh INTEGER DEFAULT 1,
     mem_activity INTEGER DEFAULT 0,
+    mem_activity_detail INTEGER DEFAULT 0,
     extraction_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_canon_budget INTEGER DEFAULT 800,
     mem_max_arcs INTEGER DEFAULT 10,
@@ -202,7 +205,9 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     sweep_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_sweep_prompt TEXT DEFAULT '',
     mem_close_prompt TEXT DEFAULT '',
-    mem_arc_members_prompt TEXT DEFAULT ''
+    mem_arc_members_prompt TEXT DEFAULT '',
+    mem_prompt_append TEXT DEFAULT '[]',
+    mem_recent INTEGER DEFAULT 3
 );
 CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -248,6 +253,7 @@ CREATE TABLE IF NOT EXISTS prompt_logs (
     response TEXT DEFAULT '',
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
+    reasoning_tokens INTEGER,
     warn TEXT,
     created TEXT DEFAULT (datetime('now'))
 );
@@ -287,12 +293,15 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
          ELSE 'ai' END kind,
     -- sys subtype for per-type display toggles on the chat page: dice
     -- rolls carry sys=2; sys=1 lines are classified by their text prefix
-    -- ('Catch-up for', 'image →', '<tool> → …'), anything else is 'sys'.
+    -- ('Catch-up for', 'image →', 'memory →', '<card> → <tool> → …'),
+    -- anything else is 'sys'. 'memory →' must precede the tool glob —
+    -- it matches it.
     CASE WHEN m.sys=2 THEN 'dice'
          WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
             WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
             WHEN m.text LIKE 'image →%' THEN 'image'
-            WHEN m.text GLOB '[A-Za-z_0-9]* →*' THEN 'tool'
+            WHEN m.text LIKE 'memory →%' THEN 'mem'
+            WHEN m.text LIKE '% → %' THEN 'tool'
             ELSE 'sys' END
     END stype
 FROM messages m
@@ -373,6 +382,7 @@ export const MIGRATIONS = [
         addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
         addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
         addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+        addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
     }],
     // ST-style swipes: alternative texts for a message (JSON array; `text`
     // is always the active one) plus the index the user is viewing.
@@ -484,6 +494,54 @@ export const MIGRATIONS = [
             db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
         }
     }],
+    // Prompt overrides gain an append mode — mem_prompt_append is a JSON
+    // list of the mem_*_prompt fields whose stored text rides after the
+    // built-in default instead of replacing it.
+    ['mem-prompt-append', () => {
+        addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+    }],
+    // User-targeted sys lines — a message visible only to one user
+    // (catch-up recaps first). NULL = broadcast to the whole room.
+    ['msg-for-user', () => {
+        addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+    }],
+    // #349 — per-room image retention: 0 keeps every chat image forever;
+    // N trims the oldest image'd rows past N on each new attachment.
+    ['room-img-keep', () => addCol('rooms', 'img_keep', 'INTEGER DEFAULT 0')],
+    // Chat images move under msgimg/<roomId>/ — messages.image stores the
+    // relative path '<roomId>/<file>'; leftover top-level files nothing
+    // references drop into msgimg/_/ rather than being silently unlinked.
+    // #145 — arc beats timeline: prior advance notes move here instead of
+    // being overwritten by the next summary.
+    ['arc-beats', () => addCol('room_arcs', 'beats', "TEXT NOT NULL DEFAULT ''")],
+    ['msgimg-room-tree', () => {
+        const dir = path.join(DATA_DIR, 'msgimg');
+        fs.mkdirSync(dir, { recursive: true });
+        for (const m of db.prepare('SELECT messages_id_pk AS id, rooms_id_fk AS room, image FROM messages WHERE image IS NOT NULL').all()) {
+            const rel = String(m.image);
+            if (!/^[\w-]+\.[a-z0-9]+$/i.test(rel)) continue; // treed or untrusted — leave it
+            const src = path.join(dir, rel), dst = path.join(dir, String(m.room), rel);
+            try {
+                if (fs.existsSync(src)) {
+                    fs.mkdirSync(path.join(dir, String(m.room)), { recursive: true });
+                    fs.renameSync(src, dst);
+                }
+            } catch { /* the column still rewrites — the file may be gone */ }
+            db.prepare('UPDATE messages SET image=? WHERE messages_id_pk=?').run(`${m.room}/${rel}`, m.id);
+        }
+        for (const f of fs.readdirSync(dir)) {
+            const p = path.join(dir, f);
+            if (!fs.statSync(p).isFile()) continue;
+            fs.mkdirSync(path.join(dir, '_'), { recursive: true });
+            try { fs.renameSync(p, path.join(dir, '_', f)); } catch { /* leave it */ }
+        }
+    }],
+    // Thinking-model usage: providers report it under
+    // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
+    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // thinking share of a reply's cost instead of hiding it in completion.
+    ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
+    ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
 ];
 
 export function migrateSchema() {

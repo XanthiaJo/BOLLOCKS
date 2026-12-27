@@ -1,6 +1,6 @@
 {
     "name": "roleplay-server",
-    "version": "0.8.0-beta.3",
+    "version": "0.9.0",
     "type": "module",
     "private": true,
     "scripts": {
@@ -9,6 +9,7 @@
         "ops": "node scripts/ensure-ops.mjs",
         "lint": "eslint .",
         "test": "node --test test/*.test.js",
+        "migrations:squash": "node scripts/squash-migrations.mjs",
         "lint:fix": "eslint . --fix"
     },
     "devDependencies": {

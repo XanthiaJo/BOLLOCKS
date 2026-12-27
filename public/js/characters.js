@@ -1,6 +1,3 @@
-const H=()=>({'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.mp_token||'')});
-const api=(p,b)=>fetch(`/api/${p}`,{method:'POST',headers:H(),body:JSON.stringify(b||{})}).then(r=>r.status===401?location='/login.html':r.json());
-const get=p=>fetch(`/api/${p}`,{headers:H()}).then(r=>r.status===401?location='/login.html':r.json());
 const $=id=>document.getElementById(id);
 // Crop-drag wiring
 document.addEventListener('DOMContentLoaded',()=>{
@@ -46,7 +43,6 @@ function pickChar(id){
 }
 function togglePersona(){const c=allCards.find(x=>x.id===selCardId());if(c)api('persona',{cardId:c.is_persona?'null':c.id}).then(load)}
 function delChar(){const id=selCardId();if(id)del(id)}
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let profs=[];
 const profName=c=>c.api_profiles_id_fk?(' · '+(profs.find(p=>p.id===c.api_profiles_id_fk)?.name||'custom api')):'';
 async function loadProfs(){

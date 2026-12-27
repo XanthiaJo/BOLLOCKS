@@ -6,14 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MSG_SQL, userSettings, setUserSetting } from '../db.js';
-import { MSGIMG_DIR } from './files.js';
+import { msgimgPath } from './files.js';
 import { llmCall } from './llm.js';
 import { push } from './sse.js';
 
 export const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 export const IMG_MAX_BYTES = 4 * 1024 * 1024;
 
-const DESCRIBE = 'Describe this image for a roleplay scene — who or what is in it, the setting, mood, notable details. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
+export const DESCRIBE = 'Describe this image for a roleplay scene — its intent first: what the sender means to show. Lead with the main subject — the person, creature or thing the picture is about — what it looks like and what it is doing. Give the setting, mood and background a brief clause at most, only where it matters to the subject. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
 
 // Server-wide image policy — plain constants now (the Images settings
 // page is gone; caps aren't host-tunable until there's a reason).
@@ -23,22 +23,41 @@ export const imgSettings = () => ({ ...IMG_SETTINGS });
 // Read a stored msgimg file as a data URL for an image_url content part.
 export const imageDataUrl = file => {
     const ext = path.extname(file || '').toLowerCase();
-    const abs = file && path.join(MSGIMG_DIR, path.basename(file));
+    const abs = msgimgPath(file);
     if (!IMG_MIME[ext] || !abs || !fs.existsSync(abs)) return null;
     return `data:${IMG_MIME[ext]};base64,${fs.readFileSync(abs).toString('base64')}`;
 };
 
+// Per-room image retention (rooms.img_keep, 0 = keep everything). Runs
+// when an image attaches or the cap drops: the oldest image'd rows past
+// the keep-count lose their file and the image column clears — the row
+// degrades to plain text (the 'image →' caption line already said what
+// it was).
+export function purgeMsgImgs(roomId) {
+    const keep = db.prepare('SELECT img_keep FROM rooms WHERE rooms_id_pk=?').get(roomId)?.img_keep || 0;
+    if (keep < 1) return;
+    const rows = db.prepare('SELECT messages_id_pk AS id, image FROM messages WHERE rooms_id_fk=? AND image IS NOT NULL ORDER BY messages_id_pk DESC').all(roomId);
+    for (const r of rows.slice(keep)) {
+        const p = msgimgPath(r.image);
+        if (p) try { fs.unlinkSync(p); } catch { /* already gone */ }
+        db.prepare('UPDATE messages SET image=NULL WHERE messages_id_pk=?').run(r.id);
+        push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+    }
+}
+
 // Per-user vision binding in users.settings, edited on the Tools page:
 //   img_worker — the profile id that pays for describe calls
-//   img_prompt — override for the describe-call prompt (blank = DESCRIBE)
+//   img_prompt — override for the describe-call prompt (blank = DESCRIBE;
+//     img_prompt_append rides it after the default instead of replacing)
 // (replaces api_profiles.is_vision, migrated at boot).
 export function imgPrefs(uid) {
     const s = userSettings(uid);
-    return { worker: s.img_worker || null, prompt: s.img_prompt || '' };
+    return { worker: s.img_worker || null, prompt: s.img_prompt || '', append: !!s.img_prompt_append };
 }
-export function setImgPrefs(uid, worker, prompt) {
+export function setImgPrefs(uid, worker, prompt, append) {
     setUserSetting(uid, 'img_worker', worker || null);
     setUserSetting(uid, 'img_prompt', String(prompt || '').slice(0, 2000));
+    setUserSetting(uid, 'img_prompt_append', append ? 1 : 0);
 }
 
 // The uploader's bound vision connection (Tools → Chat images).
@@ -59,6 +78,18 @@ export const visionProfile = userId => {
 // than degrading to a bare [image] marker. The stored promise never
 // rejects: joiners get the caption or null on failure.
 const inflight = new Map(); // mid → {roomId, promise}
+// A failed describe leaves image_desc null → every later reply retries it.
+// Post the reason once per message per process, so the room learns *why*
+// there's no caption instead of staring at a bare [image] — the 'image →'
+// prefix lands it under the same stype/toggle as a real caption.
+const failNoted = new Set();
+const failNote = (roomId, mid, why) => {
+    if (failNoted.has(mid)) return;
+    failNoted.add(mid);
+    const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+        .run(roomId, `image → describe failed: ${why}`);
+    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+};
 // A reply pass must not outrun a describe already in flight for its
 // room — the caption posts as a sys line the history fetch has to see.
 export const pendingDescribes = roomId =>
@@ -74,18 +105,24 @@ export function describeImage(msg, roomId) {
     const prefs = owner ? imgPrefs(owner) : null;
     const conn = owner && visionProfile(owner);
     const dataUrl = imageDataUrl(msg.image);
-    if (!conn || !dataUrl) return Promise.resolve(null);
+    if (!conn) { failNote(roomId, mid, 'no caption worker bound (Tools → Chat images)'); return Promise.resolve(null); }
+    if (!dataUrl) { failNote(roomId, mid, 'stored image unreadable'); return Promise.resolve(null); }
     const work = (async () => {
         try {
+            const ctx = msg.text?.trim()
+                ? `\n\nThe sender posted it with the message: "${msg.text.trim().slice(0, 300)}"`
+                : '';
             const r = await llmCall(conn, {
                 model: conn.model || 'local',
                 messages: [{ role: 'user', content: [
-                    { type: 'text', text: prefs?.prompt || DESCRIBE },
+                    { type: 'text', text: (!prefs?.prompt ? DESCRIBE
+                        : prefs.append ? `${DESCRIBE}\n\n${prefs.prompt}` : prefs.prompt) + ctx },
                     { type: 'image_url', image_url: { url: dataUrl } },
                 ] }],
                 temperature: 0.2, max_tokens: 300,
             }, { roomId, kind: 'vision' });
             const desc = r.text?.trim();
+            if (!desc) failNote(roomId, mid, 'the describe call returned nothing');
             if (desc) {
                 db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, mid);
                 const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
@@ -95,7 +132,7 @@ export function describeImage(msg, roomId) {
             return desc || null;
         } finally { inflight.delete(mid); }
     })();
-    const promise = work.catch(() => null);
+    const promise = work.catch(e => { failNote(roomId, mid, e.message || 'describe call failed'); return null; });
     inflight.set(mid, { roomId, promise });
     return promise;
 }

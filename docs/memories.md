@@ -19,7 +19,10 @@ There are two kinds of memory, distinguished by `origin`:
 - Created explicitly by a user through the Memories UI or API.
 - `type` defaults to `fact`; user can set `fact` / `event` / `relationship` / `preference`.
 - Trigger keywords live as `memory_triggers` rows (one per word, lowercase); no rows = always inject, otherwise keyword-gated. The API speaks comma-separated strings at the boundary.
-- Matching is whole-word over the full fetched history + the generating card's fields (name, description, nicknames — `wordHit` in `generate.js`, shared with world entries): `"king"` fires on `"kings"`/`"king's"` but not inside `"looking"`. No substring matching.
+- Matching is whole-word (`wordHit` in `generate.js`): `"king"` fires on `"kings"`/`"king's"` but not inside `"looking"`. No substring matching.
+- **Memory triggers scan message content only** — speaker-name prefixes and the replying card's fields are excluded, so a name fires only when actually said in chat (world-entry keys keep the wider haystack: history + card fields). A triggered memory needs ≥ `min(2, trigger count)` distinct keyword hits: a lone ambient word can't resurrect it, a single-keyword memory still fires on one hit.
+- **Recency grace (`mem_recent`, default 3):** the newest N triggered memories inject regardless of keyword hits — "what just happened" is always in reach. Each row ages out of the window as fresher memories land, then behaves like the rest (trigger-gated). 0 disables; `state` rows have their own always-on block and canon needs no grace.
+- Under `mem_budget` pressure, the cap keeps the **highest-hit then newest** candidates (previously oldest-first, which let stale memories crowd out fresh ones).
 - **Ownership / edit rights:**
   - A user may edit/delete *character memories* for cards they *own* (`cards.owner_users_id_fk === user`).
   - A user may edit/delete *room (shared) memories* for any room they are a *member of*.
@@ -57,6 +60,15 @@ Injection at generation time (see `generateReply`):
 1. Shared room memories (no `memory_cards` row, trigger-filtered, budget-capped).
 2. This card's own memories (linked via `memory_cards`, trigger-filtered, budget-capped against remaining budget).
 3. Budget = `mem_budget` on the room's followed `mem_profiles` row.
+
+The `memory_search` tool (#271) is the pull counterpart: a bound model
+(or `/tool memory_search [<card>]`) queries this same accessible set —
+room-shared + the caller card's rows, folded arc beats included — scored
+by whole-word hits on content + trigger words + arc title. Retired and
+superseded rows are searchable too, marked `(retired)`/`(superseded)` so
+a stale version can't pass for current truth. `days`/`since`/`until`
+bound `created` the same way `history` bounds `send_date` — a bare window
+works without a query ("what do I remember from last week").
 
 ## Ownership & permissions
 
@@ -104,10 +116,14 @@ flowchart TD
     CheckAuto -- yes --> CheckInterval{"messages since watermark >= mem_every?"}
     CheckInterval -- no --> Skip
     CheckInterval -- yes --> Extract["LLM extracts facts<br/>room owner's configured profile"]
-    Extract --> StoreShared["INSERT as shared room memory<br/>(no memory_cards row)"]
+    Extract --> StoreShared["INSERT as shared room memory + triggers<br/>[arc*] tags upsert room_arcs<br/>(outgoing summary → beats)"]
     StoreShared --> Cap["Cap + dormancy sweep<br/>retire (tombstone), never delete"]
-    Cap --> Watermark[Advance watermark]
-    Watermark --> SmartList
+    Cap --> ArcCap{"open arcs > mem_max_arcs?"}
+    ArcCap -- yes --> ArcDrop["Oldest-touched → dropped<br/>close anchored at last activity"]
+    ArcCap -- no --> Watermark
+    ArcDrop --> Consolidate["consolidateArc: close summary +<br/>member-select folds in-window beats"]
+    Consolidate --> Watermark
+    Watermark[Advance watermark] --> SmartList
 
     %% Injection
     Gen([Generate reply for card]) --> Inject["Load shared + card memories<br/>trigger-filtered, budget-capped"]
@@ -191,11 +207,14 @@ any other location change. The model's own entry for a member wins over
 the inversion, and a value naming no member ("fire: burned low") stays a
 plain container row.
 
-Outside the cadence, `refreshStaleState` (in `generate.js`, before every
-reply) re-runs the pass when the snapshot is >30min stale and new
-messages exist — so post-silence replies don't read last night's scene.
-When the silence itself is long (≥45min between the newest message and
-the one before it), the pass gets a time-lapse note (`MEM_STATE_LAPSE`):
+Outside the cadence, `refreshStaleState` re-runs the pass when the
+snapshot is >30min stale — before every reply (`generate.js`) and on
+`GET /api/room` (`rooms.js`), so post-silence replies don't read last
+night's scene and a room left mid-action doesn't stay frozen for the
+reader either. A view with no new chat only earns the pass once the
+silence itself is ≥45min. When the silence is long (≥45min between the
+newest message and the one before it, or up to the view), the pass gets
+a time-lapse note (`MEM_STATE_LAPSE`):
 the elapsed gap and an instruction to advance subjects to where they
 plausibly settled — characters may have moved, finished activities, or
 turned in. Characters "moving themselves" during quiet hours is therefore
@@ -223,6 +242,15 @@ never tag). The model names one with its cited member rows:
 `[arc-open N, M] Title — pending` opens a smart arc, while
 `[arc-done N, M] Title — settled` lands a resolved chapter with the
 cited members folded under it ([#157](https://github.com/XanthiaJo/BOLLOCKS/issues/157)).
+A done line naming an *already-open* thread resolves it in place (exact
+title match only — no variant matching) and folds its cited beats; one
+naming a closed thread is a stale proposal and does nothing.
+On the same cadence a **state audit** re-checks each live `state` row
+against recent chat ([#303](https://github.com/XanthiaJo/BOLLOCKS/issues/303)) —
+the state pass sees its own previous set and can anchor on a wrong row, so
+the audit decides per row: `[fix]` supersedes it with the chat's truth,
+`[retract]` tombstones a row the chat ended. Unmentioned rows stay —
+silence isn't a contradiction.
 Or drag one live card onto another
 on the Memories page — `POST /api/memories/link` merges the two chains
 with the newest-`created` head staying live. The inverse works too:
@@ -274,8 +302,19 @@ sequenceDiagram
     alt every mem_every msgs OR ctx threshold hit
         S->>W: excerpt + roster (authoritative state)
         W-->>S: "[type] memory" / "[arc-open]" / "[arc-close]"
-        S->>D: INSERT memories + triggers<br/>UPSERT room_arcs<br/>memory links under the first arc line that follows it
-        S->>D: advance watermark, enforce caps
+        S->>D: INSERT memories + triggers<br/>UPSERT room_arcs (outgoing summary → beats)<br/>memory links under the first arc line that follows it
+        S->>D: advance watermark, enforce caps<br/>over-cap arcs drop (close anchored at last activity)
+        S->>W: consolidateArc on threads leaving open
+        W-->>S: chapter summary + "Members: n, m" picks<br/>(candidates bounded to open→close window)
+        S->>D: UPDATE arc summary (old → beats)<br/>fold picked memories under it
+    end
+    alt every mem_sweep_every runs
+        S->>W: live smart list (dedupe + retrospective threads)
+        W-->>S: "[supersede N] merged" / "[arc-open]" / "[arc-done] Title"
+        S->>D: merge chains; open new arc,<br/>or resolve matching open arc + fold cited beats
+        S->>W: state audit — live state rows vs recent chat (#303)
+        W-->>S: "[fix] subject — corrected" / "[retract] subject"
+        S->>D: supersede contradicted rows,<br/>tombstone ended ones
     end
 
     Note over S,R: READ path — every reply, main model
@@ -333,7 +372,8 @@ CREATE TABLE IF NOT EXISTS room_arcs (
     room_arcs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk),
     title TEXT NOT NULL,
-    summary TEXT DEFAULT '',           -- writer updates as it progresses
+    summary TEXT DEFAULT '',           -- latest note; writer updates as it progresses
+    beats TEXT NOT NULL DEFAULT '',    -- #145: outgoing summaries shift here, dated, capped
     status TEXT DEFAULT 'open'
         CHECK(status IN ('open','resolved','dropped')),
     origin TEXT DEFAULT 'user' CHECK(origin IN ('user','smart')),
@@ -402,22 +442,38 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   Stories page tabs: `user` rows come from the API, `smart` rows from
   `[arc-open]` extraction tags.
 - Injection: open arcs render under the `arcs` PROMPT_BLOCKS key (default:
-  after `memories`), `title — summary` per line, capped by `mem_arc_budget`.
+  after `memories`), `title — summary` per line plus the arc's `beats` as
+  indented dated sub-lines, all inside `mem_arc_budget`.
 - Extraction: when `mem_max_arcs > 0`, the built-in extraction prompt gains
   `MEM_ARCS_SUFFIX` plus the room's current open titles for grounding.
   `[arc-open] Title — summary` inserts/updates, `[arc] Title — beat` updates
-  the summary, `[arc-close] Title` resolves — matched case-insensitively on
+  the summary (the outgoing line becomes a dated `beats` entry instead of
+  being lost), `[arc-close] Title` resolves — matched case-insensitively on
   title. Arc lines coexist with the single memory bullet: extra memory lines
   are still ignored, but the scan no longer stops at the first bullet. The
   run's memory bullet files under the FIRST arc line that follows it — the
   prompt asks the model to put the narrated thread first, so the beat lands
-  under its own storyline.
+  under its own storyline. If no arc line follows the bullet at all, it
+  falls back to the last arc line that preceded it. Titles are capped at
+  ~80 chars at parse: a model that skips the ` — ` delimiter and writes a
+  prose line gets its overflow moved into the summary rather than storing
+  a paragraph-length title (which would break fuzzy matching and make the
+  closed headline inject on every shared word). `[arc-close]` keeps the
+  `— how it settles` text as the arc's summary — a later chronicler
+  summary overwrites it, a failed one leaves it in place.
 - Open arcs over `mem_max_arcs` drop to `dropped`, least-recently-touched
-  first.
+  first — the drop anchors `closed_messages_id_fk` to the last message at
+  or before the arc's `updated`, so the consolidation fold window ends at
+  the thread's last activity rather than running open→now.
 - **Consolidation (`consolidateArc`)** — when an arc leaves `open` (resolve,
   drop-by-cap, `[arc-close]`, or `arcs/update` status change), a chronicler
   pass summarizes the arc's message span (open→close anchors, head+tail
-  truncated) into `room_arcs.summary`, then a member-selection pass
+  truncated) into `room_arcs.summary` (the outgoing line shifts to `beats`
+  here as well); missing anchors are derived from
+  `arc.created`/`arc.updated` rather than widening the span to the room's
+  whole history, and the chronicler's closing `Title:` line renames the
+  record to what the thread actually became (beats drift; titles stay
+  put otherwise). Then a member-selection pass
   (`MEM_ARC_MEMBERS_PROMPT`) names which of the candidate memories fold
   under it via `memories.room_arcs_id_fk` (`ON DELETE SET NULL` — deleting
   an arc unfolds them). Most folds never reach this pass: extraction links
@@ -431,8 +487,11 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   at 100 — but a bare time window clumps unrelated scenes under the first
   arc to close, so the model picks which candidates narrate beats of THIS
   thread ("Members: n, m"); an unparseable reply folds nothing. The
-  outcome logs to the console (`[mem] arc N close: …`) so empty folds are
-  distinguishable from empty pools. Canon stays top-level. Both calls use
+  outcome logs to the console (`[mem] arc N close: …`) and to the prompt
+  log (kind `mem`) so empty folds are distinguishable from empty pools in
+  the Debug tab. Each extraction pass also ends with a `mem` prompt-log
+  row listing what it did — stored/filed/refused/retired — since the
+  `extract` row's raw model text alone doesn't say what landed. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
   owner-owned as usual — no profile configured = consolidation off.
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
@@ -462,8 +521,11 @@ correctly.
   concept). Chosen over an explicit flag after the "scar doesn't need
   injecting every turn" critique — keyword gating stays the relevance
   mechanism, canon is just its absence.
-- Arc `summary` overwrite vs. append — overwrite for now (one line per arc,
-  cheap injection); a beats timeline is tracked as [#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145).
+- Arc `summary` overwrite vs. append — settled: append. `arcBeatShift`
+  moves each outgoing summary into `room_arcs.beats` (date-stamped, newest
+  last, `ARC_BEATS_MAX` cap) on every write path — advance, close,
+  consolidate, manual edit — and open-arc injection renders the beats as
+  sub-lines inside `mem_arc_budget` ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145)).
 - `arc_api_profiles_id_fk` — now drives `consolidateArc` (chapter summaries
   on close), with `extraction_api_profiles_id_fk` as fallback. A separate
   arc *extraction* pass is conditional work: [#146](https://github.com/XanthiaJo/BOLLOCKS/issues/146).

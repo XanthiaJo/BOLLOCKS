@@ -8,10 +8,12 @@ import { db, MSG_SQL } from '../db.js';
 // window without shipping a room's whole history on every load.
 const MSG_PAGE = 100;
 import { send, readBody } from '../lib/util.js';
-import { roomOwnerOnly, roomMember } from '../lib/access.js';
+import { roomOwnerOnly, roomMember, roomViewer, isAdmin } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
+import { purgeMsgImgs } from '../lib/vision.js';
 import { maybeTldr } from '../tldr.js';
+import { refreshStaleState } from '../lib/memstate.js';
 
 export default {
     'POST /api/members': async (req, res, u) => {
@@ -51,13 +53,17 @@ export default {
         send(res, 200, { ok: true });
     },
     'GET /api/rooms': async (req, res, u) => {
-        const rooms = db.prepare(`SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context,
+        const cols = `SELECT DISTINCT r.rooms_id_pk AS id, r.name, r.ai_trigger, r.max_context, r.img_keep,
             r.mem_profiles_id_fk, r.chat_profiles_id_fk, r.owner_users_id_fk AS owner,
             (SELECT name FROM mem_profiles WHERE mem_profiles_id_pk=r.mem_profiles_id_fk) AS mem_profile_name,
             (SELECT name FROM chat_profiles WHERE chat_profiles_id_pk=r.chat_profiles_id_fk) AS chat_profile_name,
             (r.owner_users_id_fk=?) AS is_owner,
-            (SELECT COUNT(*) FROM room_members rm2 WHERE rm2.rooms_id_fk=r.rooms_id_pk) AS members, r.bg FROM rooms r
-            JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
+            (SELECT COUNT(*) FROM room_members rm2 WHERE rm2.rooms_id_fk=r.rooms_id_pk) AS members, r.bg FROM rooms r`;
+        // Admins monitor every room; members only the ones their cards sit in.
+        const rooms = isAdmin(u)
+            ? db.prepare(`${cols} ORDER BY r.rooms_id_pk`).all(u.users_id_pk)
+            : db.prepare(`${cols} JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
         send(res, 200, { rooms });
     },
     // Per-room unread counts behind the home-screen app badge and the sidebar
@@ -71,11 +77,11 @@ export default {
             JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=?`).all(u.users_id_pk).map(r => r.id);
         const myCards = db.prepare('SELECT cards_id_pk AS id FROM cards WHERE owner_users_id_fk=?').all(u.users_id_pk).map(c => c.id);
         const notMine = myCards.length ? ` AND (m.cards_id_fk IS NULL OR m.cards_id_fk NOT IN (${myCards.map(() => '?').join(',')}))` : '';
-        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ?${notMine}`);
+        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?)${notMine}`);
         const rooms = {};
         let total = 0;
         for (const id of myRooms) {
-            const n = count.get(id, Number(seen[id]) || 0, ...myCards).n;
+            const n = count.get(id, Number(seen[id]) || 0, u.users_id_pk, ...myCards).n;
             if (n) rooms[id] = n;
             total += n;
         }
@@ -105,16 +111,22 @@ export default {
     },
     'GET /api/room': async (req, res, u) => {
         const roomId = Number(new URL(req.url, 'http://x').searchParams.get('id') || 1);
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         // Return the newest PAGE messages, not the whole log — loading a
         // room is constant-cost; scroll-up fetches older pages via
         // GET /api/messages?before=<id>.
         // A subscribed member opening the room gets a catch-up recap of
         // what they missed — fire-and-forget, SSE delivers it when ready.
         maybeTldr(u.users_id_pk, roomId).catch(e => console.error('[tldr]', e.message));
-        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, MSG_PAGE).reverse();
+        // Opening a room left quiet for hours heals its frozen scene —
+        // the snapshot drifts plausibly over the silence instead of
+        // staying mid-action until somebody next speaks.
+        refreshStaleState(roomId, true).catch(e => console.error('[mem]', e.message));
+        // for_users_id_fk targets a sys line at one user (catch-ups) —
+        // everyone else never sees it, here or in SSE.
+        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, u.users_id_pk, MSG_PAGE).reverse();
         const hasMore = msgs.length
-            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, msgs[0].messages_id_pk)
+            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, msgs[0].messages_id_pk, u.users_id_pk)
             : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
@@ -132,12 +144,12 @@ export default {
     'GET /api/messages': (req, res, u) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room'));
-        if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
         const n = Math.min(Math.max(Number(q.get('n') || MSG_PAGE), 1), 200);
-        const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, n).reverse();
+        const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, u.users_id_pk, n).reverse();
         const hasMore = rows.length
-            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<?').get(roomId, rows[0].messages_id_pk)
+            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, rows[0].messages_id_pk, u.users_id_pk)
             : false;
         send(res, 200, { messages: rows, hasMore });
     },
@@ -179,8 +191,11 @@ export default {
         const b = await readBody(req);
         const rid = b.room || b.id || 1;
         if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
-        db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context) WHERE rooms_id_pk=?')
-            .run(b.maxContext === undefined ? null : b.maxContext, b.room || 1);
+        db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context), img_keep=COALESCE(?,img_keep) WHERE rooms_id_pk=?')
+            .run(b.maxContext === undefined ? null : b.maxContext,
+                b.imgKeep === undefined ? null : Math.max(0, Number(b.imgKeep) || 0), rid);
+        // A lowered image cap bites now, not on the next upload.
+        if (b.imgKeep !== undefined) purgeMsgImgs(rid);
         send(res, 200, { ok: true });
     },
     'POST /api/room/memsettings': async (req, res, u) => {

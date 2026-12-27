@@ -1,10 +1,12 @@
 import { db, activeProfile, MSG_SQL } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
-import { toolsFor, runTool, toolCatalog } from './lib/tools.js';
+import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
-import { refreshStaleState } from './memwriter.js';
+import { refreshStaleState } from './lib/memstate.js';
+import { requestSampling } from './lib/sampling.js';
+import { toolMaxHops } from './lib/toolcfg.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
@@ -15,7 +17,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId, nudge) {
+export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -30,9 +32,43 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     await pendingDescribes(roomId);
     // `beforeId` bounds history for swipe regeneration: the reply being
     // replaced (and everything after it) must not appear in the prompt.
+    // for_users_id_fk lines are human-only (catch-up recaps) — the AI
+    // never sees another member's meta messages.
+    // When this connection has the `history` tool bound, tool sys lines
+    // only need one reply cycle in-context — once a real message follows
+    // one it drops out, re-fetchable via `history` (#345). The predicate
+    // mirrors MSG_SQL's stype='tool' CASE: sys>0, ' → ' text, minus the
+    // image/memory/catch-up prefixes, and not sys=2 (dice/rulings stay).
+    const canRecall = toolDefsFor(conn).some(d => d.name === 'history');
+    // A regen must also not see the reply's OWN tool echoes — the
+    // 'Card → tool → result' sys lines its original generation emitted
+    // (they sit between the previous real message and the reply). They
+    // are outputs of the call being replaced, not inputs: left in, the
+    // model reads the stale result as a chat line and answers without
+    // re-calling, or mimics the echo as text. Other sys lines (user
+    // /tool calls, captions, dice, mem activity) were real context and
+    // stay. (canRecall already drops them — the reply follows them —
+    // so this clause only adds coverage when history isn't bound.)
+    const echoPat = String(card.name).replace(/[\\%_]/g, c => '\\' + c) + ' → %';
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? ${beforeId ? 'AND m.messages_id_pk<?' : ''} ORDER BY m.messages_id_pk  DESC LIMIT 30`
-    ).all(roomId, ...(beforeId ? [beforeId] : [])).reverse();
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? `AND m.messages_id_pk<?
+            AND NOT (IFNULL(m.sys,0)>0 AND m.text LIKE ? ESCAPE '\\' AND m.messages_id_pk >
+                COALESCE((SELECT MAX(p.messages_id_pk) FROM messages p
+                    WHERE p.rooms_id_fk=m.rooms_id_fk AND p.messages_id_pk<?
+                    AND IFNULL(p.sys,0)=0 AND p.cards_id_fk IS NOT NULL), 0))` : ''}
+        ${canRecall ? `AND NOT (
+            (m.sys>0 OR m.cards_id_fk IS NULL) AND m.sys!=2
+            AND m.text LIKE '% → %'
+            AND m.text NOT LIKE 'Catch-up for%'
+            AND m.text NOT LIKE 'image →%'
+            AND m.text NOT LIKE 'memory →%'
+            AND EXISTS (SELECT 1 FROM messages n WHERE n.rooms_id_fk=m.rooms_id_fk
+                AND n.messages_id_pk>m.messages_id_pk
+                AND n.for_users_id_fk IS NULL
+                AND n.sys=0 AND n.cards_id_fk IS NOT NULL)
+        )` : ''}
+        ORDER BY m.messages_id_pk  DESC LIMIT 30`
+    ).all(roomId, ...(beforeId ? [beforeId, echoPat, beforeId] : [])).reverse();
     // Chat images are caption-only: every image gets one describe call
     // paid by the UPLOADER's bound vision connection (posted as a sys
     // line), and models see text — direct image_url attach is a
@@ -59,15 +95,19 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         card[k] = sub(card[k]);
 
     // Other characters in the scene — ST injects member context so NPCs
-    // know who's present. Descriptions only; no full cards.
-    const others = db.prepare(`SELECT c.name, c.description FROM room_members rm
-        JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 AND c.cards_id_pk!=?`)
+    // know who's present. Descriptions only; no full cards. Persona
+    // members are tagged as the human player — speaker lines like
+    // "Karima: …" resolve to a person, not an unnamed voice.
+    const others = db.prepare(`SELECT c.name, c.description, IFNULL(c.is_persona,0) pers, u.handle
+        FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+        JOIN users u ON u.users_id_pk=c.owner_users_id_fk
+        WHERE rm.rooms_id_fk=? AND c.cards_id_pk!=?`)
         .all(roomId, card.id);
 
     // Trigger matching: whole-word (with an optional plural s) — substring
-    // hits like "king" in "making" don't fire, "kings" does. Both world
-    // entries and memory triggers scan the same haystack: the full fetched
-    // history plus the generating card's fields.
+    // hits like "king" in "making" don't fire, "kings" does. World entries
+    // scan the full haystack (history + card fields); memory triggers scan
+    // message content only (chatText) — see below.
     const wordHit = (hay, w) =>
         new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
     // Keyword-triggered world entries: constant entries always in; keyed
@@ -76,6 +116,13 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
     const scanText = (history.map(m => `${m.name} ${m.text}`).join('\n')
         + ' ' + (card.name || '') + ' ' + (card.description || '') + ' ' + cardNicks.join(' ')).toLowerCase();
+    // Memory triggers scan message CONTENT only, and only the RECENT
+    // tail — names in the speaker prefix and the replying card's own
+    // sheet are ambient hits on every reply, and a topic nobody has
+    // touched in ~10 lines is dead: memories keyed to it should stop
+    // injecting instead of helping the model circle back to it.
+    const TRIGGER_WINDOW = 10;
+    const chatText = history.slice(-TRIGGER_WINDOW).map(m => m.text).join('\n').toLowerCase();
     const world = db.prepare(`SELECT e.* FROM world_entries e
         JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk
         JOIN room_books rb ON rb.world_books_id_fk=be.world_books_id_fk
@@ -102,20 +149,44 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const refreshKey = room?.mem_refresh_count || 0;
     const injectMem = refreshN <= 1 || refreshKey % refreshN === 0;
     const cap = (rows, max, acc = 0) => { let used = acc; return rows.filter(r => (used += tok(r.content)) <= max); };
-    const active = r => !r.triggers || r.triggers.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
-        .some(t => wordHit(scanText, t));
+    // A memory needs min(2, its keyword count) DISTINCT trigger hits in
+    // message content: one-word triggers fire on their word, but a lone
+    // ambient hit ("bed", "sudo") can't resurrect a multi-keyword memory.
+    const trigWords = r => String(r.triggers || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+    const hits = r => (r._h ??= trigWords(r).filter(t => wordHit(chatText, t)).length);
+    const active = r => recentIds.has(r.id) || !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
+    // Under budget pressure, highest-hit then newest wins — previously the
+    // cap kept OLDEST, so month-old ambient memories outlived fresh ones.
+    const pick = (rows, max, acc = 0) => {
+        let used = acc;
+        const keep = new Set();
+        for (const r of [...rows].sort((a, b) => hits(b) - hits(a) || b.id - a.id))
+            if ((used += tok(r.content)) <= max) keep.add(r.id);
+        return rows.filter(r => keep.has(r.id)); // display stays chronological
+    };
     const TRIG_SQL = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers`;
     const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
     const NO_TRIG = `NOT ${HAS_TRIG}`;
     const LIVE = `m.superseded_by_memories_id_fk IS NULL`; // retracted rows never inject
+    // Recency grace: the newest mem_recent triggered memories inject even
+    // when nothing in the last 10 lines names them — "what just happened"
+    // is always in reach. Each ages out of the window as fresher rows land;
+    // beyond it, trigger-gating keeps old stuff quiet. (state rows have
+    // their own always-on block; canon needs no grace.)
+    const recentIds = new Set(
+        (mem?.mem_recent ?? 0) > 0
+            ? db.prepare(`SELECT m.memories_id_pk AS id FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG} AND ${LIVE}
+                ORDER BY m.memories_id_pk DESC LIMIT ?`).all(roomId, mem.mem_recent).map(r => r.id)
+            : []);
     // Event bullets carry their created stamp — an event is a past truth,
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
     const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG} AND ${LIVE} AND NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk) ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
-    const roomMems = cap(roomMemsSel, budget, 0);
+    const roomMems = pick(roomMemsSel, budget, 0);
     const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG} AND ${LIVE} ORDER BY m.memories_id_pk DESC`)
         .all(roomId, card.id).reverse().filter(active);
-    const mems = cap(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
+    const mems = pick(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
 
     // Canon: memories with no trigger keywords are always-true — injected
     // every generation, bypassing the refresh counter, capped by their own
@@ -126,9 +197,14 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         ORDER BY m.memories_id_pk`).all(roomId, card.id), mem?.mem_canon_budget ?? 800);
     const canonText = canonRows.length ? 'Canon:\n' + canonRows.map(m => `- ${stamp(m)}${m.content}`).join('\n') : null;
 
-    // Open story arcs: tracked threads the AI should keep advancing.
-    const arcRows = cap(db.prepare(`SELECT title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content
-        FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId), mem?.mem_arc_budget ?? 700);
+    // Open story arcs: tracked threads the AI should keep advancing. The
+    // headline is the latest note; prior advance notes ride as dated
+    // sub-lines — the beats timeline (#145) keeps a long thread's
+    // development instead of losing it to each summary overwrite.
+    const arcRows = cap(db.prepare(`SELECT title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+        FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
+        .map(a => ({ content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
+        mem?.mem_arc_budget ?? 700);
     // Closed arcs are consolidated chapters: the headline injects when a
     // title word reappears in context OR a folded memory's trigger fires —
     // the detail pulls its chapter back up, and any matching details ride
@@ -141,7 +217,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const pastArcs = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title, summary FROM room_arcs
         WHERE rooms_id_fk=? AND status!='open' AND summary!='' ORDER BY updated DESC`).all(roomId)
         .filter(a => hitKids[a.id]?.length
-            || a.title.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2 && !STOP.has(w)).some(w => wordHit(scanText, w)))
+            || a.title.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2 && !STOP.has(w)).some(w => wordHit(chatText, w)))
         .map(a => ({ id: a.id, content: `- ${a.title} — ${a.summary}`
             + (hitKids[a.id] || []).map(c => `\n  - ${stamp(c)}${c.content}`).join('') })),
         mem?.mem_arc_budget ?? 700);
@@ -167,7 +243,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
             if (Date.now() - stAt >= ms) { const n = Math.round((Date.now() - stAt) / ms); sceneAge = `~${n} ${unit}${n === 1 ? '' : 's'} ago`; break; }
     const sceneText = sceneRows.length
-        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge}):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
+        ? `Scene (as of ${newestAt.slice(0, 16)}, ${sceneAge} — sampled state, may be stale; the live chat wins):\n` + sceneRows.map(m => '- ' + m.content).join('\n')
         : null;
 
     // Dormancy bookkeeping: a memory counts as fired only when it actually
@@ -189,7 +265,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
                 roomMems.length && 'What happened here:\n' + roomMems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
                 mems.length && `Things ${card.name} remembers:\n` + mems.map(m => `- ${stamp(m)}${m.content}`).join('\n'),
             ].filter(Boolean).join('\n\n'))
-            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version.)'
+            + '\n(These are recalled notes and can be wrong — if anyone corrects one in chat, believe the correction and drop the old version. They are background facts, not conversation topics — never mention or answer from one unless it bears directly on what was just said.)'
         : null;
 
     // Prompt sections assemble in PROMPT_BLOCKS order — stable -> volatile for
@@ -204,20 +280,28 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         scenario: card.scenario && `Scenario:\n${card.scenario}`,
         examples: card.mes_example && `Example dialogue:\n${card.mes_example}`,
         roster: others.length && `Also present in the scene:\n` +
-            others.map(o => `${o.name}: ${o.description || o.name}`).join('\n'),
+            others.map(o => `${o.name}${o.pers ? ` (${o.handle}'s persona — the human player)` : ''}: ${o.description || o.name}`).join('\n'),
         canon: canonText,
         world: worldText,
         memories: memText,
         arcs: arcText,
         scene: sceneText,
         // Enabled tools → a one-line pointer; the index stays out of the
-        // prompt and use_tool answers "what's available" on demand.
+        // prompt and use_tool answers "what's available" on demand. The
+        // wording carries the whole sell — two observed refusals it pushes
+        // against: narrating the call instead of emitting it, and deciding
+        // "I already saw the answer in chat" so an explicit ask is optional.
         // No tools → null → the block drops out of the prompt.
         tool_use: toolCatalog(conn).length &&
-            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Never state information a function would fetch without calling it first.',
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.',
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
-            `do NOT speak for them or imitate them. Write ONLY ${card.name}'s next message.` +
+            `do NOT speak for them or imitate them. ` +
+            `Note who each message is addressed to — 'you' usually means the previous addressee, not ${card.name}; ` +
+            `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
+            `The human player leads the conversation — follow their latest line; ` +
+            `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
+            `Write ONLY ${card.name}'s next message.` +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),
     };
     // The card owner's active injection profile decides section order —
@@ -326,6 +410,29 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         }
     }
 
+    // Human-lead steering (#348-follow-up): the nudge always names the
+    // line being answered — and when the last human line shares no
+    // topical word (>3 chars, member names excluded — addressing isn't
+    // topic) with the real lines before it, they've changed the subject;
+    // say so outright rather than let the model fold back to the older
+    // thread scene-state/memories keep restating.
+    const lastSay = [...history].reverse().find(m => m.kind === 'say');
+    const memberWords = new Set([card.name, ...others.map(o => o.name)]
+        .flatMap(n => String(n).toLowerCase().match(/[a-z0-9']+/g) || []));
+    const topicWords = s => (String(s || '').toLowerCase().match(/[a-z0-9']+/g) || [])
+        .filter(w => w.length > 3 && !memberWords.has(w));
+    let steer = lastSay ? `Answer ${lastSay.name}'s latest line.` : '';
+    if (lastSay) {
+        const sayIdx = history.lastIndexOf(lastSay), w = new Set(topicWords(lastSay.text));
+        if (w.size) {
+            const ctx = new Set(history.slice(Math.max(0, sayIdx - 6), sayIdx)
+                .filter(m => m.kind !== 'sys').flatMap(m => topicWords(m.text)));
+            if (![...w].some(x => ctx.has(x)))
+                steer = `${lastSay.name} just changed the subject — answer their new line; the earlier thread is done unless they reopen it.`;
+        }
+    }
+
+    const sampling = requestSampling(conn);
     const reqBody = {
         model: conn.model || 'local',
         messages: [
@@ -340,12 +447,17 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             // Blocks ordered below 'history' land here — recent context the
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
-            // Final nudge — primes the model to continue as this character.
-            // A caller-supplied nudge (e.g. the chatsweep's spontaneity
-            // aside) rides inside the same priming message.
-            { role: 'user', content: nudge ? `${nudge}\n\n${card.name}:` : `${card.name}:` },
+            // Final nudge — primes the model to continue as this character;
+            // the human-lead steer rides inside it for normal replies. A
+            // caller-supplied nudge (e.g. the chatsweep's spontaneity
+            // aside) goes first, and callers that are explicitly
+            // unprompted can suppress the latest-line steer entirely.
+            { role: 'user', content: [nudge, followLastSay ? steer : '', `${card.name}:`].filter(Boolean).join('\n\n') },
         ],
-        temperature: 0.8,
+        // Profile sampling knobs apply to chat replies only — extraction,
+        // sweep, TLDR, and vision calls keep their own fixed temperatures.
+        ...sampling,
+        temperature: sampling.temperature ?? 0.8,
         max_tokens: conn.max_response || 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
@@ -354,19 +466,56 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
-    const MAX_TOOL_HOPS = 3;
+    // Generous but bounded — the Tools page's per-user hop budget caps a
+    // stuck model without changing which tools a connection may call.
+    const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
+    let wrappedUp = false;
     let data, text = '';
+    // A dead generation must still say *something* in the room — typing
+    // on then silence reads as a hang. The ' → ' in the line lands it in
+    // the 'tool' stype bucket, same toggle family as the tool echoes.
+    const failLine = (reason) => { try {
+        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+            .run(roomId, `${card.name} → couldn't reply — ${reason}`);
+        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+    } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
-        const resp = await llmFetch(conn, reqBody);
-        if (!resp.ok) throw new Error(`AI ${resp.status}: ${await resp.text()}`);
+        // Every failure shape lands a warn row — an AI that "tried to
+        // respond but errored" must be diagnosable from the Debug log,
+        // not just a silent gap where a reply should be.
+        const fail = (warn, detail = '') => logPrompt(roomId, card.id, 'reply', reqBody, detail, null, warn);
+        let resp;
+        try { resp = await llmFetch(conn, reqBody); }
+        catch (e) { fail('http net'); failLine('the endpoint is unreachable'); throw e; }
+        if (!resp.ok) {
+            const errText = (await resp.text()).slice(0, 500);
+            fail(`http ${resp.status}`, errText);
+            failLine(`the endpoint answered ${resp.status}`);
+            throw new Error(`AI ${resp.status}: ${errText}`);
+        }
         data = await resp.json();
+        const apiErr = data?.error ? (typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error)) : null;
+        if (apiErr) { fail('api error', apiErr); failLine(`the endpoint rejected it — ${apiErr.slice(0, 140)}`); throw new Error(`AI error: ${apiErr}`); }
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
-        if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
+        if (!calls.length || wrappedUp) { text = (msg?.content || '').trim(); break; }
+        if (hop >= maxToolHops) {
+            // Hop budget spent but the model still wants tools — one
+            // forced reply-only pass (defs stripped, outstanding calls
+            // stub-answered) so the room gets the answer it gathered
+            // instead of a silent drop.
+            wrappedUp = true;
+            delete reqBody.tools;
+            reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+            for (const c of calls)
+                reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: 'Tool call budget spent — reply with what you already have.' });
+            toolLog.push('(hop budget spent — forced a no-tools wrap-up)');
+            continue;
+        }
         reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
         for (const c of calls) {
-            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
+            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId, card.id);
             reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
             toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
             // Every tool result posts into the room as a system message
@@ -378,12 +527,16 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             let tname = c.function?.name;
             if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-                .run(roomId, `${tname} → ${out}`);
+                .run(roomId, `${card.name} → ${tname} → ${out}`);
             push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }
-    if (!text) { console.log('[gen] empty — raw:', JSON.stringify(data).slice(0, 600)); throw new Error('empty AI response'); }
+    if (!text) {
+        logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty');
+        failLine('it returned nothing');
+        throw new Error('empty AI response');
+    }
     if (toolLog.length) {
         parts['Tool calls'] = tok(toolLog.join(''));
         texts['Tool calls'] = toolLog.join('\n\n');
@@ -393,11 +546,18 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         est: Object.entries(parts).filter(([k]) => !k.startsWith('(')).reduce((a, [, b]) => a + b, 0),
         prompt_tokens: data?.usage?.prompt_tokens ?? null,
         completion_tokens: data?.usage?.completion_tokens ?? null,
+        reasoning_tokens: data?.usage?.completion_tokens_details?.reasoning_tokens ?? data?.usage?.reasoning_tokens ?? null,
         parts,
         texts,
         request: reqBody,
     };
     logPrompt(roomId, card.id, 'reply', reqBody, text, data?.usage);
+    // Strip reasoning-tag leaks — some providers fold chain-of-thought
+    // into content as <think>…</think>/<mm:think>… blocks, or leave a
+    // stray </mm:think> remnant behind. None of it is reply.
+    text = text.replace(/<[\w:.-]*think(?:ing)?\b[^>]*>[\s\S]*?<\/[\w:.-]*think(?:ing)?>/gi, '')
+        .replace(/<\/?[\w:.-]*think(?:ing)?\b[^>]*>/gi, '')
+        .trimStart();
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.
     {

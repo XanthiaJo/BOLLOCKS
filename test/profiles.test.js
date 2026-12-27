@@ -53,6 +53,65 @@ describe('api and memory profiles', () => {
         assert.equal((await s.post('models', { apiUrl: 'http://127.0.0.1:9/v1' })).status, 502);
     });
 
+    test('/api/profiles/test fires a chat call — typed fields and stored-key fallback', async () => {
+        // Unsaved fields alone (no profileId) reach the endpoint as typed.
+        let r = await s.post('profiles/test', { apiUrl: `${llm.url}/v1`, model: 'mock-7b' });
+        assert.equal(r.json.ok, true);
+        assert.equal(r.json.reply, 'Mock reply.');
+        assert.ok(r.json.latency >= 0);
+        // A saved profile supplies the key when the field is left blank —
+        // the endpoint sees the stored bearer, not an empty one.
+        const p = (await s.post('profiles', { name: 'TestMe', apiUrl: `${llm.url}/v1`, model: 'mock-7b', key: 'sekret' })).json.id;
+        const before = llm.requests.length;
+        r = await s.post('profiles/test', { profileId: p });
+        assert.equal(r.json.ok, true);
+        const sent = llm.requests.slice(before).find(q => q.url.endsWith('/chat/completions'));
+        assert.ok(sent, 'test call reached the endpoint');
+        assert.equal(sent.headers.authorization, 'Bearer sekret');
+        // Validation + failures surface as ok:false, never a thrown 500.
+        assert.equal((await s.post('profiles/test', { apiUrl: `${llm.url}/v1` })).json.error, 'model required');
+        assert.equal((await s.post('profiles/test', { model: 'm' })).json.error, 'api url required');
+        const dead = await s.post('profiles/test', { apiUrl: 'http://127.0.0.1:9/v1', model: 'm' });
+        assert.equal(dead.json.ok, false);
+        await s.post('profiles/delete', { id: p });
+    });
+
+    test('sampling knobs store per profile and reach the request body', async () => {
+        const p = (await s.post('profiles', { name: 'Sampler', apiUrl: `${llm.url}/v1`, model: 'mock-7b',
+            sampling: { temperature: 1.2, top_p: 0.5, top_k: 40, seed: -1, logit_bias: { '50256': -100 } } })).json.id;
+        const stored = (await s.get('profiles')).json.profiles.find(q => q.id === p).sampling;
+        assert.equal(stored.temperature, 1.2);
+        assert.equal(stored.top_k, 40);
+        assert.equal(stored.seed, -1); // the random sentinel stores, generate omits it
+        assert.deepEqual(stored.logit_bias, { '50256': -100 });
+
+        // Validation: unknown keys and bad values refuse with 400s.
+        assert.equal((await s.post('profiles/update', { id: p, name: 'Sampler', apiUrl: `${llm.url}/v1`, model: 'mock-7b', sampling: { bogus: 1 } })).status, 400);
+        assert.equal((await s.post('profiles/update', { id: p, name: 'Sampler', apiUrl: `${llm.url}/v1`, model: 'mock-7b', sampling: { top_p: 2 } })).status, 400);
+        assert.equal((await s.post('profiles/update', { id: p, name: 'Sampler', apiUrl: `${llm.url}/v1`, model: 'mock-7b', sampling: { logit_bias: { abc: 1 } } })).status, 400);
+
+        // The test call forwards stored sampling; seed -1 stays server-side.
+        await s.post('profiles/test', { profileId: p });
+        let body = JSON.parse(llm.requests.at(-1).body);
+        assert.equal(body.temperature, 1.2);
+        assert.equal(body.top_p, 0.5);
+        assert.equal(body.seed, undefined); // -1 is the random sentinel — not sent
+        assert.deepEqual(body.logit_bias, { '50256': -100 });
+        // Typed sampling wins over the stored map.
+        await s.post('profiles/test', { profileId: p, sampling: { temperature: 0.1 } });
+        body = JSON.parse(llm.requests.at(-1).body);
+        assert.equal(body.temperature, 0.1);
+        assert.equal(body.top_p, undefined);
+
+        // Duplicate copies the map; delete drops it from users.settings.
+        const dup = (await s.post('profiles/duplicate', { id: p })).json.id;
+        assert.equal((await s.get('profiles')).json.profiles.find(q => q.id === dup).sampling.top_k, 40);
+        await s.post('profiles/delete', { id: p });
+        await s.post('profiles/delete', { id: dup });
+        const remaining = (await s.get('profiles')).json.profiles.filter(q => q.sampling && Object.keys(q.sampling).length);
+        assert.deepEqual(remaining, []);
+    });
+
     test('connection groups: add/rename/delete cascade onto members', async () => {
         // grp assigned freehand registers the group automatically.
         const p = (await s.post('profiles', { name: 'G1', apiUrl: 'http://x/v1', grp: 'Alpha' })).json.id;

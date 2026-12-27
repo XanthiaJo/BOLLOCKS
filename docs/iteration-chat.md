@@ -1,0 +1,230 @@
+# Chat prompt/code iteration log
+
+Reverse-chronological log of observed chat-behavior bugs and the
+prompt/code changes tried against them — what was observed, what the
+suspected mechanism was, what shipped, and which hypotheses are still
+open. The point is to not go in circles: check here before re-trying a
+lever that already landed (or was deliberately rejected).
+
+Scope: chat *behavior* problems — fixation, tone, steering, recall,
+tool-use oddities — i.e. what `generate.js`'s prompt assembly and the
+reply loop produce. Memory-system behavior (extraction, triggers,
+dormancy, arcs, state snapshots) lives in `docs/iteration-memory.md`;
+pure plumbing bugs (routes, storage, auth) belong in neither.
+
+**When you ship a prompt/behavior lever, append an entry** — observed
+symptom, suspected mechanism, what shipped (PR #), what's still open.
+Deliberately rejected levers go in too: they're the anti-circling
+record. Date entries `YYYY-MM`, newest first; keep one entry per bug —
+append follow-ups to the existing entry rather than starting a second
+one for the same symptom.
+
+How to observe: the room's **Debug tab** (prompt log + prompt-token
+inspector) shows the exact request per reply; `prompt_logs` keeps the
+newest 500 per room (`GET /api/promptlog?room=&n=`); `genstats` has the
+section breakdown. Reproduce in tests with `mockLLM` + inspect
+`llm.requests`.
+
+---
+
+## 2026-12 — tool-loop budget + per-connection sampling become user levers
+
+**Shipped:** two knobs surfacing existing behavior rather than fixing a
+bug — `users.settings.tool_max_hops` (Tools page → "reply loop", 1–20,
+default 5) controls how many tool-result rounds a reply may run before
+the PR #391 forced wrap-up fires; and `users.settings.conn_sampling`
+(Connection page — temperature, top_p/top_k/min_p, freq/presence/
+repetition penalties, seed, logit_bias) spreads into reply request
+bodies per connection profile (default temperature stays 0.8; seed -1
+is the ST random sentinel, never sent). Extraction, sweep, TLDR and
+vision calls deliberately keep their fixed temperatures — only chat
+replies + `profiles/test` take the knobs.
+
+**Open:** whether a higher hop budget helps or just burns tokens on
+small models that loop — 5 was chosen for ~3-hop real investigations;
+watch `prompt_logs` `reply-tool` counts if it gets raised.
+
+## 2026-12 — unprompted lines answered absent humans
+
+**Observed:** a chatsweep-fired Ellie reply recognized that it was
+unprompted but still said goodnight as though the humans were awake and
+reading.
+
+**Mechanism:** the sweep supplied a one-line spontaneity nudge, but
+`generateReply` still appended the normal human-lead steer (`Answer
+<name>'s latest line`). The final instruction therefore mixed "speak on
+your own initiative" with "answer the last human", so the model treated
+the stale line as a live cue.
+
+**Shipped (this PR):**
+- The sweep now builds a randomized idle-room nudge: it names the quiet
+  duration, says the humans may be away, picks a broad initiative angle
+  (observation, small action, fresh topic, stray thought, or natural
+  continuation), and bars greetings to absent people plus meta talk
+  about being unprompted.
+- `generateReply` gained a `followLastSay` switch; the chatsweep sets it
+  false so an unprompted reply does not inherit `Answer <name>'s latest
+  line`. Explicit user-triggered replies keep the steer.
+
+**Still open:**
+- Whether randomized initiative produces enough variety without
+  sacrificing scene continuity; watch the next overnight sweep lines.
+
+## 2026-12 — tool calls emitted but the envelope fumbled
+
+**Observed:** follow-up to the entry below — after #361's prompt sell
+landed, Sir Rackington (qwen/qwen3.8-flash) *does* emit `tool_calls`,
+but fumbles the protocol: `use_tool({"name":"list_functions"})` (named
+the intent instead of calling bare), `use_tool({"name":"github",
+"arguments":{"action":"search_repositories","query":"bollocks"}})`
+(hallucinated the real GitHub API's args, never `describe`d), then
+three replies narrating calls that were never emitted ("the call went
+nowhere") — the user eventually ran `/tool github Sir Rackington …`
+for him. Ellie (glm-5-3-flash) lists, describes, drills — flawless on
+identical plumbing. Also spotted: a `</mm:think>` reasoning-tag
+remnant in a reply (provider folding CoT into content).
+
+**Shipped (this PR):**
+- `use_tool` tolerates the fumbles: name aliases
+  (`tool`/`tool_name`/`function_name`), arg-bag aliases
+  (`args`/`params`/`parameters`/`input`), flattened top-level keys
+  collected as the arguments.
+- An unknown inner name returns the *index* instead of a dead-end
+  error — an invented `list_functions` self-corrects in one hop.
+- A missing-required-param error now carries the tool's schema inline —
+  no separate `describe` hop needed to recover.
+- Reply cleanup strips `<think>`/`<mm:think>` blocks and stray
+  `</…think>` remnants before the `Name:` strip.
+
+**Still open:**
+- *Narrated calls that never happened* — after a failed call the model
+  wrote "the call went nowhere" with no `tool_calls` at all; the #361
+  sell isn't holding under failure. If it recurs, the corrective re-ask
+  (one nudged retry when a tool-asked reply returns prose) is the next
+  lever — still unbuilt.
+- *Hallucinated arg names for a described schema* — he passed
+  `search_repositories`/`query` before ever describing. Schema-in-error
+  (above) means the next hop has the truth; watch whether small models
+  still guess instead of reading it.
+- *Inline clock narration* — he prefixes lines with the time ("20:12.
+  You've been under for seven hours"), presumably reading the
+  `include_time` block aloud. Cosmetic; unfixed.
+
+## 2026-12 — tool calls narrated or declined outright
+
+**Observed:** on live, Sir Rackington (qwen/qwen3.8-flash via
+OpenRouter) never emits `tool_calls` — he narrates the call in prose
+(*a caster taps the table leg like a key on Enter*) or declines a
+direct ask because the information already appeared in chat ("I saw
+it, so the call is unnecessary"). Ellie (glm-5-3-flash) calls fine
+through identical plumbing.
+
+**Mechanism:** not plumbing — `use_tool` is offered on every request,
+and a direct probe of the model under a minimal prompt returns a real
+`tool_calls` response immediately. In the ~19.5k-char RP prompt the
+one-line Functions pointer competes with persona narration and loses;
+the model also treats "the answer is already in history" as discharging
+the request.
+
+**Shipped (PR #361):** the pointer now carries the sell —
+"Emit the actual function call — narrating or describing a call in
+your reply text does not run it. When someone asks you to use a
+function that request is not optional — call it even if you believe
+you already know the answer; information seen earlier in chat may be
+stale, the call is what makes it current."
+
+**Deliberately not done / open:**
+- *Inline tool catalog in the prompt* — rejected by the user; the lazy
+  index (call `use_tool` with no name) stays the design.
+- *Block order* — `tool_use` sits early in the prompt; the owner's
+  injection profile `prompt_order` can move it late (near
+  `instructions`) for recency. Untried, zero code.
+- *Per-card slot* — `post_history_instructions` lands in the priming
+  position; a card-specific "calls, not narration" line is available.
+- *Server-side enforcement* — nudge when a human line addresses the
+  card and names a bound tool, or one corrective re-ask when a direct
+  ask returns prose instead of a call. Deterministic but heavier;
+  unbuilt pending evidence the prompt text isn't enough.
+- *Verdict pending* — watch `prompt_logs` for `reply-tool` rows on
+  fetch-worthy moments post-deploy.
+
+## 2026-02 — AI fixation on a dead topic ("the jigsaw")
+
+**Observed:** on live, human pivoted to a new topic (shoulder pain);
+replies kept folding back to the previous thread (a jigsaw) instead of
+following the human.
+
+**Mechanism:** nothing in the prompt marks topic authority. Meanwhile
+several blocks restate the old topic as *current fact*: scene-state rows
+(always injected, only refreshed on a >30-min staleness timer), open
+arcs (unconditional while open), triggered memories (scanning all 30
+history lines, so mentions ~20 lines back kept re-firing them), plus
+ordinary model momentum from the AI's own recent `assistant` turns.
+
+**Shipped (PR #358):**
+- `instructions` clause — "The human player leads the conversation —
+  follow their latest line; when they change the subject go with them
+  instead of pulling the chat back to an earlier thread."
+- Pivot-aware nudge — the `Name:` prime carries `Answer <lastSpeaker>'s
+  latest line.`; if the last human line shares no >3-char content word
+  (member names excluded) with the ~6 real lines before it, it escalates
+  to "<name> just changed the subject — the earlier thread is done
+  unless they reopen it."
+- Memory-trigger scan narrowed to the last ~10 history lines — dead
+  topics decay out (applies to folded/closed-arc hits too).
+- Scene label softened: "sampled state, may be stale; the live chat
+  wins".
+
+**Deliberately not done / open:**
+- *Open arcs still inject unconditionally* — that's their contract
+  ("keep advancing this thread"). If fixation persists *and* the stale
+  topic is an open arc, gate them by recent topicality — but that's a
+  semantics change, decide deliberately.
+- *World-entry scan (`scanText`) still spans full history + card
+  fields* — same lever is available there if lorebook-keyed fixation
+  shows up.
+- *Canon memories are unconditional by design* — a canon line naming the
+  stale topic will keep injecting; fix the memory, not the injector.
+- *Pivot detector is crude*: misses real pivots that reuse a word;
+  fires on terse non-sequiturs. False fires are low-cost (a sentence of
+  nudge); false negatives leave the old behavior.
+- *Assistant-turn momentum* is untouched — the model still sees its own
+  jigsaw-heavy turns. If needed: drop or downweight its own lines past
+  a detected pivot (bigger surgery).
+
+## 2026-02 — regen after edit didn't re-fire tool calls
+
+**Observed:** regenerating an AI reply after an edit answered in text
+instead of re-calling the tool.
+
+**Mechanism:** the replying card's own `Card → tool → …` echo sys lines
+sat between the edited message and the reply, inside the `beforeId`-
+bounded history — the model read the stale tool *result* as context and
+didn't re-call.
+
+**Shipped (PR #354):** bounded-history query excludes the replying
+card's own tool echoes in the window after the previous real message.
+Load-bearing only when `history` isn't bound — PR #350's `canRecall`
+clause already covers the bound case (tool echoes drop once a real
+message follows them; re-fetchable via the `history` tool).
+
+## 2026-02 — tool echoes crowd the prompt forever
+
+**Shipped (PR #350):** when the `history` tool is bound, `A → tool → B`
+sys lines leave prompt history after one reply cycle — re-fetchable on
+demand. Dice/rulings (`sys=2`), captions, memory lines, catch-ups stay.
+
+## 2026-12 — tool-loop exhaustion looked like a hang
+
+**Observed:** Rackington chained 5 github calls investigating the repo
+(live log 18:37 — tree → src → file memwriter → file db); the 6th
+fetch hit `MAX_TOOL_HOPS` with calls still coming and empty content →
+`empty` warn → throw → console-only. The room saw typing-on then
+nothing.
+
+**Shipped (PR #391):** at the cap with calls outstanding, defs are
+stripped and one forced wrap-up pass asks the model to reply with what
+it gathered (outstanding calls get stub "budget spent" tool messages).
+Any failure shape — net, HTTP, api-error, empty — now also posts a
+`<card> → couldn't reply — <reason>` sys line (stype `tool`, same
+toggle bucket as the echoes it follows) before the error propagates.
