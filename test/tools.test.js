@@ -997,6 +997,21 @@ describe('memory_search', () => {
             boundConn(uid, 9, { memory_search: [9] }), room), /Rem secretly|alarm/i); // null cardId → shared + unfolded only
     });
 
+    test('hits carry a chat-id breadcrumb back to the transcript', async () => {
+        const early = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,'the alarm talk')").run(room).lastInsertRowid;
+        const late = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,'later talk')").run(room).lastInsertRowid;
+        const anchor = mem('The alarm has a chat anchor', {});
+        // Pin send_dates around the memory's created stamp — datetime
+        // resolution is seconds, so real same-second inserts can't
+        // order the assertion deterministically.
+        db.prepare("UPDATE messages SET send_date='2026-12-20 10:00:00' WHERE messages_id_pk=?").run(early);
+        db.prepare("UPDATE messages SET send_date='2026-12-20 11:00:00' WHERE messages_id_pk=?").run(late);
+        db.prepare("UPDATE memories SET created='2026-12-20 10:05:00' WHERE memories_id_pk=?").run(anchor);
+        const out = await call({ query: 'chat anchor' });
+        assert.match(out, new RegExp(`chat #${early}\\b`));
+        assert.doesNotMatch(out, new RegExp(`chat #${late}\\b`));
+    });
+
     test('windows by days, since and until — date-only recall works', async () => {
         const old = mem('The old alarm story from weeks ago', {});
         db.prepare("UPDATE memories SET created='2026-12-01 10:00:00' WHERE memories_id_pk=?").run(old);

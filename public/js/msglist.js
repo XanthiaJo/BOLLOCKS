@@ -26,6 +26,15 @@ function md(src) {
 let newBelow = 0;
 // stype → who-column label for system lines (keys not here show as-is)
 const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory' };
+const SYS_LINES_SHOWN = 5; // longer sys lines accordion behind "▸ N more"
+const SYS_WRAP_CHARS = 500; // one giant line wraps past the fold too
+
+// sys-line accordion toggle — the hidden .sysrest span holds the tail.
+function sysMore(b) {
+    const r = b.previousElementSibling;
+    r.hidden = !r.hidden;
+    b.textContent = r.hidden ? (b.dataset.n ? `▸ ${b.dataset.n} more` : '▸ more') : '▾ less';
+}
 function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
     newBelow++;
@@ -115,7 +124,19 @@ function fillMsg(li, m) {
     li.dataset.raw = m.text;
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
-    t.innerHTML = (m.kind === 'sys' ? esc(m.text) : md(m.text)) + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
+    let body = m.kind === 'sys' ? esc(m.text) : md(m.text);
+    if (m.kind === 'sys') { // long sys lines (tool dumps) accordion to 5 lines
+        const lines = m.text.split('\n');
+        if (lines.length > SYS_LINES_SHOWN)
+            body = esc(lines.slice(0, SYS_LINES_SHOWN).join('\n'))
+                + `<span class="sysrest" hidden>${esc('\n' + lines.slice(SYS_LINES_SHOWN).join('\n'))}</span>`
+                + `<button class="sysmore" data-n="${lines.length - SYS_LINES_SHOWN}" onclick="sysMore(this)">▸ ${lines.length - SYS_LINES_SHOWN} more</button>`;
+        else if (m.text.length > SYS_WRAP_CHARS)
+            body = esc(m.text.slice(0, SYS_WRAP_CHARS))
+                + `<span class="sysrest" hidden>${esc(m.text.slice(SYS_WRAP_CHARS))}</span>`
+                + `<button class="sysmore" onclick="sysMore(this)">▸ more</button>`;
+    }
+    t.innerHTML = body + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
     t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);

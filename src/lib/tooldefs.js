@@ -72,7 +72,7 @@ const webSearchBackends = conn => searchConns(conn);
 // knobs: BOLLOCKS_GITHUB_API retargets the base URL (tests, GHE /api/v3);
 // BOLLOCKS_GITHUB_KEY is an optional token that lifts the anonymous
 
-const GH_MAX_OUT = 3500;
+const FETCH_MAX_OUT = 3500;
 const ghApi = () => process.env.BOLLOCKS_GITHUB_API || 'https://api.github.com';
 // web_fetch's readability pass — drop script/style entirely, tags to
 // spaces, collapse the whitespace soup into lines.
@@ -170,7 +170,7 @@ export const TOOLS = {
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
                         search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
-                        count: { type: 'integer', description: 'How many — default 20, max 40' },
+                        count: { type: 'integer', description: 'Limit to the newest N in range — omit to get everything' },
                     },
                 },
             },
@@ -179,7 +179,7 @@ export const TOOLS = {
         // only (for_users catch-up lines are private to their member).
         run: async ({ days, since, until, before, after, search, count } = {}, conn, roomId) => {
             if (!roomId) return 'Error: no room context';
-            const n = Math.min(Math.max(Number(count) || 20, 1), 40);
+            const n = Math.max(Number(count) || 0, 0);
             const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
             const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
             if (d) { wh.push("m.send_date >= datetime('now', ?)"); args.push(`-${d} days`); }
@@ -200,7 +200,7 @@ export const TOOLS = {
                     OR (m.sys<>2 AND m.text LIKE 'image →%'))`);
             }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
-                .all(...args, n).reverse();
+                .all(...args, n || -1).reverse();
             const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(' ');
             if (!rows.length)
                 return `No messages${q ? ` containing "${q}"` : ''}${window ? ` ${window}` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
@@ -217,10 +217,8 @@ export const TOOLS = {
                           Number(count) && `n=${n}`].filter(Boolean).join(', ');
             const head = `${spec || 'latest'} — ${rows.length} message${rows.length === 1 ? '' : 's'}:`;
             const out = rows.map(m => `#${m.id} ${m.name}: ${m.text}${m.image ? ' [image]' : ''}`).join('\n');
-            const tail = rows.length === n ? `\n…paged — before #${rows[0].id} for older, after #${rows.at(-1).id} for newer` : '';
-            return out.length > GH_MAX_OUT
-                ? `${head}\n` + out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + `\n…truncated — narrow it with count/before/after${tail}`
-                : `${head}\n` + out + tail;
+            const tail = n && rows.length === n ? `\n…paged — before #${rows[0].id} for older, after #${rows.at(-1).id} for newer` : '';
+            return `${head}\n` + out + tail;
         },
     },
     memory_search: {
@@ -228,7 +226,7 @@ export const TOOLS = {
             type: 'function',
             function: {
                 name: 'memory_search',
-                description: 'Search this chat\'s long-term memories when you half-remember something — shared facts plus your own card\'s notes, including folded story beats and retired rows (marked). `days`/`since`/`until` bound when the memory was stored.',
+                description: 'Search this chat\'s long-term memories when you half-remember something — shared facts plus your own card\'s notes, including folded story beats and retired rows (marked). `days`/`since`/`until` bound when the memory was stored. Each hit carries `chat #N` — the message it was stored after; page `history` before/after that id to read the transcript around it.',
                 parameters: {
                     type: 'object',
                     properties: {
@@ -236,7 +234,7 @@ export const TOOLS = {
                         days: { type: 'integer', description: 'Only memories stored in the last N days — use for "yesterday", "last week", "a month ago"' },
                         since: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/after this date' },
                         until: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/before this date' },
-                        count: { type: 'integer', description: 'Max hits — default 8, max 20' },
+                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query, newest-N on a bare window — omit for everything' },
                     },
                 },
             },
@@ -248,7 +246,7 @@ export const TOOLS = {
         run: async ({ query, days, since, until, count } = {}, conn, roomId, cardId) => {
             if (!roomId) return 'Error: no room context';
             const q = String(query || '').trim();
-            const n = Math.min(Math.max(Number(count) || 8, 1), 20);
+            const n = Math.max(Number(count) || 0, 0);
             const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
             const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
             const sD = iso(since), uD = iso(until);
@@ -288,9 +286,16 @@ export const TOOLS = {
                 }).filter(h => h.score > 0)
                   .sort((a, b) => b.score - a.score || b.m.id - a.m.id)
                 : rows.map(m => ({ m })).sort((a, b) => b.m.id - a.m.id);
-            const hits = scored.slice(0, n);
+            const hits = (n ? scored.slice(0, n) : scored);
+            if (!q) hits.reverse(); // window browse reads oldest → newest
             const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(', ');
             if (!hits.length) return `No memories${q ? ` matching "${q}"` : ''}${window ? ` ${window}` : ''} in this chat.`;
+            // Anchor each hit to the transcript: the newest message at or
+            // before `created` sits inside the extraction window, so
+            // `chat #N` is a `history before/after` breadcrumb back to
+            // the source lines — derived, so it works on old memories too.
+            const msgAt = db.prepare('SELECT MAX(messages_id_pk) AS id FROM messages WHERE rooms_id_fk=? AND send_date<=?');
+            for (const h of hits) h.m.chatmsg = msgAt.get(roomId, h.m.created)?.id;
             const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
             const line = ({ m }) => {
                 const tag = [];
@@ -298,14 +303,12 @@ export const TOOLS = {
                 if (m.forCards) tag.push(`for: ${m.forCards}`);
                 if (m.triggers) tag.push(`triggers: ${m.triggers}`);
                 if (m.sup) tag.push(m.sup === m.id ? 'retired' : 'superseded');
+                if (m.chatmsg) tag.push(`chat #${m.chatmsg}`);
                 return `#${m.id} [${m.type}] ${stamp(m)}${m.content}${tag.length ? ` (${tag.join(' · ')})` : ''}`;
             };
-            const out = hits.map(line).join('\n');
             const spec = [q && `"${q}"`, window].filter(Boolean).join(', ');
-            const head = `${spec} — ${scored.length > n ? `${hits.length} of ${scored.length}` : hits.length} ${scored.length === 1 ? 'memory' : 'memories'}:`;
-            return out.length > GH_MAX_OUT
-                ? `${head}\n` + out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + '\n…truncated — narrow it with the query or count'
-                : `${head}\n${out}`;
+            const head = `${spec} — ${scored.length > hits.length ? `${hits.length} of ${scored.length}` : hits.length} ${scored.length === 1 ? 'memory' : 'memories'}:`;
+            return `${head}\n` + hits.map(line).join('\n');
         },
     },
     web_fetch: {
@@ -338,7 +341,7 @@ export const TOOLS = {
                 else if (ctype.includes('json')) { try { text = JSON.stringify(JSON.parse(text), null, 1); } catch { /* keep raw */ } }
                 text = text.trim();
                 if (!text) return `(empty response from ${u.host})`;
-                return text.length > GH_MAX_OUT ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated)` : text;
+                return text.length > FETCH_MAX_OUT ? `${text.slice(0, FETCH_MAX_OUT)}\n…(truncated)` : text;
             } catch (e) { return `Error: fetch failed — ${e.message}`; }
         },
     },
@@ -393,22 +396,15 @@ export const TOOLS = {
                         .filter(x => !pre || x === pre || x.startsWith(pre + '/'));
                     if (!files.length) return `No files${pre ? ` under ${pre}` : ''} on ${ref}.`;
                     const out = files.join('\n');
-                    if (out.length > GH_MAX_OUT) {
-                        const shown = out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '');
-                        return `${shown}\n…${files.length - shown.split('\n').length} more files — narrow the listing with the path parameter`;
-                    }
                     return out + (t.truncated ? '\n…(GitHub truncated this tree — narrow it with path)' : '');
                 }
                 if (action === 'file') {
                     const f = await ghFetch(`/repos/${r}/contents/${String(fp).trim().replace(/^\/+/, '')}?ref=${encodeURIComponent(ref)}`);
                     if (Array.isArray(f)) // path was a directory — list it
-                        return f.map(e => `${e.type === 'dir' ? 'd' : 'f'} ${e.path}`).join('\n').slice(0, GH_MAX_OUT);
+                        return f.map(e => `${e.type === 'dir' ? 'd' : 'f'} ${e.path}`).join('\n');
                     if (f.encoding !== 'base64' || f.content == null)
                         return `Error: can't read ${fp} (${f.encoding || 'unknown encoding'})`;
-                    const text = Buffer.from(f.content, 'base64').toString('utf8');
-                    return text.length > GH_MAX_OUT
-                        ? `${text.slice(0, GH_MAX_OUT)}\n…(truncated — file is ${f.size} bytes)`
-                        : text;
+                    return Buffer.from(f.content, 'base64').toString('utf8');
                 }
                 if (action === 'branches') {
                     const list = await ghFetch(`/repos/${r}/branches?per_page=40`);
@@ -425,9 +421,9 @@ export const TOOLS = {
                     if (comments.length) {
                         lines.push('', '— comments —');
                         for (const c of comments)
-                            lines.push(`${c.user?.login || '?'}: ${(c.body || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+                            lines.push(`${c.user?.login || '?'}: ${(c.body || '').replace(/\s+/g, ' ')}`);
                     }
-                    return lines.join('\n').slice(0, GH_MAX_OUT);
+                    return lines.join('\n');
                 }
                 if (action === 'pr') {
                     const p = await ghFetch(`/repos/${r}/pulls/${Number(number)}`);
@@ -436,7 +432,7 @@ export const TOOLS = {
                     const lines = [
                         `#${p.number} ${p.title} — ${p.merged_at ? 'merged' : p.state}, opened by ${p.user?.login || '?'} ${(p.created_at || '').slice(0, 10)}`,
                         `${p.head?.ref || '?'} → ${p.base?.ref || '?'} · +${p.additions ?? '?'} −${p.deletions ?? '?'} · ${p.changed_files ?? '?'} files`,
-                        (p.body || '').trim().slice(0, 1200),
+                        (p.body || '').trim(),
                     ];
                     if (files.length) {
                         lines.push('', '— files —');
@@ -445,9 +441,9 @@ export const TOOLS = {
                     if (reviews.length) {
                         lines.push('', '— reviews —');
                         for (const rv of reviews)
-                            lines.push(`${rv.user?.login || '?'} ${String(rv.state || '').toLowerCase()}${rv.body ? `: ${rv.body.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
+                            lines.push(`${rv.user?.login || '?'} ${String(rv.state || '').toLowerCase()}${rv.body ? `: ${rv.body.replace(/\s+/g, ' ')}` : ''}`);
                     }
-                    return lines.filter(Boolean).join('\n').slice(0, GH_MAX_OUT);
+                    return lines.filter(Boolean).join('\n');
                 }
                 if (action === 'commit') {
                     const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);
@@ -455,8 +451,8 @@ export const TOOLS = {
                         `${c.sha.slice(0, 10)} — ${c.commit?.author?.name || '?'}, ${(c.commit?.author?.date || '').slice(0, 10)}`,
                         (c.commit?.message || '').trim(),
                         `+${c.stats?.additions ?? '?'} −${c.stats?.deletions ?? '?'} · ${(c.files || []).length} files`,
-                        ...(c.files || []).slice(0, 30).map(f => `${f.status} ${f.filename} (+${f.additions} −${f.deletions})`),
-                    ].join('\n').slice(0, GH_MAX_OUT);
+                        ...(c.files || []).map(f => `${f.status} ${f.filename} (+${f.additions} −${f.deletions})`),
+                    ].join('\n');
                 }
                 if (action === 'issues' || action === 'pulls') {
                     const list = await ghFetch(`/repos/${r}/${action === 'issues' ? 'issues' : 'pulls'}?state=open&per_page=15`);
