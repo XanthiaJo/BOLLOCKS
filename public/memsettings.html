@@ -85,6 +85,8 @@
       <div class="pgt">Injection</div>
       <span class="hint">What stored memory spends in each reply's prompt.</span>
 
+      <div class="row"><span class="lbl" title="The newest N memories inject every reply regardless of trigger words.">Always inject newest N memories</span><span class="hint">Recent happenings stay in reach without needing a keyword — they age out as newer memories land, then behave like the rest (trigger-gated). Default: 3.</span><input type="number" id="set_recent" min="0" max="50" value="3"></div>
+
       <h4>Budgets</h4>
       <span class="hint">Token caps on each block of memory text added to a reply's prompt — the totals at the bottom are the worst case and the average per turn.</span>
       <div id="budgets">

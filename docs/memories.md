@@ -21,6 +21,7 @@ There are two kinds of memory, distinguished by `origin`:
 - Trigger keywords live as `memory_triggers` rows (one per word, lowercase); no rows = always inject, otherwise keyword-gated. The API speaks comma-separated strings at the boundary.
 - Matching is whole-word (`wordHit` in `generate.js`): `"king"` fires on `"kings"`/`"king's"` but not inside `"looking"`. No substring matching.
 - **Memory triggers scan message content only** — speaker-name prefixes and the replying card's fields are excluded, so a name fires only when actually said in chat (world-entry keys keep the wider haystack: history + card fields). A triggered memory needs ≥ `min(2, trigger count)` distinct keyword hits: a lone ambient word can't resurrect it, a single-keyword memory still fires on one hit.
+- **Recency grace (`mem_recent`, default 3):** the newest N triggered memories inject regardless of keyword hits — "what just happened" is always in reach. Each row ages out of the window as fresher memories land, then behaves like the rest (trigger-gated). 0 disables; `state` rows have their own always-on block and canon needs no grace.
 - Under `mem_budget` pressure, the cap keeps the **highest-hit then newest** candidates (previously oldest-first, which let stale memories crowd out fresh ones).
 - **Ownership / edit rights:**
   - A user may edit/delete *character memories* for cards they *own* (`cards.owner_users_id_fk === user`).

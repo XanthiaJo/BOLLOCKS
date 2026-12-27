@@ -152,7 +152,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // ambient hit ("bed", "sudo") can't resurrect a multi-keyword memory.
     const trigWords = r => String(r.triggers || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
     const hits = r => (r._h ??= trigWords(r).filter(t => wordHit(chatText, t)).length);
-    const active = r => !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
+    const active = r => recentIds.has(r.id) || !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
     // Under budget pressure, highest-hit then newest wins — previously the
     // cap kept OLDEST, so month-old ambient memories outlived fresh ones.
     const pick = (rows, max, acc = 0) => {
@@ -166,6 +166,17 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
     const NO_TRIG = `NOT ${HAS_TRIG}`;
     const LIVE = `m.superseded_by_memories_id_fk IS NULL`; // retracted rows never inject
+    // Recency grace: the newest mem_recent triggered memories inject even
+    // when nothing in the last 10 lines names them — "what just happened"
+    // is always in reach. Each ages out of the window as fresher rows land;
+    // beyond it, trigger-gating keeps old stuff quiet. (state rows have
+    // their own always-on block; canon needs no grace.)
+    const recentIds = new Set(
+        (mem?.mem_recent ?? 0) > 0
+            ? db.prepare(`SELECT m.memories_id_pk AS id FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG} AND ${LIVE}
+                ORDER BY m.memories_id_pk DESC LIMIT ?`).all(roomId, mem.mem_recent).map(r => r.id)
+            : []);
     // Event bullets carry their created stamp — an event is a past truth,
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';

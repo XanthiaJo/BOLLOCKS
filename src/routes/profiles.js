@@ -28,6 +28,7 @@ const MEM_VALS = {
     mem_sweep_prompt: b => b.sweepPrompt || '',
     mem_close_prompt: b => b.closePrompt || '',
     mem_arc_members_prompt: b => b.arcMembersPrompt || '',
+    mem_recent: b => b.recent ?? 3,
     mem_prompt_append: b => JSON.stringify((Array.isArray(b.promptAppend) ? b.promptAppend : [])
         .filter(f => MEM_PROMPT_FIELDS.includes(f))),
 };
