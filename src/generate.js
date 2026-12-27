@@ -4,7 +4,7 @@ import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
-import { refreshStaleState } from './memwriter.js';
+import { refreshStaleState } from './lib/memstate.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};

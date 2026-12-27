@@ -528,6 +528,8 @@ button.gen{background:var(--ok)}
 .mes.ai .n{color:var(--ai)}
 .mes.sys .n{text-transform:capitalize}
 .mes.sys .t{color:var(--dim);font-style:italic;overflow-wrap:anywhere}
+.mes.sys .sysmore{display:block;background:none;border:none;color:var(--muted);font:inherit;font-style:italic;font-size:.8em;cursor:pointer;padding:2px 0 0;margin:0}
+.mes.sys .sysmore:hover{color:var(--white)}
 /* select mode (#359): rows are tap targets, action buttons stand down */
 #msgs.selmode .mes{cursor:pointer}
 #msgs.selmode .mes .macts,#msgs.selmode .mes .sw{display:none}
