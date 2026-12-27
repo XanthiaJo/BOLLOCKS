@@ -7,7 +7,7 @@ import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
-import { arcNames, arcTitleSplit, arcVariant, arcBeatShift, arcSentence } from './lib/arcmatch.js';
+import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_PROMPT, MEM_STATE_LAPSE, MEM_STATE_AUDIT_PROMPT,
@@ -875,12 +875,22 @@ export async function consolidateArc(roomId, arcId) {
             foldNote(`member selection returned nothing parseable (${cands.length} candidates) — nothing folded`, 'unparseable member selection');
         } else {
             const fold = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
-            const picked = [];
+            // The model over-picks on vague threads (a stale or meta
+            // thread's summary reads plausibly against half the pool). A
+            // real beat shares at least one content word with the thread —
+            // a pick sharing none stays top-level, since a missed fold is
+            // cheap and a wrong one hides a memory under the wrong headline.
+            const names = arcNames(roomId);
+            const threadWords = arcWords(`${arc.title} ${notes}`, names);
+            const picked = [], gated = [];
             for (const n of (typeof pick === 'string' ? pick : pick[1]).match(/\d+/g) || []) {
                 const m = cands[+n - 1];
-                if (m) { fold.run(arcId, m.id); picked.push(m.id); }
+                if (!m) continue;
+                if (!threadWords.size || [...arcWords(m.content, names)].some(w => threadWords.has(w))) {
+                    fold.run(arcId, m.id); picked.push(m.id);
+                } else gated.push(m.id);
             }
-            foldNote(`folded ${picked.length} of ${cands.length} candidates${picked.length ? ` — ${picked.join(', ')}` : ''}`);
+            foldNote(`folded ${picked.length} of ${cands.length} candidates${picked.length ? ` — ${picked.join(', ')}` : ''}${gated.length ? `; ${gated.length} pick${gated.length > 1 ? 's' : ''} shared no thread words, left top-level (${gated.join(', ')})` : ''}`);
         }
     }
 }

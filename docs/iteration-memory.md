@@ -105,3 +105,29 @@ never retire them.
 - *Over-broad trigger lists* are a content fix, not a matcher fix — if
   a memory with 2+ keywords keeps misfiring, its triggers are too
   common, tighten them.
+
+## Member-fold word gate (2026-12-27)
+
+**Symptom (live):** memory 2533 ("Ellie threatened Karima with a lecture
+on magnesium") filed under arc 164 "Memory System Diagnosis" — reads as
+a random filing. Fold came from the cap-drop close pass: arc dropped
+over `mem_max_arcs` → `consolidateArc` ran the member pick over a
+days-wide candidate pool → the model answered "Members: 2, 7, 8" and
+three unrelated scene memories folded under a dead meta/fiction-mash
+thread. Numbering was correct — the model genuinely judged them beats
+(its notes mashed POTS diagnosis with the repo-debugging meta talk).
+
+**Shipped:**
+- Picked members must share ≥1 non-stopword, non-member-name content
+  word (`arcWords`) with the thread's title+notes or they stay
+  top-level — a missed fold is cheap, a wrong one misfiles. The fold
+  log row reports gated picks ("N picks shared no thread words").
+- `MEM_ARCS_SUFFIX` gained a meta-exclusion line — chatter about the
+  chat/memory system itself is never a storyline, so threads like
+  "Memory System Diagnosis" stop spawning at the source.
+
+**Deliberately not done / open:**
+- *Fold-on-drop kept* — the close-window anchoring makes drops fold
+  their true span; the word gate handles the grab-bag quality problem
+  that remained. If misfilings continue, next lever is dropping the
+  member pick on cap-drops entirely.
