@@ -13,6 +13,7 @@ in `docs/` — read the row matching your task, not everything:
 
 | Working on… | Read first |
 |---|---|
+| How context, memory, arcs and tools fit together (orientation map) | `docs/context-architecture.md` |
 | Routes, permissions, request flow, schema, generation/extraction | `docs/backend.md` |
 | Any frontend page, component, or styling | `docs/style.md` |
 | Tables/columns/migrations | `docs/database.md` + the `CREATE TABLE` block in `db.js` |
