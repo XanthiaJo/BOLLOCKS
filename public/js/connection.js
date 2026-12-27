@@ -75,7 +75,7 @@ function showEd(id){$('editor').hidden=id!=='editor';$('injeditor').hidden=id!==
 // connection.
 function renderTools(){
   const pid=Number($('ed_id').value)||0;
-  $('ed_tools').innerHTML=toolCatalog.map(t=>`<label class="cb"><input type="checkbox" data-tn="${esc(t.name)}"${(t.conns||[]).includes(pid)?' checked':''}> ${esc(t.name)}</label>`).join('')
+  $('ed_tools').innerHTML=toolCatalog.map(t=>`<label class="cb"><input type="checkbox" data-tn="${esc(t.name)}"${(t.conns||[]).includes(pid)?' checked':''}><span>${esc(t.name)}${t.description?`<span class="hint">${esc(t.description)}</span>`:''}</span></label>`).join('')
     ||'<div class="hint">No tools yet — define them on the Tools tab.</div>';
 }
 function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
