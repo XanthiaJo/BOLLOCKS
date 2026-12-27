@@ -8,12 +8,12 @@ import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMP
 // generated INSERT/UPDATE column lists so they can never drift apart.
 const MEM_VALS = {
     mem_every: b => b.every ?? 10, mem_budget: b => b.budget ?? 800,
-    mem_max: b => b.max ?? 50, mem_max_fact: b => b.maxFact ?? 50,
-    mem_max_event: b => b.maxEvent ?? 50, mem_max_relationship: b => b.maxRel ?? 50,
-    mem_max_preference: b => b.maxPref ?? 50, mem_extraction_prompt: b => b.extractionPrompt || '',
+    mem_max: b => b.max ?? 50, mem_max_fact: b => b.maxFact ?? 15,
+    mem_max_event: b => b.maxEvent ?? 15, mem_max_relationship: b => b.maxRel ?? 15,
+    mem_max_preference: b => b.maxPref ?? 15, mem_extraction_prompt: b => b.extractionPrompt || '',
     mem_context_threshold: b => b.contextThreshold ?? 80, mem_response_length: b => b.responseLength ?? 2000,
     mem_gen_budget: b => b.genBudget ?? 2000, mem_unlimited: b => b.unlimited ? 1 : 0,
-    mem_unified: b => (b.unified ?? 1) ? 1 : 0, mem_triggers: b => b.triggers ? 1 : 0,
+    mem_unified: b => (b.unified ?? 1) ? 1 : 0, mem_triggers: b => (b.triggers ?? 1) ? 1 : 0,
     mem_autotune: b => b.autotune ? 1 : 0, mem_refresh: b => b.refresh ?? 1,
     mem_activity: b => b.activity ? 1 : 0, mem_activity_detail: b => b.activityDetail ? 1 : 0,
     extraction_api_profiles_id_fk: b => b.profileId || null,
@@ -28,6 +28,7 @@ const MEM_VALS = {
     mem_sweep_prompt: b => b.sweepPrompt || '',
     mem_close_prompt: b => b.closePrompt || '',
     mem_arc_members_prompt: b => b.arcMembersPrompt || '',
+    mem_recent: b => b.recent ?? 3,
     mem_prompt_append: b => JSON.stringify((Array.isArray(b.promptAppend) ? b.promptAppend : [])
         .filter(f => MEM_PROMPT_FIELDS.includes(f))),
 };

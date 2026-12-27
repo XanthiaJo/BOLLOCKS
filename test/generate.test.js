@@ -29,6 +29,10 @@ describe('generation (mock LLM)', () => {
         card = (await s.post('cards', { name: 'Kira', description: 'Kira is {{char}}.' })).json.id;
         await s.post('members', { room, cardId: card });
         await s.post('say', { room, text: 'Hi Kira' });
+        // Trigger-gating assertions need the recency grace off — a fresh
+        // memory would otherwise inject as one of the newest mem_recent.
+        const gp = (await s.post('memprofiles', { name: 'GateOff', recent: 0 })).json.id;
+        await s.post('room/memsettings', { room, memProfile: gp });
     });
     after(async () => {
         await s.post('rooms/delete', { id: room });
@@ -238,6 +242,8 @@ describe('generation (mock LLM)', () => {
         // Fresh room — "Kira" has never been SAID here, she's just seated.
         const mroom = (await s.post('rooms', { name: 'Ambient room' })).json.id;
         await s.post('members', { room: mroom, cardId: card });
+        const gp = (await s.post('memprofiles', { name: 'GateOffA', recent: 0 })).json.id;
+        await s.post('room/memsettings', { room: mroom, memProfile: gp });
         await s.post('say', { room: mroom, text: 'just ambient chatter' });
         const sysOf = async () => {
             llm.requests.length = 0;
@@ -695,6 +701,26 @@ describe('generation (mock LLM)', () => {
         const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
         assert.match(sys, /- \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\) Wren found the flapjack tin empty\./);
         await s.post('memories/delete', { id: ev });
+    });
+
+    test('newest mem_recent memories inject without a trigger hit', async () => {
+        const mroom = (await s.post('rooms', { name: 'Recent grace room' })).json.id;
+        const profId = (await s.post('profiles', { name: 'RecentLLM', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        const mp = (await s.post('memprofiles', { name: 'RecentGrace', every: 1, profileId: profId, recent: 2 })).json.id;
+        try {
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('members', { room: mroom, cardId: card });
+            const ids = [];
+            for (const c of ['OLDEST RECENT OLD', 'MIDDLE RECENT MID', 'NEWEST RECENT NEW'])
+                ids.push((await s.post('memories', { room: mroom, content: c, type: 'event', triggers: 'neverfires' })).json.id);
+            llm.requests.length = 0;
+            await s.post('generate', { room: mroom, card });
+            const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
+            assert.ok(sys.includes('NEWEST RECENT NEW'), 'newest injects');
+            assert.ok(sys.includes('MIDDLE RECENT MID'), 'second-newest injects');
+            assert.ok(!sys.includes('OLDEST RECENT OLD'), 'past the window stays trigger-gated');
+            for (const id of ids) await s.post('memories/delete', { id });
+        } finally { await s.post('rooms/delete', { id: mroom }); }
     });
 
     test('arcs: API lifecycle and open-thread injection', async () => {
@@ -1579,7 +1605,7 @@ describe('generation (mock LLM)', () => {
         const ext = await mockLLM('- [event] A filler event. (triggers: filler)');
         try {
             const profId = (await s.post('profiles', { name: 'Prn', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'Prn', every: 1, profileId: profId, pruneMessages: 5 })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Prn', every: 1, profileId: profId, pruneMessages: 5, recent: 0 })).json.id;
             const mroom = (await s.post('rooms', { name: 'Prune room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('members', { room: mroom, cardId: card }); // generate needs a non-persona member

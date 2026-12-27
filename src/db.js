@@ -206,7 +206,8 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_sweep_prompt TEXT DEFAULT '',
     mem_close_prompt TEXT DEFAULT '',
     mem_arc_members_prompt TEXT DEFAULT '',
-    mem_prompt_append TEXT DEFAULT '[]'
+    mem_prompt_append TEXT DEFAULT '[]',
+    mem_recent INTEGER DEFAULT 3
 );
 CREATE TABLE IF NOT EXISTS chat_profiles (
     chat_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -381,6 +382,7 @@ export const MIGRATIONS = [
         addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
         addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
         addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+        addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
     }],
     // ST-style swipes: alternative texts for a message (JSON array; `text`
     // is always the active one) plus the index the user is viewing.

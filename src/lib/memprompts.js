@@ -104,7 +104,8 @@ export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_ma
     'arc_api_profiles_id_fk', 'mem_state', 'mem_state_every', 'mem_max_state', 'mem_prune_messages',
     'mem_state_budget', 'mem_state_prompt', 'mem_readonly',
     'mem_sweep', 'mem_sweep_every', 'sweep_api_profiles_id_fk',
-    'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt', 'mem_prompt_append'];
+    'mem_sweep_prompt', 'mem_close_prompt', 'mem_arc_members_prompt', 'mem_prompt_append',
+    'mem_recent'];
 
 // The prompt-template fields — each replaces its built-in default, or
 // rides after it when the field is listed in the profile's
