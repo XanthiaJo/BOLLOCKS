@@ -527,6 +527,7 @@ button.gen{background:var(--ok)}
 .pg-chat #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
 .pg-chat #chat::before{content:'';position:absolute;inset:0;background:var(--bg,none) center/cover no-repeat;opacity:.18;pointer-events:none;z-index:0}
 .pg-chat #chat>*{position:relative;z-index:1}
+.pg-chat #chat>.cvhead{z-index:3} /* above #msgs, so the search-hits menu paints over the log */
 .pg-chat #msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto;overscroll-behavior-y:contain}
 #morebtn{text-align:center;padding:4px 0 10px}
 #newmsgs{position:absolute;top:64px;right:22px;z-index:2;padding:5px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--text);cursor:pointer;box-shadow:0 4px 14px var(--veil-soft);font-size:.82em}
@@ -571,8 +572,6 @@ button.gen{background:var(--ok)}
    the whole header (never clipped off-screen on narrow views) */
 #chatfind{width:160px;max-width:32vw;margin:0;padding:5px 10px;font-size:.9em}
 #findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto;border-color:var(--edge)}
-.pg-chat #msgs{transition:opacity .15s}
-.pg-chat #msgs.dimmed{opacity:.3}
 #findmenu .opt small{display:block}
 #findnav{gap:2px}
 #findnav button{margin:0;padding:5px 8px}
