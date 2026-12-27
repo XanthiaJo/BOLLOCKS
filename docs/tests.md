@@ -159,6 +159,9 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Extraction files the run's memory under the first `[arc*]` line that follows it — the write-time link so beats land under their thread without waiting for close
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
+- [x] Stale snapshot (>30min) re-runs the pass before a reply and on `GET /api/room` — a ≥45min-quiet room opened carries the `MEM_STATE_LAPSE` drift note measured to the view
+- [x] Arc close retitles the record from the chronicler's `Title:` line (beats drift while titles stay fixed); the line is stripped from the summary, and a same-name title is a no-op
+- [x] `mem_recent` recency grace: the newest N triggered memories inject without a keyword hit (0 disables; state/canon excluded)
 - [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
 - [x] Chat images: the caption posts into the room as a `sys: image → <caption>` line (grey, extraction-skip) and rides history as its own message — one describe call through the **uploader's** bound `img_worker` connection, cached in `image_desc`— no `image_url` parts ever reach a reply request (direct attach for VL connections is a deferred feature)
 

@@ -127,10 +127,12 @@ suffixes included).
 
 ---
 
-## Scene state — `maybeUpdateState()` / `refreshStaleState()` in `src/memwriter.js`
+## Scene state — `maybeUpdateState()` / `refreshStaleState()` in `src/lib/memstate.js`
 
-Fires every `mem_state_every` extraction runs, and inside generation when
-the snapshot is >30 min stale. Emits a keyed JSON set; the script owns
+Fires every `mem_state_every` extraction runs, inside generation when
+the snapshot is >30 min stale, and on `GET /api/room` when both the
+snapshot is stale and the silence is ≥45 min — a dormant room's scene
+drifts on open instead of reading frozen until somebody speaks. Emits a keyed JSON set; the script owns
 the diff (supersede on change, tombstone on absence, occupant claims
 inverted to per-member rows). Runs on the **extraction connection**.
 
@@ -151,7 +153,7 @@ About <gap> passed in silence after this conversation — the snapshot predates 
 
 ---
 
-## Memory sweep — `maybeLlmSweep()` in `src/memwriter.js`
+## Memory sweep — `maybeLlmSweep()` in `src/lib/memsweep.js`
 
 Periodic dedupe every `mem_sweep_every` extraction runs — merges true
 duplicates the scripted trigger-overlap sweep can't see (paraphrased
@@ -189,11 +191,13 @@ on the **arc connection** (`arc_api_profiles_id_fk`), falling back to the
 extraction connection; neither configured → consolidation is off.
 
 **1. Chronicler** (`MEM_CLOSE_PROMPT`) — writes the arc's `summary` (the
-chapter headline) from the thread's message span; override via
-`mem_close_prompt`:
+chapter headline) from the thread's message span, then a `Title:` line
+renaming the record to what the thread actually became (beats drift;
+titles otherwise stay put — a missing line keeps the old title);
+override via `mem_close_prompt`:
 
 ```text
-You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish.
+You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish. End with a final line "Title: <name>" — keep the thread's current title if it still fits, else name what it actually covered in up to eight words.
 ```
 
 **2. Member selection** (`MEM_ARC_MEMBERS_PROMPT`) — names which

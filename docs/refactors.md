@@ -15,7 +15,7 @@ update them when you touch a listed file.
   rows + paging + multi-select), `composer.js` (typing/commands/say/NPC/tool picker), `debug.js`
   (Debug tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
   app.js keeps shared state + `loadRoom`/SSE dispatch + start().
-- [x] **`src/memwriter.js`** (~476) — done: scene-state pass →
+- [x] **`src/memwriter.js`** (~490) — done: scene-state pass →
   `lib/memstate.js`, LLM sweep + state audit → `lib/memsweep.js`, the
   shared activity-note/conn plumbing → `lib/mempass.js`, arc-title
   matching → `lib/arcmatch.js` (earlier). What's left is the extraction
