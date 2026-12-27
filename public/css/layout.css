@@ -505,9 +505,9 @@ button.gen{background:var(--ok)}
 .mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
 .mes .body{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column}
 .mes .macts{display:flex;justify-content:flex-end;align-items:center;gap:2px;margin-top:auto}
-.mes .delm,.mes .spk,.mes .editm{display:block;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px;margin:0}
+.mes .delm,.mes .spk,.mes .editm,.mes .retrym,.mes .contm{display:block;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px;margin:0}
 .mes .delm:hover{color:var(--err-hi)}
-.mes .spk:hover{color:var(--accent)}
+.mes .spk:hover,.mes .retrym:hover,.mes .contm:hover{color:var(--accent)}
 .mes .editm:hover{color:var(--text)}
 #micbtn.rec{color:var(--err-hi)}
 #micbtn:disabled{opacity:.4}

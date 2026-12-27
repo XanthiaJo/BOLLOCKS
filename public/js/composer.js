@@ -32,6 +32,7 @@ const COMMANDS = [
     { cmd: '/ruling', usage: '/ruling <decision>', hint: 'post an authoritative ruling', owner: true, fill: '/ruling ' },
     { cmd: '/sys', usage: '/sys <text>', hint: 'post a system line — narration the room’s AIs will read', owner: true, fill: '/sys ' },
     { cmd: '/tool', usage: '/tool <name> [<card>] <args|JSON>', hint: 'run a bound function — optionally as one of your AIs', fill: '/tool ' },
+    { cmd: '/continue', usage: '/continue [<card>]', hint: 'nudge an AI to carry on — retry a dead reply or keep a cut one going', fill: '/continue' },
 ];
 let cmdMatches = [], cmdSel = 0;
 const cmdOpen = () => !$('cmdmenu').hidden;

@@ -63,7 +63,14 @@ function msgEl(m) {
     // stype drives the per-device "show this sys type" toggles (Options →
     // Tools) — hidden categories get .syshide (layout.css display:none).
     if (m.stype) { li.dataset.stype = m.stype; if (sysHidden(m.stype)) li.classList.add('syshide'); }
+    // ↻ retries a couldn't-reply line, » nudges an AI to keep going —
+    // both are /continue, which only the card's owner may send.
+    const retryFor = m.kind === 'sys' && m.text.match(/^(.+?) → couldn't reply/)?.[1];
+    const canRetry = retryFor && roomMembers.some(mb => mb.card_name === retryFor && mb.mine);
+    const ownAi = m.kind === 'ai' && roomMembers.some(mb => mb.cards_id_fk === m.cards_id_fk && mb.mine);
     li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
+        (canRetry ? `<button class="retrym" title="Ask them to carry on" onclick="contMsg(this)">↻</button>` : '') +
+        (ownAi ? `<button class="contm" title="Keep going — nudge them to reply again" onclick="contMsg(this)">»</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
         (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
         (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
@@ -86,6 +93,19 @@ function msgEl(m) {
     li.querySelector('.who').append(mid);
     fillMsg(li, m);
     return li;
+}
+// ↻ on a couldn't-reply line, » on your own AI messages — both post
+// /continue <card> through say, so the marker line, typing state and
+// reply all flow through the usual path. The card name comes from the
+// sys line's text for failures, the who label for AI rows.
+async function contMsg(btn) {
+    const li = btn.closest('li');
+    const name = li.classList.contains('sys')
+        ? li.dataset.txt?.match(/^(.+?) → couldn't reply/)?.[1]
+        : li.querySelector('.n')?.textContent;
+    const m = await api('say', { room, cardId: persona?.id || null, text: `/continue${name ? ' ' + name : ''}` });
+    if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); }
+    else if (m?.error) alert(m.error);
 }
 // Older history — /api/room ships the newest page only; scroll to the top
 // (or the button) to pull the previous page. Scroll position is preserved

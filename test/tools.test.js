@@ -1029,3 +1029,98 @@ describe('memory_search', () => {
         assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
     });
 });
+
+describe('hop cap wrap-up + failure lines', () => {
+    let s, llm, llmDown, dataDir;
+    before(async () => {
+        // Calls a tool on every pass while defs are attached; with defs
+        // stripped (the cap wrap-up) it answers with what it gathered.
+        let n = 0;
+        llm = await mockLLM(body => JSON.parse(body).tools
+            ? { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: `call_${++n}`, type: 'function', function: { name: 'use_tool', arguments: '{"name":"get_time","arguments":"{}"}' } },
+            ] }
+            : { content: 'Wrapped up with what I had.' });
+        llmDown = await mockLLM({ status: 500 });
+        dataDir = tmp('tools-cap');
+        s = await boot(dataDir);
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); await llmDown.close(); });
+
+    test('hop cap strips tools and forces a wrap-up reply', async () => {
+        const profId = (await s.post('profiles', { name: 'Cap', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Looper', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Cap room' })).json.id;
+        await s.post('members', { room, cardId: card });
+
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        // The wrap-up pass produced the reply rather than dropping silent.
+        assert.equal(r.json.text, 'Wrapped up with what I had.');
+
+        const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        // 5 call-executing hops + the capped fetch + 1 wrap-up = 7; the
+        // last request carries no defs and stub tool replies.
+        assert.equal(reqs.length, 7);
+        assert.equal(reqs[6].tools, undefined);
+        const stub = reqs[6].messages.filter(m => m.role === 'tool').at(-1);
+        assert.match(stub.content, /budget spent/);
+    });
+
+    test('a dead endpoint posts a couldnt-reply line instead of hanging', async () => {
+        const profId = (await s.post('profiles', { name: 'Down', apiUrl: `${llmDown.url}/v1`, model: 'mock-7b' })).json.id;
+        const card = (await s.post('cards', { name: 'Silent', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Down room' })).json.id;
+        await s.post('members', { room, cardId: card });
+
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 500);
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const line = msgs.find(m => m.kind === 'sys' && /couldn't reply/.test(m.text));
+        assert.match(line.text, /^Silent → couldn't reply — the endpoint answered 500/);
+        assert.equal(line.stype, 'tool'); // same toggle bucket as the echoes
+    });
+    test('/continue nudges the last AI speaker and posts a marker', async () => {
+        // Fresh profile with no tools bound — the mock answers in text.
+        const profId = (await s.post('profiles', { name: 'Plain', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        const card = (await s.post('cards', { name: 'Again', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Cont room' })).json.id;
+        await s.post('members', { room, cardId: card });
+
+        const r = await s.post('say', { room, text: '/continue' });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.kind, 'ai');
+        assert.equal(r.json.text, 'Wrapped up with what I had.');
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const mark = msgs.find(m => m.kind === 'sys' && /→ continue Again/.test(m.text));
+        assert.equal(mark.stype, 'tool'); // the → glob groups it with the echoes
+
+        // A couldn't-reply line retargets the default — a second member
+        // speaks last, but the nudge still picks the card that died.
+        const ghost = (await s.post('cards', { name: 'Ghost', profileId: profId })).json.id;
+        await s.post('members', { room, cardId: ghost });
+        await s.post('say', { room, text: 'After you, Ghost.' });
+        await s.post('say', { room, text: '/sys Ghost → couldn\'t reply — it returned nothing' });
+        await s.post('say', { room, text: '/continue' });
+        const marks = (await s.get(`room?id=${room}`)).json.messages
+            .filter(m => m.kind === 'sys' && /→ continue/.test(m.text));
+        assert.match(marks.at(-1).text, /continue Ghost/);
+
+        // Named targeting + refusal on unknown name.
+        assert.equal((await s.post('say', { room, text: '/continue Nobody' })).status, 400);
+
+        // Only the card's owner may nudge — another member is refused.
+        await s.post('register', { handle: 'alice', password: 'pw123456' });
+        const alice = (await s.get('users')).json.users.find(u => u.handle === 'alice');
+        await s.post('members', { room, userId: alice.id });
+        const denied = await asUser(s, 'alice')(() => s.post('say', { room, text: '/continue Again' }));
+        assert.equal(denied.status, 403);
+        assert.match(denied.json.error, /only Again's owner/);
+
+        await s.post('rooms/delete', { id: room });
+    });
+
+});
+
