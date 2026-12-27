@@ -109,9 +109,9 @@ the write side — it runs off message cadence, not reply demand:
 ```mermaid
 flowchart LR
     msg[("messages")] --> ex["extraction pass<br/>every N eligible msgs / context %<br/>[arc] [supersede] dedupe"]
-    msg --> st["scene-state pass<br/>every K msgs · stale >30min re-pass<br/>state_key diff"]
+    msg --> st["scene-state pass<br/>every K msgs · stale >30min re-pass<br/>(pre-reply + on room open) · state_key diff"]
     mem[("memories +<br/>room_arcs")] --> sw["LLM sweep + state audit<br/>dedupe · thread proposals · fix/retract"]
-    msg --> arc["arc close/drop → consolidateArc<br/>span summary + word-gated fold"]
+    msg --> arc["arc close/drop → consolidateArc<br/>span summary + retitle + word-gated fold"]
     ex --> mem
     st --> mem
     sw --> mem

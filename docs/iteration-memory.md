@@ -126,6 +126,24 @@ thread. Numbering was correct — the model genuinely judged them beats
   chat/memory system itself is never a storyline, so threads like
   "Memory System Diagnosis" stop spawning at the source.
 
+## Frozen scenes + drifting arc titles (2026-12-27)
+
+**Symptom (live):** Room 4's scene snapshot froze mid-action for 20
+days — `refreshStaleState` only fired before a reply, so dormant rooms
+showed stale state in the memories UI until somebody spoke. Arc titles
+drifted the other way: summaries advance per beat but titles stay
+fixed ("The Morning Tea Protocol" ended up about a subpoena), so
+closed threads record the wrong name.
+
+**Shipped:**
+- `GET /api/room` triggers `refreshStaleState(viewed)` — no new chat
+  needed, but silence must be ≥45min (nobody plausibly moved sooner);
+  same 30min stale threshold + per-room rate limit, lapse measured to
+  the view.
+- `MEM_CLOSE_PROMPT` asks the chronicler for a final `Title:` line —
+  `consolidateArc` retitles the record (`ARC_TITLE_MAX`-capped); a
+  missing or same-name line is a no-op.
+
 **Deliberately not done / open:**
 - *Fold-on-drop kept* — the close-window anchoring makes drops fold
   their true span; the word gate handles the grab-bag quality problem

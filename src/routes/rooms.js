@@ -13,6 +13,7 @@ import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
 import { purgeMsgImgs } from '../lib/vision.js';
 import { maybeTldr } from '../tldr.js';
+import { refreshStaleState } from '../lib/memstate.js';
 
 export default {
     'POST /api/members': async (req, res, u) => {
@@ -117,6 +118,10 @@ export default {
         // A subscribed member opening the room gets a catch-up recap of
         // what they missed — fire-and-forget, SSE delivers it when ready.
         maybeTldr(u.users_id_pk, roomId).catch(e => console.error('[tldr]', e.message));
+        // Opening a room left quiet for hours heals its frozen scene —
+        // the snapshot drifts plausibly over the silence instead of
+        // staying mid-action until somebody next speaks.
+        refreshStaleState(roomId, true).catch(e => console.error('[mem]', e.message));
         // for_users_id_fk targets a sys line at one user (catch-ups) —
         // everyone else never sees it, here or in SSE.
         const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, u.users_id_pk, MSG_PAGE).reverse();
