@@ -133,7 +133,7 @@ function mpUpdCheck(ch, branch) {
     // can flag an app update independently of the server's.
     const apkV = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
     get('update?channel=' + (ch === 'apk' ? 'stable' : ch) + (branch ? '&branch=' + encodeURIComponent(branch) : '')
-        + (apkV ? '&apk=' + encodeURIComponent(apkV) : ''))
+        + (apkV ? '&apk=' + encodeURIComponent(apkV) : '') + '&fresh=1')
         .then(d => { if (d) { d.chan = ch; mpUpdLast = d; mpUpdRender(d); } })
         .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
 }
