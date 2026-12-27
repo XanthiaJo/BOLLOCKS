@@ -30,10 +30,12 @@ const branchOk = b => BRANCH_RE.test(b) && !b.includes('..') && !b.includes('//'
 const TTL = 5 * 60 * 1000; // anonymous GitHub rate limit is 60/h per IP
 const cache = new Map();
 
-/** GET a GitHub API path (cached briefly). 404 → null, other errors throw. */
-async function gh(pathname) {
+/** GET a GitHub API path (cached briefly). 404 → null, other errors throw.
+    fresh skips the read — user-initiated checks want the live answer, not
+    a tip frozen up to TTL ago; the result still re-fills the cache. */
+async function gh(pathname, fresh = false) {
     const hit = cache.get(pathname);
-    if (hit && Date.now() - hit.at < TTL) return hit.data;
+    if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data;
     const r = await fetch(`${GH}/repos/${REPO}/${pathname}`, {
         headers: { 'User-Agent': 'BOLLOCKS', Accept: 'application/vnd.github+json' },
     });
@@ -165,6 +167,7 @@ export default {
     'GET /api/update': async (req, res) => {
         const q = new URL(req.url, 'http://x').searchParams;
         const ch = q.get('channel');
+        const fresh = q.get('fresh') === '1'; // user-initiated check — bypass the 5min GitHub cache
         const channel = ch === 'branch' ? 'branch' : (CHANNELS.includes(ch) ? ch : 'stable');
         // ?apk=<version> — the calling Android shell's own versionName, so
         // apkUpdate can flag a newer APK release independently of the
@@ -176,12 +179,12 @@ export default {
             // list for the picker; with one it reports that ref's tip like
             // nightly does (branches list rides along so the picker stays).
             if (channel === 'branch') {
-                const branches = ((await gh('branches?per_page=100')) || []).map(b => b.name);
+                const branches = ((await gh('branches?per_page=100', fresh)) || []).map(b => b.name);
                 const name = q.get('branch') || '';
                 if (name && !branchOk(name)) return send(res, 400, { error: 'bad branch name' });
                 let latest = null, update = false;
                 if (name) {
-                    const [c] = await gh(`commits?sha=${encodeURIComponent(name)}&per_page=1`) || [];
+                    const [c] = await gh(`commits?sha=${encodeURIComponent(name)}&per_page=1`, fresh) || [];
                     if (c) {
                         latest = { sha: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0], url: c.html_url };
                         update = SHA ? latest.sha !== SHA.slice(0, 7) : null;
@@ -191,14 +194,14 @@ export default {
             }
             let latest = null, update = false, apk = null, apkUpdate = null;
             if (channel === 'nightly') {
-                const [c] = await gh('commits?sha=dev&per_page=1') || [];
+                const [c] = await gh('commits?sha=dev&per_page=1', fresh) || [];
                 if (c) {
                     latest = { sha: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0], url: c.html_url };
                     // update: true/false, or null when the running build has no SHA to compare.
                     update = SHA ? latest.sha !== SHA.slice(0, 7) : null;
                 }
             } else if (channel === 'stable') {
-                const r = await gh('releases/latest');
+                const r = await gh('releases/latest', fresh);
                 if (r) {
                     latest = { tag: r.tag_name, url: r.html_url, published: r.published_at };
                     update = cmpVersion(r.tag_name, VERSION) > 0;
@@ -206,7 +209,7 @@ export default {
                     apkUpdate = apkVer ? cmpVersion(r.tag_name, apkVer) > 0 : null;
                 }
             } else {
-                const rels = await gh('releases?per_page=30') || [];
+                const rels = await gh('releases?per_page=30', fresh) || [];
                 const r = rels.find(x => x.prerelease && /-beta\.\d+$/.test(x.tag_name));
                 if (r) {
                     latest = { tag: r.tag_name, url: r.html_url, published: r.published_at };

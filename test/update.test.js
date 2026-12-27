@@ -26,7 +26,7 @@ function mockGH({ latest = null, releases = [], commits = [], branches = [] } = 
         }
         if (req.url.includes('/releases?')) return res.end(JSON.stringify(releases));
         if (req.url.includes('/branches?')) return res.end(JSON.stringify(branches));
-        if (req.url.includes('/commits')) return res.end(JSON.stringify(commits));
+        if (req.url.includes('/commits')) return res.end(JSON.stringify(typeof commits === 'function' ? commits() : commits));
         res.statusCode = 404;
         res.end('{}');
     });
@@ -198,6 +198,24 @@ test('overlayDir: adds, replaces, and deletes to match the staged tree', () => {
 
 // pull/update: only refusal paths are exercised — an admin-allowed pull
 // would run git against the real checkout, so the happy path stays manual.
+    test('branch checks honour fresh=1 — a new tip shows without waiting out the cache', async () => {
+        let tip = 'aaaaaaa1111111';
+        const gh = await mockGH({ commits: () => [commit(tip)], branches: [{ name: 'feat/thing' }] });
+        const s = await boot(tmp('update-fresh'), { BOLLOCKS_GH_API: gh.url });
+        try {
+            await s.login('admin');
+            let r = await s.get('update?channel=branch&branch=feat/thing');
+            assert.equal(r.json.latest.sha, 'aaaaaaa');
+            // The branch moves: a cached check still sees the old tip,
+            // fresh=1 sees the live one.
+            tip = 'bbbbbbb2222222';
+            r = await s.get('update?channel=branch&branch=feat/thing');
+            assert.equal(r.json.latest.sha, 'aaaaaaa');
+            r = await s.get('update?channel=branch&branch=feat/thing&fresh=1');
+            assert.equal(r.json.latest.sha, 'bbbbbbb');
+        } finally { await s.stop(); await gh.close(); }
+    });
+
 test('update/pull: admin-only, valid channel required', async () => {
     const gh = await mockGH({});
     const s = await boot(tmp('update-pull'), { BOLLOCKS_GH_API: gh.url });
@@ -213,6 +231,7 @@ test('update/pull: admin-only, valid channel required', async () => {
             assert.equal(r.status, 403);
             assert.match(r.json.error, /admin/);
         });
+
         const p = pub(s);
         assert.equal((await p.post('update/pull', { channel: 'stable' })).status, 401);
     } finally { await s.stop(); await gh.close(); }
