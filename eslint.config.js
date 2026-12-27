@@ -35,6 +35,10 @@ export default [
       globals: {
         ...globals.browser,
         // Defined in layout.js, used across page scripts.
+        H: "readonly",
+        api: "readonly",
+        get: "readonly",
+        esc: "readonly",
         mpFlashSaved: "readonly",
         mpSettingsTabs: "readonly",
         mpOpenEditor: "readonly",

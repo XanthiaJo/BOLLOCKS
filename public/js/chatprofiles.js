@@ -1,5 +1,5 @@
 // --- Chat profile editor: shared save/cancel/delete machinery ---
-/* global $, api, load, chatProfiles */
+/* global $, load, chatProfiles */
 let selCProf=Number(localStorage.mp_chatprof||0);
 // selCProf===-1 = unsaved "new profile" draft — panel opens blank, Save creates.
 const BLANK_CPROF={name:'',chat_after:300,chat_jitter:120,chat_max_chain:3};

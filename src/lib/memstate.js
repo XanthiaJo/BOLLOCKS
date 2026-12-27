@@ -195,9 +195,9 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
             const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
             for (const r of rows) if (!seen.has(r.id)) tomb.run(r.id);
             db.exec('COMMIT');
-            if (mem.mem_activity) { console.log(`[mem] activity: state snapshot refreshed for room ${roomId} (${entries.length} entries)`); memNote(roomId, `scene state refreshed (${entries.length} entries)`, mem, `scene state: ${entries.map(([k, v]) => `${k}: ${v}`).join('; ')}`); }
+            if (mem.mem_activity) { memNote(roomId, `scene state refreshed (${entries.length} entries)`, mem, `scene state: ${entries.map(([k, v]) => `${k}: ${v}`).join('; ')}`); }
         } catch (e) { db.exec('ROLLBACK'); throw e; }
     } catch (e) {
-        if (mem.mem_activity) { console.log(`[mem] activity: state snapshot failed for room ${roomId} (${e.message})`); memNote(roomId, `scene state failed (${e.message})`); }
+        if (mem.mem_activity) { memNote(roomId, `scene state failed (${e.message})`); }
     }
 }

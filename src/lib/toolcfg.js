@@ -2,17 +2,15 @@
 // the reply path reads. Everything is a users.settings JSON bag: search
 // backends, the tool→profile invocation gate, parameter overrides, and
 // per-tool processor config.
-import { db, userSettings, setUserSetting } from '../db.js';
+import { userSettings, setUserSetting } from '../db.js';
 
 // Search backends live in users.settings.search_backends — an ordered
 // [{name,url,key,spec?}] list managed on the Tools page (same pattern as
 // conn_groups). A spec picks the generic JSON runner; without one the
 // entry is a SearXNG base url.
 export function searchBackends(uid) {
-    try {
-        const b = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').search_backends;
-        return Array.isArray(b) ? b : [];
-    } catch { return []; }
+    const b = userSettings(uid).search_backends;
+    return Array.isArray(b) ? b : [];
 }
 export function setSearchBackends(uid, list) {
     setUserSetting(uid, 'search_backends', list);
@@ -34,9 +32,7 @@ export function setToolConns(uid, map) {
 // Names are locked — run() destructures them — so overrides only retune
 // type/required/description. Same settings-JSON pattern as search_backends.
 export function paramOverrides(uid) {
-    try {
-        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').tool_params || {};
-    } catch { return {}; }
+    return userSettings(uid).tool_params || {};
 }
 export function setParamOverrides(uid, map) {
     setUserSetting(uid, 'tool_params', map);
@@ -50,9 +46,7 @@ export const PROC_DEFAULT = 'Distill this tool output for the calling AI — kee
 // users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
 // a cheap model distills the raw tool result before the calling AI sees it.
 export function toolCfg(uid) {
-    try {
-        return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(uid)?.settings || '{}').tool_cfg || {};
-    } catch { return {}; }
+    return userSettings(uid).tool_cfg || {};
 }
 export function setToolCfg(uid, map) {
     setUserSetting(uid, 'tool_cfg', map);

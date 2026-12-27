@@ -12,13 +12,6 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 
 const AS = '';
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
-}).then(r => r.status === 401 ? location = '/login.html' : r.json());
-const get = p => api(p, null, 'GET');
 
 // Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
