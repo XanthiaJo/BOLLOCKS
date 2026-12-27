@@ -121,6 +121,7 @@ async function loadOlder() {
 // 'update' SSE event (edits + swipes re-render in place). Also closes an
 // open inline editor and refreshes the swipe counter/arrows.
 function fillMsg(li, m) {
+    li.classList.remove('regen');
     li.dataset.raw = m.text;
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
@@ -176,21 +177,34 @@ function cancelEdit(id) {
 }
 async function saveMsg(id, regen) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
+    const marked = regen ? aiRowsAfter(ta.closest('li')) : [];
+    markRegen(marked);
     const r = await api('messages/update', { id, text: ta.value, ...(regen ? { regen: true } : {}) });
-    if (r.error) return alert(r.error);
-    if (r.regenSkipped) alert('Saved — but a generation is already in progress, so regen was skipped.');
+    if (r.error) { marked.forEach(l => l.classList.remove('regen')); return alert(r.error); }
+    if (r.regenSkipped) { marked.forEach(l => l.classList.remove('regen')); alert('Saved — but a generation is already in progress, so regen was skipped.'); }
     updMsg(r); // SSE 'update' refreshes the other clients
 }
-// Is there a contiguous AI run after this row? Sys lines don't break the
-// run; a human message does — mirrors the server's regenChain walk.
-function aiRunAfter(li) {
+// The contiguous AI rows after this one — sys lines don't break the run;
+// a human message does. Mirrors the server's regenChain walk.
+function aiRowsAfter(li) {
+    const rows = [];
     let n = li?.nextElementSibling;
     while (n) {
-        if (n.classList.contains('ai')) return true;
-        if (n.classList.contains('mes') && !n.classList.contains('sys')) return false;
+        if (n.classList.contains('ai')) { rows.push(n); n = n.nextElementSibling; continue; }
+        if (n.classList.contains('mes') && !n.classList.contains('sys')) break;
         n = n.nextElementSibling;
     }
-    return false;
+    return rows;
+}
+const aiRunAfter = li => aiRowsAfter(li).length > 0;
+// Regen feedback: marked rows dim and show "regenerating…" until their
+// update lands (fillMsg clears it) or the card's typing-off arrives —
+// regenChain brackets each reply, and a failure pushes off with no update.
+function markRegen(lis) { lis.forEach(l => l.classList.add('regen')); }
+function clearRegenMark(name) {
+    const li = [...document.querySelectorAll('#msgs li.mes.regen')]
+        .find(l => l.querySelector('.n')?.textContent === name);
+    li?.classList.remove('regen');
 }
 async function swipeMsg(id, dir) {
     const li = document.querySelector(`li[data-mid="${id}"]`);
@@ -199,12 +213,16 @@ async function swipeMsg(id, dir) {
     // Stepping › past the last variant regenerates — offer to refresh the
     // replies that follow too, same as the edit's "Save & regen".
     const regening = dir > 0 && li && Number(li.dataset.swn || 1) - 1 <= Number(li.dataset.swcur || 0);
-    const chain = regening && aiRunAfter(li) && confirm('Regenerate the AI replies that follow too?');
+    const tail = regening ? aiRowsAfter(li) : [];
+    const chain = regening && tail.length && confirm('Regenerate the AI replies that follow too?');
+    const marked = regening ? [li, ...(chain ? tail : [])] : [];
+    markRegen(marked);
     try {
         const r = await api('messages/swipe', { id, dir, ...(chain ? { chain: true } : {}) });
-        if (r.error) { alert(r.error); btns?.forEach(b => b.disabled = false); return; }
+        if (r.error) { marked.forEach(l => l.classList.remove('regen')); alert(r.error); btns?.forEach(b => b.disabled = false); return; }
         updMsg(r); // regenerations also show "<name> is typing…" via SSE
     } catch {
+        marked.forEach(l => l.classList.remove('regen'));
         btns?.forEach(b => b.disabled = false);
     }
 }

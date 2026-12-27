@@ -516,6 +516,8 @@ button.gen{background:var(--ok)}
 .mes .sw button:disabled{opacity:.3;cursor:default}
 .mes .sw .swi{font-size:.72em;color:var(--dim);min-width:26px;text-align:center}
 .mes.syshide{display:none}
+.mes.regen .who,.mes.regen .t{opacity:.4}
+.mes.regen .body::after{content:'regenerating…';font-size:.72em;color:var(--dim);font-style:italic}
 .mes .edta{margin-top:6px;resize:vertical;font:inherit}
 .mes .who{width:60px;flex:none;text-align:center}
 .mes .n{font-weight:600;color:var(--muted);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}

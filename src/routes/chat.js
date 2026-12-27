@@ -52,7 +52,7 @@ async function regenChain(roomId, afterId) {
                 push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
             }
         } catch (e) { console.error('[regen]', e.message); }
-        finally { push(roomId, { type: 'typing', name: card.name, off: 1 }); }
+        finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
     }
 }
 
@@ -281,7 +281,7 @@ export default {
                             const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                             push(msg.rooms_id_fk, { type: 'message', message: m2 });
                         } catch (e) { console.error('[gen]', e.message); }
-                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1 }); }
+                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
                     }
                 } finally {
                     genBusy.delete(msg.rooms_id_fk);
@@ -384,7 +384,7 @@ export default {
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1 });
+            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 });
             genBusy.delete(m.rooms_id_fk);
         }
         // chain:true — the swipe prompt's "regen everything after" — refreshes
@@ -418,7 +418,7 @@ export default {
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(roomId, { type: 'typing', name: npc.name, off: 1 });
+            push(roomId, { type: 'typing', name: npc.name, off: 1, ai: 1 });
         }
     },
 };

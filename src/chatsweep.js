@@ -34,7 +34,7 @@ async function fire(roomId, card) {
             .run(roomId, card.id, text);
         push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
     } catch (e) { console.error('[chatsweep]', e.message); }
-    finally { push(roomId, { type: 'typing', name: card.name, off: 1 }); }
+    finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
 }
 
 export function chatSweepTick(now = Date.now()) {
