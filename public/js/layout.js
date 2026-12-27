@@ -65,7 +65,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search">🔍</a>' +
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search">🔍︎</a>' +
         '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages">' +
         '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
