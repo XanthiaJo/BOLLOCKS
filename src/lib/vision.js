@@ -78,6 +78,18 @@ export const visionProfile = userId => {
 // than degrading to a bare [image] marker. The stored promise never
 // rejects: joiners get the caption or null on failure.
 const inflight = new Map(); // mid → {roomId, promise}
+// A failed describe leaves image_desc null → every later reply retries it.
+// Post the reason once per message per process, so the room learns *why*
+// there's no caption instead of staring at a bare [image] — the 'image →'
+// prefix lands it under the same stype/toggle as a real caption.
+const failNoted = new Set();
+const failNote = (roomId, mid, why) => {
+    if (failNoted.has(mid)) return;
+    failNoted.add(mid);
+    const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+        .run(roomId, `image → describe failed: ${why}`);
+    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+};
 // A reply pass must not outrun a describe already in flight for its
 // room — the caption posts as a sys line the history fetch has to see.
 export const pendingDescribes = roomId =>
@@ -93,7 +105,8 @@ export function describeImage(msg, roomId) {
     const prefs = owner ? imgPrefs(owner) : null;
     const conn = owner && visionProfile(owner);
     const dataUrl = imageDataUrl(msg.image);
-    if (!conn || !dataUrl) return Promise.resolve(null);
+    if (!conn) { failNote(roomId, mid, 'no caption worker bound (Tools → Chat images)'); return Promise.resolve(null); }
+    if (!dataUrl) { failNote(roomId, mid, 'stored image unreadable'); return Promise.resolve(null); }
     const work = (async () => {
         try {
             const r = await llmCall(conn, {
@@ -106,6 +119,7 @@ export function describeImage(msg, roomId) {
                 temperature: 0.2, max_tokens: 300,
             }, { roomId, kind: 'vision' });
             const desc = r.text?.trim();
+            if (!desc) failNote(roomId, mid, 'the describe call returned nothing');
             if (desc) {
                 db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, mid);
                 const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
@@ -115,7 +129,7 @@ export function describeImage(msg, roomId) {
             return desc || null;
         } finally { inflight.delete(mid); }
     })();
-    const promise = work.catch(() => null);
+    const promise = work.catch(e => { failNote(roomId, mid, e.message || 'describe call failed'); return null; });
     inflight.set(mid, { roomId, promise });
     return promise;
 }
