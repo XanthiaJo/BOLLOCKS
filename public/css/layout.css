@@ -96,8 +96,9 @@ nav a.on{background:var(--accent);color:var(--white)}
    .opt.frow: ellip label + dim page <small>, same as the model picker). */
 #mpsearchwrap{flex:0 1 180px;min-width:90px}
 #mpsearch{width:100%;margin:0;padding:5px 10px;font-size:.9em}
-/* mobile: input hides behind a 🔍 toggle (see --mob block) */
-.mp-searchtgl{display:none}
+/* mobile: input hides behind a 🔍 toggle (see --mob block). line-height:1 —
+   the emoji glyph's fallback line box runs taller than the other toggles. */
+.mp-searchtgl{display:none;line-height:1}
 #mpsdrop{top:calc(100% + 4px);right:0;min-width:230px;max-height:60vh;overflow-y:auto}
 /* search deep-link flash on the target field */
 @keyframes mpseekflash{0%,55%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
