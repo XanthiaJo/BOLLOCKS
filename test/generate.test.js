@@ -510,6 +510,25 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('mem_activity_detail posts the ops text instead of counts', async () => {
+        const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'ExtractD', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'MemDetail room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
+            const note = await until(async () =>
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem' && /extraction \(/.test(m.text)) || null,
+                'detailed mem sys line');
+            // Says what the pass did, not just that it ran — the stored
+            // op carries the memory's content preview.
+            assert.match(note.text, /^memory → extraction \(interval\): stored memory \d+ "Wren hums a tune\." \[fact\]/);
+            const notes = (await s.get(`room?id=${mroom}`)).json.messages.filter(m => m.stype === 'mem');
+            assert.ok(!notes.some(m => /extraction ran/.test(m.text)), 'short form must not also post');
+        } finally { await ext.close(); }
+    });
+
     test('promptAppend rides a custom prompt after the built-in instead of replacing it', async () => {
         const ext = await mockLLM('- [fact] Wren hums. (triggers: hum)');
         try {

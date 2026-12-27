@@ -287,6 +287,75 @@ export const TOOLS = {
                 : `${head}\n` + out + tail;
         },
     },
+    memory_search: {
+        def: {
+            type: 'function',
+            function: {
+                name: 'memory_search',
+                description: 'Search this chat\'s long-term memories when you half-remember something — shared facts plus your own card\'s notes, including folded story beats and retired rows (marked).',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        query: { type: 'string', description: 'What to recall — matched against memory content and trigger keywords' },
+                        count: { type: 'integer', description: 'Max hits — default 8, max 20' },
+                    },
+                    required: ['query'],
+                },
+            },
+        },
+        // Scope is a security property: the replying card's accessible set =
+        // this room's shared memories + its own card-scoped rows (folded
+        // beats included — their arc title is searchable too). Another
+        // card's private rows and other rooms never reach the haystack.
+        run: async ({ query, count } = {}, conn, roomId, cardId) => {
+            if (!roomId) return 'Error: no room context';
+            const q = String(query || '').trim();
+            if (!q) return 'Error: query required — what are you trying to recall?';
+            const n = Math.min(Math.max(Number(count) || 8, 1), 20);
+            const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,
+                    m.superseded_by_memories_id_fk AS sup, a.title AS arc,
+                    (SELECT GROUP_CONCAT(mt.word,', ') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers,
+                    (SELECT GROUP_CONCAT(c.name,', ') FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=m.memories_id_pk) AS forCards
+                FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+                LEFT JOIN room_arcs a ON a.room_arcs_id_pk=m.room_arcs_id_fk
+                WHERE rm.rooms_id_fk=?
+                  AND (NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
+                       OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))`)
+                .all(roomId, cardId || 0);
+            // Whole-word hits (same style as trigger matching) against
+            // content + trigger words + arc title; an exact-phrase hit in
+            // the content outranks word soup, a trigger-word hit counts
+            // double — a memory filed under the word is *about* it.
+            const words = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
+            const wordHit = (hay, w) =>
+                new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
+            const ql = q.toLowerCase();
+            const scored = rows.map(m => {
+                const hay = `${m.content} ${m.triggers || ''} ${m.arc || ''}`.toLowerCase();
+                let score = words.reduce((a, w) => a + (wordHit(hay, w) ? 1 : 0), 0)
+                    + String(m.triggers || '').split(',').filter(t => t && words.includes(t.trim().toLowerCase())).length;
+                if (m.content.toLowerCase().includes(ql)) score += 5;
+                return { m, score };
+            }).filter(h => h.score > 0)
+              .sort((a, b) => b.score - a.score || b.m.id - a.m.id);
+            const hits = scored.slice(0, n);
+            if (!hits.length) return `No memories matching "${q}" in this chat.`;
+            const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
+            const line = ({ m }) => {
+                const tag = [];
+                if (m.arc) tag.push(`story: ${m.arc}`);
+                if (m.forCards) tag.push(`for: ${m.forCards}`);
+                if (m.triggers) tag.push(`triggers: ${m.triggers}`);
+                if (m.sup) tag.push(m.sup === m.id ? 'retired' : 'superseded');
+                return `#${m.id} [${m.type}] ${stamp(m)}${m.content}${tag.length ? ` (${tag.join(' · ')})` : ''}`;
+            };
+            const out = hits.map(line).join('\n');
+            const head = `"${q}" — ${scored.length > n ? `${hits.length} of ${scored.length}` : hits.length} ${scored.length === 1 ? 'memory' : 'memories'}:`;
+            return out.length > GH_MAX_OUT
+                ? `${head}\n` + out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + '\n…truncated — narrow it with the query or count'
+                : `${head}\n${out}`;
+        },
+    },
     web_fetch: {
         def: {
             type: 'function',
@@ -613,7 +682,7 @@ const ARG_BAG = ['arguments', 'args', 'params', 'parameters', 'input'];
 const NAME_KEYS = ['name', 'tool', 'tool_name', 'function_name'];
 const KNOWN = new Set([...NAME_KEYS, ...ARG_BAG, 'describe']);
 
-async function runUseTool(argsJson, conn, roomId) {
+async function runUseTool(argsJson, conn, roomId, cardId) {
     let a = {};
     try { a = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     const tn = String(NAME_KEYS.map(k => a[k]).find(v => v != null) ?? '').trim();
@@ -647,14 +716,14 @@ async function runUseTool(argsJson, conn, roomId) {
     const missing = (inner.def.function.parameters?.required || []).filter(r => !(iargs && r in iargs));
     if (missing.length)
         return `Error: missing required parameter(s): ${missing.join(', ')} — ${tn}'s schema: ${JSON.stringify(inner.def.function.parameters)}`;
-    return runTool(tn, JSON.stringify(iargs || {}), conn, roomId);
+    return runTool(tn, JSON.stringify(iargs || {}), conn, roomId, cardId);
 }
 
 // Dispatcher for a model-emitted tool_call. Unknown names, bad args and
 // backend failures return text — the model reads the error and moves on.
 // roomId is optional; it only feeds the processor call's prompt log.
-export async function runTool(name, argsJson, conn, roomId = null) {
-    if (name === 'use_tool') return runUseTool(argsJson, conn, roomId);
+export async function runTool(name, argsJson, conn, roomId = null, cardId = null) {
+    if (name === 'use_tool') return runUseTool(argsJson, conn, roomId, cardId);
     const t = TOOLS[name];
     const custom = !t && conn?.users_id_fk
         ? db.prepare('SELECT * FROM custom_tools WHERE users_id_fk=? AND name=?').get(conn.users_id_fk, name)
@@ -667,7 +736,7 @@ export async function runTool(name, argsJson, conn, roomId = null) {
     let args = {};
     try { args = JSON.parse(argsJson || '{}'); } catch { return 'Error: malformed arguments'; }
     try {
-        let out = String(await (t ? t.run(args, conn, roomId) : runHttpTool(custom, args)));
+        let out = String(await (t ? t.run(args, conn, roomId, cardId) : runHttpTool(custom, args)));
         const proc = procFor(name, conn, custom);
         if (proc) out = (await processResult(proc, out, conn, roomId)) || out;
         return out;

@@ -43,9 +43,10 @@ const STATE_ON_RE = /\b(?:seats?|seating|supports?|carries|carrying|cradles?|bea
 // mem_activity notices also land as sys=1 lines in the room — mechanical
 // meta (excluded from extraction), classed 'mem' for the per-device
 // sys-line toggles, same shape as tool echoes.
-const memNote = (roomId, text) => {
+const memNote = (roomId, text, mem = null, detail = null) => {
+    const line = detail && mem?.mem_activity_detail ? detail : text;
     const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-        .run(roomId, `memory → ${text}`);
+        .run(roomId, `memory → ${line}`);
     push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
 };
 
@@ -230,7 +231,7 @@ export async function maybeSummarize(roomId) {
             const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid); added++; addedId = mid;
-            ops.push(`stored memory ${mid} [${type}]`);
+            ops.push(`stored memory ${mid} "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}" [${type}]`);
             // [supersede N]: the new memory retires list entry N — marked, not
             // deleted, so the audit trail survives (FK SET NULL revives the
             // original if the replacement is ever deleted).
@@ -261,7 +262,7 @@ export async function maybeSummarize(roomId) {
     // Scene-state snapshot rides the extraction connection and cadence —
     // every mem_state_every extraction runs it rewrites "what is true now".
     if (mem.mem_state) await maybeUpdateState(roomId, mem, conn);
-    if (mem.mem_activity) {
+    if (mem.mem_activity && !mem.mem_activity_detail) {
         console.log(`[mem] activity: extraction ran for room ${roomId} (${intervalMet ? 'interval' : 'context threshold'})`);
         memNote(roomId, `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}`);
     }
@@ -359,6 +360,10 @@ export async function maybeSummarize(roomId) {
     // Signal completion only after the outcome row lands — clients refresh
     // the prompt log on 'done' and would otherwise race the final row.
     push(roomId, { type: 'mem', phase: 'done', count: added, notify: !!mem.mem_activity });
+    // Detail mode posts the ops text itself (post-pass, so caps/drops are
+    // included) instead of the count line above.
+    if (mem.mem_activity && mem.mem_activity_detail)
+        memNote(roomId, `extraction (${intervalMet ? 'interval' : 'context threshold'}): ${ops.length ? ops.join('; ') : 'nothing stored or moved'}`);
     // Consolidate every thread that closed this run — spans include this
     // batch's memories, so folding has to happen after all inserts.
     for (const id of closedArcs) consolidateArc(roomId, id).catch(e => console.error('[mem]', e.message));
@@ -549,7 +554,7 @@ async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs = 0) {
             const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
             for (const r of rows) if (!seen.has(r.id)) tomb.run(r.id);
             db.exec('COMMIT');
-            if (mem.mem_activity) { console.log(`[mem] activity: state snapshot refreshed for room ${roomId} (${entries.length} entries)`); memNote(roomId, `scene state refreshed (${entries.length} entries)`); }
+            if (mem.mem_activity) { console.log(`[mem] activity: state snapshot refreshed for room ${roomId} (${entries.length} entries)`); memNote(roomId, `scene state refreshed (${entries.length} entries)`, mem, `scene state: ${entries.map(([k, v]) => `${k}: ${v}`).join('; ')}`); }
         } catch (e) { db.exec('ROLLBACK'); throw e; }
     } catch (e) {
         if (mem.mem_activity) { console.log(`[mem] activity: state snapshot failed for room ${roomId} (${e.message})`); memNote(roomId, `scene state failed (${e.message})`); }
@@ -616,7 +621,7 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
             updated=datetime('now') WHERE room_arcs_id_pk=?`);
         const foldMem = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         const retired = new Set();
-        let merged = 0;
+        const mergedFacts = [];
         for (const line of text.split('\n')) {
             let fact = line.replace(/^\s*[-*•]\s*/, '').trim();
             let type = 'fact'; const supersedes = [];
@@ -687,9 +692,9 @@ async function maybeLlmSweep(roomId, mem, fallbackConn) {
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid);
             for (const t of targets) { sup.run(mid, t.id); retired.add(t.id); }
-            merged++;
+            mergedFacts.push(fact);
         }
-        if (mem.mem_activity && merged) { console.log(`[mem] activity: llm sweep merged ${merged} group(s) in room ${roomId}`); memNote(roomId, `sweep merged ${merged} group(s)`); }
+        if (mem.mem_activity && mergedFacts.length) { console.log(`[mem] activity: llm sweep merged ${mergedFacts.length} group(s) in room ${roomId}`); memNote(roomId, `sweep merged ${mergedFacts.length} group(s)`, mem, `sweep merged: ${mergedFacts.map(f => `"${f.slice(0, 50)}${f.length > 50 ? '…' : ''}"`).join('; ')}`); }
     } catch (e) {
         if (mem.mem_activity) { console.log(`[mem] activity: llm sweep failed for room ${roomId} (${e.message})`); memNote(roomId, `sweep failed (${e.message})`); }
     }
@@ -763,7 +768,7 @@ async function maybeStateAudit(roomId, mem, fallbackConn) {
             for (const d of drops) tomb.run(d.id);
             db.exec('COMMIT');
         } catch (e) { db.exec('ROLLBACK'); throw e; }
-        if (mem.mem_activity) { console.log(`[mem] activity: state audit corrected ${fixes.length}, retracted ${drops.length} in room ${roomId}`); memNote(roomId, `state audit: ${fixes.length} corrected, ${drops.length} retracted`); }
+        if (mem.mem_activity) { console.log(`[mem] activity: state audit corrected ${fixes.length}, retracted ${drops.length} in room ${roomId}`); memNote(roomId, `state audit: ${fixes.length} corrected, ${drops.length} retracted`, mem, `state audit:${fixes.length ? ` corrected ${fixes.map(f => `${f.row.state_key} → "${f.corrected.slice(0, 50)}"`).join('; ')}` : ''}${drops.length ? ` retracted ${drops.map(d => d.state_key).join(', ')}` : ''}`); }
     } catch (e) {
         if (mem.mem_activity) { console.log(`[mem] activity: state audit failed for room ${roomId} (${e.message})`); memNote(roomId, `state audit failed (${e.message})`); }
     }
@@ -846,6 +851,7 @@ export async function consolidateArc(roomId, arcId) {
         console.log(`[mem] arc ${arcId} close: ${text}`);
         logPrompt(roomId, null, 'mem', { arc: arcId, title: arc.title, candidates: cands.length }, text, null, warn);
         push(roomId, { type: 'mem', phase: 'done' });
+        if (mem.mem_activity && mem.mem_activity_detail) memNote(roomId, `arc ${arcId} "${arc.title}": ${text}`);
     };
     if (!cands.length) foldNote('no fold candidates in pool');
     if (cands.length) {

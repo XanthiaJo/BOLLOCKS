@@ -187,6 +187,7 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_autotune INTEGER DEFAULT 0,
     mem_refresh INTEGER DEFAULT 1,
     mem_activity INTEGER DEFAULT 0,
+    mem_activity_detail INTEGER DEFAULT 0,
     extraction_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_canon_budget INTEGER DEFAULT 800,
     mem_max_arcs INTEGER DEFAULT 10,
@@ -538,6 +539,7 @@ export const MIGRATIONS = [
     // usage.reasoning_tokens — stored apart so the Debug log can show the
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
+    ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
 ];
 
 export function migrateSchema() {
