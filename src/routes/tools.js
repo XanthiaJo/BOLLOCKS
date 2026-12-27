@@ -185,6 +185,24 @@ export default {
         setToolConns(u.users_id_pk, map);
         send(res, 200, { ok: true });
     },
+    // The same gate, transposed for the Connection page: {conn, tools:[names]}
+    // rewrites one connection's whole tool set — it's removed from every
+    // other tool's list, then added to the named ones.
+    'POST /api/tools/connTools': async (req, res, u) => {
+        const b = await readBody(req);
+        const pid = Number(b.conn);
+        if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+            return send(res, 404, { error: 'unknown profile' });
+        const names = [...new Set((Array.isArray(b.tools) ? b.tools : []).map(String))];
+        const known = n => TOOLS[n] || db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, n);
+        if (names.some(n => !known(n))) return send(res, 400, { error: 'unknown tool' });
+        const map = toolConns(u.users_id_pk);
+        for (const k of Object.keys(map)) map[k] = map[k].filter(id => id !== pid);
+        for (const n of names) map[n] = [...(map[n] || []), pid];
+        for (const k of Object.keys(map)) if (!map[k].length) delete map[k];
+        setToolConns(u.users_id_pk, map);
+        send(res, 200, { ok: true });
+    },
     // Reply-loop budget — {maxHops} is user-wide, 1..20 tool-result rounds.
     'POST /api/tools/hops': async (req, res, u) => {
         const b = await readBody(req);

@@ -318,6 +318,29 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('tools/connTools rewrites one connection\'s whole tool set — the transposed gate', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        const otherId = (await s.post('profiles', { name: 'Other', apiUrl: 'http://x/v1', model: 'm' })).json.id;
+        await s.post('tools/conns', { name: 'web_search', conns: [profId, otherId] });
+        await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+        // Bind the connection to a different set in one call: web_search
+        // out, history + get_time in.
+        let r = await s.post('tools/connTools', { conn: profId, tools: ['get_time', 'history'] });
+        assert.equal(r.status, 200);
+        const cat = (await s.get('tools')).json.tools;
+        assert.deepEqual(cat.find(t => t.name === 'web_search').conns, [otherId]); // other bindings untouched
+        assert.deepEqual(cat.find(t => t.name === 'get_time').conns, [profId]);
+        assert.deepEqual(cat.find(t => t.name === 'history').conns, [profId]);
+        // Guards: foreign/unknown names and profiles are rejected.
+        assert.equal((await s.post('tools/connTools', { conn: profId, tools: ['nope'] })).status, 400);
+        assert.equal((await s.post('tools/connTools', { conn: 999999, tools: [] })).status, 404);
+        // Empty set unbinds the connection everywhere.
+        await s.post('tools/connTools', { conn: profId, tools: [] });
+        const cat2 = (await s.get('tools')).json.tools;
+        assert.deepEqual(cat2.find(t => t.name === 'get_time').conns, []);
+        assert.deepEqual(cat2.find(t => t.name === 'history').conns, []);
+    });
+
     test('edit regen re-calls the tool — the reply\'s own old echo stays out of the prompt', async () => {
         const profId = (await s.get('profiles')).json.profiles[0].id;
         const card = (await s.post('cards', { name: 'ReKira', profileId: profId })).json.id;

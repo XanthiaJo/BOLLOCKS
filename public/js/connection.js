@@ -16,7 +16,7 @@ initHead($('pagehead'),{
   barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[];
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolCatalog=[];
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){
@@ -29,6 +29,7 @@ async function load(){
     syncBar(injProfs.find(p=>p.prompt_profiles_id_pk===curId()));
   } else {
     const r=await get('profiles');allProfs=r?.profiles||[];connGroups=r?.groups||[];
+    const tr=await get('tools');toolCatalog=[...(tr?.tools||[]),...(tr?.customTools||[])];
     // Grouped picker: ungrouped profiles first, then one <optgroup> per
     // stored group name (plus stray labels) in the user's group order.
     const members={};
@@ -69,12 +70,21 @@ async function manageGroups(){
 
 function showEd(id){$('editor').hidden=id!=='editor';$('injeditor').hidden=id!=='injeditor'}
 
+// The Functions checklist — the same tool_conns gate as the Tools page's
+// "Usable by", transposed: one box per tool, checked when it lists this
+// connection.
+function renderTools(){
+  const pid=Number($('ed_id').value)||0;
+  $('ed_tools').innerHTML=toolCatalog.map(t=>`<label class="cb"><input type="checkbox" data-tn="${esc(t.name)}"${(t.conns||[]).includes(pid)?' checked':''}> ${esc(t.name)}</label>`).join('')
+    ||'<div class="hint">No tools yet — define them on the Tools tab.</div>';
+}
 function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   const s=p.sampling||{};$('ed_temp').value=s.temperature??'';$('ed_topp').value=s.top_p??'';$('ed_topk').value=s.top_k??'';$('ed_minp').value=s.min_p??'';$('ed_freq').value=s.frequency_penalty??'';$('ed_pres').value=s.presence_penalty??'';$('ed_rep').value=s.repetition_penalty??'';$('ed_seed').value=s.seed??'';$('ed_logit').value=s.logit_bias?JSON.stringify(s.logit_bias):'';
   $('ed_grp').value=p.grp||'';
+  renderTools();
   showEd('editor');edSetEditing($('editor'),false)}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
   localStorage.mp_prof_inj=id;$('profsel').value=id;syncBar(p);
@@ -204,7 +214,7 @@ $('ed_model').addEventListener('keydown',e=>{
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
   localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_temp').value='';$('ed_topp').value='';$('ed_topk').value='';$('ed_minp').value='';$('ed_freq').value='';$('ed_pres').value='';$('ed_rep').value='';$('ed_seed').value='';$('ed_logit').value='';$('ed_grp').value='';modelList=[];modelsTried=false;$('modelmenu').hidden=true;
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_temp').value='';$('ed_topp').value='';$('ed_topk').value='';$('ed_minp').value='';$('ed_freq').value='';$('ed_pres').value='';$('ed_rep').value='';$('ed_seed').value='';$('ed_logit').value='';$('ed_grp').value='';renderTools();modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(){clearEd();const ed=curTab==='inj'?'injeditor':'editor';showEd(ed);edSetEditing($(ed),true);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
@@ -274,8 +284,13 @@ async function saveProf(){
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers===null)return alert('Headers must be JSON or "name: value" lines');
   if(!b.name)return alert('needs a name');
-  if(id)await api('profiles/update',{id:Number(id),...b});
-  else await api('profiles',b);
+  const r=id?await api('profiles/update',{id:Number(id),...b}):await api('profiles',b);
+  const pid=Number(id)||r?.id;
+  if(pid){
+    const tools=[...$('ed_tools').querySelectorAll('input:checked')].map(cb=>cb.dataset.tn);
+    const rc=await api('tools/connTools',{conn:pid,tools});
+    if(rc?.error)return alert(rc.error);
+  }
   if(!id)clearEd();
   mpFlashSaved();load();
 }
