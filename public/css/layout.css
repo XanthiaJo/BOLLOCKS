@@ -92,16 +92,13 @@ nav a.on{background:var(--accent);color:var(--white)}
 .userdrop a{display:block;padding:8px 14px;font-size:.9em;color:var(--muted);text-decoration:none;white-space:nowrap}
 .userdrop a:hover{background:var(--surface2);color:var(--text)}
 .userdrop hr{border:none;border-top:1px solid var(--edge);margin:4px 0}
-/* Header search — .mp-search wraps the nav input; its dropdown is a
-   .userdrop with .mrow rows (reusable two-column variant: label + dim
-   page tag right). .sel = keyboard-selected row, .none = no-hit row. */
-.mp-search{position:relative;display:flex;align-items:center;flex:none}
-.mp-search input{width:170px;max-width:34vw;margin:0;padding:5px 10px;font-size:.9em}
-#mpsdrop{min-width:230px;max-height:60vh;overflow-y:auto}
-.userdrop a.mrow{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
-.userdrop a .w{font-size:.85em;color:var(--dim);flex:none}
-.userdrop a.sel{background:var(--surface2);color:var(--text)}
-.userdrop a.none{cursor:default}
+/* Header search — nav input + a .menu suggestion dropdown (rows are
+   .opt.frow: ellip label + dim page <small>, same as the model picker). */
+#mpsearchwrap{flex:0 1 180px;min-width:90px}
+#mpsearch{width:100%;margin:0;padding:5px 10px;font-size:.9em}
+/* mobile: input hides behind a 🔍 toggle (see --mob block) */
+.mp-searchtgl{display:none}
+#mpsdrop{top:calc(100% + 4px);right:0;min-width:230px;max-height:60vh;overflow-y:auto}
 /* search deep-link flash on the target field */
 @keyframes mpseekflash{0%,55%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
 .mp-seekhi{animation:mpseekflash 2.2s ease-out;border-radius:4px}
@@ -389,6 +386,12 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
      user menu stay pinned */
   .navlinks{display:none}
   .mp-menutgl{display:block}
+  /* the search input swaps for a 🔍 toggle; opened, the wrapper drops as a
+     full-width strip under the nav like .mp-navmenu */
+  .mp-searchtgl{display:block}
+  #mpsearchwrap{display:none;position:absolute;top:100%;left:0;right:0;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--edge);box-shadow:0 12px 28px var(--veil-soft);z-index:60}
+  #mpsearchwrap.on{display:block}
+  #mpsdrop{left:0}
   #sidebar{display:none}
   /* the drawer overlays content under the nav; layout.js sets top */
   #sidebar.open{display:flex;position:fixed;top:49px;bottom:0;left:0;width:min(300px,85vw);z-index:40;box-shadow:0 8px 24px var(--veil-soft)}
@@ -440,7 +443,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .defpre{white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px}
 #pf_name{margin:2px 0}
 
-/* popover menus — command palette, npc picker, emoji grid, model suggest:
+/* popover menus — command palette, npc picker, emoji grid, model suggest,
+   header search:
    a .menu shell on the element + per-menu position/size via its id;
    rows are .opt (+.frow when they carry icons, .ellip for single-line
    text); .opt.sel the keyboard-picked row, .opt.note a greyed info row */
