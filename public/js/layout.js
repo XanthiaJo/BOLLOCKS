@@ -65,7 +65,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<span class="hsearch"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages">' +
+        '<span class="mp-search"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages">' +
         '<div class="userdrop" id="mpsdrop"></div></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
@@ -134,7 +134,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
             openDrawer(side);
         };
         const cvh = content.querySelector('.cvhead');
-        if (cvh) cvh.prepend(b); else nav.querySelector('.hsearch').before(b);
+        if (cvh) cvh.prepend(b); else nav.querySelector('.mp-search').before(b);
     }
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
@@ -293,7 +293,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         sHits = SEARCH.filter(e => !e.adm || isAdmin)
             .map(e => ({ e, s: sScore(e, q) })).filter(h => h.s).sort((a, b) => b.s - a.s).slice(0, 9);
         sdrop.innerHTML = sHits.map((h, i) =>
-            `<a href="${h.e.p}${h.e.a ? '#' + h.e.a : ''}" data-i="${i}"><span class="t">${esc(h.e.l)}</span><span class="w">${esc(h.e.pg)}</span></a>`).join('')
+            `<a href="${h.e.p}${h.e.a ? '#' + h.e.a : ''}" class="mrow" data-i="${i}"><span class="t">${esc(h.e.l)}</span><span class="w">${esc(h.e.pg)}</span></a>`).join('')
             || '<a class="none">No matching fields</a>';
         sdrop.classList.add('open');
     };
@@ -313,8 +313,8 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
             if (el && el.getClientRects().length) {
                 clearInterval(t);
                 el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                el.classList.add('seek-hi');
-                setTimeout(() => el.classList.remove('seek-hi'), 2200);
+                el.classList.add('mp-seekhi');
+                setTimeout(() => el.classList.remove('mp-seekhi'), 2200);
             } else if (++tries > 15) clearInterval(t);
         }, 200);
     };
@@ -339,7 +339,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         else if (e.key === 'Escape') { sinp.blur(); sdrop.classList.remove('open'); }
     };
     sdrop.onmousedown = e => { const a = e.target.closest('a[data-i]'); if (a) { e.preventDefault(); sGo(+a.dataset.i); } };
-    document.addEventListener('click', e => { if (!e.target.closest('.hsearch')) sdrop.classList.remove('open'); });
+    document.addEventListener('click', e => { if (!e.target.closest('.mp-search')) sdrop.classList.remove('open'); });
     // Landing with #field-id (cross-page search hit) → seek it.
     if (location.hash.length > 1) seekField(location.hash.slice(1));
     const abtn = document.getElementById('mpappbtn');
