@@ -109,11 +109,14 @@ export function describeImage(msg, roomId) {
     if (!dataUrl) { failNote(roomId, mid, 'stored image unreadable'); return Promise.resolve(null); }
     const work = (async () => {
         try {
+            const ctx = msg.text?.trim()
+                ? `\n\nThe sender posted it with the message: "${msg.text.trim().slice(0, 300)}"`
+                : '';
             const r = await llmCall(conn, {
                 model: conn.model || 'local',
                 messages: [{ role: 'user', content: [
-                    { type: 'text', text: !prefs?.prompt ? DESCRIBE
-                        : prefs.append ? `${DESCRIBE}\n\n${prefs.prompt}` : prefs.prompt },
+                    { type: 'text', text: (!prefs?.prompt ? DESCRIBE
+                        : prefs.append ? `${DESCRIBE}\n\n${prefs.prompt}` : prefs.prompt) + ctx },
                     { type: 'image_url', image_url: { url: dataUrl } },
                 ] }],
                 temperature: 0.2, max_tokens: 300,
