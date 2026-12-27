@@ -393,6 +393,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
   #mpsearchwrap{display:none;position:absolute;top:100%;left:0;right:0;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--edge);box-shadow:0 12px 28px var(--veil-soft);z-index:60}
   #mpsearchwrap.on{display:block}
   #mpsdrop{left:0}
+  /* chat title row gets tight — the select button drops its label, keeps ☑ */
+  #selbtn .seltx{display:none}
   #sidebar{display:none}
   /* the drawer overlays content under the nav; layout.js sets top */
   #sidebar.open{display:flex;position:fixed;top:49px;bottom:0;left:0;width:min(300px,85vw);z-index:40;box-shadow:0 8px 24px var(--veil-soft)}
@@ -568,6 +570,9 @@ button.gen{background:var(--ok)}
 #chatfind{width:160px;max-width:32vw;margin:0;padding:5px 10px;font-size:.9em}
 #findmenu{top:calc(100% + 4px);right:0;width:min(320px,85vw);max-height:50vh;overflow-y:auto}
 #findmenu .opt small{display:block}
+#findnav{gap:2px}
+#findnav button{margin:0;padding:5px 8px}
+#findpos{min-width:2.5em;text-align:center}
 .pg-chat mark{background:var(--accent-bg);color:var(--accent);border-radius:2px;padding:0 1px}
 .pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}

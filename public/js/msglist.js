@@ -340,7 +340,7 @@ async function selCopy() {
    and lists hits in #findmenu (the shared .menu scope). A hit already in
    the list scrolls + flashes; a deeper hit re-pages the list around it
    (messages?around=), flipping the ↓ pill into "back to latest". */
-let findTimer = 0, findHits = [];
+let findTimer = 0, findHits = [], findIdx = -1;
 function findSnip(text, q) {
     const t = String(text ?? ''), i = t.toLowerCase().indexOf(q);
     if (i < 0) return esc(t.slice(0, 90));
@@ -354,11 +354,30 @@ async function findGo() {
     const r = await get(`messages/search?room=${room}&q=${encodeURIComponent(q)}`).catch(() => ({}));
     if ($('chatfind').value.trim().toLowerCase() !== q) return; // moved on
     findHits = r.hits || [];
+    findIdx = -1;
+    $('findnav').hidden = !findHits.length;
+    $('findpos').textContent = findHits.length || '';
     box.innerHTML = findHits.map(h =>
         `<div class="opt" data-mid="${h.id}"><small>${esc(h.name)} · ${esc((h.send_date || '').slice(5, 16))}</small>` +
         `<div class="ellip">${findSnip(h.text, q)}</div></div>`).join('')
         || '<div class="opt note">no matches</div>';
     box.hidden = false;
+}
+// ↑/↓ step the match list (newest-first): dir=+1 walks older, −1 newer.
+// findIdx tracks position so "n/total" and the .sel row stay honest.
+function findStep(dir) {
+    if (!findHits.length) return;
+    // From nowhere: ↓ starts on the newest hit, ↑ wraps to the oldest.
+    findIdx = findIdx < 0 ? (dir > 0 ? findHits.length - 1 : 0)
+        : (findIdx + dir + findHits.length) % findHits.length;
+    $('findpos').textContent = `${findIdx + 1}/${findHits.length}`;
+    document.querySelectorAll('#findmenu .opt').forEach(o => o.classList.toggle('sel', +o.dataset.mid === findHits[findIdx].id));
+    jumpMsg(findHits[findIdx].id);
+}
+function findPick(i) {
+    findIdx = i;
+    $('findpos').textContent = `${i + 1}/${findHits.length}`;
+    jumpMsg(findHits[i].id);
 }
 async function jumpMsg(mid) {
     $('findmenu').hidden = true;
@@ -383,12 +402,12 @@ if (document.getElementById('chatfind')) {
     const cf = document.getElementById('chatfind'), fm = document.getElementById('findmenu');
     cf.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findGo, 250); });
     cf.addEventListener('keydown', e => {
-        if (e.key === 'Enter' && findHits[0]) { e.preventDefault(); jumpMsg(findHits[0].id); }
+        if (e.key === 'Enter' && findHits[0]) { e.preventDefault(); findPick(0); }
         else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; }
     });
     fm.addEventListener('mousedown', e => {
         const o = e.target.closest('[data-mid]');
-        if (o) { e.preventDefault(); jumpMsg(+o.dataset.mid); }
+        if (o) { e.preventDefault(); findPick(findHits.findIndex(h => h.id === +o.dataset.mid)); }
     });
     document.addEventListener('click', e => { if (!e.target.closest('#chatfind,#findmenu')) fm.hidden = true; });
 }

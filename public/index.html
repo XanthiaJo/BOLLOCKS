@@ -21,7 +21,7 @@
 
 <div id="content">
   <div id="chat">
-    <div class="cvhead"><h2 id="chatname">Chat</h2><div class="cvbtns"><span class="rel"><input id="chatfind" type="search" placeholder="Search chat…" autocomplete="off" spellcheck="false"><div id="findmenu" class="menu" hidden></div></span><button id="selbtn" class="sec" onclick="selToggle()" title="Select messages to copy together">☑ Select</button></div></div>
+    <div class="cvhead"><h2 id="chatname">Chat</h2><div class="cvbtns"><span class="rel"><input id="chatfind" type="search" placeholder="Search chat…" autocomplete="off" spellcheck="false"><div id="findmenu" class="menu" hidden></div></span><span id="findnav" class="frow" hidden><button class="sec" title="Older match" onclick="findStep(1)">↑</button><span id="findpos" class="fs85 txd"></span><button class="sec" title="Newer match" onclick="findStep(-1)">↓</button></span><button id="selbtn" class="sec" onclick="selToggle()" title="Select messages to copy together">☑ <span class="seltx">Select</span></button></div></div>
     <ul id="msgs"></ul>
     <button id="newmsgs" onclick="jumpLatest()" hidden>↓ New</button>
     <div id="typing"></div>
