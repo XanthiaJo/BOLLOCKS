@@ -1934,9 +1934,15 @@ describe('spontaneous chat sweep (#231)', () => {
         await until(async () => (await aiCount()) >= 2 ? true : null, 'second spontaneous reply');
         await new Promise(r => setTimeout(r, 2500));
         assert.equal(await aiCount(), 2, 'max_chain caps the monologue at 2');
-        // The spontaneity nudge rode the last prompt.
+        // The spontaneity nudge rode the last prompt — and did not also
+        // steer the model to answer the absent human's latest line.
         const last = mllm.requests.map(r => JSON.parse(r.body)).at(-1);
-        assert.match(last.messages.at(-1).content, /speak up/);
+        const final = last.messages.at(-1).content;
+        assert.match(final, /quiet for .*nobody prompted you/);
+        assert.match(final, /On your own initiative/);
+        assert.match(final, /may be away/);
+        assert.doesNotMatch(final, /latest line/);
+        assert.match(final, /Kira:$/);
     });
 
     test('rooms with no chat profile never fire', async () => {

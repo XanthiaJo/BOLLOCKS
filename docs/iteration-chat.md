@@ -27,6 +27,32 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — unprompted lines answered absent humans
+
+**Observed:** a chatsweep-fired Ellie reply recognized that it was
+unprompted but still said goodnight as though the humans were awake and
+reading.
+
+**Mechanism:** the sweep supplied a one-line spontaneity nudge, but
+`generateReply` still appended the normal human-lead steer (`Answer
+<name>'s latest line`). The final instruction therefore mixed "speak on
+your own initiative" with "answer the last human", so the model treated
+the stale line as a live cue.
+
+**Shipped (this PR):**
+- The sweep now builds a randomized idle-room nudge: it names the quiet
+  duration, says the humans may be away, picks a broad initiative angle
+  (observation, small action, fresh topic, stray thought, or natural
+  continuation), and bars greetings to absent people plus meta talk
+  about being unprompted.
+- `generateReply` gained a `followLastSay` switch; the chatsweep sets it
+  false so an unprompted reply does not inherit `Answer <name>'s latest
+  line`. Explicit user-triggered replies keep the steer.
+
+**Still open:**
+- Whether randomized initiative produces enough variety without
+  sacrificing scene continuity; watch the next overnight sweep lines.
+
 ## 2026-12 — tool calls emitted but the envelope fumbled
 
 **Observed:** follow-up to the entry below — after #361's prompt sell
