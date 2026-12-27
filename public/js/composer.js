@@ -14,6 +14,7 @@ function renderTyping() {
 }
 function noteTyping(d) {
     if (d.user && d.user === meId) return; // own ping echoes back
+    if (d.off && d.ai) clearRegenMark(d.name); // a marked row's regen ended (landed or failed)
     if (!d.name || d.off) typing.delete(d.name);
     else {
         clearTimeout(typing.get(d.name)?.timer);

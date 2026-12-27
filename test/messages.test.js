@@ -2,7 +2,7 @@
 // live fan-out that keeps every client in sync.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, tmp, pub, asUser, mockLLM, openStream } from './helpers.js';
+import { boot, tmp, pub, asUser, mockLLM, openStream, until } from './helpers.js';
 
 let s;
 before(async () => { s = await boot(tmp('data')); await s.login('admin'); });
@@ -257,6 +257,38 @@ describe('message edit and swipes', () => {
         assert.equal(back.json.text, original);
         assert.equal(llm.requests.length, 0);
         assert.equal((await s.post('messages/swipe', { id: mid, dir: -1 })).status, 400);
+    });
+
+    test('swipe with chain:true regens the AI replies that follow', async () => {
+        const r2 = (await s.post('rooms', { name: 'Swipe chain' })).json.id;
+        const vesper = (await s.post('cards', { name: 'Vesper' })).json.id;
+        try {
+            await s.post('members', { room: r2, cardId: card });
+            await s.post('members', { room: r2, cardId: vesper });
+            await s.post('say', { room: r2, text: 'chain me' });
+            const first = (await s.post('generate', { room: r2, card })).json;
+            await s.post('generate', { room: r2, card: vesper });
+            // A human line ends the run — replies past it must not regen.
+            await s.post('say', { room: r2, text: 'human tail' });
+            await s.post('generate', { room: r2, card });
+
+            const before = llm.requests.length;
+            const sw = await s.post('messages/swipe', { id: first.id, dir: 1, chain: true });
+            assert.equal(sw.status, 200);
+            assert.equal(sw.json.swipe_idx, 1);
+            const tail = await until(async () => {
+                const ai = (await s.get(`room?id=${r2}`)).json.messages.filter(m => m.kind === 'ai');
+                return ai.length === 3 && ai.slice(0, 2).every(m => (m.swipes ? JSON.parse(m.swipes).length : 0) === 2) ? ai : null;
+            }, 'chain regen variants');
+            assert.equal(tail[2].swipes || null, null); // past the human break — untouched
+            // Vesper regenerated after Kira, against the swiped variant.
+            const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+            assert.equal(gens.length, 2);
+            assert.deepEqual(gens.map(g => g.messages.at(-1).content.split('\n\n').at(-1)), ['Kira:', 'Vesper:']);
+        } finally {
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: vesper });
+        }
     });
 
     test('editing a swiped message updates the active variant', async () => {
