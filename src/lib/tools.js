@@ -238,10 +238,13 @@ export const TOOLS = {
             type: 'function',
             function: {
                 name: 'history',
-                description: 'Read messages in this chat that scrolled out of what you can see. `before`/`after` page around a message id, `search` finds text — results are tagged #id so you can page again.',
+                description: 'Read messages in this chat that scrolled out of what you can see. `days` looks back N days (yesterday is 1, last week is 7), `since`/`until` bound a date range (YYYY-MM-DD), `before`/`after` page around a message id, `search` finds text — results are tagged #id so you can page again.',
                 parameters: {
                     type: 'object',
                     properties: {
+                        days: { type: 'integer', description: 'Look back this many days — use for "yesterday", "last week", "a month ago"' },
+                        since: { type: 'string', description: 'YYYY-MM-DD — only messages on/after this date' },
+                        until: { type: 'string', description: 'YYYY-MM-DD — only messages on/before this date' },
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
                         search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
@@ -252,10 +255,17 @@ export const TOOLS = {
         },
         // Same visibility as prompt history: this room, shared messages
         // only (for_users catch-up lines are private to their member).
-        run: async ({ before, after, search, count } = {}, conn, roomId) => {
+        run: async ({ days, since, until, before, after, search, count } = {}, conn, roomId) => {
             if (!roomId) return 'Error: no room context';
             const n = Math.min(Math.max(Number(count) || 20, 1), 40);
             const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
+            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+            if (d) { wh.push("m.send_date >= datetime('now', ?)"); args.push(`-${d} days`); }
+            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
+            const sD = iso(since), uD = iso(until);
+            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
+            if (sD) { wh.push('m.send_date >= ?'); args.push(sD); }
+            if (uD) { wh.push('m.send_date <= ?'); args.push(`${uD} 23:59:59`); }
             if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
             if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
             const q = String(search || '').trim();
@@ -269,13 +279,17 @@ export const TOOLS = {
             }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
                 .all(...args, n).reverse();
+            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(' ');
             if (!rows.length)
-                return `No messages${q ? ` containing "${q}"` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
+                return `No messages${q ? ` containing "${q}"` : ''}${window ? ` ${window}` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
             // The query rides on top of the results — the room's sys line
             // is "<card> → history → <out>", so humans see what was
             // asked for ("pizza", before #104 — 12 messages:), not just
             // an unexplained transcript dump.
             const spec = [q && `"${q}"`,
+                          d && `last ${d}d`,
+                          sD && `since ${sD}`,
+                          uD && `until ${uD}`,
                           Number(before) && `before #${Number(before)}`,
                           Number(after) && `after #${Number(after)}`,
                           Number(count) && `n=${n}`].filter(Boolean).join(', ');

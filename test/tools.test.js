@@ -4,6 +4,8 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
@@ -116,7 +118,7 @@ describe('tool registry', () => {
 });
 
 describe('reply tool loop (mock LLM + mock searx)', () => {
-    let s, llm, searx;
+    let s, llm, searx, dataDir;
     before(async () => {
         searx = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'application/json');
@@ -134,7 +136,8 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
                 { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"earl grey tea"}}' } },
             ] });
-        s = await boot(tmp('tools'));
+        dataDir = tmp('tools');
+        s = await boot(dataDir);
         await s.login('admin');
         // The only backend is the in-app one — no env fallbacks exist.
         await s.post('tools/backend', { apiUrl: searxUrl });
@@ -240,6 +243,36 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(all.json.text, /latest — \d+ messages:/);
         assert.match(all.json.text, /#\d+ \S+: four/);
         assert.match(all.json.text, /#\d+ sys: \S+ → history →/); // earlier tool lines are re-fetchable
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/tool history windows by days, since and until', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist date room' })).json.id;
+        for (const t of ['oldnews', 'freshnews']) await s.post('say', { room, text: t });
+        // Backdate one message so the windows have something to exclude.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("UPDATE messages SET send_date='2026-12-20 10:00:00' WHERE rooms_id_fk=? AND text='oldnews'").run(room);
+        ldb.close();
+        // days=1 keeps today only — "last week" requests get a date mode
+        // instead of forcing the model to guess ids or keywords.
+        const day = await s.post('say', { room, text: '/tool history days=1' });
+        assert.match(day.json.text, /: freshnews/);
+        assert.doesNotMatch(day.json.text, /: oldnews/);
+        assert.match(day.json.text, /last 1d — \d+ message/);
+        // since+until pin a single day — the backdated row is in, today's out.
+        const win = await s.post('say', { room, text: '/tool history since=2026-12-20 until=2026-12-20' });
+        assert.match(win.json.text, /: oldnews/);
+        assert.doesNotMatch(win.json.text, /: freshnews/);
+        assert.match(win.json.text, /since 2026-12-20, until 2026-12-20/);
+        // A bare-date until includes that whole day, not just midnight.
+        const incl = await s.post('say', { room, text: '/tool history until=2026-12-20' });
+        assert.match(incl.json.text, /: oldnews/);
+        // Malformed dates refuse instead of silently widening to everything.
+        const bad = await s.post('say', { room, text: '/tool history since=december' });
+        assert.match(bad.json.text, /YYYY-MM-DD/);
         await s.post('rooms/delete', { id: room });
     });
 
