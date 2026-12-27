@@ -173,7 +173,7 @@ small{color:var(--dim)}
 /* content header — page/scope title left, contextual actions right */
 .cvhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:12px 14px}
 .cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
-.cvhead .cvbtns{display:flex;gap:6px}
+.cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
 .cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
 .cvhead>.hd-top:empty{display:none}
