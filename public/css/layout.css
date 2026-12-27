@@ -564,6 +564,11 @@ button.gen{background:var(--ok)}
 .mes.msel{background:var(--surface2)}
 .mes.msel::before{content:'✓';position:absolute;right:10px;top:10px;color:var(--accent);font-weight:700}
 #selbar{padding:5px 18px;border-top:1px solid var(--edge);background:var(--panel);flex:none}
+/* chat search — input in .cvbtns left of ☑ Select, .menu hits below it */
+#chatfind{width:160px;max-width:32vw;margin:0;padding:5px 10px;font-size:.9em}
+#findmenu{top:calc(100% + 4px);right:0;width:min(320px,85vw);max-height:50vh;overflow-y:auto}
+#findmenu .opt small{display:block}
+.pg-chat mark{background:var(--accent-bg);color:var(--accent);border-radius:2px;padding:0 1px}
 .pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
