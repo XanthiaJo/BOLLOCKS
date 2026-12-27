@@ -259,9 +259,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KEEP: 5
         run: |
+          set -o pipefail
           gh release list --limit 100 --json tagName,isPrerelease \
             | jq -r --argjson keep "$KEEP" \
-                '[.[] | select(.isPrerelease == false)] | .[keep:] | .[].tagName' \
+                '[.[] | select(.isPrerelease == false)] | .[$keep:] | .[].tagName' \
             | while read -r tag; do
                 [ -z "$tag" ] && continue
                 echo "pruning $tag"
