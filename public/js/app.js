@@ -137,6 +137,7 @@ async function loadRoom() {
     }
     newBelow = 0; {const b=$('newmsgs');if(b)b.hidden=true;}
     notLatest = false; // chat-search history window resets to the live tail
+    $('msgs').classList.remove('dimmed'); // in case a search menu was open
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();

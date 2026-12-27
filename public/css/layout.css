@@ -570,7 +570,9 @@ button.gen{background:var(--ok)}
    .cvhead so its right edge lines up with the buttons and it drops below
    the whole header (never clipped off-screen on narrow views) */
 #chatfind{width:160px;max-width:32vw;margin:0;padding:5px 10px;font-size:.9em}
-#findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto}
+#findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto;border-color:var(--edge)}
+.pg-chat #msgs{transition:opacity .15s}
+.pg-chat #msgs.dimmed{opacity:.3}
 #findmenu .opt small{display:block}
 #findnav{gap:2px}
 #findnav button{margin:0;padding:5px 8px}

@@ -347,10 +347,16 @@ function findSnip(text, q) {
     const lo = Math.max(0, i - 30), hi = Math.min(t.length, i + q.length + 60);
     return (lo ? '…' : '') + esc(t.slice(lo, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length, hi)) + (hi < t.length ? '…' : '');
 }
+// Opening/closing the menu also dims the log so the overlay doesn't
+// blend into the message rows underneath it.
+function findMenu(show) {
+    $('findmenu').hidden = !show;
+    $('msgs').classList.toggle('dimmed', !!show);
+}
 async function findGo() {
     const box = $('findmenu');
     const q = $('chatfind').value.trim().toLowerCase();
-    if (q.length < 2 || !room) { box.hidden = true; return; }
+    if (q.length < 2 || !room) { findMenu(false); return; }
     const r = await get(`messages/search?room=${room}&q=${encodeURIComponent(q)}`).catch(() => ({}));
     if ($('chatfind').value.trim().toLowerCase() !== q) return; // moved on
     findHits = r.hits || [];
@@ -361,7 +367,7 @@ async function findGo() {
         `<div class="opt" data-mid="${h.id}"><small>${esc(h.name)} · ${esc((h.send_date || '').slice(5, 16))}</small>` +
         `<div class="ellip">${findSnip(h.text, q)}</div></div>`).join('')
         || '<div class="opt note">no matches</div>';
-    box.hidden = false;
+    findMenu(true);
 }
 // ↑/↓ step the match list (newest-first): dir=+1 walks older, −1 newer.
 // findIdx tracks position so "n/total" and the .sel row stay honest.
@@ -380,7 +386,7 @@ function findPick(i) {
     jumpMsg(findHits[i].id);
 }
 async function jumpMsg(mid) {
-    $('findmenu').hidden = true;
+    findMenu(false);
     let li = document.querySelector(`li[data-mid="${mid}"]`);
     if (!li) {
         const r = await get(`messages?room=${room}&around=${mid}`).catch(() => ({}));
@@ -403,11 +409,11 @@ if (document.getElementById('chatfind')) {
     cf.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findGo, 250); });
     cf.addEventListener('keydown', e => {
         if (e.key === 'Enter' && findHits[0]) { e.preventDefault(); findPick(0); }
-        else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; }
+        else if (e.key === 'Escape') { cf.blur(); findMenu(false); }
     });
     fm.addEventListener('mousedown', e => {
         const o = e.target.closest('[data-mid]');
         if (o) { e.preventDefault(); findPick(findHits.findIndex(h => h.id === +o.dataset.mid)); }
     });
-    document.addEventListener('click', e => { if (!e.target.closest('#chatfind,#findmenu')) fm.hidden = true; });
+    document.addEventListener('click', e => { if (!e.target.closest('#chatfind,#findmenu')) findMenu(false); });
 }
