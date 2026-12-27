@@ -283,7 +283,9 @@ Rules for adding changes:
 - **Idempotent** — use the `addCol(table, col, decl)` helper or
   existence guards. A crash mid-step re-runs it cleanly next boot.
 - **Cap** — `MIGRATION_CAP` (30) bounds the list; `upgrade.test.js`
-  enforces it. When crossed, squash: fold the oldest non-baseline steps
-  into a NEW `v<x.y>-baseline` entry placed after the previous baseline
-  and delete the folded entries. Never merge into a baseline name a DB
-  may already have logged — its folded steps would be skipped there.
+  enforces it. The Stable Release workflow squashes automatically —
+  `scripts/squash-migrations.mjs` (also `npm run migrations:squash`)
+  folds the oldest non-baseline steps into a NEW `v<x.y>-baseline` entry
+  placed after the previous baseline and deletes the folded entries.
+  Never merge into a baseline name a DB may already have logged — its
+  folded steps would be skipped there.

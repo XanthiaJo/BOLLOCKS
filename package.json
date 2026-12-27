@@ -9,6 +9,7 @@
         "ops": "node scripts/ensure-ops.mjs",
         "lint": "eslint .",
         "test": "node --test test/*.test.js",
+        "migrations:squash": "node scripts/squash-migrations.mjs",
         "lint:fix": "eslint . --fix"
     },
     "devDependencies": {

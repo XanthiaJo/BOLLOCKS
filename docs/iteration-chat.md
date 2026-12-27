@@ -27,6 +27,23 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — tool-loop budget + per-connection sampling become user levers
+
+**Shipped:** two knobs surfacing existing behavior rather than fixing a
+bug — `users.settings.tool_max_hops` (Tools page → "reply loop", 1–20,
+default 5) controls how many tool-result rounds a reply may run before
+the PR #391 forced wrap-up fires; and `users.settings.conn_sampling`
+(Connection page — temperature, top_p/top_k/min_p, freq/presence/
+repetition penalties, seed, logit_bias) spreads into reply request
+bodies per connection profile (default temperature stays 0.8; seed -1
+is the ST random sentinel, never sent). Extraction, sweep, TLDR and
+vision calls deliberately keep their fixed temperatures — only chat
+replies + `profiles/test` take the knobs.
+
+**Open:** whether a higher hop budget helps or just burns tokens on
+small models that loop — 5 was chosen for ~3-hop real investigations;
+watch `prompt_logs` `reply-tool` counts if it gets raised.
+
 ## 2026-12 — unprompted lines answered absent humans
 
 **Observed:** a chatsweep-fired Ellie reply recognized that it was

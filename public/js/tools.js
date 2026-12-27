@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 
 let tools=[],customTools=[],backends={},connProfiles=[],imgPrefs={worker:null,capable:[]};
-let procDefault='',imgDefault='';
+let procDefault='',imgDefault='',maxHops=5;
 
 // A connection/backend is a black .acc panel — click the name for details.
 // `title` is raw HTML (caller escapes); badge is plain text.
@@ -185,8 +185,17 @@ function renderEditor(){
   clearDirty();
   const t=selTool(),isNew=selKey==='new';
   $('tool_del').hidden=!(t&&!t.builtin);
-  if(!t&&!isNew&&selKey!=='img'){$('toolpanel').hidden=true;return}
+  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
+  if(selKey==='hops'){
+    $('tedtitle').textContent='Edit reply loop';
+    $('tedit').innerHTML=
+      `<div class="m mb8">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
+      secPanel('Tool-call rounds',`<input id="tool_hops" type="number" min="1" max="20" step="1" class="w90" value="${maxHops}">`,
+        'user-wide — applies to every connection (default 5)');
+    edSetEditing($('toolpanel'), isNew);
+    return;
+  }
   if(selKey==='img'){
     $('tedtitle').textContent='Edit chat_images';
     $('tedit').innerHTML=
@@ -239,6 +248,11 @@ document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id=
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
+  if(selKey==='hops'){
+    const r=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
+    if(r?.error)return alert(r.error);
+    maxHops=r.maxHops;mpFlashSaved();load();return;
+  }
   if(selKey==='img'){
     const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
     if(r?.error)return alert(r.error);
@@ -295,19 +309,19 @@ async function load(){
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
   tools=tl;customTools=ct;backends=b;
   imgPrefs={worker:im.worker||null,prompt:im.prompt||'',append:!!im.append,capable:Array.isArray(im.capable)?im.capable:[]};
-  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';
+  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';maxHops=Number(r.maxHops)||5;
   connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
   allTools=[
     ...tools.map(t=>({...t,builtin:true})),
     ...customTools.map(t=>({...t,builtin:false})),
   ];
-  if(selKey&&selKey!=='new'&&selKey!=='img'&&!selTool())selKey=null;
+  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&!selTool())selKey=null;
   if(!selKey){
     const saved=localStorage.mp_toolsel;
-    selKey=(saved==='img'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
+    selKey=(saved==='img'||saved==='hops'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
   }
   fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
-    .concat({id:'img',name:'chat_images (built-in)'}),selKey,'— pick a tool —');
+    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'}]),selKey,'— pick a tool —');
   renderEditor();
 }
 load();

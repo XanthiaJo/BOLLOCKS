@@ -536,6 +536,17 @@ describe('search backends (users.settings)', () => {
         assert.equal(r.json.tools.find(t => t.name === 'web_search').overridden, false);
     });
 
+    test('tools/hops sets the user-wide reply tool budget', async () => {
+        assert.equal((await s.get('tools')).json.maxHops, 5); // default
+        assert.equal((await s.post('tools/hops', { maxHops: 0 })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 2.5 })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 21 })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 'x' })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 9 })).status, 200);
+        assert.equal((await s.get('tools')).json.maxHops, 9);
+        await s.post('tools/hops', { maxHops: 5 });
+    });
+
 });
 
 describe('custom tools', () => {
@@ -1067,6 +1078,26 @@ describe('hop cap wrap-up + failure lines', () => {
         assert.equal(reqs[6].tools, undefined);
         const stub = reqs[6].messages.filter(m => m.role === 'tool').at(-1);
         assert.match(stub.content, /budget spent/);
+    });
+
+    test('the tools/hops setting shrinks the loop budget', async () => {
+        assert.equal((await s.post('tools/hops', { maxHops: 2 })).status, 200);
+        try {
+            const profId = (await s.post('profiles', { name: 'Cap2', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+            const card = (await s.post('cards', { name: 'Looper2', profileId: profId })).json.id;
+            const room = (await s.post('rooms', { name: 'Cap2 room' })).json.id;
+            await s.post('members', { room, cardId: card });
+
+            const at = llm.requests.length;
+            const r = await s.post('generate', { room, card });
+            assert.equal(r.status, 200);
+            assert.equal(r.json.text, 'Wrapped up with what I had.');
+            // 2 call-executing hops + the capped fetch + 1 wrap-up = 4.
+            const reqs = llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+            assert.equal(reqs.length, 4);
+            assert.equal(reqs[3].tools, undefined);
+        } finally { await s.post('tools/hops', { maxHops: 5 }); }
     });
 
     test('a dead endpoint posts a couldnt-reply line instead of hanging', async () => {

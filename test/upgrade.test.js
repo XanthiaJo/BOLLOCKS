@@ -174,7 +174,7 @@ test('migration registry: names unique, under cap, all logged after boot', async
     assert.ok(names.every(n => typeof n === 'string' && /^[a-z0-9.-]+$/.test(n)),
         `migration names must be lowercase slugs: ${names.join(', ')}`);
     assert.ok(MIGRATIONS.length <= MIGRATION_CAP,
-        `${MIGRATIONS.length} migration steps exceeds MIGRATION_CAP=${MIGRATION_CAP} — squash the oldest into a new v<x.y>-baseline entry`);
+        `${MIGRATIONS.length} migration steps exceeds MIGRATION_CAP=${MIGRATION_CAP} — run npm run migrations:squash (the Stable Release workflow runs it automatically)`);
     // After a real boot every step is in the ledger.
     const dataDir = tmp('ledger');
     const s = await boot(ROOT, dataDir);
