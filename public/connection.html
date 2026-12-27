@@ -32,6 +32,10 @@
       <div class="row"><span class="lbl">Group</span><span class="hint">Optional label grouping this connection with others in the profile dropdown (e.g. OpenRouter, Local). Pick an existing group or type a new name. Blank = ungrouped.</span><input id="ed_grp" list="grp_dl" placeholder="OpenRouter" class="w320"><datalist id="grp_dl"></datalist></div>
     </div>
     <div class="pgroup">
+      <div class="pgt">Test</div>
+      <div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the fields above — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow"><button onclick="testConn()" class="nowrap">Test connection</button><span id="ed_testres" class="tres"></span></span></div>
+    </div>
+    <div class="pgroup">
       <div class="pgt">Chat completion</div>
       <span class="hint">Prompt and reply budgets for this model.</span>
       <div class="row"><span class="lbl">Context size</span><span class="hint">Prompt token cap for this model — 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
@@ -49,10 +53,6 @@
       <div class="row"><span class="lbl">Repetition penalty<span class="q" data-tip="llama.cpp/kobold-style penalty dividing the score of any already-used token — >1 discourages reuse, 1 = off. Sent as-is; providers that don't support it ignore it (OpenAI uses frequency/presence instead).">?</span></span><span class="hint">Provider-specific repeat penalty — blank uses the provider default.</span><input id="ed_rep" type="number" min="0" step="0.05"></div>
       <div class="row"><span class="lbl">Seed<span class="q" data-tip="Fixed integer → reproducible replies (same prompt ≈ same output, provider permitting). Blank or -1 = random each time.">?</span></span><span class="hint">Integer reply seed — blank or -1 means random/provider default.</span><input id="ed_seed" type="number" min="-1" step="1"></div>
       <div class="row"><span class="lbl">Logit bias<span class="q" data-tip='JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.'>?</span></span><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="ed_logit" placeholder='{"50256":-100}' class="w320"></div>
-    </div>
-    <div class="pgroup">
-      <div class="pgt">Test</div>
-      <div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the fields above — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow"><button onclick="testConn()" class="nowrap">Test connection</button><span id="ed_testres" class="tres"></span></span></div>
     </div>
   </div>
 
