@@ -527,7 +527,7 @@ button.gen{background:var(--ok)}
 .mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
 .mes.ai .n{color:var(--ai)}
 .mes.sys .n{text-transform:capitalize}
-.mes.sys .t{color:var(--dim);font-style:italic}
+.mes.sys .t{color:var(--dim);font-style:italic;overflow-wrap:anywhere}
 /* select mode (#359): rows are tap targets, action buttons stand down */
 #msgs.selmode .mes{cursor:pointer}
 #msgs.selmode .mes .macts,#msgs.selmode .mes .sw{display:none}
