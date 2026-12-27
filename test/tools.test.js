@@ -4,6 +4,8 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
 import { db, createUser } from '../src/db.js';
@@ -116,7 +118,7 @@ describe('tool registry', () => {
 });
 
 describe('reply tool loop (mock LLM + mock searx)', () => {
-    let s, llm, searx;
+    let s, llm, searx, dataDir;
     before(async () => {
         searx = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'application/json');
@@ -134,7 +136,8 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
                 { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"earl grey tea"}}' } },
             ] });
-        s = await boot(tmp('tools'));
+        dataDir = tmp('tools');
+        s = await boot(dataDir);
         await s.login('admin');
         // The only backend is the in-app one — no env fallbacks exist.
         await s.post('tools/backend', { apiUrl: searxUrl });
@@ -240,6 +243,36 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(all.json.text, /latest — \d+ messages:/);
         assert.match(all.json.text, /#\d+ \S+: four/);
         assert.match(all.json.text, /#\d+ sys: \S+ → history →/); // earlier tool lines are re-fetchable
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/tool history windows by days, since and until', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist date room' })).json.id;
+        for (const t of ['oldnews', 'freshnews']) await s.post('say', { room, text: t });
+        // Backdate one message so the windows have something to exclude.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("UPDATE messages SET send_date='2026-12-20 10:00:00' WHERE rooms_id_fk=? AND text='oldnews'").run(room);
+        ldb.close();
+        // days=1 keeps today only — "last week" requests get a date mode
+        // instead of forcing the model to guess ids or keywords.
+        const day = await s.post('say', { room, text: '/tool history days=1' });
+        assert.match(day.json.text, /: freshnews/);
+        assert.doesNotMatch(day.json.text, /: oldnews/);
+        assert.match(day.json.text, /last 1d — \d+ message/);
+        // since+until pin a single day — the backdated row is in, today's out.
+        const win = await s.post('say', { room, text: '/tool history since=2026-12-20 until=2026-12-20' });
+        assert.match(win.json.text, /: oldnews/);
+        assert.doesNotMatch(win.json.text, /: freshnews/);
+        assert.match(win.json.text, /since 2026-12-20, until 2026-12-20/);
+        // A bare-date until includes that whole day, not just midnight.
+        const incl = await s.post('say', { room, text: '/tool history until=2026-12-20' });
+        assert.match(incl.json.text, /: oldnews/);
+        // Malformed dates refuse instead of silently widening to everything.
+        const bad = await s.post('say', { room, text: '/tool history since=december' });
+        assert.match(bad.json.text, /YYYY-MM-DD/);
         await s.post('rooms/delete', { id: room });
     });
 
@@ -940,7 +973,7 @@ describe('memory_search', () => {
         assert.doesNotMatch(out, /Jex dreads|another room/);
     });
 
-    test("card scope is per-caller — another card\'s notes never leak", async () => {
+    test("card scope is per-caller — another card's notes never leak", async () => {
         const asB = await call({ query: 'alarm' }, cardB);
         assert.match(asB, /Jex dreads.*\(for: Jex\)/);
         assert.doesNotMatch(asB, /Rem secretly/);
@@ -958,8 +991,25 @@ describe('memory_search', () => {
         const one = await call({ query: 'alarm', count: 1 });
         assert.match(one, /^"alarm" — 1 of \d+ memories:/);
         assert.match(await call({ query: 'zzzznothing' }), /No memories matching "zzzznothing"/);
-        assert.match(await call({}), /query required/);
+        assert.match(await call({}), /query or a date window/);
         assert.match(await runTool('memory_search', '{"query":"alarm"}',
             boundConn(uid, 9, { memory_search: [9] }), room), /Rem secretly|alarm/i); // null cardId → shared + unfolded only
+    });
+
+    test('windows by days, since and until — date-only recall works', async () => {
+        const old = mem('The old alarm story from weeks ago', {});
+        db.prepare("UPDATE memories SET created='2026-12-01 10:00:00' WHERE memories_id_pk=?").run(old);
+        // days=1 keeps today only — "last week" asks get a date mode
+        // instead of widening the query into word soup.
+        const day = await call({ query: 'alarm', days: 1 });
+        assert.match(day, /gift from Karima/);
+        assert.doesNotMatch(day, /weeks ago/);
+        // A bare window needs no query — "what do I remember from last week".
+        const win = await call({ since: '2026-12-01', until: '2026-12-10' });
+        assert.match(win, /since 2026-12-01, until 2026-12-10 — 1 memory:/);
+        assert.match(win, /weeks ago/);
+        assert.doesNotMatch(win, /gift from Karima/);
+        // Malformed dates refuse instead of silently widening.
+        assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
     });
 });

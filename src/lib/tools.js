@@ -238,10 +238,13 @@ export const TOOLS = {
             type: 'function',
             function: {
                 name: 'history',
-                description: 'Read messages in this chat that scrolled out of what you can see. `before`/`after` page around a message id, `search` finds text — results are tagged #id so you can page again.',
+                description: 'Read messages in this chat that scrolled out of what you can see. `days` looks back N days (yesterday is 1, last week is 7), `since`/`until` bound a date range (YYYY-MM-DD), `before`/`after` page around a message id, `search` finds text — results are tagged #id so you can page again.',
                 parameters: {
                     type: 'object',
                     properties: {
+                        days: { type: 'integer', description: 'Look back this many days — use for "yesterday", "last week", "a month ago"' },
+                        since: { type: 'string', description: 'YYYY-MM-DD — only messages on/after this date' },
+                        until: { type: 'string', description: 'YYYY-MM-DD — only messages on/before this date' },
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
                         search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
@@ -252,10 +255,17 @@ export const TOOLS = {
         },
         // Same visibility as prompt history: this room, shared messages
         // only (for_users catch-up lines are private to their member).
-        run: async ({ before, after, search, count } = {}, conn, roomId) => {
+        run: async ({ days, since, until, before, after, search, count } = {}, conn, roomId) => {
             if (!roomId) return 'Error: no room context';
             const n = Math.min(Math.max(Number(count) || 20, 1), 40);
             const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
+            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+            if (d) { wh.push("m.send_date >= datetime('now', ?)"); args.push(`-${d} days`); }
+            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
+            const sD = iso(since), uD = iso(until);
+            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
+            if (sD) { wh.push('m.send_date >= ?'); args.push(sD); }
+            if (uD) { wh.push('m.send_date <= ?'); args.push(`${uD} 23:59:59`); }
             if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
             if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
             const q = String(search || '').trim();
@@ -269,13 +279,17 @@ export const TOOLS = {
             }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
                 .all(...args, n).reverse();
+            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(' ');
             if (!rows.length)
-                return `No messages${q ? ` containing "${q}"` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
+                return `No messages${q ? ` containing "${q}"` : ''}${window ? ` ${window}` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
             // The query rides on top of the results — the room's sys line
             // is "<card> → history → <out>", so humans see what was
             // asked for ("pizza", before #104 — 12 messages:), not just
             // an unexplained transcript dump.
             const spec = [q && `"${q}"`,
+                          d && `last ${d}d`,
+                          sD && `since ${sD}`,
+                          uD && `until ${uD}`,
                           Number(before) && `before #${Number(before)}`,
                           Number(after) && `after #${Number(after)}`,
                           Number(count) && `n=${n}`].filter(Boolean).join(', ');
@@ -292,14 +306,16 @@ export const TOOLS = {
             type: 'function',
             function: {
                 name: 'memory_search',
-                description: 'Search this chat\'s long-term memories when you half-remember something — shared facts plus your own card\'s notes, including folded story beats and retired rows (marked).',
+                description: 'Search this chat\'s long-term memories when you half-remember something — shared facts plus your own card\'s notes, including folded story beats and retired rows (marked). `days`/`since`/`until` bound when the memory was stored.',
                 parameters: {
                     type: 'object',
                     properties: {
                         query: { type: 'string', description: 'What to recall — matched against memory content and trigger keywords' },
+                        days: { type: 'integer', description: 'Only memories stored in the last N days — use for "yesterday", "last week", "a month ago"' },
+                        since: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/after this date' },
+                        until: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/before this date' },
                         count: { type: 'integer', description: 'Max hits — default 8, max 20' },
                     },
-                    required: ['query'],
                 },
             },
         },
@@ -307,39 +323,52 @@ export const TOOLS = {
         // this room's shared memories + its own card-scoped rows (folded
         // beats included — their arc title is searchable too). Another
         // card's private rows and other rooms never reach the haystack.
-        run: async ({ query, count } = {}, conn, roomId, cardId) => {
+        run: async ({ query, days, since, until, count } = {}, conn, roomId, cardId) => {
             if (!roomId) return 'Error: no room context';
             const q = String(query || '').trim();
-            if (!q) return 'Error: query required — what are you trying to recall?';
             const n = Math.min(Math.max(Number(count) || 8, 1), 20);
+            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
+            const sD = iso(since), uD = iso(until);
+            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
+            if (!q && !d && !sD && !uD) return 'Error: give a query or a date window — what are you trying to recall?';
+            const wh = [`rm.rooms_id_fk=?`,
+                `(NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
+                 OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))`];
+            const args = [roomId, cardId || 0];
+            if (d) { wh.push("m.created >= datetime('now', ?)"); args.push(`-${d} days`); }
+            if (sD) { wh.push('m.created >= ?'); args.push(sD); }
+            if (uD) { wh.push('m.created <= ?'); args.push(`${uD} 23:59:59`); }
             const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,
                     m.superseded_by_memories_id_fk AS sup, a.title AS arc,
                     (SELECT GROUP_CONCAT(mt.word,', ') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers,
                     (SELECT GROUP_CONCAT(c.name,', ') FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=m.memories_id_pk) AS forCards
                 FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
                 LEFT JOIN room_arcs a ON a.room_arcs_id_pk=m.room_arcs_id_fk
-                WHERE rm.rooms_id_fk=?
-                  AND (NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
-                       OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))`)
-                .all(roomId, cardId || 0);
+                WHERE ${wh.join(' AND ')}`)
+                .all(...args);
             // Whole-word hits (same style as trigger matching) against
             // content + trigger words + arc title; an exact-phrase hit in
             // the content outranks word soup, a trigger-word hit counts
-            // double — a memory filed under the word is *about* it.
+            // double — a memory filed under the word is *about* it. A
+            // date-window-only call lists the window newest-first.
             const words = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
             const wordHit = (hay, w) =>
                 new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
             const ql = q.toLowerCase();
-            const scored = rows.map(m => {
-                const hay = `${m.content} ${m.triggers || ''} ${m.arc || ''}`.toLowerCase();
-                let score = words.reduce((a, w) => a + (wordHit(hay, w) ? 1 : 0), 0)
-                    + String(m.triggers || '').split(',').filter(t => t && words.includes(t.trim().toLowerCase())).length;
-                if (m.content.toLowerCase().includes(ql)) score += 5;
-                return { m, score };
-            }).filter(h => h.score > 0)
-              .sort((a, b) => b.score - a.score || b.m.id - a.m.id);
+            const scored = q
+                ? rows.map(m => {
+                    const hay = `${m.content} ${m.triggers || ''} ${m.arc || ''}`.toLowerCase();
+                    let score = words.reduce((a, w) => a + (wordHit(hay, w) ? 1 : 0), 0)
+                        + String(m.triggers || '').split(',').filter(t => t && words.includes(t.trim().toLowerCase())).length;
+                    if (m.content.toLowerCase().includes(ql)) score += 5;
+                    return { m, score };
+                }).filter(h => h.score > 0)
+                  .sort((a, b) => b.score - a.score || b.m.id - a.m.id)
+                : rows.map(m => ({ m })).sort((a, b) => b.m.id - a.m.id);
             const hits = scored.slice(0, n);
-            if (!hits.length) return `No memories matching "${q}" in this chat.`;
+            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(', ');
+            if (!hits.length) return `No memories${q ? ` matching "${q}"` : ''}${window ? ` ${window}` : ''} in this chat.`;
             const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
             const line = ({ m }) => {
                 const tag = [];
@@ -350,7 +379,8 @@ export const TOOLS = {
                 return `#${m.id} [${m.type}] ${stamp(m)}${m.content}${tag.length ? ` (${tag.join(' · ')})` : ''}`;
             };
             const out = hits.map(line).join('\n');
-            const head = `"${q}" — ${scored.length > n ? `${hits.length} of ${scored.length}` : hits.length} ${scored.length === 1 ? 'memory' : 'memories'}:`;
+            const spec = [q && `"${q}"`, window].filter(Boolean).join(', ');
+            const head = `${spec} — ${scored.length > n ? `${hits.length} of ${scored.length}` : hits.length} ${scored.length === 1 ? 'memory' : 'memories'}:`;
             return out.length > GH_MAX_OUT
                 ? `${head}\n` + out.slice(0, GH_MAX_OUT).replace(/\n[^\n]*$/, '') + '\n…truncated — narrow it with the query or count'
                 : `${head}\n${out}`;
