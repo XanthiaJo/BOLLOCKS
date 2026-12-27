@@ -5,6 +5,19 @@
      <div id="content">…main…</div>
      <script src="layout.js"></script>
 */
+/* Shared page helpers — every page loads layout.js first, so these are
+   window props (not consts — a page-level `const esc` would collide with
+   a lexical decl; a window prop just gets shadowed, harmlessly). They go
+   FIRST: the IIFE below uses them too, and an unassigned window.get takes
+   the whole script down with it. */
+window.H = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') });
+window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
+    method, headers: H(),
+    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
+}).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 (() => {
     const NAV = [
         ['Chat', '/'],
@@ -170,17 +183,6 @@
             }
         }).catch(() => {});
 })();
-
-/* Shared page helpers — every page loads layout.js first, so these are
-   window props (not consts — a page-level `const esc` would collide with
-   a lexical decl; a window prop just gets shadowed, harmlessly). */
-window.H = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') });
-window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
-    method, headers: H(),
-    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
-}).then(r => r.status === 401 ? location = '/login.html' : r.json());
-window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
-window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Right-sidebar profile quick-activate (used by connection page's rail).
 function activateProf(id) {
