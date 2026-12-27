@@ -1,7 +1,9 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { TOOLS, customToolsFor, searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, PROC_DEFAULT } from '../lib/tools.js';
+import { TOOLS } from '../lib/tooldefs.js';
+import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, PROC_DEFAULT } from '../lib/toolcfg.js';
+import { customToolsFor } from '../lib/tools.js';
 import { imgPrefs, setImgPrefs, DESCRIBE } from '../lib/vision.js';
 
 const NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;

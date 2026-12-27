@@ -7,7 +7,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
-import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
+import { toolsFor, runTool, toolCatalog } from '../src/lib/tools.js';
+import { setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/toolcfg.js';
 import { db, createUser } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
