@@ -566,9 +566,11 @@ button.gen{background:var(--ok)}
 .mes.msel{background:var(--surface2)}
 .mes.msel::before{content:'✓';position:absolute;right:10px;top:10px;color:var(--accent);font-weight:700}
 #selbar{padding:5px 18px;border-top:1px solid var(--edge);background:var(--panel);flex:none}
-/* chat search — input in .cvbtns left of ☑ Select, .menu hits below it */
+/* chat search — input in .cvbtns left of ☑ Select; #findmenu anchors to
+   .cvhead so its right edge lines up with the buttons and it drops below
+   the whole header (never clipped off-screen on narrow views) */
 #chatfind{width:160px;max-width:32vw;margin:0;padding:5px 10px;font-size:.9em}
-#findmenu{top:calc(100% + 4px);right:0;width:min(320px,85vw);max-height:50vh;overflow-y:auto}
+#findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto}
 #findmenu .opt small{display:block}
 #findnav{gap:2px}
 #findnav button{margin:0;padding:5px 8px}
