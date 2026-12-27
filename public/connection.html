@@ -36,6 +36,11 @@
       <div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the fields above — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow"><button onclick="testConn()" class="nowrap">Test connection</button><span id="ed_testres" class="tres"></span></span></div>
     </div>
     <div class="pgroup">
+      <div class="pgt">Functions</div>
+      <span class="hint">Tools this connection may call — the same gate as the Tools page's "Usable by" list, seen from the other side. Schemas, backends and per-tool processing live on the <a href="/tools.html" class="txm">Tools</a> page.</span>
+      <div id="ed_tools" class="fcol fs90 mt4"></div>
+    </div>
+    <div class="pgroup">
       <div class="pgt">Chat completion</div>
       <span class="hint">Prompt and reply budgets for this model.</span>
       <div class="row"><span class="lbl">Context size</span><span class="hint">Prompt token cap for this model — 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
