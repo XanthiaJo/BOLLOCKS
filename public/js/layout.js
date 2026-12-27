@@ -157,8 +157,8 @@
     }
     // Admins get the server-policy section tabs on settings pages (they live
     // in the header card's section row — appended once /api/me confirms).
-    fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.ok ? r.json() : null).then(d => {
+    get('me')
+        .then(d => {
             if (d?.admin) {
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
                     SETTINGS.filter(s => s[3])
@@ -170,6 +170,17 @@
             }
         }).catch(() => {});
 })();
+
+/* Shared page helpers — every page loads layout.js first, so these are
+   window props (not consts — a page-level `const esc` would collide with
+   a lexical decl; a window prop just gets shadowed, harmlessly). */
+window.H = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') });
+window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
+    method, headers: H(),
+    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
+}).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Right-sidebar profile quick-activate (used by connection page's rail).
 function activateProf(id) {
@@ -223,13 +234,12 @@ function mpFlashSaved(msg = 'Saved') {
    #smart_mprof / #smart_mprof_hint; the room owner picks from their own
    profiles, everyone else just sees the followed name. */
 function renderMprofPicker(rm, memProfiles) {
-    const escP = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
-    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${escP(p.name)}</option>`).join('');
+        const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
+    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
     // Non-owners can't see the owner's profile list — show the followed name only.
     const followedName = followed?.name || rm?.mem_profile_name || null;
     const sel = document.getElementById('smart_mprof');
-    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${escP(followedName || 'Disabled')}</option>`;
+    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${esc(followedName || 'Disabled')}</option>`;
     sel.value = String(rm?.mem_profiles_id_fk ?? 0);
     document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
         ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
@@ -397,8 +407,7 @@ initEdHeads();
    setupAcc(document.getElementById('profpanel'), 'mp_mem_acc') */
 function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
     if (!panel) return;
-    const escAcc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const stored = localStorage[key];
+        const stored = localStorage[key];
     let openSet = null; try { openSet = stored == null ? null : new Set(JSON.parse(stored)); } catch { }
     if (!openSet) openSet = new Set(openDefault);
     const saveAcc = () => { localStorage[key] = JSON.stringify([...panel.querySelectorAll('.acc-h.open')].map(h => h.dataset.acc)); };
@@ -407,7 +416,7 @@ function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
         const header = document.createElement('div'); header.className = 'acc-h';
         header.dataset.acc = h.textContent.trim();
         const title = document.createElement('div'); title.className = 'acc-t';
-        title.innerHTML = escAcc(h.textContent);
+        title.innerHTML = esc(h.textContent);
         const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '▸';
         header.append(title, arrow);
         const body = document.createElement('div'); body.className = 'acc-b';

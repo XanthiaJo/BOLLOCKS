@@ -1,5 +1,5 @@
 // --- Smart-memory profile editor: shared by the settings page + memories page ---
-/* global $, esc, api, load, memProfiles, defPrompt, defStatePrompt, defSweepPrompt, defClosePrompt, defArcMembersPrompt, updBudgetTotal */
+/* global $, load, memProfiles, defPrompt, defStatePrompt, defSweepPrompt, defClosePrompt, defArcMembersPrompt, updBudgetTotal */
 let selProf=Number(localStorage.mp_memprof||0);
 // selProf===-1 = unsaved "new profile" draft — panel opens blank, Save creates.
 const BLANK_PROF={name:'',mem_every:10,mem_budget:800,mem_max:50,mem_max_fact:15,mem_max_event:15,mem_max_relationship:15,mem_max_preference:15,mem_extraction_prompt:'',mem_context_threshold:80,mem_response_length:2000,mem_gen_budget:2000,mem_unlimited:0,mem_unified:1,mem_triggers:0,mem_autotune:0,mem_refresh:1,mem_activity:0,mem_activity_detail:0,extraction_api_profiles_id_fk:0,mem_canon_budget:800,mem_max_arcs:10,mem_arc_budget:700,arc_api_profiles_id_fk:0,mem_state:0,mem_state_every:1,mem_max_state:30,mem_state_budget:400,mem_state_prompt:'',mem_readonly:0,mem_prune_messages:50,mem_sweep:0,mem_sweep_every:5,sweep_api_profiles_id_fk:0,mem_sweep_prompt:'',mem_close_prompt:'',mem_arc_members_prompt:'',mem_prompt_append:'[]'};

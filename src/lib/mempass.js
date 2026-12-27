@@ -10,6 +10,7 @@ import { push } from './sse.js';
 // sys-line toggles, same shape as tool echoes.
 export const memNote = (roomId, text, mem = null, detail = null) => {
     const line = detail && mem?.mem_activity_detail ? detail : text;
+    console.log(`[mem] activity: ${line} (room ${roomId})`);
     const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
         .run(roomId, `memory → ${line}`);
     push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
@@ -17,12 +18,17 @@ export const memNote = (roomId, text, mem = null, detail = null) => {
 
 
 
+// A profile row becomes a callable conn only when the room's owner owns
+// it — borrowed profiles are ignored, never used. Shared by every pass:
+// extraction, sweep, state audit, arc consolidation all gate this way.
+export function ownerConn(profileId, ownerId) {
+    const p = profileId && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(profileId);
+    return (p?.api_url && p.users_id_fk === ownerId) ? { ...p, apiUrl: p.api_url } : null;
+}
+
 // Extraction passes use only the profile the room owner configured — no
 // fallback. Unset, missing, or owned by someone else: unusable.
 export function extractionConn(room, mem) {
-    const ext = mem.extraction_api_profiles_id_fk
-        ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(mem.extraction_api_profiles_id_fk)
-        : null;
-    return (ext?.api_url && ext.users_id_fk === room.owner_users_id_fk) ? { ...ext, apiUrl: ext.api_url } : null;
+    return ownerConn(mem.extraction_api_profiles_id_fk, room.owner_users_id_fk);
 }
 

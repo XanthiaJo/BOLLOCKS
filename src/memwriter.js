@@ -12,7 +12,7 @@ import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
 } from './lib/memprompts.js';
-import { memNote, extractionConn } from './lib/mempass.js';
+import { memNote, extractionConn, ownerConn } from './lib/mempass.js';
 import { maybeUpdateState } from './lib/memstate.js';
 import { maybeLlmSweep, maybeStateAudit } from './lib/memsweep.js';
 
@@ -239,9 +239,7 @@ export async function maybeSummarize(roomId) {
     // Scene-state snapshot rides the extraction connection and cadence —
     // every mem_state_every extraction runs it rewrites "what is true now".
     if (mem.mem_state) await maybeUpdateState(roomId, mem, conn);
-    if (mem.mem_activity && !mem.mem_activity_detail) {
-        console.log(`[mem] activity: extraction ran for room ${roomId} (${intervalMet ? 'interval' : 'context threshold'})`);
-        memNote(roomId, `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}`);
+    if (mem.mem_activity && !mem.mem_activity_detail) { memNote(roomId, `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}`);
     }
     // Optional LLM sweep on its own cadence — merges paraphrased duplicates
     // before the cap machinery below has to judge what's still over.
@@ -368,10 +366,8 @@ export async function consolidateArc(roomId, arcId) {
     const room = db.prepare('SELECT * FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const mem = memProfileFor(room);
     if (!mem || mem.mem_readonly) return;
-    const pid = mem.arc_api_profiles_id_fk || mem.extraction_api_profiles_id_fk;
-    const ext = pid ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(pid) : null;
-    if (!ext?.api_url || ext.users_id_fk !== room.owner_users_id_fk) return;
-    const conn = { ...ext, apiUrl: ext.api_url };
+    const conn = ownerConn(mem.arc_api_profiles_id_fk || mem.extraction_api_profiles_id_fk, room.owner_users_id_fk);
+    if (!conn) return;
 
     // Span: between the open/close message anchors when present, else the
     // arc's creation time / the latest room message.

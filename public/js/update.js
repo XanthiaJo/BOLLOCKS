@@ -19,7 +19,6 @@ function mpVerBadge() {
     }
 }
 
-const mpEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Anchor the popover to the badge (clamped to the viewport), flipping above
 // it when the badge sits low. Re-run whenever the popover's content grows —
@@ -53,8 +52,8 @@ function mpUpdOpen(anchor) {
     mpUpdPlace();
     mpUpdCheck(saved);
     // Am I admin? Decides whether the pull/update action is offered.
-    fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.ok ? r.json() : null).then(d => {
+    get('me')
+        .then(d => {
             if (d?.admin) { mpAdmin = true; if (mpUpdLast) mpUpdRender(mpUpdLast); }
         }).catch(() => {});
 }
@@ -69,30 +68,30 @@ function mpUpdRender(d) {
         // browser the same asset is just a sideload download.
         const c = d.apk?.client;
         const ver = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
-        let h = ver ? `Installed app: <b>v${mpEsc(ver)}</b><br>` : '';
-        if (!d.latest || !c) h += `No client APK on the latest ${mpEsc(d.channel)} release.`;
+        let h = ver ? `Installed app: <b>v${esc(ver)}</b><br>` : '';
+        if (!d.latest || !c) h += `No client APK on the latest ${esc(d.channel)} release.`;
         else {
-            h += `Latest: <b>${mpEsc(d.latest.tag)}</b> — ${mpEsc(c.name)}<br>`;
+            h += `Latest: <b>${esc(d.latest.tag)}</b> — ${esc(c.name)}<br>`;
             if (ver && typeof window.BOLLOCKS?.updateApk === 'function' && d.apkUpdate === true)
-                h += `<button class="act" onclick="BOLLOCKS.updateApk('${mpEsc(c.url)}')">Update this app → ${mpEsc(d.latest.tag)}</button><br>`;
+                h += `<button class="act" onclick="BOLLOCKS.updateApk('${esc(c.url)}')">Update this app → ${esc(d.latest.tag)}</button><br>`;
             else if (ver && d.apkUpdate === false)
                 h += 'Up to date.<br>';
-            h += `<a href="${mpEsc(c.url)}">Download APK</a>` + (ver ? '' : ' — install on your Android device');
+            h += `<a href="${esc(c.url)}">Download APK</a>` + (ver ? '' : ' — install on your Android device');
         }
         res.innerHTML = h; mpUpdPlace(); return;
     }
     const pull = (ch, br) => mpAdmin
-        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
+        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${esc(br)}'` : ''})">Pull &amp; update</button>` : '';
     if (d.channel === 'branch') {
         const sel = `<br><select onchange="mpUpdCheck('branch',this.value)">` +
             `<option value="">— pick a branch —</option>` +
-            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${mpEsc(n)}</option>`).join('') +
+            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${esc(n)}</option>`).join('') +
             '</select>';
         if (!d.branch) { res.innerHTML = 'Track a specific origin branch:' + sel; mpUpdPlace(); return; }
-        if (!d.latest) { res.innerHTML = `No commits found on ${mpEsc(d.branch)}.` + sel; mpUpdPlace(); return; }
+        if (!d.latest) { res.innerHTML = `No commits found on ${esc(d.branch)}.` + sel; mpUpdPlace(); return; }
         res.innerHTML = sel +
-            `<br>${mpEsc(d.branch)} tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
-            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
+            `<br>${esc(d.branch)} tip: <b>${esc(d.latest.sha)}</b> — ${esc(d.latest.message)}<br>` +
+            `<a href="${esc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
             (d.update === true ? '<br><b>New commit available.</b>'
                 : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
             (d.update !== false ? pull('branch', d.branch) : '');
@@ -100,22 +99,22 @@ function mpUpdRender(d) {
     }
     if (d.channel === 'nightly') {
         if (!d.latest) { res.textContent = 'No commits found on dev.'; return; }
-        res.innerHTML = `Dev tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
-            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
+        res.innerHTML = `Dev tip: <b>${esc(d.latest.sha)}</b> — ${esc(d.latest.message)}<br>` +
+            `<a href="${esc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
             (d.update === true ? '<br><b>New commit available.</b>'
                 : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
             // Nightly can always be synced by an admin (null = sha unknown).
             (d.update !== false ? pull('nightly') : '');
     } else if (d.latest) {
         res.innerHTML = (d.update
-            ? `New release available: <b>${mpEsc(d.latest.tag)}</b><br><a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View release</a>`
-            : `Up to date — latest ${d.channel} is <b>${mpEsc(d.latest.tag)}</b>`) + (d.update ? pull(d.channel) : '');
+            ? `New release available: <b>${esc(d.latest.tag)}</b><br><a href="${esc(d.latest.url)}" target="_blank" rel="noopener">View release</a>`
+            : `Up to date — latest ${d.channel} is <b>${esc(d.latest.tag)}</b>`) + (d.update ? pull(d.channel) : '');
         // Running inside the Android shell: when this build is older than
         // the release and it ships a client APK, offer the in-app install.
         // (The install itself is refused if the asset was built by a
         // different signing key — the installer says so plainly.)
         if (d.apkUpdate === true && d.apk?.client && typeof window.BOLLOCKS?.updateApk === 'function')
-            res.innerHTML += `<br><button class="act" onclick="BOLLOCKS.updateApk('${mpEsc(d.apk.client.url)}')">Update this app → ${mpEsc(d.latest.tag)}</button>`;
+            res.innerHTML += `<br><button class="act" onclick="BOLLOCKS.updateApk('${esc(d.apk.client.url)}')">Update this app → ${esc(d.latest.tag)}</button>`;
     } else {
         res.textContent = `No ${d.channel} releases yet.`;
     }
@@ -133,10 +132,8 @@ function mpUpdCheck(ch, branch) {
     // Inside the Android shell, report the APK's own version so the check
     // can flag an app update independently of the server's.
     const apkV = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
-    fetch('/api/update?channel=' + (ch === 'apk' ? 'stable' : ch) + (branch ? '&branch=' + encodeURIComponent(branch) : '')
-        + (apkV ? '&apk=' + encodeURIComponent(apkV) : ''),
-        { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.status === 401 ? (location = '/login.html') : r.json())
+    get('update?channel=' + (ch === 'apk' ? 'stable' : ch) + (branch ? '&branch=' + encodeURIComponent(branch) : '')
+        + (apkV ? '&apk=' + encodeURIComponent(apkV) : ''))
         .then(d => { if (d) { d.chan = ch; mpUpdLast = d; mpUpdRender(d); } })
         .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
 }
@@ -147,16 +144,11 @@ function mpUpdPull(ch, branch) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     res.textContent = 'Pulling…';
-    fetch('/api/update/pull', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') },
-        body: JSON.stringify({ channel: ch, branch }),
-    })
-        .then(r => r.status === 401 ? (location = '/login.html') : r.json())
+    api('update/pull', { channel: ch, branch })
         .then(d => {
             if (!d) return;
             if (d.error) { res.textContent = d.error; mpUpdPlace(); return; }
-            res.innerHTML = `Updated to <b>${mpEsc(d.sha)}</b> (${mpEsc(d.branch)}) — restarting…`;
+            res.innerHTML = `Updated to <b>${esc(d.sha)}</b> (${esc(d.branch)}) — restarting…`;
             mpUpdPlace();
             const t0 = Date.now();
             const iv = setInterval(() => {

@@ -8,7 +8,7 @@ import { db, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcTitleSplit, arcVariant, arcBeatShift } from './arcmatch.js';
 import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memPrompt } from './memprompts.js';
-import { memNote } from './mempass.js';
+import { memNote, ownerConn } from './mempass.js';
 
 // LLM dedupe sweep: every mem_sweep_every extraction runs, the model
 // reviews the room's live memories and merges true duplicates — the
@@ -20,12 +20,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
     const every = Math.max(1, mem.mem_sweep_every || 5);
     if ((room.mem_extract_count || 0) % every !== 0) return;
     let conn = fallbackConn;
-    if (mem.sweep_api_profiles_id_fk) {
-        const sw = db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(mem.sweep_api_profiles_id_fk);
-        // Same ownership gate as extraction — a profile owned by someone
-        // else is ignored, not used.
-        if (sw?.api_url && sw.users_id_fk === room.owner_users_id_fk) conn = { ...sw, apiUrl: sw.api_url };
-    }
+    if (mem.sweep_api_profiles_id_fk) conn = ownerConn(mem.sweep_api_profiles_id_fk, room.owner_users_id_fk) || conn;
     // The candidate list mirrors what extraction offers for [supersede N]:
     // live, smart, non-state, unfolded — plus user_sorted rows stay out so
     // hand-arranged chains are never rewritten by a sweep.
@@ -143,9 +138,9 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
             for (const t of targets) { sup.run(mid, t.id); retired.add(t.id); }
             mergedFacts.push(fact);
         }
-        if (mem.mem_activity && mergedFacts.length) { console.log(`[mem] activity: llm sweep merged ${mergedFacts.length} group(s) in room ${roomId}`); memNote(roomId, `sweep merged ${mergedFacts.length} group(s)`, mem, `sweep merged: ${mergedFacts.map(f => `"${f.slice(0, 50)}${f.length > 50 ? '…' : ''}"`).join('; ')}`); }
+        if (mem.mem_activity && mergedFacts.length) { memNote(roomId, `sweep merged ${mergedFacts.length} group(s)`, mem, `sweep merged: ${mergedFacts.map(f => `"${f.slice(0, 50)}${f.length > 50 ? '…' : ''}"`).join('; ')}`); }
     } catch (e) {
-        if (mem.mem_activity) { console.log(`[mem] activity: llm sweep failed for room ${roomId} (${e.message})`); memNote(roomId, `sweep failed (${e.message})`); }
+        if (mem.mem_activity) { memNote(roomId, `sweep failed (${e.message})`); }
     }
 }
 
@@ -161,10 +156,7 @@ export async function maybeStateAudit(roomId, mem, fallbackConn) {
     const every = Math.max(1, mem.mem_sweep_every || 5);
     if ((room.mem_extract_count || 0) % every !== 0) return;
     let conn = fallbackConn;
-    if (mem.sweep_api_profiles_id_fk) {
-        const sw = db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(mem.sweep_api_profiles_id_fk);
-        if (sw?.api_url && sw.users_id_fk === room.owner_users_id_fk) conn = { ...sw, apiUrl: sw.api_url };
-    }
+    if (mem.sweep_api_profiles_id_fk) conn = ownerConn(mem.sweep_api_profiles_id_fk, room.owner_users_id_fk) || conn;
     if (!conn) return;
     const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.state_key, m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
@@ -217,8 +209,8 @@ export async function maybeStateAudit(roomId, mem, fallbackConn) {
             for (const d of drops) tomb.run(d.id);
             db.exec('COMMIT');
         } catch (e) { db.exec('ROLLBACK'); throw e; }
-        if (mem.mem_activity) { console.log(`[mem] activity: state audit corrected ${fixes.length}, retracted ${drops.length} in room ${roomId}`); memNote(roomId, `state audit: ${fixes.length} corrected, ${drops.length} retracted`, mem, `state audit:${fixes.length ? ` corrected ${fixes.map(f => `${f.row.state_key} → "${f.corrected.slice(0, 50)}"`).join('; ')}` : ''}${drops.length ? ` retracted ${drops.map(d => d.state_key).join(', ')}` : ''}`); }
+        if (mem.mem_activity) { memNote(roomId, `state audit: ${fixes.length} corrected, ${drops.length} retracted`, mem, `state audit:${fixes.length ? ` corrected ${fixes.map(f => `${f.row.state_key} → "${f.corrected.slice(0, 50)}"`).join('; ')}` : ''}${drops.length ? ` retracted ${drops.map(d => d.state_key).join(', ')}` : ''}`); }
     } catch (e) {
-        if (mem.mem_activity) { console.log(`[mem] activity: state audit failed for room ${roomId} (${e.message})`); memNote(roomId, `state audit failed (${e.message})`); }
+        if (mem.mem_activity) { memNote(roomId, `state audit failed (${e.message})`); }
     }
 }

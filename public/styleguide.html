@@ -30,7 +30,6 @@
 <script>
 (async()=>{
 initHead(document.getElementById('pagehead'),{title:'Style guide'});
-const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const css=await (await fetch('css/layout.css')).text();
 
 // ---- parse: split at /* ===== ===== */ and /* ----- ----- */ banners,
