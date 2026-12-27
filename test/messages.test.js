@@ -326,4 +326,43 @@ describe('message edit and swipes', () => {
         assert.equal(older.messages.filter(m => m.id === r.messages[0].id).length, 0);
         assert.equal(typeof older.hasMore, 'boolean');
     });
+
+    test('messages?around= windows on a deep hit and flags hasNewer', async () => {
+        // Room 1 has 100+ messages by now — jump ~90 back from the tail.
+        const latest = (await s.get('room?id=1')).json.messages;
+        const mid = latest[10].id;
+        const w = (await s.get(`messages?room=1&around=${mid}&n=10`)).json;
+        const idx = w.messages.findIndex(m => m.id === mid);
+        assert.ok(idx >= 0);
+        // ~70% back / ~30% forward around the hit, and the live tail is
+        // flagged missing so the client can offer "back to latest".
+        assert.ok(w.messages.at(-1).id > mid);
+        assert.equal(w.hasNewer, true);
+        assert.equal(typeof w.hasMore, 'boolean');
+        // At the actual tail there's nothing newer — no flag.
+        const atEnd = (await s.get(`messages?room=1&around=${latest.at(-1).id}&n=10`)).json;
+        assert.equal(atEnd.hasNewer, false);
+    });
+
+    test('messages/search finds text newest-first, member-gated, ≥2 chars', async () => {
+        await s.post('say', { room: 1, text: 'unique-search-needle alpha' });
+        await s.post('say', { room: 1, text: 'unique-search-needle beta' });
+        const r = await s.get('messages/search?room=1&q=needle');
+        assert.equal(r.status, 200);
+        const hits = r.json.hits;
+        assert.ok(hits.length >= 2);
+        const ids = hits.map(h => h.id);
+        assert.deepEqual(ids, [...ids].sort((a, b) => b - a)); // newest first
+        assert.equal(hits[0].text, 'unique-search-needle beta');
+        assert.ok(hits[0].name); // sender label rides along
+        // Case-insensitive; <2 chars is a no-op.
+        assert.ok((await s.get('messages/search?room=1&q=NEEDLE')).json.hits.length >= 2);
+        assert.equal((await s.get('messages/search?room=1&q=x')).json.hits.length, 0);
+        // Non-member gets nothing.
+        const handle = 'findstranger' + Date.now();
+        await s.post('register', { handle, password: 'pw123456' });
+        const token = (await s.post('login', { handle, password: 'pw123456' })).json.token;
+        const g = await fetch(s.base + '/api/messages/search?room=1&q=needle', { headers: { Cookie: 'mp_token=' + token } });
+        assert.equal(g.status, 403);
+    });
 });

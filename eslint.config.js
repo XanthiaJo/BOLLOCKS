@@ -122,6 +122,8 @@ export default [
         clearRegenMark: "readonly",
         selOn: "writable",
         selToggle: "readonly",
+        notLatest: "writable",
+        jumpMsg: "readonly",
       },
     },
   },
