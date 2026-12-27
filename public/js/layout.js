@@ -65,8 +65,9 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<span class="mp-search"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages">' +
-        '<div class="userdrop" id="mpsdrop"></div></span>' +
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search">🔍</a>' +
+        '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages">' +
+        '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
         (window.BOLLOCKS ? '<span class="usermenu">' +
@@ -134,7 +135,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
             openDrawer(side);
         };
         const cvh = content.querySelector('.cvhead');
-        if (cvh) cvh.prepend(b); else nav.querySelector('.mp-search').before(b);
+        if (cvh) cvh.prepend(b); else nav.querySelector('#mpsearchwrap').before(b);
     }
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
@@ -274,6 +275,13 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     ];
     const sinp = nav.querySelector('#mpsearch');
     const sdrop = nav.querySelector('#mpsdrop');
+    const swrap = nav.querySelector('#mpsearchwrap');
+    // Mobile: the 🔍 toggle drops the input as an under-nav strip.
+    nav.querySelector('#mpsearchtgl').onclick = e => {
+        e.stopPropagation();
+        swrap.classList.toggle('on');
+        if (swrap.classList.contains('on')) sinp.focus();
+    };
     let sHits = [], sSel = -1;
     const sScore = (e, q) => {
         const l = e.l.toLowerCase(), k = ' ' + (e.k || '') + ' ', p = e.pg.toLowerCase();
@@ -289,13 +297,13 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     const renderSearch = () => {
         const q = sinp.value.trim().toLowerCase();
         sSel = -1;
-        if (!q) { sdrop.classList.remove('open'); return; }
+        if (!q) { sdrop.hidden = true; return; }
         sHits = SEARCH.filter(e => !e.adm || isAdmin)
             .map(e => ({ e, s: sScore(e, q) })).filter(h => h.s).sort((a, b) => b.s - a.s).slice(0, 9);
         sdrop.innerHTML = sHits.map((h, i) =>
-            `<a href="${h.e.p}${h.e.a ? '#' + h.e.a : ''}" class="mrow" data-i="${i}"><span class="t">${esc(h.e.l)}</span><span class="w">${esc(h.e.pg)}</span></a>`).join('')
-            || '<a class="none">No matching fields</a>';
-        sdrop.classList.add('open');
+            `<div class="opt frow" data-i="${i}"><span class="ellip grow">${esc(h.e.l)}</span><small>${esc(h.e.pg)}</small></div>`).join('')
+            || '<div class="opt note">No matching fields</div>';
+        sdrop.hidden = false;
     };
     /* Search deep-link: scroll + flash the field once the page has rendered
        it (editors build lazily, so poll briefly and bail if it stays
@@ -320,7 +328,8 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     };
     const sGo = i => {
         const h = sHits[i]; if (!h) return;
-        sdrop.classList.remove('open');
+        sdrop.hidden = true;
+        swrap.classList.remove('on');
         if (h.e.p === here || h.e.p === location.pathname) {
             if (h.e.a) { history.replaceState(null, '', '#' + h.e.a); seekField(h.e.a); }
             return;
@@ -334,12 +343,12 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
             e.preventDefault();
             if (!sHits.length) return;
             sSel = (sSel + (e.key === 'ArrowDown' ? 1 : -1) + sHits.length) % sHits.length;
-            sdrop.querySelectorAll('a[data-i]').forEach((a, i) => a.classList.toggle('sel', i === sSel));
+            sdrop.querySelectorAll('[data-i]').forEach((a, i) => a.classList.toggle('sel', i === sSel));
         } else if (e.key === 'Enter') { e.preventDefault(); sGo(sSel >= 0 ? sSel : 0); }
-        else if (e.key === 'Escape') { sinp.blur(); sdrop.classList.remove('open'); }
+        else if (e.key === 'Escape') { sinp.blur(); sdrop.hidden = true; swrap.classList.remove('on'); }
     };
-    sdrop.onmousedown = e => { const a = e.target.closest('a[data-i]'); if (a) { e.preventDefault(); sGo(+a.dataset.i); } };
-    document.addEventListener('click', e => { if (!e.target.closest('.mp-search')) sdrop.classList.remove('open'); });
+    sdrop.onmousedown = e => { const o = e.target.closest('[data-i]'); if (o) { e.preventDefault(); sGo(+o.dataset.i); } };
+    document.addEventListener('click', e => { if (!e.target.closest('#mpsearchwrap,#mpsearchtgl')) { sdrop.hidden = true; swrap.classList.remove('on'); } });
     // Landing with #field-id (cross-page search hit) → seek it.
     if (location.hash.length > 1) seekField(location.hash.slice(1));
     const abtn = document.getElementById('mpappbtn');
