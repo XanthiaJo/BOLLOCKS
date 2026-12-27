@@ -308,6 +308,14 @@ addEventListener('DOMContentLoaded', () => get('imgsettings').then(c => {
     if (accept) $('imgfile').accept = accept;
 }).catch(() => {}));
 function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev').innerHTML = ''; }
+// Working/failed states live in the preview slot — an attach used to be
+// silent until the image appeared (or didn't). Now the slot narrates:
+// compressing → uploading → preview / red reason.
+const imgStatus = (text, err) => {
+    const p = $('imgprev');
+    p.innerHTML = `<span class="fs85" style="color:var(--${err ? 'err' : 'dim'});align-self:center">${esc(text)}</span><button onclick="imgClear()" title="Dismiss">✕</button>`;
+    p.hidden = false;
+};
 const readUrl = src => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(src); });
 // Over-cap picks shrink instead of refusing: canvas-downscale + jpeg
 // re-encode, stepping dimensions then quality until the blob fits under
@@ -334,20 +342,22 @@ async function imgPicked(input) {
     input.value = '';
     if (!f) return;
     const maxB = Math.max(1, Number(imgCfg?.maxMB) || 4) * 1024 * 1024;
-    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return alert('jpeg, png or webp only');
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return imgStatus('jpeg, png or webp only', true);
     let dataUrl, ext;
     if (f.size > maxB) {
+        imgStatus('compressing…');
         const shrunk = await shrinkImg(f, maxB);
-        if (!shrunk) return alert(`image must be ≤${imgCfg?.maxMB || 4}MB`);
+        if (!shrunk) return imgStatus(`image must be ≤${imgCfg?.maxMB || 4}MB`, true);
         ({ dataUrl, ext } = shrunk);
     } else {
         dataUrl = await readUrl(f);
         ext = f.type.split('/')[1];
     }
+    imgStatus('uploading…');
     let r;
     try { r = await api('msgimg', { room, img_b64: dataUrl.slice(dataUrl.indexOf(',') + 1), ext }); }
-    catch { return alert('upload failed — server unreachable'); }
-    if (!r || r.error) return alert(r?.error || 'upload failed');
+    catch { return imgStatus('upload failed — server unreachable', true); }
+    if (!r || r.error) return imgStatus(r?.error || 'upload failed', true);
     imgPending = r.file;
     $('imgprev').innerHTML = `<img src="${dataUrl}" alt="attachment"><button onclick="imgClear()" title="Remove">✕</button>`;
     $('imgprev').hidden = false;
