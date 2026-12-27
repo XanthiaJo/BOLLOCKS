@@ -310,7 +310,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 
 /* text tone */
 .txd{color:var(--dim)}.txm{color:var(--muted)}.txf{color:var(--faint)}
-.txp{color:var(--pre)}.txn{color:var(--neutral)}.txa{color:var(--accent)}
+.txp{color:var(--pre)}.txn{color:var(--neutral)}.txa{color:var(--accent)}.txe{color:var(--err)}
 .dimmed{opacity:.65}
 .phoff{opacity:.45;pointer-events:none}
 
@@ -539,6 +539,7 @@ button.gen{background:var(--ok)}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
 .mes img.msgimg{display:block;max-width:min(420px,90%);max-height:320px;border-radius:8px;margin-top:8px;cursor:pointer;border:1px solid var(--line2)}
 #imgprev{position:absolute;bottom:calc(100% + 6px);left:16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;padding:6px;display:flex;align-items:flex-start;gap:6px;z-index:60}
+#imgprev .imgstat{align-self:center}
 #imgprev img{max-width:120px;max-height:90px;border-radius:4px;display:block}
 #imgprev button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 4px}
 #imgprev button:hover{color:var(--err-hi)}

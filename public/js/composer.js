@@ -313,7 +313,7 @@ function imgClear() { imgPending = null; $('imgprev').hidden = true; $('imgprev'
 // compressing → uploading → preview / red reason.
 const imgStatus = (text, err) => {
     const p = $('imgprev');
-    p.innerHTML = `<span class="fs85" style="color:var(--${err ? 'err' : 'dim'});align-self:center">${esc(text)}</span><button onclick="imgClear()" title="Dismiss">✕</button>`;
+    p.innerHTML = `<span class="fs85 imgstat${err ? ' txe' : ' txd'}">${esc(text)}</span><button onclick="imgClear()" title="Dismiss">✕</button>`;
     p.hidden = false;
 };
 const readUrl = src => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(src); });
