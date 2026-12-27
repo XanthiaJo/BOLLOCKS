@@ -9,11 +9,11 @@ function connPanel(title, inner, badge){
   return `<div class="acc"><div class="acc-h"><div class="acc-t">${title}${badge?` <span class="badge">${badge}</span>`:''}</div>`+
     `<span class="arrow">▸</span></div><div class="acc-b">${inner}</div></div>`;
 }
-// Editor sections sit in static .acc boxes (no toggle) — the caption text
-// is the header, the fields the always-open body.
+// Editor sections are .pgroup boxes — the light-blue middle layer in the
+// panel → pgroup → dark-row stack shared with the other settings pages.
+// The caption text is the header, the fields the always-open body.
 const secPanel=(title,inner,hint='')=>
-  `<div class="acc"><div class="acc-h acc-static"><div class="acc-t">${title}${hint?`<span class="hint">${hint}</span>`:''}</div></div>`+
-  `<div class="acc-b open">${inner}</div></div>`;
+  `<div class="pgroup"><div class="pgt">${title}</div>${hint?`<span class="hint">${hint}</span>`:''}${inner}</div>`;
 
 // web_search backend chain — each backend is its own expandable panel.
 function backendsHtml(){
@@ -231,7 +231,7 @@ function renderEditor(){
       connsBlock(t)+paramsBlock(t)+procBlock(t)+
       (t.name==='web_search'?backendsHtml():'');
   }
-  document.querySelectorAll('#tedit .acc-h:not(.acc-static)').forEach(h=>h.onclick=()=>{
+  document.querySelectorAll('#tedit .acc-h').forEach(h=>h.onclick=()=>{
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
   syncAppBoxes();

@@ -278,7 +278,6 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
 .acc-b{padding:8px 10px;display:none}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
-.acc-h.acc-static{cursor:default}
 /* Tools page — tool names are headings; connections under them are .acc panels */
 .acc-t .toolurl{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:400}
 
