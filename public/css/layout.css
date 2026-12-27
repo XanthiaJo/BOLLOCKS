@@ -576,7 +576,7 @@ button.gen{background:var(--ok)}
 #findnav{gap:2px}
 #findnav button{margin:0;padding:5px 8px}
 #findpos{min-width:2.5em;text-align:center}
-.pg-chat mark{background:var(--accent-bg);color:var(--accent);border-radius:2px;padding:0 1px}
+.pg-chat mark{background:var(--accent);color:var(--text);border-radius:2px;padding:0 1px}
 .pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
