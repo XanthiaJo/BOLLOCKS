@@ -375,15 +375,28 @@ export default {
         if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
         genBusy.add(m.rooms_id_fk);
         push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+        let chain = false;
         try {
             const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk);
             if (!text?.trim()) return send(res, 502, { error: 'empty AI response' });
             apply(text);
+            chain = !!b.chain;
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
             push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1 });
             genBusy.delete(m.rooms_id_fk);
+        }
+        // chain:true — the swipe prompt's "regen everything after" — refreshes
+        // the contiguous AI run like the edit's save&regen. Detached, answers
+        // over SSE, and owns genBusy until done.
+        if (chain) {
+            genBusy.add(m.rooms_id_fk);
+            (async () => {
+                try { await regenChain(m.rooms_id_fk, m.messages_id_pk); }
+                catch (e) { console.error('[regen]', e.message); }
+                finally { genBusy.delete(m.rooms_id_fk); }
+            })();
         }
     },
     'POST /api/generate': async (req, res, u) => {

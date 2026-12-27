@@ -141,6 +141,8 @@ function fillMsg(li, m) {
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
     const n = Math.max(m.swipes ? JSON.parse(m.swipes).length : 0, 1);
     const idx = Math.min(m.swipe_idx || 0, n - 1);
+    li.dataset.swcur = idx;
+    li.dataset.swn = n;
     const swi = li.querySelector('.swi');
     if (swi) swi.textContent = `${idx + 1}/${n}`;
     const btns = li.querySelectorAll('.sw button');
@@ -159,14 +161,7 @@ function editMsg(id) {
     ta.rows = Math.min(15, Math.max(3, ta.value.split('\n').length + 1));
     const bar = document.createElement('div');
     bar.className = 'edbar frow right mt4';
-    // "Save & regen" only matters when AI replies follow — the server
-    // refreshes the contiguous AI run in original speaking order.
-    let n = li.nextElementSibling, aiAfter = false;
-    while (n) {
-        if (n.classList.contains('ai')) { aiAfter = true; break; }
-        if (n.classList.contains('mes') && !n.classList.contains('sys')) break;
-        n = n.nextElementSibling;
-    }
+    const aiAfter = aiRunAfter(li);
     bar.innerHTML = `<button onclick="saveMsg(${id})">Save</button>` +
         (aiAfter ? `<button class="sec" onclick="saveMsg(${id},1)">Save &amp; regen</button>` : '') +
         `<button class="sec" onclick="cancelEdit(${id})">Cancel</button>`;
@@ -186,12 +181,27 @@ async function saveMsg(id, regen) {
     if (r.regenSkipped) alert('Saved — but a generation is already in progress, so regen was skipped.');
     updMsg(r); // SSE 'update' refreshes the other clients
 }
+// Is there a contiguous AI run after this row? Sys lines don't break the
+// run; a human message does — mirrors the server's regenChain walk.
+function aiRunAfter(li) {
+    let n = li?.nextElementSibling;
+    while (n) {
+        if (n.classList.contains('ai')) return true;
+        if (n.classList.contains('mes') && !n.classList.contains('sys')) return false;
+        n = n.nextElementSibling;
+    }
+    return false;
+}
 async function swipeMsg(id, dir) {
     const li = document.querySelector(`li[data-mid="${id}"]`);
     const btns = li?.querySelectorAll('.sw button');
     btns?.forEach(b => b.disabled = true);
+    // Stepping › past the last variant regenerates — offer to refresh the
+    // replies that follow too, same as the edit's "Save & regen".
+    const regening = dir > 0 && li && Number(li.dataset.swn || 1) - 1 <= Number(li.dataset.swcur || 0);
+    const chain = regening && aiRunAfter(li) && confirm('Regenerate the AI replies that follow too?');
     try {
-        const r = await api('messages/swipe', { id, dir });
+        const r = await api('messages/swipe', { id, dir, ...(chain ? { chain: true } : {}) });
         if (r.error) { alert(r.error); btns?.forEach(b => b.disabled = false); return; }
         updMsg(r); // regenerations also show "<name> is typing…" via SSE
     } catch {
