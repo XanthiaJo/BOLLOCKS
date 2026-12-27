@@ -158,7 +158,9 @@ document.addEventListener('click',e=>{
   if(was){box.hidden=true;return}
   q.classList.add('on');
   box.innerHTML=`<b>${esc(q.parentElement.firstChild.textContent.trim())}</b> — ${esc(q.dataset.tip)}`;
-  row.appendChild(box);box.hidden=false;
+  // Insert before the control — the control must stay :last-child or it
+  // loses its grid slot (.row>:last-child → col 2, rows 1/3).
+  row.insertBefore(box,row.lastElementChild);box.hidden=false;
 });
 async function fetchModels(quiet){
   $('modelmenu').innerHTML='<div class="opt note">loading…</div>';$('modelmenu').hidden=false;
