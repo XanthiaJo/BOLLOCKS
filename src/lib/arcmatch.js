@@ -15,7 +15,7 @@ export const arcNames = roomId => new Set(
     db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
         .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
 
-const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
+export const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !ARC_STOP.has(w) && !names.has(w)));
 
 // Arc-line "Title — summary" split, shared by extraction and the sweep.

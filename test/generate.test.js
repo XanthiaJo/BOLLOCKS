@@ -966,6 +966,51 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('member fold rejects picks that share no content word with the thread', async () => {
+        let extCalls = 0;
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            // The model over-picks — names both candidates. The gate must
+            // keep only the one sharing a content word with the thread.
+            if (sys.includes('file stored memories')) return 'Members: 1, 2';
+            if (sys.includes('chronicler')) return 'It ended.';
+            return ++extCalls === 1 ? 'On-thread beat. (triggers: beat)' : 'Karima admired the new curtains. (triggers: curtains)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcGate', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcGate', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Gate room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The Bound Thread' })).json.id;
+            await s.post('say', { room: mroom, text: 'something happened' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length >= 1 ? m : null;
+            }, 'first smart memory');
+            await s.post('say', { room: mroom, text: 'more happened' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length >= 2 ? m : null;
+            }, 'second smart memory');
+            await s.post('arcs/resolve', { id: arcId });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.status === 'resolved' && a.mems?.length ? a : null;
+            }, 'gated fold');
+            // 'beat' shares 'thread' with the title; 'curtains' shares
+            // nothing — the pick folds but the mismatch stays top-level.
+            assert.equal(arc.mems.length, 1);
+            assert.equal(arc.mems[0].content, 'On-thread beat.');
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.equal(mems.find(m => /curtains/.test(m.content)).room_arcs_id_fk, null);
+            await until(async () => {
+                const l = (await s.get(`promptlog?room=${mroom}&n=50`)).json.logs;
+                return l?.some(x => x.kind === 'mem' && /shared no thread words/.test(x.response || '')) ? l : null;
+            }, 'gated-pick log row');
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('a bullet files under the preceding arc line when none follows it', async () => {
         // Models that read the prompt literally can lead with the arc line —
         // the bullet still files under it instead of staying top-level.
