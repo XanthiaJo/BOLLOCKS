@@ -15,7 +15,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId, nudge) {
+export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -434,9 +434,11 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
             // Final nudge — primes the model to continue as this character;
-            // the human-lead steer rides inside it. A caller-supplied
-            // nudge (e.g. the chatsweep's spontaneity aside) goes first.
-            { role: 'user', content: [nudge, steer, `${card.name}:`].filter(Boolean).join('\n\n') },
+            // the human-lead steer rides inside it for normal replies. A
+            // caller-supplied nudge (e.g. the chatsweep's spontaneity
+            // aside) goes first, and callers that are explicitly
+            // unprompted can suppress the latest-line steer entirely.
+            { role: 'user', content: [nudge, followLastSay ? steer : '', `${card.name}:`].filter(Boolean).join('\n\n') },
         ],
         temperature: 0.8,
         max_tokens: conn.max_response || 2048,

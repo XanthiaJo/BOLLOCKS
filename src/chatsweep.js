@@ -15,7 +15,26 @@ import { push } from './lib/sse.js';
 import { maybeSummarize } from './memwriter.js';
 import { genBusy } from './routes/chat.js';
 
-const NUDGE = '(You decide to speak up — nobody prompted you. Reply in character.)';
+// A single nudge makes every unprompted line sound alike, and a bare
+// "nobody prompted you" can still read as answering an absent human.
+// Vary the initiative while making the idle-room state explicit.
+const ANGLES = [
+    'share an observation, thought, or question that fits the scene',
+    'start a small in-character action or topic others can notice later',
+    'react to the setting or recent events without addressing anyone directly',
+    'offer a stray thought or detail that gives the room something new',
+    'continue a thread naturally without treating the last line as a fresh cue',
+];
+const quietFor = sendDate => {
+    const d = Math.max(0, Date.now() - at(sendDate));
+    for (const [ms, unit] of [[864e5, 'day'], [36e5, 'hour'], [6e4, 'minute']])
+        if (d >= ms) { const n = Math.round(d / ms); return `${n} ${unit}${n === 1 ? '' : 's'}`; }
+    return 'under a minute';
+};
+const spontaneousNudge = last => {
+    const angle = ANGLES[Math.floor(Math.random() * ANGLES.length)];
+    return `(The room has been quiet for ${quietFor(last.send_date)}; nobody prompted you and the humans may be away. On your own initiative, ${angle}. Do not greet absent people, mention being unprompted, or assume anyone is awake or reading.)`;
+};
 
 // Per-room scheduling state: which message the silence timer started
 // from, and when the room next becomes eligible. Any new message (human
@@ -25,10 +44,10 @@ const nextAt = new Map();   // roomId → ms timestamp of next eligibility
 const at = sendDate => Date.parse((sendDate || '').replace(' ', 'T') + 'Z');
 const wait = rm => rm.chat_after * 1000 + Math.random() * rm.chat_jitter * 1000;
 
-async function fire(roomId, card) {
+async function fire(roomId, card, nudge) {
     push(roomId, { type: 'typing', name: card.name, ai: 1 });
     try {
-        const text = await generateReply(roomId, card, undefined, NUDGE);
+        const text = await generateReply(roomId, card, undefined, nudge, false);
         if (!text?.trim()) return;
         const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
             .run(roomId, card.id, text);
@@ -69,7 +88,7 @@ export function chatSweepTick(now = Date.now()) {
         const card = cand[Math.floor(Math.random() * cand.length)];
         if (!card) continue;
         genBusy.add(rm.id);
-        fire(rm.id, card).finally(() => {
+        fire(rm.id, card, spontaneousNudge(last)).finally(() => {
             genBusy.delete(rm.id);
             maybeSummarize(rm.id).catch(e => console.error('[mem]', e.message));
         });
