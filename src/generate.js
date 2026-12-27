@@ -452,7 +452,16 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // letting a stuck model spin.
     const MAX_TOOL_HOPS = 5;
     const toolLog = [];
+    let wrappedUp = false;
     let data, text = '';
+    // A dead generation must still say *something* in the room — typing
+    // on then silence reads as a hang. The ' → ' in the line lands it in
+    // the 'tool' stype bucket, same toggle family as the tool echoes.
+    const failLine = (reason) => { try {
+        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+            .run(roomId, `${card.name} → couldn't reply — ${reason}`);
+        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+    } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
         // respond but errored" must be diagnosable from the Debug log,
@@ -460,18 +469,32 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         const fail = (warn, detail = '') => logPrompt(roomId, card.id, 'reply', reqBody, detail, null, warn);
         let resp;
         try { resp = await llmFetch(conn, reqBody); }
-        catch (e) { fail('http net'); throw e; }
+        catch (e) { fail('http net'); failLine('the endpoint is unreachable'); throw e; }
         if (!resp.ok) {
             const errText = (await resp.text()).slice(0, 500);
             fail(`http ${resp.status}`, errText);
+            failLine(`the endpoint answered ${resp.status}`);
             throw new Error(`AI ${resp.status}: ${errText}`);
         }
         data = await resp.json();
         const apiErr = data?.error ? (typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error)) : null;
-        if (apiErr) { fail('api error', apiErr); throw new Error(`AI error: ${apiErr}`); }
+        if (apiErr) { fail('api error', apiErr); failLine(`the endpoint rejected it — ${apiErr.slice(0, 140)}`); throw new Error(`AI error: ${apiErr}`); }
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
-        if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
+        if (!calls.length || wrappedUp) { text = (msg?.content || '').trim(); break; }
+        if (hop >= MAX_TOOL_HOPS) {
+            // Hop budget spent but the model still wants tools — one
+            // forced reply-only pass (defs stripped, outstanding calls
+            // stub-answered) so the room gets the answer it gathered
+            // instead of a silent drop.
+            wrappedUp = true;
+            delete reqBody.tools;
+            reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+            for (const c of calls)
+                reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: 'Tool call budget spent — reply with what you already have.' });
+            toolLog.push('(hop budget spent — forced a no-tools wrap-up)');
+            continue;
+        }
         reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
         for (const c of calls) {
             const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId, card.id);
@@ -493,6 +516,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     }
     if (!text) {
         logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty');
+        failLine('it returned nothing');
         throw new Error('empty AI response');
     }
     if (toolLog.length) {

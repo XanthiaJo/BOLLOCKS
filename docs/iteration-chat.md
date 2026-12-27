@@ -170,3 +170,18 @@ message follows them; re-fetchable via the `history` tool).
 **Shipped (PR #350):** when the `history` tool is bound, `A → tool → B`
 sys lines leave prompt history after one reply cycle — re-fetchable on
 demand. Dice/rulings (`sys=2`), captions, memory lines, catch-ups stay.
+
+## 2026-12 — tool-loop exhaustion looked like a hang
+
+**Observed:** Rackington chained 5 github calls investigating the repo
+(live log 18:37 — tree → src → file memwriter → file db); the 6th
+fetch hit `MAX_TOOL_HOPS` with calls still coming and empty content →
+`empty` warn → throw → console-only. The room saw typing-on then
+nothing.
+
+**Shipped (PR #391):** at the cap with calls outstanding, defs are
+stripped and one forced wrap-up pass asks the model to reply with what
+it gathered (outstanding calls get stub "budget spent" tool messages).
+Any failure shape — net, HTTP, api-error, empty — now also posts a
+`<card> → couldn't reply — <reason>` sys line (stype `tool`, same
+toggle bucket as the echoes it follows) before the error propagates.
