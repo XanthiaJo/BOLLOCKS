@@ -219,6 +219,9 @@ function mpCloseEditor(){
 // Transient "saved" toast — every explicit save flashes this so a write is
 // always acknowledged, whether the form stays open or collapses.
 function mpFlashSaved(msg = 'Saved') {
+    // stamp marks a completed save — initEdHeads' Save flips the locked
+    // editor back to view only when the save fn actually flashed.
+    mpFlashSaved.stamp = (mpFlashSaved.stamp || 0) + 1;
     let t = document.getElementById('mpsaved');
     if (!t) {
         t = document.createElement('div');
@@ -379,7 +382,10 @@ document.addEventListener('wheel', e => {
    [Cancel][Save] and unlocks. "Did I change anything" is then
    unambiguous — fields only take input in edit mode. Pages call
    edSetEditing(el, on) when a flow opens the form already editing
-   (new-item drafts) or returns it to view (existing item loaded). */
+   (new-item drafts) or returns it to view (existing item loaded).
+   The injected Save is centralised: it awaits the data-save fn and,
+   when mpFlashSaved fired (i.e. the save succeeded — failure paths
+   return before the flash), flips a locked editor back to view. */
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
@@ -391,7 +397,19 @@ function initEdHeads(root = document) {
             b.onclick = onclick; bar.appendChild(b); return b;
         };
         const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
-        const savBtn = mk('Save', 'act', () => { window[h.dataset.save]?.(); clearDirty(); });
+        // Save is awaited: a successful save flashes (mpFlashSaved.stamp
+        // advances) → a data-edlock editor returns to view mode. Validation/
+        // API failures return before the flash, so the form stays editing.
+        // Panels the save re-renders rebuild locked anyway — the flip is a
+        // no-op on the detached head.
+        const savBtn = mk('Save', 'act', async () => {
+            const t = mpFlashSaved.stamp;
+            try { await window[h.dataset.save]?.(); }
+            finally {
+                if (mpFlashSaved.stamp !== t) h.__edSetEditing?.(false);
+                clearDirty();
+            }
+        });
         if (h.hasAttribute('data-edlock')) {
             let setEditing;
             const editBtn = mk('Edit', 'act', () => setEditing(true));
