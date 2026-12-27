@@ -935,6 +935,27 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('a mention revives a dropped arc instead of opening a duplicate', async () => {
+        const ext = await mockLLM('- [arc] The conservatory build — glazing resumed after the frost');
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcRevive', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcRevive', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Revive room' })).json.id;
+            // The long-running project fell off the open-arc cap unfinished.
+            const aId = (await s.post('arcs', { room: mroom, title: 'The conservatory build' })).json.id;
+            await s.post('arcs/update', { id: aId, status: 'dropped' });
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'back to the glazing today' });
+            const arc = await until(async () => {
+                const arcs = (await s.get(`arcs?room=${mroom}`)).json.arcs;
+                return arcs.length === 1 && arcs[0].status === 'open' ? arcs[0] : null;
+            }, 'revived arc');
+            assert.equal(arc.id, aId); // same thread — history not split
+            assert.match(arc.summary, /glazing resumed/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('cap-dropped arc anchors its close — the fold window ends at last activity', async () => {
         const ext = await mockLLM(body => {
             const sys = JSON.parse(body).messages[0].content;

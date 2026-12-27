@@ -70,12 +70,12 @@ export function arcBeatShift(arcId, incoming) {
  *  containment, ≥2 shared content words, or one shared word unique across
  *  the open titles. Exactly one hit → that arc; zero or ambiguous → null
  *  (a missed merge leaves a dup arc; a wrong merge corrupts a thread). */
-export function arcVariant(roomId, title) {
+export function arcVariant(roomId, title, status = 'open') {
     const names = arcNames(roomId);
     const cand = arcWords(title, names);
     if (!cand.size) return null;
-    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status='open'")
-        .all(roomId).map(a => ({ ...a, w: arcWords(a.title, names) }));
+    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status=?")
+        .all(roomId, status).map(a => ({ ...a, w: arcWords(a.title, names) }));
     let hit = null;
     for (const a of open) {
         const shared = [...cand].filter(w => a.w.has(w));
