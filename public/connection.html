@@ -30,31 +30,30 @@
     <h4>Chat completion</h4>
     <div class="row"><span class="lbl">Context size</span><span class="hint">Prompt token cap for this model — 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
     <div class="row"><span class="lbl">Max response length</span><span class="hint">Max tokens the model may write per reply.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
+    <div class="row"><span class="lbl">Temperature</span><span class="hint">Reply randomness — blank uses the app default of 0.8.</span><input id="ed_temp" type="number" min="0" step="0.05"></div>
+    <div class="row"><span class="lbl">Top P</span><span class="hint">Nucleus sampling cap from 0 to 1 — blank uses the provider default.</span><input id="ed_topp" type="number" min="0" max="1" step="0.01"></div>
+    <div class="row"><span class="lbl">Top K</span><span class="hint">Limit replies to the top K tokens — blank uses the provider default.</span><input id="ed_topk" type="number" min="0" step="1"></div>
+    <div class="row"><span class="lbl">Min P</span><span class="hint">Minimum token probability from 0 to 1 — blank uses the provider default.</span><input id="ed_minp" type="number" min="0" max="1" step="0.01"></div>
+    <div class="row"><span class="lbl">Frequency penalty</span><span class="hint">Penalize tokens by how often they already appeared — blank uses the provider default.</span><input id="ed_freq" type="number" step="0.05"></div>
+    <div class="row"><span class="lbl">Presence penalty</span><span class="hint">Penalize tokens that appeared at all — blank uses the provider default.</span><input id="ed_pres" type="number" step="0.05"></div>
+    <div class="row"><span class="lbl">Repetition penalty</span><span class="hint">Provider-specific repeat penalty — blank uses the provider default.</span><input id="ed_rep" type="number" min="0" step="0.05"></div>
+    <div class="row"><span class="lbl">Seed</span><span class="hint">Integer reply seed — blank or -1 means random/provider default.</span><input id="ed_seed" type="number" min="-1" step="1"></div>
+    <div class="row"><span class="lbl">Logit bias</span><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="ed_logit" placeholder='{"50256":-100}' class="w320"></div>
     <div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the fields above — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow"><button onclick="testConn()" class="nowrap">Test connection</button><span id="ed_testres" class="tres"></span></span></div>
     <div class="ph">
       <input placeholder="Multiple swipes per generation" disabled>
       <label class="cb"><input type="checkbox" disabled> Streaming</label>
-      <input placeholder="Temperature" disabled>
-      <input placeholder="Frequency Penalty" disabled>
-      <input placeholder="Presence Penalty" disabled>
-      <input placeholder="Top P" disabled>
-      <input placeholder="Top K" disabled>
-      <input placeholder="Min P" disabled>
-      <input placeholder="Repetition penalty" disabled>
-      <input placeholder="Seed (-1 = random)" disabled>
       <input placeholder="Character Names Behavior" disabled>
       <input placeholder="Continue Postfix" disabled>
       <label class="cb"><input type="checkbox" disabled> Continue prefill</label>
       <label class="cb"><input type="checkbox" disabled> Squash system messages</label>
       <label class="cb"><input type="checkbox" disabled> Enable function calling</label>
-      <input placeholder="Tool Call Recurse Limit" disabled>
       <label class="cb"><input type="checkbox" disabled> Interleaved Thinking</label>
       <label class="cb"><input type="checkbox" disabled> Send inline media</label>
       <input placeholder="Inline Image Quality" disabled>
       <label class="cb"><input type="checkbox" disabled> Request model reasoning</label>
       <input placeholder="Reasoning Effort (auto/min/max)" disabled>
       <input placeholder="Verbosity" disabled>
-      <input placeholder="Logit Bias" disabled>
       <input placeholder="Instruct template" disabled>
       <input placeholder="Custom request body (JSON)" disabled>
     </div>

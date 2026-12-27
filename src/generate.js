@@ -5,6 +5,8 @@ import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
+import { requestSampling } from './lib/sampling.js';
+import { toolMaxHops } from './lib/toolcfg.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
@@ -430,6 +432,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         }
     }
 
+    const sampling = requestSampling(conn);
     const reqBody = {
         model: conn.model || 'local',
         messages: [
@@ -451,7 +454,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             // unprompted can suppress the latest-line steer entirely.
             { role: 'user', content: [nudge, followLastSay ? steer : '', `${card.name}:`].filter(Boolean).join('\n\n') },
         ],
-        temperature: 0.8,
+        // Profile sampling knobs apply to chat replies only — extraction,
+        // sweep, TLDR, and vision calls keep their own fixed temperatures.
+        ...sampling,
+        temperature: sampling.temperature ?? 0.8,
         max_tokens: conn.max_response || 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
@@ -460,10 +466,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
-    // Generous but bounded — a real investigation is ~3 hops (list →
-    // overview → detail); 5 catches search→fetch→fetch chains without
-    // letting a stuck model spin.
-    const MAX_TOOL_HOPS = 5;
+    // Generous but bounded — the Tools page's per-user hop budget caps a
+    // stuck model without changing which tools a connection may call.
+    const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
     let wrappedUp = false;
     let data, text = '';
@@ -495,7 +500,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
         if (!calls.length || wrappedUp) { text = (msg?.content || '').trim(); break; }
-        if (hop >= MAX_TOOL_HOPS) {
+        if (hop >= maxToolHops) {
             // Hop budget spent but the model still wants tools — one
             // forced reply-only pass (defs stripped, outstanding calls
             // stub-answered) so the room gets the answer it gathered

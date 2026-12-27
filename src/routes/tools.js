@@ -2,7 +2,7 @@
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { TOOLS } from '../lib/tooldefs.js';
-import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, PROC_DEFAULT } from '../lib/toolcfg.js';
+import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, PROC_DEFAULT } from '../lib/toolcfg.js';
 import { customToolsFor } from '../lib/tools.js';
 import { imgPrefs, setImgPrefs, DESCRIBE } from '../lib/vision.js';
 
@@ -77,6 +77,7 @@ export default {
             customTools: customToolsFor(u.users_id_pk)
                 .map(t => ({ ...t, conns: Array.isArray(conns[t.name]) ? conns[t.name] : [] })),
             img: imgPrefs(u.users_id_pk),
+            maxHops: toolMaxHops(u.users_id_pk),
             // The built-in prompts the override boxes fall back to — the
             // editors show them as placeholder text inside the input.
             procDefault: PROC_DEFAULT, imgDefault: DESCRIBE,
@@ -183,6 +184,14 @@ export default {
         if (ids.length) map[name] = ids; else delete map[name];
         setToolConns(u.users_id_pk, map);
         send(res, 200, { ok: true });
+    },
+    // Reply-loop budget — {maxHops} is user-wide, 1..20 tool-result rounds.
+    'POST /api/tools/hops': async (req, res, u) => {
+        const b = await readBody(req);
+        try {
+            setToolMaxHops(u.users_id_pk, b.maxHops);
+            send(res, 200, { ok: true, maxHops: toolMaxHops(u.users_id_pk) });
+        } catch (e) { send(res, 400, { error: String(e.message || e) }); }
     },
     // Chat images — the user's caption worker (the connection paying for
     // describe calls) + their describe-prompt override. Replaces

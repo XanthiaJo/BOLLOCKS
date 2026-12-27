@@ -52,6 +52,24 @@ export function setToolCfg(uid, map) {
     setUserSetting(uid, 'tool_cfg', map);
 }
 
+// Reply-loop tool budget — users.settings.tool_max_hops controls how many
+// tool-result rounds one reply may execute before the forced no-tools wrap-up.
+export const DEFAULT_TOOL_MAX_HOPS = 5;
+export const TOOL_MAX_HOPS_LIMIT = 20;
+export function validateToolMaxHops(raw) {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > TOOL_MAX_HOPS_LIMIT)
+        throw new Error(`tool hop count must be an integer from 1 to ${TOOL_MAX_HOPS_LIMIT}`);
+    return n;
+}
+export function toolMaxHops(uid) {
+    try { return validateToolMaxHops(userSettings(uid).tool_max_hops ?? DEFAULT_TOOL_MAX_HOPS); }
+    catch { return DEFAULT_TOOL_MAX_HOPS; }
+}
+export function setToolMaxHops(uid, hops) {
+    setUserSetting(uid, 'tool_max_hops', validateToolMaxHops(hops));
+}
+
 const OVR_TYPES = ['string', 'number', 'integer', 'boolean'];
 // Merge a stored override onto a built-in def's parameter schema. Params the
 // override doesn't mention keep their base type/required; names not in the
