@@ -65,7 +65,9 @@ The `memory_search` tool (#271) is the pull counterpart: a bound model
 room-shared + the caller card's rows, folded arc beats included — scored
 by whole-word hits on content + trigger words + arc title. Retired and
 superseded rows are searchable too, marked `(retired)`/`(superseded)` so
-a stale version can't pass for current truth.
+a stale version can't pass for current truth. `days`/`since`/`until`
+bound `created` the same way `history` bounds `send_date` — a bare window
+works without a query ("what do I remember from last week").
 
 ## Ownership & permissions
 

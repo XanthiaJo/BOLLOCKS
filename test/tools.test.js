@@ -973,7 +973,7 @@ describe('memory_search', () => {
         assert.doesNotMatch(out, /Jex dreads|another room/);
     });
 
-    test("card scope is per-caller — another card\'s notes never leak", async () => {
+    test("card scope is per-caller — another card's notes never leak", async () => {
         const asB = await call({ query: 'alarm' }, cardB);
         assert.match(asB, /Jex dreads.*\(for: Jex\)/);
         assert.doesNotMatch(asB, /Rem secretly/);
@@ -991,8 +991,25 @@ describe('memory_search', () => {
         const one = await call({ query: 'alarm', count: 1 });
         assert.match(one, /^"alarm" — 1 of \d+ memories:/);
         assert.match(await call({ query: 'zzzznothing' }), /No memories matching "zzzznothing"/);
-        assert.match(await call({}), /query required/);
+        assert.match(await call({}), /query or a date window/);
         assert.match(await runTool('memory_search', '{"query":"alarm"}',
             boundConn(uid, 9, { memory_search: [9] }), room), /Rem secretly|alarm/i); // null cardId → shared + unfolded only
+    });
+
+    test('windows by days, since and until — date-only recall works', async () => {
+        const old = mem('The old alarm story from weeks ago', {});
+        db.prepare("UPDATE memories SET created='2026-12-01 10:00:00' WHERE memories_id_pk=?").run(old);
+        // days=1 keeps today only — "last week" asks get a date mode
+        // instead of widening the query into word soup.
+        const day = await call({ query: 'alarm', days: 1 });
+        assert.match(day, /gift from Karima/);
+        assert.doesNotMatch(day, /weeks ago/);
+        // A bare window needs no query — "what do I remember from last week".
+        const win = await call({ since: '2026-12-01', until: '2026-12-10' });
+        assert.match(win, /since 2026-12-01, until 2026-12-10 — 1 memory:/);
+        assert.match(win, /weeks ago/);
+        assert.doesNotMatch(win, /gift from Karima/);
+        // Malformed dates refuse instead of silently widening.
+        assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
     });
 });
