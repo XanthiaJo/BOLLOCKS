@@ -574,7 +574,7 @@ button.gen{background:var(--ok)}
 #findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto;border-color:var(--edge)}
 #findmenu .opt small{display:block}
 #findnav{gap:2px}
-#findnav button{margin:0;padding:5px 8px}
+#findnav button,#selbtn{margin:0;padding:5px 8px;line-height:16px}
 #findpos{min-width:2.5em;text-align:center}
 .pg-chat mark{background:var(--accent);color:var(--text);border-radius:2px;padding:0 1px}
 .pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
