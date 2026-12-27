@@ -350,7 +350,7 @@ function findSnip(text, q) {
 async function findGo() {
     const box = $('findmenu');
     const q = $('chatfind').value.trim().toLowerCase();
-    if (q.length < 2 || !room) { box.hidden = true; return; }
+    if (q.length < 2 || !room) { box.hidden = true; findHits = []; findIdx = -1; $('findnav').hidden = true; return; }
     const r = await get(`messages/search?room=${room}&q=${encodeURIComponent(q)}`).catch(() => ({}));
     if ($('chatfind').value.trim().toLowerCase() !== q) return; // moved on
     findHits = r.hits || [];

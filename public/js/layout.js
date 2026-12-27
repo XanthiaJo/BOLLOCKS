@@ -66,7 +66,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
         '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search">🔍︎</a>' +
-        '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages">' +
+        '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
         '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
@@ -349,6 +349,15 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     };
     sdrop.onmousedown = e => { const o = e.target.closest('[data-i]'); if (o) { e.preventDefault(); sGo(+o.dataset.i); } };
     document.addEventListener('click', e => { if (!e.target.closest('#mpsearchwrap,#mpsearchtgl')) { sdrop.hidden = true; swrap.classList.remove('on'); } });
+    // Clear buttons — one delegated handler covers every input+× pair.
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.clrbtn');
+        if (!b) return;
+        const inp = b.parentElement.querySelector('input');
+        inp.value = '';
+        inp.dispatchEvent(new Event('input'));
+        inp.focus();
+    });
     // Landing with #field-id (cross-page search hit) → seek it.
     if (location.hash.length > 1) seekField(location.hash.slice(1));
     const abtn = document.getElementById('mpappbtn');
