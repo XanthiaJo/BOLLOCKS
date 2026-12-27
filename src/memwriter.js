@@ -130,7 +130,14 @@ export async function maybeSummarize(roomId) {
     const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
     const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
     const findArc = db.prepare("SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND status='open' AND LOWER(title)=LOWER(?)");
-    const findArcFuzzy = t => findArc.get(roomId, t) || arcVariant(roomId, t);
+    // Dropped arcs match too — a long-running thread (a project resurfacing
+    // after quiet weeks) may have fallen off the open-arc cap unfinished;
+    // advancing revives it via upArc rather than splitting its history
+    // across a duplicate. 'resolved' stays out — a closed thread's next
+    // occurrence is a new chapter.
+    const findArcDropped = db.prepare("SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND status='dropped' AND LOWER(title)=LOWER(?)");
+    const findArcFuzzy = t => findArc.get(roomId, t) || arcVariant(roomId, t)
+        || findArcDropped.get(roomId, t) || arcVariant(roomId, t, 'dropped');
     const insArc = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,summary,opened_messages_id_fk,origin) VALUES (?,?,?,?,'smart')");
     // A closed thread revived by an [arc] beat re-anchors its span at the
     // current message — same rule as the reopen route, so a second close

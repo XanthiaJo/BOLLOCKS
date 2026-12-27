@@ -101,7 +101,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
                         : null;
                     // A variant title only re-opens/advances — a done
                     // proposal must name the arc exactly to resolve it.
-                    const ex = findArc.get(roomId, title) || (arcKind === 'open' ? arcVariant(roomId, title) : null);
+                    const ex = findArc.get(roomId, title) || (arcKind === 'open' ? arcVariant(roomId, title) || arcVariant(roomId, title, 'dropped') : null);
                     const anchorAfter = db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date>=? ORDER BY messages_id_pk LIMIT 1').get(roomId, dates.at(-1))?.id
                         ?? db.prepare('SELECT MAX(messages_id_pk) AS id FROM messages WHERE rooms_id_fk=?').get(roomId).id;
                     if (arcKind === 'open') {
