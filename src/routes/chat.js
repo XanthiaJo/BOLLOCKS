@@ -212,7 +212,7 @@ export default {
                     }
                     argsJson = JSON.stringify(args);
                 }
-                const out = await runTool(tname, argsJson, conn, roomId);
+                const out = await runTool(tname, argsJson, conn, roomId, tcard?.cards_id_pk);
                 text = `${who0} → ${tname} → ${out}`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')

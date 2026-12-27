@@ -224,7 +224,7 @@ function mpUpdOpen(anchor) {
     const saved = localStorage.mp_updchan || 'stable';
     mpUpd.innerHTML = '<div class="updh">Check for updates</div>' +
         '<div class="updchans">' +
-        ['stable', 'beta', 'nightly', 'branch'].map(c =>
+        ['stable', 'beta', 'nightly', 'branch', 'apk'].map(c =>
             `<button${c === saved ? ' class="on"' : ''} onclick="mpUpdCheck('${c}')">${c[0].toUpperCase() + c.slice(1)}</button>`).join('') +
         '</div><div class="updres" id="mpupdres"></div>';
     mpUpd.classList.add('open');
@@ -241,6 +241,24 @@ function mpUpdRender(d) {
     const res = document.getElementById('mpupdres');
     if (!res) return;
     if (d.error) { res.textContent = d.error; return; }
+    if (d.chan === 'apk') {
+        // Client APK — the release asset, checked against the shell's own
+        // versionName when running inside the Android app. In a plain
+        // browser the same asset is just a sideload download.
+        const c = d.apk?.client;
+        const ver = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
+        let h = ver ? `Installed app: <b>v${mpEsc(ver)}</b><br>` : '';
+        if (!d.latest || !c) h += `No client APK on the latest ${mpEsc(d.channel)} release.`;
+        else {
+            h += `Latest: <b>${mpEsc(d.latest.tag)}</b> — ${mpEsc(c.name)}<br>`;
+            if (ver && typeof window.BOLLOCKS?.updateApk === 'function' && d.apkUpdate === true)
+                h += `<button class="act" onclick="BOLLOCKS.updateApk('${mpEsc(c.url)}')">Update this app → ${mpEsc(d.latest.tag)}</button><br>`;
+            else if (ver && d.apkUpdate === false)
+                h += 'Up to date.<br>';
+            h += `<a href="${mpEsc(c.url)}">Download APK</a>` + (ver ? '' : ' — install on your Android device');
+        }
+        res.innerHTML = h; mpUpdPlace(); return;
+    }
     const pull = (ch, br) => mpAdmin
         ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
     if (d.channel === 'branch') {
@@ -293,11 +311,11 @@ function mpUpdCheck(ch, branch) {
     // Inside the Android shell, report the APK's own version so the check
     // can flag an app update independently of the server's.
     const apkV = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
-    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : '')
+    fetch('/api/update?channel=' + (ch === 'apk' ? 'stable' : ch) + (branch ? '&branch=' + encodeURIComponent(branch) : '')
         + (apkV ? '&apk=' + encodeURIComponent(apkV) : ''),
         { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
         .then(r => r.status === 401 ? (location = '/login.html') : r.json())
-        .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
+        .then(d => { if (d) { d.chan = ch; mpUpdLast = d; mpUpdRender(d); } })
         .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
 }
 

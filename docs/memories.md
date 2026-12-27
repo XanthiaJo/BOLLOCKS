@@ -60,6 +60,13 @@ Injection at generation time (see `generateReply`):
 2. This card's own memories (linked via `memory_cards`, trigger-filtered, budget-capped against remaining budget).
 3. Budget = `mem_budget` on the room's followed `mem_profiles` row.
 
+The `memory_search` tool (#271) is the pull counterpart: a bound model
+(or `/tool memory_search [<card>]`) queries this same accessible set —
+room-shared + the caller card's rows, folded arc beats included — scored
+by whole-word hits on content + trigger words + arc title. Retired and
+superseded rows are searchable too, marked `(retired)`/`(superseded)` so
+a stale version can't pass for current truth.
+
 ## Ownership & permissions
 
 | Action | Permanent (manual) | Smart (auto) |

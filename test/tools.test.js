@@ -482,7 +482,7 @@ describe('search backends (users.settings)', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'web_fetch', 'github']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'memory_search', 'web_fetch', 'github']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
@@ -928,5 +928,71 @@ describe('web_fetch tool', () => {
         assert.match(await runTool('web_fetch', JSON.stringify({ url: 'ftp://x' })), /http\(s\) urls only/);
         assert.match(await runTool('web_fetch', JSON.stringify({ url: `${base()}/missing` })), /HTTP 404/);
         assert.match(await runTool('web_fetch', JSON.stringify({ url: 'not a url' })), /bad url/);
+    });
+});
+
+describe('memory_search', () => {
+    let uid, room, cardA, cardB, arcId;
+    const mem = (content, { type = 'fact', trigs = [], card = null, arc = null, sup = null, room: r } = {}) => {
+        const mid = db.prepare('INSERT INTO memories (content,type,origin,room_arcs_id_fk) VALUES (?,?,?,?)')
+            .run(content, type, 'smart', arc).lastInsertRowid;
+        db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(r ?? room, mid);
+        for (const w of trigs) db.prepare('INSERT INTO memory_triggers (memories_id_fk,word) VALUES (?,?)').run(mid, w);
+        if (card) db.prepare('INSERT INTO memory_cards (memories_id_fk,cards_id_fk) VALUES (?,?)').run(mid, card);
+        if (sup === 'self') db.prepare('UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk WHERE memories_id_pk=?').run(mid);
+        else if (sup) db.prepare('UPDATE memories SET superseded_by_memories_id_fk=? WHERE memories_id_pk=?').run(sup, mid);
+        return mid;
+    };
+    const call = (args, cardId = cardA, conn) =>
+        runTool('memory_search', JSON.stringify(args), conn ?? boundConn(uid, 9, { memory_search: [9] }), room, cardId);
+
+    before(() => {
+        uid = createUser('memsrch', 'pw');
+        room = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Memsrch room', ?)").run(uid).lastInsertRowid;
+        cardA = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Rem')").run(uid).lastInsertRowid;
+        cardB = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Jex')").run(uid).lastInsertRowid;
+        arcId = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,status) VALUES (?,'The Heist','resolved')").run(room).lastInsertRowid;
+        const other = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Elsewhere', ?)").run(uid).lastInsertRowid;
+        mem('The alarm clock was a gift from Karima', { trigs: ['alarm', 'karima'] });
+        mem('Rem secretly winds the alarm every night', { card: cardA });
+        mem('Jex dreads the alarm and all mornings', { card: cardB });
+        mem('They cracked the vault at dawn', { arc: arcId });
+        mem('The alarm battery died last winter', { sup: 'self' });
+        const win = mem('A different alarm entirely', {});
+        mem('This old alarm line was replaced', { sup: win });
+        mem('An alarm in another room', { room: other });
+    });
+
+    test('finds shared + own card rows, marked and headed', async () => {
+        const out = await call({ query: 'alarm' });
+        assert.match(out, /^"alarm" — \d+ memories:/);
+        assert.match(out, /gift from Karima.*\(triggers: alarm, ?karima\)/);
+        assert.match(out, /Rem secretly winds.*\(for: Rem\)/);
+        assert.match(out, /battery died.*\(retired\)/);
+        assert.match(out, /line was replaced.*\(superseded\)/);
+        assert.doesNotMatch(out, /Jex dreads|another room/);
+    });
+
+    test("card scope is per-caller — another card\'s notes never leak", async () => {
+        const asB = await call({ query: 'alarm' }, cardB);
+        assert.match(asB, /Jex dreads.*\(for: Jex\)/);
+        assert.doesNotMatch(asB, /Rem secretly/);
+        // No card (a human's bare /tool call): shared only.
+        const anon = await call({ query: 'alarm' }, null);
+        assert.doesNotMatch(anon, /Rem secretly|Jex dreads/);
+    });
+
+    test('arc titles search — folded beats reachable by thread name', async () => {
+        const out = await call({ query: 'heist' });
+        assert.match(out, /cracked the vault at dawn.*\(story: The Heist\)/);
+    });
+
+    test('count caps; empty and missing queries explain themselves', async () => {
+        const one = await call({ query: 'alarm', count: 1 });
+        assert.match(one, /^"alarm" — 1 of \d+ memories:/);
+        assert.match(await call({ query: 'zzzznothing' }), /No memories matching "zzzznothing"/);
+        assert.match(await call({}), /query required/);
+        assert.match(await runTool('memory_search', '{"query":"alarm"}',
+            boundConn(uid, 9, { memory_search: [9] }), room), /Rem secretly|alarm/i); // null cardId → shared + unfolded only
     });
 });
