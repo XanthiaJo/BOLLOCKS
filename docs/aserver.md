@@ -45,6 +45,14 @@ an embedded browser.
   to the console. The install only succeeds when the asset carries
   the same signing key as the installed build — a foreign-signed APK
   is refused at the install prompt (debug keys are per-machine).
+- **Data survival:** everything the server owns lives in `rt/data`
+  inside private storage. In-place updates are safe — re-extraction
+  merge-copies over `rt/` and never touches `data/` — but uninstalling
+  wipes it. The manifest sets `android:hasFragileUserData`, so on
+  Android 10+ the uninstall dialog offers a *keep app data* checkbox:
+  tick it and the reinstall (e.g. the one-time signing-key migration)
+  finds the whole chat history intact. Some OEM uninstallers don't
+  honor the flag — `adb uninstall -k` is the reliable equivalent.
 
 ## Caveats
 
