@@ -41,6 +41,20 @@ The debug APK is self-signed by the Android SDK's debug key and sideloads
 fine (`adb install`, or copy it over and tap it). For a release build, add a
 keystore + `signingConfigs.release` — nothing else changes.
 
+## Signing
+
+CI builds (beta, stable, and the manual workflows) all sign with one
+persistent keystore — repo secrets `ANDROID_KEYSTORE_B64` (base64 of the
+PKCS12 file) + `ANDROID_KEYSTORE_PASSWORD`, decoded into `BOLLOCKS_KEYSTORE`
+for the `signingConfigs.debug` override in `app/build.gradle`. Without it
+every CI build would mint a random debug key on the ephemeral runner and no
+APK could ever update-install over another (Android rejects cross-signed
+updates outright) — the pre-0.11 releases all shipped mismatched signatures
+for exactly this reason. Local builds leave the env unset and keep the
+per-machine debug key. The one true keystore file itself must never enter
+the repo — if it's lost, every installed copy needs a one-time
+uninstall/reinstall onto whatever key replaces it.
+
 ## CI
 
 `.github/workflows/android.yml` builds `app-debug.apk` on every `android/`
