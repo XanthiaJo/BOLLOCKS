@@ -170,12 +170,30 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         // The Functions prompt block is a pointer — the index stays lazy.
         assert.match(reqs[0].messages[0].content, /outside your scope/);
         assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
+        // No recall tool bound → no "you hold more" clause (it names tools).
+        assert.doesNotMatch(reqs[0].messages[0].content, /more than this prompt shows/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
         assert.equal(toolMsg.tool_call_id, 'call_1');
         assert.match(toolMsg.content, /Earl Grey — A black tea flavoured with bergamot\./);
 
         const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
         assert.ok(logs.some(l => l.kind === 'reply-tool'));
+    });
+
+    test('the Functions pointer sells recall only when a recall tool is bound', async () => {
+        const profId = (await s.post('profiles', { name: 'Recall', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'memory_search', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira2', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Recall room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Do you remember the fall?' });
+
+        const nReqs = () => llm.requests.filter(r => r.url.endsWith('/chat/completions')).length;
+        const before = nReqs();
+        await s.post('generate', { room, card });
+        const req = JSON.parse(llm.requests.filter(r => r.url.endsWith('/chat/completions'))[before].body);
+        assert.match(req.messages[0].content, /more than this prompt shows/);
+        assert.match(req.messages[0].content, /call memory_search/);
     });
 
     test('/tool runs a bound tool as the user and posts the result', async () => {
