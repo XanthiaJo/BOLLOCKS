@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
 
     private static final String PREFS = "bollocks";
     private static final String KEY_URL = "server_url";
+    private static final String KEY_URLS = "server_urls"; // newline-joined recents, most-recent-first
+    private static final int MAX_RECENTS = 5;
     private static final int REQ_FILE = 1;
     private static final int REQ_PERMS = 2;
 
@@ -57,7 +59,38 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         String url = prefs().getString(KEY_URL, null);
+        if (url != null && recents().isEmpty()) remember(url); // migrate the single saved address
         if (url == null) showSetup(null); else showWeb(url);
+    }
+
+    private List<String> recents() {
+        List<String> out = new ArrayList<>();
+        for (String u : prefs().getString(KEY_URLS, "").split("\n"))
+            if (!u.isEmpty() && !out.contains(u)) out.add(u);
+        return out;
+    }
+
+    private void saveRecents(List<String> rs) {
+        StringBuilder sb = new StringBuilder();
+        for (String u : rs) { if (sb.length() > 0) sb.append('\n'); sb.append(u); }
+        prefs().edit().putString(KEY_URLS, sb.toString()).apply();
+    }
+
+    private void remember(String url) {
+        List<String> rs = recents();
+        rs.remove(url);
+        rs.add(0, url);
+        while (rs.size() > MAX_RECENTS) rs.remove(rs.size() - 1);
+        saveRecents(rs);
+    }
+
+    // The one place a server gets connected to — stores it as current
+    // and bumps it to the top of the recents list.
+    private void connect(String url) {
+        url = normalize(url);
+        prefs().edit().putString(KEY_URL, url).apply();
+        remember(url);
+        showWeb(url);
     }
 
     // --- Setup screen: first run, unreachable server, or "Change server" ---
@@ -106,10 +139,32 @@ public class MainActivity extends Activity {
         go.setOnClickListener(v -> {
             String u = input.getText().toString().trim();
             if (u.isEmpty()) { input.setError("Enter the server address"); return; }
-            u = normalize(u);
-            prefs().edit().putString(KEY_URL, u).apply();
-            showWeb(u);
+            connect(u);
         });
+
+        // Recent servers — one tap connects (the WebView's localStorage is
+        // per-origin, so a server you logged into before stays logged in).
+        // Long-press removes an entry.
+        List<String> rs = recents();
+        if (!rs.isEmpty()) {
+            TextView label = new TextView(this);
+            label.setText("Recent — tap to connect, long-press to remove");
+            label.setPadding(0, dp(20), 0, dp(4));
+            box.addView(label, new LinearLayout.LayoutParams(-1, -2));
+            for (String u : rs) {
+                TextView item = new TextView(this);
+                item.setText(u);
+                item.setPadding(dp(12), dp(6), dp(12), dp(6));
+                box.addView(item, new LinearLayout.LayoutParams(-1, -2));
+                item.setOnClickListener(v -> connect(u));
+                item.setOnLongClickListener(v -> {
+                    rs.remove(u);
+                    saveRecents(rs);
+                    showSetup(error);
+                    return true;
+                });
+            }
+        }
 
         // "Back" only exists when there is something to go back to.
         String saved = prefs().getString(KEY_URL, null);
@@ -118,7 +173,7 @@ public class MainActivity extends Activity {
             back.setText("← back to " + saved);
             back.setPadding(0, dp(20), 0, 0);
             box.addView(back, new LinearLayout.LayoutParams(-2, -2));
-            back.setOnClickListener(v -> showWeb(saved));
+            back.setOnClickListener(v -> connect(saved));
         }
 
         setContentView(box);
