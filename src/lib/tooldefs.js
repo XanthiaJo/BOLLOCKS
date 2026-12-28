@@ -234,7 +234,7 @@ export const TOOLS = {
                         days: { type: 'integer', description: 'Only memories stored in the last N days — use for "yesterday", "last week", "a month ago"' },
                         since: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/after this date' },
                         until: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/before this date' },
-                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query, newest-N on a bare window — omit for everything' },
+                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query, newest-N on a bare window — default 50' },
                     },
                 },
             },
@@ -267,26 +267,32 @@ export const TOOLS = {
                 LEFT JOIN room_arcs a ON a.room_arcs_id_pk=m.room_arcs_id_fk
                 WHERE ${wh.join(' AND ')}`)
                 .all(...args);
-            // Whole-word hits (same style as trigger matching) against
-            // content + trigger words + arc title; an exact-phrase hit in
-            // the content outranks word soup, a trigger-word hit counts
-            // double — a memory filed under the word is *about* it. A
-            // date-window-only call lists the window newest-first.
-            const words = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
+            // FTS5 (porter-stemmed) does recall + ranking over content:
+            // terms are AND'd — every word must hit — with an OR pass
+            // only when the strict query found nothing (a sloppy extra
+            // word shouldn't sink a real memory). bm25() weighs rare
+            // words heavy, so a name used constantly can't flood the
+            // tail. Trigger words and arc titles aren't in the index —
+            // rows matching only there join as extras after ranked hits.
+            // A date-window-only call lists the window newest-first.
+            const terms = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
             const wordHit = (hay, w) =>
                 new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
-            const ql = q.toLowerCase();
+            let rank = new Map();
+            if (q && terms.length) {
+                const fts = db.prepare(`SELECT rowid AS id FROM memories_fts
+                    WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT 300`);
+                let ids = fts.all(terms.map(t => `"${t}"`).join(' ')).map(r => r.id);
+                if (!ids.length && terms.length > 1) ids = fts.all(terms.map(t => `"${t}"`).join(' OR ')).map(r => r.id);
+                rank = new Map(ids.map((id, i) => [id, i]));
+            }
             const scored = q
-                ? rows.map(m => {
-                    const hay = `${m.content} ${m.triggers || ''} ${m.arc || ''}`.toLowerCase();
-                    let score = words.reduce((a, w) => a + (wordHit(hay, w) ? 1 : 0), 0)
-                        + String(m.triggers || '').split(',').filter(t => t && words.includes(t.trim().toLowerCase())).length;
-                    if (m.content.toLowerCase().includes(ql)) score += 5;
-                    return { m, score };
-                }).filter(h => h.score > 0)
-                  .sort((a, b) => b.score - a.score || b.m.id - a.m.id)
+                ? rows.filter(m => rank.has(m.id)
+                        || terms.some(w => wordHit(`${m.triggers || ''} ${m.arc || ''}`.toLowerCase(), w)))
+                    .map(m => ({ m }))
+                    .sort((a, b) => (rank.get(a.m.id) ?? 1e9) - (rank.get(b.m.id) ?? 1e9) || b.m.id - a.m.id)
                 : rows.map(m => ({ m })).sort((a, b) => b.m.id - a.m.id);
-            const hits = (n ? scored.slice(0, n) : scored);
+            const hits = scored.slice(0, n || 50);
             if (!q) hits.reverse(); // window browse reads oldest → newest
             const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(', ');
             if (!hits.length) return `No memories${q ? ` matching "${q}"` : ''}${window ? ` ${window}` : ''} in this chat.`;

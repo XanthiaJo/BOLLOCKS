@@ -137,6 +137,20 @@ CREATE TABLE IF NOT EXISTS room_memories (
     memories_id_fk INTEGER NOT NULL REFERENCES memories(memories_id_pk) ON DELETE CASCADE,
     PRIMARY KEY (rooms_id_fk, memories_id_fk)
 );
+-- FTS5 shadow of memories.content for memory_search's ranked recall
+-- (bm25 + porter stemming). The triggers keep it in sync for every
+-- write path — inserts, content edits, cascade deletes, seeds.
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, tokenize='porter');
+CREATE TRIGGER IF NOT EXISTS memories_fts_ai AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_fts_ad AFTER DELETE ON memories BEGIN
+    DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+END;
+CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
+    DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+    INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content);
+END;
 CREATE TABLE IF NOT EXISTS room_arcs (
     room_arcs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk),
@@ -359,23 +373,32 @@ export const MIGRATIONS = [
         if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
             db.exec('PRAGMA user_version=8');
     }],
-    // One-time: import legacy settings-JSON connections as a profile.
-    ['legacy-connection-import', () => {
-        for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
-            const s = JSON.parse(u.settings || '{}');
-            if (!s.apiUrl) continue;
-            const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-            if (exists) continue;
-            db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
-                VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
-            console.log(`[db] imported connection profile for ${u.handle}`);
-        }
-    }],
-    // Columns added after the v0.2.0 live build.
-    ['memory-firing-cols', () => {
-        addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
-        addCol('memories', 'last_fired_at', 'TEXT');
-        addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // legacy-connection-import, memory-firing-cols. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.10.0-baseline', () => {
+        const squashed = [
+            // legacy-connection-import
+            () => {
+                    for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
+                        const s = JSON.parse(u.settings || '{}');
+                        if (!s.apiUrl) continue;
+                        const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
+                        if (exists) continue;
+                        db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
+                            VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
+                        console.log(`[db] imported connection profile for ${u.handle}`);
+                    }
+                },
+            // memory-firing-cols
+            () => {
+                    addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
+                    addCol('memories', 'last_fired_at', 'TEXT');
+                    addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
+                }
+        ];
+        for (const run of squashed) run();
     }],
     ['memprofile-sweep-cols', () => {
         addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
@@ -542,6 +565,24 @@ export const MIGRATIONS = [
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
     ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
+    // Full-text recall for memory_search: a porter-stemmed FTS5 shadow of
+    // memories.content ranked via bm25() — rare words weigh heavy, so a
+    // name used constantly can't flood results. SQL triggers keep it in
+    // sync across every write path (extraction, sweeps, state rows,
+    // manual edits, cascade deletes, seeds) — no code path can forget it.
+    ['memories-fts', () => {
+        db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, tokenize='porter')`);
+        db.exec(`INSERT INTO memories_fts(rowid, content)
+            SELECT m.memories_id_pk, m.content FROM memories m
+            WHERE NOT EXISTS (SELECT 1 FROM memories_fts f WHERE f.rowid=m.memories_id_pk)`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_ai AFTER INSERT ON memories BEGIN
+            INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_ad AFTER DELETE ON memories BEGIN
+            DELETE FROM memories_fts WHERE rowid=old.memories_id_pk; END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
+            DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+            INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+    }],
 ];
 
 export function migrateSchema() {

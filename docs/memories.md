@@ -63,12 +63,18 @@ Injection at generation time (see `generateReply`):
 
 The `memory_search` tool (#271) is the pull counterpart: a bound model
 (or `/tool memory_search [<card>]`) queries this same accessible set —
-room-shared + the caller card's rows, folded arc beats included — scored
-by whole-word hits on content + trigger words + arc title. Retired and
+room-shared + the caller card's rows, folded arc beats included. Content
+recall + ranking is FTS5 (`memories_fts`, a porter-stemmed shadow synced
+by SQL triggers on `memories`): query terms are AND'd — every word must
+hit — with an OR pass only when the strict query found nothing, and
+`bm25()` weighs rare words heavy so a name used constantly can't flood
+the tail. Trigger words and arc titles aren't in the index — rows
+matching only there join as extras after the ranked hits. Retired and
 superseded rows are searchable too, marked `(retired)`/`(superseded)` so
 a stale version can't pass for current truth. `days`/`since`/`until`
 bound `created` the same way `history` bounds `send_date` — a bare window
-works without a query ("what do I remember from last week").
+works without a query ("what do I remember from last week"). Results
+default to the top 50 — `count` widens.
 
 ## Ownership & permissions
 
