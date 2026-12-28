@@ -88,6 +88,7 @@ any page may use them, no `.pg-*` needed:
 
 | Class(es) | Purpose |
 |---|---|
+| `.ico` + `.i-<name>` | mono UI icon — vendored Lucide strokes in `public/icons/ui/` (ISC license), applied as a `currentColor` mask so they always match surrounding text. **Never use emoji for button/nav chrome** — they render colored and inconsistent across platforms. Text-safe dingbats (`×`, `↑`, `↓`, `✓`, `▸`) are fine as-is. Add an icon: drop the Lucide SVG in `icons/ui/` + one `.i-<name>` mask-image rule |
 | `.menu` + `.opt` (`.sel`, `.note`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` are all this + an id rule for position/size. `.opt code`/`.opt small` = usage + hint slots |
 | `.av` (+`.av20`, `.av60`) | the round avatar — 36/20/60px |
 | `.aimg` + `.w*` | square avatar image (rounded corner) — width sets both axes |

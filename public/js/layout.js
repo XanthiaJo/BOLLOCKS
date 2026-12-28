@@ -65,19 +65,19 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search">🔍︎</a>' +
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search"><span class="ico i-search"></span></a>' +
         '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
         '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
         (window.BOLLOCKS ? '<span class="usermenu">' +
-        '<a id="mpappbtn" class="navtoggle" title="App">⚙</a>' +
+        '<a id="mpappbtn" class="navtoggle" title="App"><span class="ico i-settings"></span></a>' +
         '<div class="userdrop" id="mpappdrop">' +
         '<a id="mpappserver" href="#">Change server</a>' +
         '<a id="mpappreload" href="#">Reload</a>' +
         '</div></span>' : '') +
         '<span class="usermenu">' +
-        '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
+        '<a id="mpuserbtn" class="navtoggle" title="Account"><span class="ico i-user"></span></a>' +
         '<div class="userdrop" id="mpuserdrop">' +
         '<a href="/profile.html">Profile settings</a><hr>' +
         `<a href="/api/logout" onclick="localStorage.removeItem('mp_token')">Logout</a>` +
@@ -127,7 +127,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     if (side) {
         const b = document.createElement('a');
         b.className = 'navtoggle';
-        b.textContent = '💬';
+        b.innerHTML = '<span class="ico i-message"></span>';
         b.title = 'Toggle chat list';
         b.onclick = () => {
             if (!mob()) { side.classList.toggle('hide'); return; }
@@ -142,7 +142,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     const navmenu = nav.querySelector('#mpnavmenu');
     const menub = document.createElement('a');
     menub.className = 'navtoggle mp-menutgl';
-    menub.textContent = '☰';
+    menub.innerHTML = '<span class="ico i-menu"></span>';
     menub.title = 'Menu';
     menub.onclick = e => {
         e.stopPropagation();

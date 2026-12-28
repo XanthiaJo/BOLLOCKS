@@ -77,8 +77,8 @@ function msgEl(m) {
         (canRetry ? `<button class="retrym" title="Ask them to carry on" onclick="contMsg(this)">↻</button>` : '') +
         (ownAi ? `<button class="contm" title="Keep going — nudge them to reply again" onclick="contMsg(this)">»</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
-        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
-        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})"><span class="ico i-pencil"></span></button>` : '') +
+        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)"><span class="ico i-vol2"></span></button>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
         `</div></div>`;
     li.querySelector('.n').textContent = SYS_LABEL[m.stype] || m.stype || m.name;
