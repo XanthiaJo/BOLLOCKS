@@ -23,7 +23,7 @@ function ttsToggle(btn) {
     ttsOn = !ttsOn;
     localStorage.mp_tts = ttsOn ? '1' : '0';
     if (!ttsOn) ttsCancel();
-    btn.textContent = ttsOn ? '🔊' : '🔇';
+    btn.innerHTML = `<span class="ico ${ttsOn ? 'i-vol2' : 'i-volx'}"></span>`;
 }
 
 function ttsCancel() {
@@ -92,5 +92,5 @@ function ttsSpeakEl(btn) {
 const ttsBtn = document.getElementById('ttsbtn');
 if (ttsBtn) {
     if (!ttsOK) ttsBtn.remove();
-    else ttsBtn.textContent = ttsOn ? '🔊' : '🔇';
+    else ttsBtn.innerHTML = `<span class="ico ${ttsOn ? 'i-vol2' : 'i-volx'}"></span>`;
 }

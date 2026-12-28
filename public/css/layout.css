@@ -92,6 +92,25 @@ nav a.on{background:var(--accent);color:var(--white)}
 .userdrop a{display:block;padding:8px 14px;font-size:.9em;color:var(--muted);text-decoration:none;white-space:nowrap}
 .userdrop a:hover{background:var(--surface2);color:var(--text)}
 .userdrop hr{border:none;border-top:1px solid var(--edge);margin:4px 0}
+/* Clear buttons on search inputs — the native webkit cancel only shows
+   on hover, so it's useless on touch. Ours is a mono × that appears
+   whenever the field has text (:placeholder-shown) and clears via the
+   delegated handler in layout.js. */
+input[type=search]::-webkit-search-cancel-button{display:none}
+.clrbtn{position:absolute;right:3px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;padding:2px 5px;font-size:1em;line-height:1;display:none;margin:0}
+.clrbtn:hover{color:var(--text)}
+input:not(:placeholder-shown)+.clrbtn{display:block}
+/* Header search — nav input + a .menu suggestion dropdown (rows are
+   .opt.frow: ellip label + dim page <small>, same as the model picker). */
+#mpsearchwrap{flex:0 1 180px;min-width:90px}
+#mpsearch{width:100%;margin:0;padding:5px 24px 5px 10px;font-size:.9em}
+/* mobile: input hides behind a search toggle (see --mob block). line-height:1
+   keeps the toggle's box even with the other nav toggles. */
+.mp-searchtgl{display:none;line-height:1}
+#mpsdrop{top:calc(100% + 4px);right:0;min-width:230px;max-height:60vh;overflow-y:auto}
+/* search deep-link flash on the target field */
+@keyframes mpseekflash{0%,55%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+.mp-seekhi{animation:mpseekflash 2.2s ease-out;border-radius:4px}
 /* Sidebar version badge (sticky bottom) + its update-check popover */
 
 .mp-upd{display:none;position:fixed;z-index:60;min-width:240px;max-width:320px;max-height:calc(100dvh - 16px);overflow-y:auto;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:10px;box-shadow:0 8px 24px var(--veil-soft);font-size:.9em}
@@ -124,6 +143,26 @@ a.rprof{color:inherit;text-decoration:none}
 #sidebar{padding:12px 12px 0;background:var(--surface);overflow-y:auto;border-right:1px solid var(--surface2);display:flex;flex-direction:column;overscroll-behavior-y:contain}
 #sidebar h3{margin:4px 0 8px;font-size:.85em;color:var(--dim);letter-spacing:.02em}
 #content{min-height:0;display:flex;flex-direction:column;overflow:hidden}
+/* Mono UI icons — vendored Lucide strokes (public/icons/ui/, ISC license)
+   applied as currentColor masks. Replaces emoji chrome, which renders
+   colored and inconsistent across platforms. Usage:
+   <span class="ico i-search"></span> inside a button/link. */
+.ico{display:inline-block;width:1em;height:1em;background:currentColor;vertical-align:-0.12em;flex:none;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat}
+.i-menu{-webkit-mask-image:url("/icons/ui/menu.svg");mask-image:url("/icons/ui/menu.svg")}
+.i-message{-webkit-mask-image:url("/icons/ui/message-square.svg");mask-image:url("/icons/ui/message-square.svg")}
+.i-search{-webkit-mask-image:url("/icons/ui/search.svg");mask-image:url("/icons/ui/search.svg")}
+.i-user{-webkit-mask-image:url("/icons/ui/user.svg");mask-image:url("/icons/ui/user.svg")}
+.i-settings{-webkit-mask-image:url("/icons/ui/settings.svg");mask-image:url("/icons/ui/settings.svg")}
+.i-paperclip{-webkit-mask-image:url("/icons/ui/paperclip.svg");mask-image:url("/icons/ui/paperclip.svg")}
+.i-smile{-webkit-mask-image:url("/icons/ui/smile.svg");mask-image:url("/icons/ui/smile.svg")}
+.i-wrench{-webkit-mask-image:url("/icons/ui/wrench.svg");mask-image:url("/icons/ui/wrench.svg")}
+.i-volx{-webkit-mask-image:url("/icons/ui/volume-x.svg");mask-image:url("/icons/ui/volume-x.svg")}
+.i-vol2{-webkit-mask-image:url("/icons/ui/volume-2.svg");mask-image:url("/icons/ui/volume-2.svg")}
+.i-mic{-webkit-mask-image:url("/icons/ui/mic.svg");mask-image:url("/icons/ui/mic.svg")}
+.i-stop{-webkit-mask-image:url("/icons/ui/square.svg");mask-image:url("/icons/ui/square.svg")}
+.i-pencil{-webkit-mask-image:url("/icons/ui/pencil.svg");mask-image:url("/icons/ui/pencil.svg")}
+.i-selbox{-webkit-mask-image:url("/icons/ui/square-check.svg");mask-image:url("/icons/ui/square-check.svg")}
+
 input,textarea,select,button{padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px;margin:3px 0;font-family:inherit}
 input,textarea,select{width:100%}
 select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23789'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
@@ -161,8 +200,8 @@ small{color:var(--dim)}
 .card .keys{color:var(--ai);font-size:.85em;font-weight:600;margin-top:2px}
 /* content header — page/scope title left, contextual actions right */
 .cvhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:12px 14px}
-.cvhead h2{margin:0;flex:1} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right */
-.cvhead .cvbtns{display:flex;gap:6px}
+.cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
+.cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
 .cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
 .cvhead>.hd-top:empty{display:none}
@@ -376,6 +415,15 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
      user menu stay pinned */
   .navlinks{display:none}
   .mp-menutgl{display:block}
+  /* the search input swaps for a 🔍 toggle; opened, the wrapper drops as a
+     full-width strip under the nav like .mp-navmenu */
+  .mp-searchtgl{display:block}
+  #mpsearchwrap{display:none;position:absolute;top:100%;left:0;right:0;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--edge);box-shadow:0 12px 28px var(--veil-soft);z-index:60}
+  #mpsearchwrap.on{display:block}
+  #mpsearchwrap .clrbtn{right:13px} /* wrapper padding pushes the input edge in */
+  #mpsdrop{left:0}
+  /* chat title row gets tight — the select button drops its label, keeps ☑ */
+  #selbtn .seltx{display:none}
   #sidebar{display:none}
   /* the drawer overlays content under the nav; layout.js sets top */
   #sidebar.open{display:flex;position:fixed;top:49px;bottom:0;left:0;width:min(300px,85vw);z-index:40;box-shadow:0 8px 24px var(--veil-soft)}
@@ -427,7 +475,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .defpre{white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px}
 #pf_name{margin:2px 0}
 
-/* popover menus — command palette, npc picker, emoji grid, model suggest:
+/* popover menus — command palette, npc picker, emoji grid, model suggest,
+   header search:
    a .menu shell on the element + per-menu position/size via its id;
    rows are .opt (+.frow when they carry icons, .ellip for single-line
    text); .opt.sel the keyboard-picked row, .opt.note a greyed info row */
@@ -507,6 +556,7 @@ button.gen{background:var(--ok)}
 .pg-chat #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
 .pg-chat #chat::before{content:'';position:absolute;inset:0;background:var(--bg,none) center/cover no-repeat;opacity:.18;pointer-events:none;z-index:0}
 .pg-chat #chat>*{position:relative;z-index:1}
+.pg-chat #chat>.cvhead{z-index:3} /* above #msgs, so the search-hits menu paints over the log */
 .pg-chat #msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto;overscroll-behavior-y:contain}
 #morebtn{text-align:center;padding:4px 0 10px}
 #newmsgs{position:absolute;top:64px;right:22px;z-index:2;padding:5px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--text);cursor:pointer;box-shadow:0 4px 14px var(--veil-soft);font-size:.82em}
@@ -546,6 +596,16 @@ button.gen{background:var(--ok)}
 .mes.msel{background:var(--surface2)}
 .mes.msel::before{content:'✓';position:absolute;right:10px;top:10px;color:var(--accent);font-weight:700}
 #selbar{padding:5px 18px;border-top:1px solid var(--edge);background:var(--panel);flex:none}
+/* chat search — input in .cvbtns left of ☑ Select; #findmenu anchors to
+   .cvhead so its right edge lines up with the buttons and it drops below
+   the whole header (never clipped off-screen on narrow views) */
+#chatfind{width:160px;max-width:32vw;margin:0;padding:5px 24px 5px 10px;font-size:.9em}
+#findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto;border-color:var(--edge)}
+#findmenu .opt small{display:block}
+#findnav{gap:2px}
+#findnav button,#selbtn{margin:0;padding:5px 8px;line-height:16px}
+#findpos{text-align:center}
+.pg-chat mark{background:var(--accent);color:var(--text);border-radius:2px;padding:0 1px}
 .pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
@@ -631,7 +691,7 @@ button.gen{background:var(--ok)}
   /* Big boxes are the point of the accordion layout — an open section
      should give the field nearly half the screen to write in. */
   .pg-chars #editor textarea{min-height:40dvh}
-  #editor #ed_sysp,#editor #ed_phi{min-height:18dvh}
+  .pg-chars #editor #ed_sysp,.pg-chars #editor #ed_phi{min-height:18dvh}
 }
 .cropv{position:fixed;inset:0;background:var(--veil-deep);z-index:100;display:flex;align-items:center;justify-content:center}
 .cropv .cropc{background:var(--panel);padding:16px;border-radius:10px;text-align:center}

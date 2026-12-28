@@ -35,19 +35,24 @@ function sysMore(b) {
     r.hidden = !r.hidden;
     b.textContent = r.hidden ? (b.dataset.n ? `▸ ${b.dataset.n} more` : '▸ more') : '▾ less';
 }
+// notLatest — the list is a historical window (chat-search jump): live
+// arrivals only bump the ↓ pill, which becomes the way back to present.
+let notLatest = false;
 function bumpNew() {
     const b = $('newmsgs'); if (!b) return;
-    newBelow++;
-    b.textContent = `↓ ${newBelow} new`;
+    if (!notLatest) newBelow++;
+    b.textContent = notLatest ? `↓ back to latest${newBelow ? ` (${newBelow} new)` : ''}` : `↓ ${newBelow} new`;
     b.hidden=false;
 }
 function jumpLatest() {
     newBelow = 0;
     {const b=$('newmsgs');if(b)b.hidden=true;}
+    if (notLatest) { loadRoom(); return; }
     $('msgs').scrollTop = 1e9;
 }
 function addMsg(m, stick) {
     if (document.querySelector(`li[data-mid="${m.id}"]`)) return; // already rendered (say() appends optimistically, SSE echoes it)
+    if (notLatest) { bumpNew(); return; }
     const el = $('msgs');
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     const li = msgEl(m);
@@ -72,8 +77,8 @@ function msgEl(m) {
         (canRetry ? `<button class="retrym" title="Ask them to carry on" onclick="contMsg(this)">↻</button>` : '') +
         (ownAi ? `<button class="contm" title="Keep going — nudge them to reply again" onclick="contMsg(this)">»</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
-        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})">✎</button>` : '') +
-        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)">🔊</button>` : '') +
+        (m.kind !== 'sys' ? `<button class="editm" title="Edit" onclick="editMsg(${m.id})"><span class="ico i-pencil"></span></button>` : '') +
+        (m.kind === 'ai' ? `<button class="spk" title="Read aloud" onclick="ttsSpeakEl(this)"><span class="ico i-vol2"></span></button>` : '') +
         `<button class="delm" title="Delete" onclick="delMsg(${m.id},this)">✕</button>` +
         `</div></div>`;
     li.querySelector('.n').textContent = SYS_LABEL[m.stype] || m.stype || m.name;
@@ -329,4 +334,80 @@ async function selCopy() {
     }
     mpFlashSaved(ok ? `Copied ${rows.length} message${rows.length === 1 ? '' : 's'}` : 'Copy failed');
     if (ok) selToggle();
+}
+
+/* Chat search — #chatfind queries /api/messages/search for the open room
+   and lists hits in #findmenu (the shared .menu scope). A hit already in
+   the list scrolls + flashes; a deeper hit re-pages the list around it
+   (messages?around=), flipping the ↓ pill into "back to latest". */
+let findTimer = 0, findHits = [], findIdx = -1;
+function findSnip(text, q) {
+    const t = String(text ?? ''), i = t.toLowerCase().indexOf(q);
+    if (i < 0) return esc(t.slice(0, 90));
+    const lo = Math.max(0, i - 30), hi = Math.min(t.length, i + q.length + 60);
+    return (lo ? '…' : '') + esc(t.slice(lo, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length, hi)) + (hi < t.length ? '…' : '');
+}
+async function findGo() {
+    const box = $('findmenu');
+    const q = $('chatfind').value.trim().toLowerCase();
+    if (q.length < 2 || !room) { box.hidden = true; findHits = []; findIdx = -1; $('findnav').hidden = true; return; }
+    const r = await get(`messages/search?room=${room}&q=${encodeURIComponent(q)}`).catch(() => ({}));
+    if ($('chatfind').value.trim().toLowerCase() !== q) return; // moved on
+    findHits = r.hits || [];
+    findIdx = -1;
+    $('findnav').hidden = !findHits.length;
+    $('findpos').textContent = findHits.length || '';
+    box.innerHTML = findHits.map(h =>
+        `<div class="opt" data-mid="${h.id}"><small>${esc(h.name)} · ${esc((h.send_date || '').slice(5, 16))}</small>` +
+        `<div class="ellip">${findSnip(h.text, q)}</div></div>`).join('')
+        || '<div class="opt note">no matches</div>';
+    box.hidden = false;
+}
+// ↑/↓ step the match list (newest-first): dir=+1 walks older, −1 newer.
+// findIdx tracks position so "n/total" and the .sel row stay honest.
+function findStep(dir) {
+    if (!findHits.length) return;
+    // From nowhere: ↓ starts on the newest hit, ↑ wraps to the oldest.
+    findIdx = findIdx < 0 ? (dir > 0 ? findHits.length - 1 : 0)
+        : (findIdx + dir + findHits.length) % findHits.length;
+    $('findpos').textContent = `${findIdx + 1}/${findHits.length}`;
+    document.querySelectorAll('#findmenu .opt').forEach(o => o.classList.toggle('sel', +o.dataset.mid === findHits[findIdx].id));
+    jumpMsg(findHits[findIdx].id);
+}
+function findPick(i) {
+    findIdx = i;
+    $('findpos').textContent = `${i + 1}/${findHits.length}`;
+    jumpMsg(findHits[i].id);
+}
+async function jumpMsg(mid) {
+    $('findmenu').hidden = true;
+    let li = document.querySelector(`li[data-mid="${mid}"]`);
+    if (!li) {
+        const r = await get(`messages?room=${room}&around=${mid}`).catch(() => ({}));
+        if (!r.messages?.length) return;
+        $('msgs').innerHTML = '';
+        newBelow = 0; { const b = $('newmsgs'); if (b) b.hidden = true; }
+        r.messages.forEach(m => addMsg(m, true));
+        hasMore = !!r.hasMore; updateMoreBtn();
+        notLatest = !!r.hasNewer;
+        if (notLatest) bumpNew();
+        li = document.querySelector(`li[data-mid="${mid}"]`);
+    }
+    li?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    li?.classList.add('mp-seekhi');
+    setTimeout(() => li?.classList.remove('mp-seekhi'), 2200);
+}
+// $ lives in app.js — parse-time wiring uses getElementById directly.
+if (document.getElementById('chatfind')) {
+    const cf = document.getElementById('chatfind'), fm = document.getElementById('findmenu');
+    cf.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findGo, 250); });
+    cf.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && findHits[0]) { e.preventDefault(); findPick(0); }
+        else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; }
+    });
+    fm.addEventListener('mousedown', e => {
+        const o = e.target.closest('[data-mid]');
+        if (o) { e.preventDefault(); findPick(findHits.findIndex(h => h.id === +o.dataset.mid)); }
+    });
+    document.addEventListener('click', e => { if (!e.target.closest('#chatfind,#findmenu')) fm.hidden = true; });
 }
