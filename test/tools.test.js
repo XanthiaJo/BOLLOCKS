@@ -866,7 +866,7 @@ describe('github tool (mock api)', () => {
                 additions: 10, deletions: 2, changed_files: 2, body: 'does the thing',
             });
             if (p === '/repos/o/r/pulls/7/files') return send(res, 200, [
-                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1 },
+                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1, patch: '@@ -1,3 +1,4 @@\n-old line\n+new line' },
                 { status: 'added', filename: 'src/c.js', additions: 2, deletions: 1 },
             ]);
             if (p === '/repos/o/r/pulls/7/reviews') return send(res, 200, [
@@ -876,7 +876,7 @@ describe('github tool (mock api)', () => {
                 sha: 'abc1234deadbeef',
                 commit: { message: 'fix all\n\ndetails', author: { name: 'Cara', date: '2026-01-06T00:00:00Z' } },
                 stats: { additions: 5, deletions: 3 },
-                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3 }],
+                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3, patch: '@@ -10,2 +10,3 @@\n+commit hunk' }],
             });
             return send(res, 404, { message: 'Not Found' });
         });
@@ -939,6 +939,17 @@ describe('github tool (mock api)', () => {
         // missing identifiers name what they need
         assert.match(await ghRun({ repo: 'o/r', action: 'pr' }), /needs a number/);
         assert.match(await ghRun({ repo: 'o/r', action: 'commit' }), /needs a sha/);
+    });
+
+    test('diff returns the patches for a PR number or a commit sha', async () => {
+        const pr = await ghRun({ repo: 'o/r', action: 'diff', number: 7 });
+        assert.match(pr, /#7 — 2 files changed/);
+        assert.match(pr, /modified src\/a\.js \(\+8 −1\)\n@@ -1,3 \+1,4 @@\n-old line\n\+new line/);
+        assert.match(pr, /added src\/c\.js.*\n\(no patch/); // binary/oversized → placeholder, not a hole
+        const commit = await ghRun({ repo: 'o/r', action: 'diff', sha: 'abc1234' });
+        assert.match(commit, /abc1234dea — 1 file changed/);
+        assert.match(commit, /\+commit hunk/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'diff' }), /needs a PR number or a commit sha/);
     });
 
     test('errors name the problem — bad repo, missing path, 404, unknown action', async () => {

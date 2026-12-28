@@ -350,12 +350,12 @@ export const TOOLS = {
             type: 'function',
             function: {
                 name: 'github',
-                description: 'Read a public GitHub repository: action=info (default), tree, file (needs path), issues/pulls/commits (lists), pr/issue/commit (drill into one — needs number or sha), branches. Public repos only.',
+                description: 'Read a public GitHub repository: action=info (default), tree, file (needs path), issues/pulls/commits (lists), pr/issue/commit (drill into one — needs number or sha), diff (the actual patch text — number=PR, sha=commit), branches. Public repos only.',
                 parameters: {
                     type: 'object',
                     properties: {
                         repo: { type: 'string', description: '"owner/name", e.g. "XanthiaJo/BOLLOCKS"' },
-                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'], description: 'What to read — default: info' },
+                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'diff', 'branches'], description: 'What to read — default: info' },
                         path: { type: 'string', description: 'File or directory path inside the repo — required for action=file, narrows action=tree' },
                         branch: { type: 'string', description: "Branch or tag — defaults to the repo's default branch" },
                         number: { type: 'integer', description: 'Issue or pull-request number — required for action=issue and action=pr' },
@@ -369,10 +369,11 @@ export const TOOLS = {
             const m = String(repo).trim().match(/^([\w.-]+)\/([\w.-]+)$/);
             if (!m) return 'Error: repo must be "owner/name", e.g. "XanthiaJo/BOLLOCKS"';
             const r = `${m[1]}/${m[2]}`;
-            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'];
+            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'diff', 'branches'];
             if (!acts.includes(action)) return `Error: unknown action "${action}" — one of: ${acts.join(', ')}`;
             if (action === 'file' && !String(fp).trim()) return 'Error: action=file needs a path';
             if (['issue', 'pr'].includes(action) && !Number(number)) return `Error: action=${action} needs a number`;
+            if (action === 'diff' && !Number(number) && !String(sha || '').trim()) return 'Error: action=diff needs a PR number or a commit sha';
             if (action === 'commit' && !String(sha || '').trim()) return 'Error: action=commit needs a sha';
             try {
                 // Only tree/file/commits need a ref — resolve the default
@@ -444,6 +445,26 @@ export const TOOLS = {
                             lines.push(`${rv.user?.login || '?'} ${String(rv.state || '').toLowerCase()}${rv.body ? `: ${rv.body.replace(/\s+/g, ' ')}` : ''}`);
                     }
                     return lines.filter(Boolean).join('\n');
+                }
+                // The actual patch text — pr/commit only carry the stats
+                // around it. GitHub omits `patch` on binary files and very
+                // large diffs, and caps the files list itself on huge PRs.
+                if (action === 'diff') {
+                    let label = `#${Number(number)}`, files = null;
+                    if (Number(number)) {
+                        files = await ghFetch(`/repos/${r}/pulls/${Number(number)}/files?per_page=100`);
+                    } else {
+                        const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);
+                        label = String(c.sha || sha).slice(0, 10); // resolved sha, not the short input
+                        files = c.files;
+                    }
+                    if (!files?.length) return `No patch for ${label}.`;
+                    const parts = [`${label} — ${files.length} file${files.length === 1 ? '' : 's'} changed`];
+                    for (const f of files) {
+                        parts.push('', `${f.status} ${f.filename} (+${f.additions} −${f.deletions})`,
+                            f.patch || '(no patch — binary or too large for GitHub to inline)');
+                    }
+                    return parts.join('\n');
                 }
                 if (action === 'commit') {
                     const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);
