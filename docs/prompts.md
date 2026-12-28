@@ -83,6 +83,7 @@ Output exactly ONE bullet point — the single most important lasting memory fro
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
 - [fact] — LAST RESORT: only static truths that aren't events, feelings or preferences — identity, possessions, rules, ongoing states. "SirRackington is a server rack" is a fact.
 Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration.
+A human recounting a real-world happening — an injury, a scare, an appointment, a visitor — keeps its full weight however it is told, even after the fact or self-resolved ("it was fine"): write the happening itself ("Karima fell in the garden and nearly fainted"), never that it was mentioned or asked about. If the excerpt only references an older happening, write the happening in past tense — the reference alone is not a memory.
 Every memory bullet MUST end with its trigger keywords in parentheses — "(triggers: word, word, word)" — the terms most likely to re-evoke it, including synonyms, titles, and roles. A memory without trigger keywords is discarded.
 Example input: "Blake: the Venice API review pile is killing me\nCreamms: I'll take half of it tomorrow"
 Example output:

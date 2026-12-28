@@ -59,6 +59,19 @@ no recall beyond the prompt.
   once) is the heavier lever, unbuilt pending evidence this clause
   isn't enough.
 
+**Live evidence (same day):** confirmed on room 2 — Ellie answered
+with a confident confabulation ("the beanbag ambush during the repo
+diagnosis" — the fall was actually in the garden), and her
+connection binds only web_search/get_time/github, so the clause
+can't appear for her until `memory_search`/`history` are bound —
+the binding is the prerequisite, not the prompt. Rackington's
+connection carries the full stack and he *did* call memory_search —
+but only after the human typed "You should be able to use a tool
+function", which is exactly the self-initiation gap the clause
+targets. Separately, the fall event itself was never extracted —
+his search could only surface the meta-mention (matching
+iteration-memory entry).
+
 ## 2026-12 — regenerating one reply left the AI run stale
 
 **Observed:** the edit bar's save&regen refreshed the contiguous AI

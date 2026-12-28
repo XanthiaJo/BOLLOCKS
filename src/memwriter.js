@@ -5,7 +5,7 @@
 // scene).
 import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
-import { dedupeNew, dedupeRoom } from './lib/memdedupe.js';
+import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
@@ -165,6 +165,15 @@ export async function maybeSummarize(roomId) {
     // end, since an 'extract' row alone (raw model text) doesn't say what
     // was stored, linked, or refused.
     const ops = [];
+    // Live room contents for the insert-time dupe check — trigger-overlap
+    // dedupe only covers events, so an identical sentence under another
+    // type tag (or a re-extraction of an overlapping span) piles up
+    // otherwise. A bullet carrying [supersede] tags always stores — it is
+    // the replacement, and skipping it would strand the retirements.
+    const liveContents = new Set(db.prepare(`SELECT m.content FROM memories m
+        JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+        WHERE rm.rooms_id_fk=? AND m.superseded_by_memories_id_fk IS NULL`).all(roomId)
+        .map(r => normContent(r.content)));
     for (const line of text.split('\n')) {
         let fact = line.replace(/^\s*[-*•]\s*/, '').trim();
         // Leading [tag]s: memory-type tags set the stored type, [arc*] tags
@@ -212,9 +221,14 @@ export async function maybeSummarize(roomId) {
                 ops.push(`dropped a keyless memory "${fact.slice(0, 60)}"`);
                 continue;
             }
+            if (!supersedes && liveContents.has(normContent(fact))) {
+                ops.push(`skipped a duplicate of a live memory "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}"`);
+                continue;
+            }
             const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid); added++; addedId = mid;
+            liveContents.add(normContent(fact));
             ops.push(`stored memory ${mid} "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}" [${type}]`);
             // [supersede N]: the new memory retires list entry N — marked, not
             // deleted, so the audit trail survives (FK SET NULL revives the
