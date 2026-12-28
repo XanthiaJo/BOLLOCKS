@@ -68,12 +68,12 @@
 *{box-sizing:border-box}
 body{font-family:system-ui;background:var(--bg);color:var(--text);margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 nav{display:flex;gap:14px;align-items:center;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--line);flex:none;position:relative;z-index:40}
-nav .brand{font-weight:700;margin-right:8px;display:flex;flex-direction:column;line-height:1.1}
-nav .brand .brow{display:flex;align-items:center;gap:.45em}
+nav .brand{font-weight:700;margin-right:8px;display:flex;flex-direction:column;line-height:1.1;min-width:0;flex-shrink:1}
+nav .brand .brow{display:flex;align-items:center;gap:.45em;min-width:0}
 nav .brand .bico{height:1.5em;width:1.5em;image-rendering:pixelated}
 /* Bold caps optically float above their geometric centre — a small nudge
    lands the wordmark on the orb's visual midline. */
-nav .brand .bname{transform:translateY(1.5px)}
+nav .brand .bname{transform:translateY(1.5px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 nav .brand .ver{font-size:.62em;font-weight:400;color:var(--faint);letter-spacing:.03em;text-decoration:none;transform:translateY(1.5px)}
 nav .brand .ver:hover{color:var(--muted)}
 nav a{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:5px;font-size:.95em}
@@ -121,7 +121,7 @@ a.rprof{color:inherit;text-decoration:none}
 .rprof>img{width:32px;height:32px;border-radius:4px;object-fit:cover;flex:none}
 .rprof .btns{display:flex;gap:4px}
 .rprof .btns button{width:auto;margin:0;padding:3px 8px;font-size:.8em}
-#sidebar{padding:12px 12px 0;background:var(--surface);overflow-y:auto;border-right:1px solid var(--surface2);display:flex;flex-direction:column}
+#sidebar{padding:12px 12px 0;background:var(--surface);overflow-y:auto;border-right:1px solid var(--surface2);display:flex;flex-direction:column;overscroll-behavior-y:contain}
 #sidebar h3{margin:4px 0 8px;font-size:.85em;color:var(--dim);letter-spacing:.02em}
 #content{min-height:0;display:flex;flex-direction:column;overflow:hidden}
 input,textarea,select,button{padding:8px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:4px;margin:3px 0;font-family:inherit}
@@ -198,7 +198,7 @@ input[type=checkbox]:checked{background:var(--accent);border-color:var(--edge)}
 input[type=checkbox]:checked::after{transform:translateX(16px);background:var(--white)}
 input[type=checkbox]:disabled{opacity:.5;cursor:default}
 .badge{display:inline-block;background:var(--ok);color:var(--white);font-size:.75em;padding:1px 7px;border-radius:8px;margin-left:6px;vertical-align:middle}
-main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%}
+main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;overscroll-behavior-y:contain}
 
 /* centralized editor — every page's #editor opens as a modal card */
 .mp-veil{position:fixed;inset:0;background:var(--veil);display:flex;align-items:flex-start;justify-content:center;padding:5vh 16px;z-index:50}
@@ -507,7 +507,7 @@ button.gen{background:var(--ok)}
 .pg-chat #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
 .pg-chat #chat::before{content:'';position:absolute;inset:0;background:var(--bg,none) center/cover no-repeat;opacity:.18;pointer-events:none;z-index:0}
 .pg-chat #chat>*{position:relative;z-index:1}
-.pg-chat #msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto}
+.pg-chat #msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto;overscroll-behavior-y:contain}
 #morebtn{text-align:center;padding:4px 0 10px}
 #newmsgs{position:absolute;top:64px;right:22px;z-index:2;padding:5px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--text);cursor:pointer;box-shadow:0 4px 14px var(--veil-soft);font-size:.82em}
 .mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
