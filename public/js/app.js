@@ -132,7 +132,7 @@ async function loadRoom() {
     const rr = roomsRes.rooms;
     // Self-heal a stale room id (e.g. room 1 when only room 2 exists).
     if (r.error) {
-        if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; return loadRoom(); }
+        if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; imgClear(); return loadRoom(); }
         return;
     }
     newBelow = 0; {const b=$('newmsgs');if(b)b.hidden=true;}
@@ -246,7 +246,7 @@ function fillAddPick() {
         users.filter(x => !memberCur.has('u' + x.id)).map(x => `<option value="u${x.id}">${x.handle}</option>`).join('') +
         cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (ai)</option>`).join('') || '<option>— everyone\'s in —</option>';
 }
-function pick(id) { room = id; localStorage.mp_room = id; loadRoom(); }
+function pick(id) { room = id; localStorage.mp_room = id; imgClear(); loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without
 // this, messages that streamed in while hidden stay unread forever.
 // It's also the zombie-socket check: after a suspend the stream may
