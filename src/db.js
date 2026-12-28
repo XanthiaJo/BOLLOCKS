@@ -76,6 +76,20 @@ CREATE TABLE IF NOT EXISTS messages (
     for_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
+-- FTS5 shadow of messages.text for history's search — term matching +
+-- porter stemming where a LIKE %q% substring misses inflected forms
+-- ("fell over" vs "falling over"). Triggers keep it in sync.
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, tokenize='porter');
+CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+    INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
+END;
 CREATE TABLE IF NOT EXISTS world_books (
     world_books_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk),
@@ -137,6 +151,20 @@ CREATE TABLE IF NOT EXISTS room_memories (
     memories_id_fk INTEGER NOT NULL REFERENCES memories(memories_id_pk) ON DELETE CASCADE,
     PRIMARY KEY (rooms_id_fk, memories_id_fk)
 );
+-- FTS5 shadow of memories.content for memory_search's ranked recall
+-- (bm25 + porter stemming). The triggers keep it in sync for every
+-- write path — inserts, content edits, cascade deletes, seeds.
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, tokenize='porter');
+CREATE TRIGGER IF NOT EXISTS memories_fts_ai AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_fts_ad AFTER DELETE ON memories BEGIN
+    DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+END;
+CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
+    DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+    INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content);
+END;
 CREATE TABLE IF NOT EXISTS room_arcs (
     room_arcs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk),
@@ -345,11 +373,15 @@ export function setUserSetting(userId, key, value) {
  *     edit an existing step (a DB that logged the old name would drift).
  *   - Steps must be idempotent (guarded ALTERs / existence checks) — a
  *     crash mid-step re-runs it cleanly on the next boot.
- *   - CAP: keep the list ≤ MIGRATION_CAP entries. When it crosses,
- *     squash: fold the oldest non-baseline steps into a NEW
- *     `v<x.y>-baseline` entry placed after the previous baseline, and
- *     delete the folded entries. Never merge into a baseline name a DB
- *     may already have logged — the folded steps would be skipped there. */
+ *   - CAP: keep the list ≤ MIGRATION_CAP entries. Squashing is
+ *     AUTOMATIC — don't run it by hand: the Migration Squash workflow
+ *     runs scripts/squash-migrations.mjs on any push touching this file
+ *     (PR branches too) and commits the fold back; the Stable Release
+ *     workflow squashes again at version-bump. The squash folds the
+ *     oldest non-baseline steps into a NEW `v<x.y>-baseline` entry
+ *     placed after the previous baseline and deletes the folded
+ *     entries. Never merge into a baseline name a DB may already have
+ *     logged — the folded steps would be skipped there. */
 const colsOf = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 const addCol = (t, c, decl) => { if (!colsOf(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${decl}`); };
 
@@ -359,36 +391,54 @@ export const MIGRATIONS = [
         if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
             db.exec('PRAGMA user_version=8');
     }],
-    // One-time: import legacy settings-JSON connections as a profile.
-    ['legacy-connection-import', () => {
-        for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
-            const s = JSON.parse(u.settings || '{}');
-            if (!s.apiUrl) continue;
-            const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-            if (exists) continue;
-            db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
-                VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
-            console.log(`[db] imported connection profile for ${u.handle}`);
-        }
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // legacy-connection-import, memory-firing-cols. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.10.0-baseline', () => {
+        const squashed = [
+            // legacy-connection-import
+            () => {
+                    for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
+                        const s = JSON.parse(u.settings || '{}');
+                        if (!s.apiUrl) continue;
+                        const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
+                        if (exists) continue;
+                        db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
+                            VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
+                        console.log(`[db] imported connection profile for ${u.handle}`);
+                    }
+                },
+            // memory-firing-cols
+            () => {
+                    addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
+                    addCol('memories', 'last_fired_at', 'TEXT');
+                    addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
+                }
+        ];
+        for (const run of squashed) run();
     }],
-    // Columns added after the v0.2.0 live build.
-    ['memory-firing-cols', () => {
-        addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
-        addCol('memories', 'last_fired_at', 'TEXT');
-        addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
-    }],
-    ['memprofile-sweep-cols', () => {
-        addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
-        addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
-        addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
-    }],
-    // ST-style swipes: alternative texts for a message (JSON array; `text`
-    // is always the active one) plus the index the user is viewing.
-    ['message-swipe-cols', () => {
-        addCol('messages', 'swipes', 'TEXT');
-        addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // memprofile-sweep-cols, message-swipe-cols. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.10.0-baseline-2', () => {
+        const squashed = [
+            // memprofile-sweep-cols
+            () => {
+                    addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+                    addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+                    addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+                    addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+                    addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                },
+            // message-swipe-cols
+            () => {
+                    addCol('messages', 'swipes', 'TEXT');
+                    addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+                }
+        ];
+        for (const run of squashed) run();
     }],
     ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
     ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
@@ -542,6 +592,39 @@ export const MIGRATIONS = [
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
     ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
+    // Full-text recall for memory_search: a porter-stemmed FTS5 shadow of
+    // memories.content ranked via bm25() — rare words weigh heavy, so a
+    // name used constantly can't flood results. SQL triggers keep it in
+    // sync across every write path (extraction, sweeps, state rows,
+    // manual edits, cascade deletes, seeds) — no code path can forget it.
+    ['memories-fts', () => {
+        db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, tokenize='porter')`);
+        db.exec(`INSERT INTO memories_fts(rowid, content)
+            SELECT m.memories_id_pk, m.content FROM memories m
+            WHERE NOT EXISTS (SELECT 1 FROM memories_fts f WHERE f.rowid=m.memories_id_pk)`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_ai AFTER INSERT ON memories BEGIN
+            INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_ad AFTER DELETE ON memories BEGIN
+            DELETE FROM memories_fts WHERE rowid=old.memories_id_pk; END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
+            DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+            INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+    }],
+    // The same FTS5 shadow for history's search over messages.text —
+    // term matching + stemming where LIKE %q% missed inflected forms.
+    ['messages-fts', () => {
+        db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, tokenize='porter')`);
+        db.exec(`INSERT INTO messages_fts(rowid, content)
+            SELECT m.messages_id_pk, m.text FROM messages m
+            WHERE NOT EXISTS (SELECT 1 FROM messages_fts f WHERE f.rowid=m.messages_id_pk)`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+            INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid=old.messages_id_pk; END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+            INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+    }],
 ];
 
 export function migrateSchema() {

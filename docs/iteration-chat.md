@@ -27,6 +27,101 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — history `search` is FTS5 now (follow-up to recall-sell)
+
+The recall-sell clause (#417) only pays off if the search itself finds
+things — and `history`'s `search` was a `LIKE %q%` substring: "faint"
+never reached "fainted", and a multi-word query had to appear verbatim.
+
+**Shipped:**
+- `messages_fts` — porter-stemmed FTS5 shadow of `messages.text`
+  (base schema + `messages-fts` migration backfill; `AFTER INSERT` /
+  `DELETE` / `UPDATE OF text` triggers sync every write path, same
+  pattern as `memories_fts`).
+- `search` builds terms from the query (AND'd — all must hit — with an
+  OR pass only when strict matching finds nothing), id-INs into the
+  existing scoped query, and keeps `LIKE %q%` as the fallback for what
+  term-matching can't tokenize (partial words, punctuation runs).
+- Results stay chronological — `history` is a transcript reader, not a
+  ranker; relevance ordering belongs to `memory_search`.
+- Irregular forms (`fell`↔`fall`↔`fallen`, `went`↔`go`, UK `-t`
+  endings like `dreamt`) expand query-side via `lib/enforms.js` — a
+  static lemma-group table emitting `("fell" OR "fall" OR "fallen")`
+  per term, shared with `memory_search`. Porter covers regulars; a
+  real lemmatizer dep (compromise/wink) was rejected — ~150 groups of
+  data beats the project's first runtime dependency.
+
+**Open:**
+- The `memory_search` counterpart shipped as #423; between them the
+  recall surface is term-matched end to end. `memories` trigger-word
+  matching (prompt injection) still uses plain whole-word regex —
+  same irregular gap lives there if it ever bites.
+
+---
+
+## 2026-12 — confabulating instead of searching memory
+
+**Observed (live):** the human referenced a past event ("falling
+over") that extraction had stored, but its triggers didn't fire — so
+the memory never entered the prompt. The AI treated absence from the
+prompt as absence from existence and improvised rather than checking.
+
+**Mechanism:** the Functions pointer sells *answering asks* and
+*stale info* but never says the prompt is a subset of what the card
+can know — nothing distinguishes "I don't have that memory" from "I
+haven't looked yet". Trigger-gated injection means most stored
+memories are invisible most of the time by design.
+
+**Shipped (this PR):** when `memory_search` and/or `history` is bound
+to the replying connection, the pointer gains one sentence — "You
+hold more than this prompt shows — if you half-remember something or
+someone acts like you should know it, call \<tools\> before denying
+it or guessing." Conditional on the catalog: naming an unbound tool
+would sell a dead call, and a connection with neither bound truly has
+no recall beyond the prompt.
+
+**Deliberately not done / open:**
+- *Depends on the binding existing* — if live confabulation
+  continues, first check the card's connection actually has
+  `memory_search`/`history` in `tool_conns` (Tools tab "Usable by" /
+  the connection's Functions checklist); the clause can't appear
+  otherwise.
+- *Small models may still not self-initiate* — the corrective re-ask
+  (detect a "don't remember" reply with no search call made, re-ask
+  once) is the heavier lever, unbuilt pending evidence this clause
+  isn't enough.
+
+**Live evidence (same day):** confirmed on room 2 — Ellie answered
+with a confident confabulation ("the beanbag ambush during the repo
+diagnosis" — the fall was actually in the garden), and her
+connection binds only web_search/get_time/github, so the clause
+can't appear for her until `memory_search`/`history` are bound —
+the binding is the prerequisite, not the prompt. Rackington's
+connection carries the full stack and he *did* call memory_search —
+but only after the human typed "You should be able to use a tool
+function", which is exactly the self-initiation gap the clause
+targets. Separately, the fall event itself was never extracted —
+his search could only surface the meta-mention (matching
+iteration-memory entry).
+
+## 2026-12 — regenerating one reply left the AI run stale
+
+**Observed:** the edit bar's save&regen refreshed the contiguous AI
+run after an edit, but stepping **›** past the last swipe variant
+regenerated only that one message — the replies after it still
+answered the replaced variant.
+
+**Shipped (PR #394):**
+- `messages/swipe` accepts `chain:true` — after the single regen
+  lands it hands `genBusy` to a detached `regenChain`, refreshing the
+  following run in original speaking order over SSE.
+- The swipe stepper asks "Regenerate the AI replies that follow too?"
+  when a contiguous AI run follows; `aiRunAfter` shares the run-walk
+  (sys lines don't break it, a human message does) with the edit bar.
+- Rows mark while they regenerate so the in-flight run is visible.
+
+**Open:** none recorded — same regen semantics as save&regen.
+
 ## 2026-12 — tool-loop budget + per-connection sampling become user levers
 
 **Shipped:** two knobs surfacing existing behavior rather than fixing a
@@ -228,3 +323,8 @@ it gathered (outstanding calls get stub "budget spent" tool messages).
 Any failure shape — net, HTTP, api-error, empty — now also posts a
 `<card> → couldn't reply — <reason>` sys line (stype `tool`, same
 toggle bucket as the echoes it follows) before the error propagates.
+`/continue [<card>]` ships alongside as the human's recovery gesture:
+a `<who> → continue <card>` marker posts (the model reads it in
+history like a tool echo), then the target regenerates with a
+carry-on nudge — default target is the card that last *tried* to
+speak, so a couldn't-reply line counts.

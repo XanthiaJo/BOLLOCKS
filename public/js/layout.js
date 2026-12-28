@@ -62,16 +62,22 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
             `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<span class="grow"></span>' +
+        // Header search — field/page index (SEARCH below), autosuggest
+        // dropdown; matches navigate to the page (+#field anchor when the
+        // field has a stable id).
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search"><span class="ico i-search"></span></a>' +
+        '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
+        '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
         (window.BOLLOCKS ? '<span class="usermenu">' +
-        '<a id="mpappbtn" class="navtoggle" title="App">⚙</a>' +
+        '<a id="mpappbtn" class="navtoggle" title="App"><span class="ico i-settings"></span></a>' +
         '<div class="userdrop" id="mpappdrop">' +
         '<a id="mpappserver" href="#">Change server</a>' +
         '<a id="mpappreload" href="#">Reload</a>' +
         '</div></span>' : '') +
         '<span class="usermenu">' +
-        '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
+        '<a id="mpuserbtn" class="navtoggle" title="Account"><span class="ico i-user"></span></a>' +
         '<div class="userdrop" id="mpuserdrop">' +
         '<a href="/profile.html">Profile settings</a><hr>' +
         `<a href="/api/logout" onclick="localStorage.removeItem('mp_token')">Logout</a>` +
@@ -121,7 +127,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     if (side) {
         const b = document.createElement('a');
         b.className = 'navtoggle';
-        b.textContent = '💬';
+        b.innerHTML = '<span class="ico i-message"></span>';
         b.title = 'Toggle chat list';
         b.onclick = () => {
             if (!mob()) { side.classList.toggle('hide'); return; }
@@ -129,14 +135,14 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
             openDrawer(side);
         };
         const cvh = content.querySelector('.cvhead');
-        if (cvh) cvh.prepend(b); else nav.querySelector('.usermenu').before(b);
+        if (cvh) cvh.prepend(b); else nav.querySelector('#mpsearchwrap').before(b);
     }
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
     const navmenu = nav.querySelector('#mpnavmenu');
     const menub = document.createElement('a');
     menub.className = 'navtoggle mp-menutgl';
-    menub.textContent = '☰';
+    menub.innerHTML = '<span class="ico i-menu"></span>';
     menub.title = 'Menu';
     menub.onclick = e => {
         e.stopPropagation();
@@ -160,6 +166,200 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
+    /* Header search — {l: shown label, pg: page label, p: href, a: field-id
+       anchor, k: extra match words, adm: admin-only}. Chat logs are
+       deliberately out of scope — this indexes pages and their fields. */
+    let isAdmin = false;
+    const SEARCH = [
+        { l: 'Chat', pg: 'Chat', p: '/', k: 'messages rooms talk conversation home' },
+        { l: 'Characters', pg: 'Characters', p: '/characters.html', k: 'cards ai bots personas' },
+        { l: 'World', pg: 'World', p: '/world.html', k: 'lorebook books places world info' },
+        { l: 'Stories', pg: 'Stories', p: '/stories.html', k: 'arcs threads timeline beats' },
+        { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
+        { l: 'Settings · Overview', pg: 'Settings', p: '/settings.html', k: 'settings index sections' },
+        { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
+        { l: 'Memory settings', pg: 'Settings', p: '/memsettings.html', k: 'extraction injection memory profile' },
+        { l: 'Chat behavior', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
+        { l: 'Tools', pg: 'Settings', p: '/tools.html', k: 'functions web search calling' },
+        { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
+        { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
+        { l: 'Admin · user management', pg: 'Admin', p: '/admin.html', k: 'users create promote delete', adm: 1 },
+        // Characters
+        { l: 'Name', pg: 'Characters', p: '/characters.html', a: 'ed_name', k: 'card title' },
+        { l: 'Avatar', pg: 'Characters', p: '/characters.html', a: 'ed_av', k: 'image picture icon' },
+        { l: 'Description', pg: 'Characters', p: '/characters.html', a: 'ed_desc', k: 'long bio card body' },
+        { l: 'Personality', pg: 'Characters', p: '/characters.html', a: 'ed_personality', k: 'traits summary' },
+        { l: 'Scenario', pg: 'Characters', p: '/characters.html', a: 'ed_scenario', k: 'scene setting circumstances situation' },
+        { l: 'First message', pg: 'Characters', p: '/characters.html', a: 'ed_first', k: 'greeting opener' },
+        { l: 'Example dialogue', pg: 'Characters', p: '/characters.html', a: 'ed_mesex', k: 'mes_example examples sample chat' },
+        { l: 'Nicknames', pg: 'Characters', p: '/characters.html', a: 'ed_nicks', k: 'alternate names aliases' },
+        { l: 'System prompt', pg: 'Characters', p: '/characters.html', a: 'ed_sysp', k: 'override' },
+        { l: 'Post-history instructions', pg: 'Characters', p: '/characters.html', a: 'ed_phi', k: 'post history override jailbreak' },
+        { l: 'API profile', pg: 'Characters', p: '/characters.html', a: 'ed_profile', k: 'connection override llm' },
+        { l: 'Import card', pg: 'Characters', p: '/characters.html', a: 'imp', k: 'png tavern upload' },
+        // World
+        { l: 'Book name', pg: 'World', p: '/world.html', a: 'book_name', k: 'lorebook title rename' },
+        { l: 'Entry title', pg: 'World', p: '/world.html', a: 'ed_comment', k: 'comment reference' },
+        { l: 'Keywords', pg: 'World', p: '/world.html', a: 'ed_keys', k: 'trigger keys match primary' },
+        { l: 'Secondary keywords', pg: 'World', p: '/world.html', a: 'ed_keys2', k: 'filter all must match' },
+        { l: 'Entry content', pg: 'World', p: '/world.html', a: 'ed_content', k: 'lore text body' },
+        { l: 'Always active', pg: 'World', p: '/world.html', a: 'ed_const', k: 'constant no keyword always on' },
+        { l: 'Entry order', pg: 'World', p: '/world.html', a: 'ed_ord', k: 'priority insertion sort' },
+        { l: 'Places', pg: 'World', p: '/world.html', a: 'pl_name', k: 'location area place' },
+        { l: 'Import book', pg: 'World', p: '/world.html', a: 'book_impbtn', k: 'json upload' },
+        // Settings · Connections
+        { l: 'Profile name', pg: 'Connections', p: '/connection.html', a: 'ed_name', k: 'connection label' },
+        { l: 'API URL', pg: 'Connections', p: '/connection.html', a: 'ed_url', k: 'endpoint base url' },
+        { l: 'Model', pg: 'Connections', p: '/connection.html', a: 'ed_model', k: 'llm picker' },
+        { l: 'API key', pg: 'Connections', p: '/connection.html', a: 'ed_key', k: 'token secret bearer' },
+        { l: 'Extra headers', pg: 'Connections', p: '/connection.html', a: 'ed_headers', k: 'request headers' },
+        { l: 'Reasoning', pg: 'Connections', p: '/connection.html', a: 'ed_noreason', k: 'thinking disable' },
+        { l: 'Extra body', pg: 'Connections', p: '/connection.html', a: 'ed_xbody', k: 'custom request json' },
+        { l: 'Group', pg: 'Connections', p: '/connection.html', a: 'ed_grp', k: 'profile group' },
+        { l: 'Context size', pg: 'Connections', p: '/connection.html', a: 'ed_ctx', k: 'tokens history window' },
+        { l: 'Max response length', pg: 'Connections', p: '/connection.html', a: 'ed_maxr', k: 'max tokens reply' },
+        { l: 'Temperature', pg: 'Connections', p: '/connection.html', a: 'ed_temp', k: 'sampling randomness' },
+        { l: 'Top P', pg: 'Connections', p: '/connection.html', a: 'ed_topp', k: 'sampling nucleus' },
+        { l: 'Top K', pg: 'Connections', p: '/connection.html', a: 'ed_topk', k: 'sampling candidates' },
+        { l: 'Min P', pg: 'Connections', p: '/connection.html', a: 'ed_minp', k: 'sampling floor' },
+        { l: 'Frequency penalty', pg: 'Connections', p: '/connection.html', a: 'ed_freq', k: 'sampling repetition' },
+        { l: 'Presence penalty', pg: 'Connections', p: '/connection.html', a: 'ed_pres', k: 'sampling novelty' },
+        { l: 'Repetition penalty', pg: 'Connections', p: '/connection.html', a: 'ed_rep', k: 'sampling repeat' },
+        { l: 'Seed', pg: 'Connections', p: '/connection.html', a: 'ed_seed', k: 'sampling reproducible random' },
+        { l: 'Logit bias', pg: 'Connections', p: '/connection.html', a: 'ed_logit', k: 'sampling token bias' },
+        { l: 'Current time injection', pg: 'Connections', p: '/connection.html', a: 'inj_time', k: 'clock prompt' },
+        { l: 'Prompt order', pg: 'Connections', p: '/connection.html', a: 'order_list', k: 'block order injection' },
+        // Settings · Memory
+        { l: 'Extraction profile', pg: 'Memory settings', p: '/memsettings.html', a: 'set_profile', k: 'which llm extracts' },
+        { l: 'Extract after every N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_every', k: 'extraction cadence' },
+        { l: 'Always inject newest N memories', pg: 'Memory settings', p: '/memsettings.html', a: 'set_recent', k: 'pinned recency' },
+        { l: 'Memory injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_budget', k: 'tokens' },
+        { l: 'Max stored smart memories', pg: 'Memory settings', p: '/memsettings.html', a: 'set_max', k: 'cap total prune' },
+        { l: 'Extraction prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prompt', k: 'template override' },
+        { l: 'Sweep prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweepprompt', k: 'template override' },
+        { l: 'Sweep with the LLM', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweep', k: 'dedupe retrospective' },
+        { l: 'Sweep every N extractions', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweep_every', k: 'cadence' },
+        { l: 'Track scene state', pg: 'Memory settings', p: '/memsettings.html', a: 'set_state', k: 'snapshot' },
+        { l: 'Scene-state prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_stateprompt', k: 'template override' },
+        { l: 'Max tracked arcs', pg: 'Memory settings', p: '/memsettings.html', a: 'set_max_arcs', k: 'active threads' },
+        { l: 'Thread close prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_closeprompt', k: 'arc template' },
+        { l: 'Thread members prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_arcmembersprompt', k: 'arc template' },
+        { l: 'Prune dormant after N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
+        { l: 'Unified injection', pg: 'Memory settings', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
+        { l: 'Show activity indicator', pg: 'Memory settings', p: '/memsettings.html', a: 'set_activity', k: 'memory lines' },
+        { l: 'Detailed activity lines', pg: 'Memory settings', p: '/memsettings.html', a: 'set_actdetail', k: 'verbose extraction' },
+        { l: 'Read-only mode', pg: 'Memory settings', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
+        { l: 'Auto-tune budgets', pg: 'Memory settings', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
+        { l: 'Canon injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },
+        // Settings · Chat behavior
+        { l: 'Spontaneous speech', pg: 'Chat behavior', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
+        { l: 'Speak up after', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
+        { l: 'Random jitter', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_jitter_n', k: 'cadence randomness' },
+        { l: 'Max AI chain', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
+        { l: 'Quiet hours', pg: 'Chat behavior', p: '/chatsettings.html', k: 'quiet from until night' },
+        // Settings · Tools
+        { l: 'Reply loop tool hops', pg: 'Tools', p: '/tools.html', a: 'tool_hops', k: 'tool-call rounds recurse limit budget' },
+        { l: 'Search backends', pg: 'Tools', p: '/tools.html', k: 'web search tavily brave searxng' },
+        { l: 'Caption worker', pg: 'Tools', p: '/tools.html', k: 'image describe vision connection' },
+        { l: 'Caption prompt', pg: 'Tools', p: '/tools.html', k: 'image describe prompt' },
+        { l: 'Tool connections', pg: 'Tools', p: '/tools.html', k: 'usable by which profile gate' },
+        { l: 'Custom tools', pg: 'Tools', p: '/tools.html', k: 'new tool http webhook' },
+        { l: 'Result processing', pg: 'Tools', p: '/tools.html', k: 'proc distill cheap model' },
+        // Settings · Catch-up
+        { l: 'Recap length', pg: 'Catch-up', p: '/tldr.html', k: 'tldr tokens brief detailed' },
+        { l: 'Min missed lines', pg: 'Catch-up', p: '/tldr.html', k: 'tldr threshold' },
+        // Account
+        { l: 'Username / handle', pg: 'Account', p: '/profile.html', a: 'p_handle', k: 'name display' },
+        { l: 'Email', pg: 'Account', p: '/profile.html', a: 'p_email', k: 'contact' },
+        { l: 'Change password', pg: 'Account', p: '/profile.html', a: 'pw_new', k: 'reset credentials' },
+    ];
+    const sinp = nav.querySelector('#mpsearch');
+    const sdrop = nav.querySelector('#mpsdrop');
+    const swrap = nav.querySelector('#mpsearchwrap');
+    // Mobile: the 🔍 toggle drops the input as an under-nav strip.
+    nav.querySelector('#mpsearchtgl').onclick = e => {
+        e.stopPropagation();
+        swrap.classList.toggle('on');
+        if (swrap.classList.contains('on')) sinp.focus();
+    };
+    let sHits = [], sSel = -1;
+    const sScore = (e, q) => {
+        const l = e.l.toLowerCase(), k = ' ' + (e.k || '') + ' ', p = e.pg.toLowerCase();
+        if (l === q) return 100;
+        if (l.startsWith(q)) return 80;
+        if (l.includes(' ' + q) || l.includes('-' + q)) return 60;
+        if (k.includes(' ' + q)) return 50;
+        if (l.includes(q)) return 40;
+        if (k.includes(q)) return 25;
+        if (p.includes(q)) return 15;
+        return 0;
+    };
+    const renderSearch = () => {
+        const q = sinp.value.trim().toLowerCase();
+        sSel = -1;
+        if (!q) { sdrop.hidden = true; return; }
+        sHits = SEARCH.filter(e => !e.adm || isAdmin)
+            .map(e => ({ e, s: sScore(e, q) })).filter(h => h.s).sort((a, b) => b.s - a.s).slice(0, 9);
+        sdrop.innerHTML = sHits.map((h, i) =>
+            `<div class="opt frow" data-i="${i}"><span class="ellip grow">${esc(h.e.l)}</span><small>${esc(h.e.pg)}</small></div>`).join('')
+            || '<div class="opt note">No matching fields</div>';
+        sdrop.hidden = false;
+    };
+    /* Search deep-link: scroll + flash the field once the page has rendered
+       it (editors build lazily, so poll briefly and bail if it stays
+       hidden — e.g. inside an editor that only opens on pick). */
+    const seekField = id => {
+        let tries = 0;
+        const t = setInterval(() => {
+            const el = document.getElementById(id);
+            // Rendered but hidden inside a closed accordion → open that
+            // section and let the next tick find it.
+            if (el && !el.getClientRects().length) {
+                const accH = el.closest('.acc')?.querySelector(':scope > .acc-h');
+                if (accH && !accH.classList.contains('open')) accH.click();
+            }
+            if (el && el.getClientRects().length) {
+                clearInterval(t);
+                el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                el.classList.add('mp-seekhi');
+                setTimeout(() => el.classList.remove('mp-seekhi'), 2200);
+            } else if (++tries > 15) clearInterval(t);
+        }, 200);
+    };
+    const sGo = i => {
+        const h = sHits[i]; if (!h) return;
+        sdrop.hidden = true;
+        swrap.classList.remove('on');
+        if (h.e.p === here || h.e.p === location.pathname) {
+            if (h.e.a) { history.replaceState(null, '', '#' + h.e.a); seekField(h.e.a); }
+            return;
+        }
+        location = h.e.p + (h.e.a ? '#' + h.e.a : '');
+    };
+    sinp.oninput = renderSearch;
+    sinp.onfocus = renderSearch;
+    sinp.onkeydown = e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!sHits.length) return;
+            sSel = (sSel + (e.key === 'ArrowDown' ? 1 : -1) + sHits.length) % sHits.length;
+            sdrop.querySelectorAll('[data-i]').forEach((a, i) => a.classList.toggle('sel', i === sSel));
+        } else if (e.key === 'Enter') { e.preventDefault(); sGo(sSel >= 0 ? sSel : 0); }
+        else if (e.key === 'Escape') { sinp.blur(); sdrop.hidden = true; swrap.classList.remove('on'); }
+    };
+    sdrop.onmousedown = e => { const o = e.target.closest('[data-i]'); if (o) { e.preventDefault(); sGo(+o.dataset.i); } };
+    document.addEventListener('click', e => { if (!e.target.closest('#mpsearchwrap,#mpsearchtgl')) { sdrop.hidden = true; swrap.classList.remove('on'); } });
+    // Clear buttons — one delegated handler covers every input+× pair.
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.clrbtn');
+        if (!b) return;
+        const inp = b.parentElement.querySelector('input');
+        inp.value = '';
+        inp.dispatchEvent(new Event('input'));
+        inp.focus();
+    });
+    // Landing with #field-id (cross-page search hit) → seek it.
+    if (location.hash.length > 1) seekField(location.hash.slice(1));
     const abtn = document.getElementById('mpappbtn');
     if (abtn) {
         const adrop = document.getElementById('mpappdrop');
@@ -173,6 +373,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     get('me')
         .then(d => {
             if (d?.admin) {
+                isAdmin = true;
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
                     SETTINGS.filter(s => s[3])
                         .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));

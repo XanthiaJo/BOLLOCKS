@@ -7,7 +7,10 @@ allowed (`usesCleartextTraffic`); self-signed certs are accepted.
 
 The shell asks for the server address once (e.g. `http://192.168.0.92:8100`),
 remembers it, and from then on behaves like the site: login, chat, SSE,
-avatars, card import — all the app's own UI. The WebView exposes a
+avatars, card import — all the app's own UI. Used addresses collect into
+a recents list (`server_urls`, most-recent-first, 5 max) shown on the
+setup and Change-server screens — one tap connects (per-origin
+`localStorage` keeps each server's login), long-press removes. The WebView exposes a
 `window.BOLLOCKS` JS bridge and the site's nav then shows a ⚙ icon left
 of the account icon with *Change server* / *Reload*; if the server is
 unreachable the app drops back to the address screen automatically.
@@ -37,6 +40,20 @@ Or just open `android/` in Android Studio and hit Run.
 The debug APK is self-signed by the Android SDK's debug key and sideloads
 fine (`adb install`, or copy it over and tap it). For a release build, add a
 keystore + `signingConfigs.release` — nothing else changes.
+
+## Signing
+
+CI builds (beta, stable, and the manual workflows) all sign with one
+persistent keystore — repo secrets `ANDROID_KEYSTORE_B64` (base64 of the
+PKCS12 file) + `ANDROID_KEYSTORE_PASSWORD`, decoded into `BOLLOCKS_KEYSTORE`
+for the `signingConfigs.debug` override in `app/build.gradle`. Without it
+every CI build would mint a random debug key on the ephemeral runner and no
+APK could ever update-install over another (Android rejects cross-signed
+updates outright) — the pre-0.11 releases all shipped mismatched signatures
+for exactly this reason. Local builds leave the env unset and keep the
+per-machine debug key. The one true keystore file itself must never enter
+the repo — if it's lost, every installed copy needs a one-time
+uninstall/reinstall onto whatever key replaces it.
 
 ## CI
 

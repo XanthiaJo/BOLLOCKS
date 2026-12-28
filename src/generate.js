@@ -273,6 +273,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // keyword-triggered world entries and freshly-extracted memories change
     // often, so they go last. Anything after a changed block re-bills, so
     // volatility decides position. A profile's mem_prompt_order overrides.
+    // Bound recall tools decide whether the prompt is the whole of what
+    // the card can know — naming an unbound one would sell a dead tool.
+    const toolCat = toolCatalog(conn);
+    const recallTools = ['memory_search', 'history'].filter(n => toolCat.some(t => t.name === n));
     const blocks = {
         main: card.system_prompt || `You are ${card.name}.`,
         description: card.description && `Description:\n${card.description}`,
@@ -292,8 +296,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // against: narrating the call instead of emitting it, and deciding
         // "I already saw the answer in chat" so an explicit ask is optional.
         // No tools → null → the block drops out of the prompt.
-        tool_use: toolCatalog(conn).length &&
-            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.',
+        tool_use: toolCat.length &&
+            'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.' +
+            (recallTools.length ? ` You hold more than this prompt shows — if you half-remember something or someone acts like you should know it, call ${recallTools.join(' or ')} before denying it or guessing.` : ''),
         instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
             `The other characters listed are separate people speaking for themselves; ` +
             `do NOT speak for them or imitate them. ` +

@@ -29,8 +29,21 @@ jobs:
           [ -x "$SDKM" ] || SDKM=sdkmanager
           yes | "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
 
+      # Same persistent key as the release pipeline, so manual builds
+      # update-install over release APKs instead of clashing signatures.
+      - name: Decode signing keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/bollocks.keystore"
+            echo "BOLLOCKS_KEYSTORE=$RUNNER_TEMP/bollocks.keystore" >> "$GITHUB_ENV"
+          fi
+
       - name: Build APK
         working-directory: android
+        env:
+          BOLLOCKS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon assembleDebug
 
       - uses: actions/upload-artifact@v6

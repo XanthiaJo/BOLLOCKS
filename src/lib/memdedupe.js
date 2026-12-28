@@ -18,6 +18,12 @@ const words = s => new Set((s || '').toLowerCase().replace(/'s\b/g, '').replace(
 
 const DEDUPE_MIN = 0.3; // weighted overlap coefficient to call a retelling
 
+// Exact-content comparison for the insert-time dupe check: the same
+// sentence under a different type tag or from a re-extraction of an
+// overlapping span is the same memory. Normalized so case/punctuation
+// drift doesn't split a true duplicate.
+export const normContent = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 // `arc` = 'live' → standalone smart events (not folded); a number → smart
 // events folded under that arc. Either way only un-retired rows enter:
 // an already-superseded row is settled history, never a candidate — and

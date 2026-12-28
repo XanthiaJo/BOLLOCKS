@@ -41,7 +41,7 @@ function makeSandbox() {
         localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {} },
         sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {} },
         document: any, navigator: any, screen: any, history: any,
-        location: { href: '/', pathname: '/', assign: () => {}, replace: () => {}, reload: () => {} },
+        location: { href: '/', pathname: '/', hash: '', assign: () => {}, replace: () => {}, reload: () => {} },
         alert: () => {}, confirm: () => true, prompt: () => null,
         addEventListener: () => {}, removeEventListener: () => {},
         requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},

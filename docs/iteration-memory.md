@@ -149,3 +149,135 @@ closed threads record the wrong name.
   their true span; the word gate handles the grab-bag quality problem
   that remained. If misfilings continue, next lever is dropping the
   member pick on cap-drops entirely.
+
+## Dropped-arc revival + self-expiring state (2026-12-28)
+
+**Symptom (live):** two gaps from a live-data review —
+- A project that fell off the open-arc cap and got mentioned again
+  spawned a *duplicate* arc instead of continuing the old thread.
+- Self-expiring state rows lived for hours past their moment —
+  `laundry load 2 — 15 mins left` needed no contradiction to be
+  false, just time.
+
+**Shipped (PR #396):**
+- `[arc]` advances fuzzy-match `dropped` arcs (exact title, then
+  `arcVariant`) — a quiet stretch revives the thread with its
+  history; `upArc` re-anchors `opened`/`closed` on revival.
+  `resolved` stays closed by design.
+- Extraction + sweep prompts teach that recurring work is one long
+  thread — quiet ≠ complete.
+- The state audit retracts rows that expire by nature — countdowns,
+  held items, mid-motion states — when chat has moved on, no
+  contradiction needed.
+
+**Deliberately not done / open:**
+- *Revival trusts the fuzzy match* — a genuinely-new thread sharing a
+  title variant could hijack an old arc's history; watch `mem` rows
+  for surprise advances on long-dead arcs.
+
+## Recency grace: mem_recent (2026-12-28)
+
+**Symptom (live):** bots forgot the washing-machine incident by
+evening — a memory whose triggers stopped being said went silent
+within a handful of messages, and `mem_max_event` tombstoned it soon
+after. Extraction → trigger-gated injection → cap retirement had no
+layer between "happened ten messages ago" and "ancient history".
+
+**Shipped (PR #399):**
+- `mem_profiles.mem_recent` (default 3): the newest N triggered
+  memories inject unconditionally — a sliding recent-happenings
+  window; rows age out as fresher ones land and resume normal
+  trigger-gating. `0` disables; `state` and canon rows excluded.
+- Mem-profile defaults aligned across schema, API and UI in the same
+  PR — the three had drifted.
+
+**Deliberately not done / open:**
+- *Recency counts extraction order, not salience* — three mundane
+  bullets push a consequential one out of the window. If that bites,
+  rank the window by trigger-hit recency rather than `created`.
+## Reported-event extraction gap + mention-memories (2026-12-28)
+
+**Symptom (live):** "remember me falling over the other day?" — two
+days after Karima reported falling in the garden, hurting her thumb
+and nearly passing out. Pulling the live DB showed the *event was
+never stored*: the pass over her message wrote only scene-state
+rows, and the next pass filed "her hand injury has healed and she
+can move it without major swelling" — turning "it hurt a lot" into
+"healed". When the recall ask landed, extraction filed the *mention*
+— "Karima mentioned falling over recently, prompting Ellie to
+immediately suspect a new injury or incident" — which also baked
+Ellie's confabulated guess (a "beanbag ambush") into stored fact.
+A memory_search for the fall can therefore only surface the
+meta-mention; the real event isn't in the store at all.
+
+**Mechanism:**
+- Retrospective human reports look under-weighted — a one-message
+  "I fell over earlier / it hurt / it's fine now" reads
+  resolved-in-the-same-breath, and the pass produced states but no
+  event line.
+- Mention-memories: a recall question + the AI's guess parses like
+  an event to the extractor — it stores hearsay rather than
+  resolving the referent, and the event+fact dual-write doubles it.
+- Whatever the AI *says* during the span is extraction material, so
+  a confabulated guess gets preserved as fact.
+
+**Shipped (this PR):**
+- Extraction prompt gains the weighting line — a human recounting a
+  real-world happening (injury, scare, appointment, visitor) keeps
+  its full weight even told after the fact or self-resolved: write
+  the happening, never the mention; an excerpt that only references
+  an older happening yields the happening in past tense, the
+  reference alone is not a memory.
+- Insert-time content dedupe in `memwriter.js` — a bullet identical
+  (normalized) to a live same-room row is skipped outright and logged
+  in the `mem` ops row. The trigger-overlap `dedupeNew` only covers
+  `type='event'`, which is why the [event]/[fact] twins and the
+  [fact] triple (#2420/#2426/#2427) survived. A bullet carrying
+  [supersede] tags always stores — it is the replacement.
+
+**Deliberately not done / open:**
+- *Near-duplicate content* — the new check is exact-normalized only;
+  paraphrased retellings still rely on `dedupeNew` (events) and the
+  LLM sweep (the rest). If twins keep appearing reworded, the next
+  lever is widening `eventRows` beyond `type='event'`.
+- *Confabulation capture* — the AI's wrong guesses remain legal
+  extraction material; suppressing them needs source attribution the
+  store doesn't carry.
+- *memory_search breadth* — a three-word query returned 653 hits;
+  whole-word scoring lets common names dominate. If recall keeps
+  surfacing meta-mentions over substance, weight rows about the
+  subject over rows about mentions of the subject.
+
+## 2026-12-28 — memory_search recall is FTS5 now (#421)
+
+The "653 hits on a three-word query" open item from the falling-over
+entry: whole-word scoring was OR'd — any single word hit passed the
+`score > 0` filter, so a name used constantly ("karima" appears in
+hundreds of rows) flooded the tail and `count` was the only trim.
+
+**Shipped:**
+- `memories_fts` — a porter-stemmed FTS5 shadow of `memories.content`,
+  created in the base schema + a `memories-fts` migration backfilling
+  existing rows. SQL triggers (`AFTER INSERT` / `DELETE` / `UPDATE OF
+  content`) keep it synced for every write path — extraction, sweeps,
+  state rows, manual edits, cascade deletes, seeds — no code path can
+  forget it.
+- Query terms are AND'd (all must hit); an OR pass runs only when the
+  strict query found nothing. `bm25()` ranks: rare words weigh heavy,
+  frequent ones barely register — BM25 is the IDF lever done properly.
+- Trigger words + arc titles aren't in the index (they live in other
+  tables); rows matching only there join as extras after ranked hits,
+  preserving the "a memory filed under the word is about it" reach.
+- Results cap at 50 by default (`count` widens); the head already
+  reported `k of N`.
+- Fix detail: FTS5's `'delete'` command syntax errors on plain tables —
+  `DELETE FROM memories_fts WHERE rowid=…` inside the triggers instead.
+
+**Open:**
+- `history` `search` still uses `LIKE %q%` — the opposite failure
+  ("fell over" won't match "falling over"). A `messages_fts` swap is
+  the natural follow-up.
+- bm25 ranks content only; trigger/arc extras sort below ranked hits
+  rather than being scored in. If a filed-under-the-word memory keeps
+  landing below weak content hits, fold the extras into the FTS row
+  (index a denormalized triggers/arc column) instead of unioning.

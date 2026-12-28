@@ -170,12 +170,30 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         // The Functions prompt block is a pointer — the index stays lazy.
         assert.match(reqs[0].messages[0].content, /outside your scope/);
         assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
+        // No recall tool bound → no "you hold more" clause (it names tools).
+        assert.doesNotMatch(reqs[0].messages[0].content, /more than this prompt shows/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
         assert.equal(toolMsg.tool_call_id, 'call_1');
         assert.match(toolMsg.content, /Earl Grey — A black tea flavoured with bergamot\./);
 
         const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
         assert.ok(logs.some(l => l.kind === 'reply-tool'));
+    });
+
+    test('the Functions pointer sells recall only when a recall tool is bound', async () => {
+        const profId = (await s.post('profiles', { name: 'Recall', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'memory_search', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira2', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Recall room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Do you remember the fall?' });
+
+        const nReqs = () => llm.requests.filter(r => r.url.endsWith('/chat/completions')).length;
+        const before = nReqs();
+        await s.post('generate', { room, card });
+        const req = JSON.parse(llm.requests.filter(r => r.url.endsWith('/chat/completions'))[before].body);
+        assert.match(req.messages[0].content, /more than this prompt shows/);
+        assert.match(req.messages[0].content, /call memory_search/);
     });
 
     test('/tool runs a bound tool as the user and posts the result', async () => {
@@ -288,6 +306,28 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(found.json.text, /: needleword from a person/);
         assert.match(found.json.text, /sys: image → needleword caption/);
         assert.doesNotMatch(found.json.text, /tool echo/); // non-image sys lines don't match
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/tool history search stems words and ANDs terms', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist fts room' })).json.id;
+        await s.post('say', { room, text: 'nearly fainted at midnight' });
+        await s.post('say', { room, text: 'just the midnight chimes' });
+        await s.post('say', { room, text: 'the stool had fallen over by the sink' });
+        // 'faint' stems to the same root as 'fainted' — a LIKE substring
+        // never reached this. 'midnight'-only noise is AND'd out.
+        const found = await s.post('say', { room, text: '/tool history search=faint midnight' });
+        assert.match(found.json.text, /: nearly fainted at midnight/);
+        assert.doesNotMatch(found.json.text, /: just the midnight chimes/);
+        // Irregular forms: 'fell' expands to its group and hits 'fallen'.
+        const fell = await s.post('say', { room, text: '/tool history search=fell' });
+        assert.match(fell.json.text, /: the stool had fallen over/);
+        // Partial words FTS can't tokenize still fall back to substring —
+        // neither 'dnight' nor 'chim' is a token, so LIKE must find it.
+        const partial = await s.post('say', { room, text: '/tool history search=dnight chim' });
+        assert.match(partial.json.text, /: just the midnight chimes/);
         await s.post('rooms/delete', { id: room });
     });
 
@@ -848,7 +888,7 @@ describe('github tool (mock api)', () => {
                 additions: 10, deletions: 2, changed_files: 2, body: 'does the thing',
             });
             if (p === '/repos/o/r/pulls/7/files') return send(res, 200, [
-                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1 },
+                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1, patch: '@@ -1,3 +1,4 @@\n-old line\n+new line' },
                 { status: 'added', filename: 'src/c.js', additions: 2, deletions: 1 },
             ]);
             if (p === '/repos/o/r/pulls/7/reviews') return send(res, 200, [
@@ -858,7 +898,7 @@ describe('github tool (mock api)', () => {
                 sha: 'abc1234deadbeef',
                 commit: { message: 'fix all\n\ndetails', author: { name: 'Cara', date: '2026-01-06T00:00:00Z' } },
                 stats: { additions: 5, deletions: 3 },
-                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3 }],
+                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3, patch: '@@ -10,2 +10,3 @@\n+commit hunk' }],
             });
             return send(res, 404, { message: 'Not Found' });
         });
@@ -921,6 +961,17 @@ describe('github tool (mock api)', () => {
         // missing identifiers name what they need
         assert.match(await ghRun({ repo: 'o/r', action: 'pr' }), /needs a number/);
         assert.match(await ghRun({ repo: 'o/r', action: 'commit' }), /needs a sha/);
+    });
+
+    test('diff returns the patches for a PR number or a commit sha', async () => {
+        const pr = await ghRun({ repo: 'o/r', action: 'diff', number: 7 });
+        assert.match(pr, /#7 — 2 files changed/);
+        assert.match(pr, /modified src\/a\.js \(\+8 −1\)\n@@ -1,3 \+1,4 @@\n-old line\n\+new line/);
+        assert.match(pr, /added src\/c\.js.*\n\(no patch/); // binary/oversized → placeholder, not a hole
+        const commit = await ghRun({ repo: 'o/r', action: 'diff', sha: 'abc1234' });
+        assert.match(commit, /abc1234dea — 1 file changed/);
+        assert.match(commit, /\+commit hunk/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'diff' }), /needs a PR number or a commit sha/);
     });
 
     test('errors name the problem — bad repo, missing path, 404, unknown action', async () => {
@@ -1061,6 +1112,33 @@ describe('memory_search', () => {
         assert.doesNotMatch(win, /gift from Karima/);
         // Malformed dates refuse instead of silently widening.
         assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
+    });
+
+    test('FTS recall: AND semantics drop one-word noise, OR rescues sloppy queries', async () => {
+        // Both words must hit content — 'alarm'-only rows are noise now.
+        const both = await call({ query: 'alarm gift' });
+        assert.match(both, /gift from Karima/);
+        assert.doesNotMatch(both, /battery died|different alarm|old alarm line/);
+        // Stemming: 'winding' stems to 'wind', matching 'winds'.
+        assert.match(await call({ query: 'winding' }), /Rem secretly winds/);
+        // Irregulars: 'fell' expands to its group, reaching 'fallen'.
+        mem('The vase fell off the sill', {});
+        assert.match(await call({ query: 'fallen' }), /vase fell off the sill/);
+        // OR fallback: no row holds both words, each alone still lands.
+        const or = await call({ query: 'gift vault' });
+        assert.match(or, /gift from Karima/);
+        assert.match(or, /cracked the vault/);
+    });
+
+    test('uncapped results trim to 50 — the head reports the real total', async () => {
+        for (let i = 0; i < 55; i++) mem(`Filler alarm variant ${i}`, {});
+        const out = await call({ query: 'alarm' });
+        const total = out.match(/^"alarm" — 50 of (\d+) memories:/);
+        assert.ok(total, out.slice(0, 80));
+        assert.ok(Number(total[1]) > 50);
+        // count still pages past the cap.
+        const wide = await call({ query: 'alarm', count: 60 });
+        assert.match(wide, /^"alarm" — 60 of \d+ memories:/);
     });
 });
 

@@ -35,12 +35,12 @@ function sttToggle(btn) {
             sttRec = null;
             sttStream?.getTracks().forEach(t => t.stop());
             sttStream = null;
-            btn.textContent = '🎤';
+            btn.innerHTML = '<span class="ico i-mic"></span>';
             btn.classList.remove('rec');
             sttSend(blob);
         };
         rec.start();
-        btn.textContent = '⏹';
+        btn.innerHTML = '<span class="ico i-stop"></span>';
         btn.classList.add('rec');
     }).catch(() => { btn.title = 'Microphone access blocked'; });
 }

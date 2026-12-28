@@ -63,12 +63,18 @@ Injection at generation time (see `generateReply`):
 
 The `memory_search` tool (#271) is the pull counterpart: a bound model
 (or `/tool memory_search [<card>]`) queries this same accessible set —
-room-shared + the caller card's rows, folded arc beats included — scored
-by whole-word hits on content + trigger words + arc title. Retired and
+room-shared + the caller card's rows, folded arc beats included. Content
+recall + ranking is FTS5 (`memories_fts`, a porter-stemmed shadow synced
+by SQL triggers on `memories`): query terms are AND'd — every word must
+hit — with an OR pass only when the strict query found nothing, and
+`bm25()` weighs rare words heavy so a name used constantly can't flood
+the tail. Trigger words and arc titles aren't in the index — rows
+matching only there join as extras after the ranked hits. Retired and
 superseded rows are searchable too, marked `(retired)`/`(superseded)` so
 a stale version can't pass for current truth. `days`/`since`/`until`
 bound `created` the same way `history` bounds `send_date` — a bare window
-works without a query ("what do I remember from last week").
+works without a query ("what do I remember from last week"). Results
+default to the top 50 — `count` widens.
 
 ## Ownership & permissions
 
@@ -224,8 +230,11 @@ snapshot, so answers to "where are you?" stay consistent.
 **Supersede** = `memories.superseded_by_memories_id_fk` marks a smart
 memory retired by a newer one. The extraction prompt lists the room's
 current smart memories numbered; a bullet written `- [supersede N]
-new fact` stores the new memory and points the old row at it. Untagged
-retellings are caught anyway: each new smart `event` is compared against
+new fact` stores the new memory and points the old row at it. A bullet
+whose text is already live in the room (normalized identical, any type)
+is skipped at insert and logged in the `mem` ops row — the check runs
+before the retelling sweep below, which only compares `event` rows.
+Untagged retellings are caught anyway: each new smart `event` is compared against
 the room's live events by IDF-weighted trigger overlap (`memdedupe.js`,
 shared rare words count, ubiquitous room vocabulary doesn't) and scores
 above `DEDUPE_MIN` chain the same way — `POST /api/memories/dedupe`
