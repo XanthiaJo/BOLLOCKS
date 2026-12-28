@@ -342,6 +342,7 @@ fi
 if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
     echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$work/bollocks.keystore"
     export BOLLOCKS_KEYSTORE="$work/bollocks.keystore"
+    export BOLLOCKS_KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-}"
 fi
 if [ -d "$ROOT/android" ]; then
     echo "Building APK…"

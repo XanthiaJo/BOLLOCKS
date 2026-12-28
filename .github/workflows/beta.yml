@@ -273,7 +273,7 @@ jobs:
         run: |
           gh release list --limit 100 --json tagName,isPrerelease \
             | jq -r --argjson keep "$KEEP" \
-                '[.[] | select(.isPrerelease == true and (.tagName | test("-beta\.[0-9]+$")))] | .[keep:] | .[].tagName' \
+                '[.[] | select(.isPrerelease == true and (.tagName | test("-beta\\.[0-9]+$")))] | .[keep:] | .[].tagName' \
             | while read -r tag; do
                 [ -z "$tag" ] && continue
                 echo "pruning $tag"
