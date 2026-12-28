@@ -44,13 +44,18 @@ never reached "fainted", and a multi-word query had to appear verbatim.
   term-matching can't tokenize (partial words, punctuation runs).
 - Results stay chronological — `history` is a transcript reader, not a
   ranker; relevance ordering belongs to `memory_search`.
-- Porter is a stemmer, not a lemmatizer: regular inflections
-  (`faint`→`fainted`) match, irregulars (`fell`↔`falling`) still don't —
-  the OR fallback rescues via the other terms.
+- Irregular forms (`fell`↔`fall`↔`fallen`, `went`↔`go`, UK `-t`
+  endings like `dreamt`) expand query-side via `lib/enforms.js` — a
+  static lemma-group table emitting `("fell" OR "fall" OR "fallen")`
+  per term, shared with `memory_search`. Porter covers regulars; a
+  real lemmatizer dep (compromise/wink) was rejected — ~150 groups of
+  data beats the project's first runtime dependency.
 
 **Open:**
-- Nothing pending — the `memory_search` counterpart shipped as #423;
-  between them the recall surface is term-matched end to end.
+- The `memory_search` counterpart shipped as #423; between them the
+  recall surface is term-matched end to end. `memories` trigger-word
+  matching (prompt injection) still uses plain whole-word regex —
+  same irregular gap lives there if it ever bites.
 
 ---
 

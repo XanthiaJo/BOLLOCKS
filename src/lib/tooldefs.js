@@ -4,6 +4,7 @@
 // private to this file.
 import { db, MSG_SQL } from '../db.js';
 import { searchBackends } from './toolcfg.js';
+import { ftsClause } from './enforms.js';
 
 const MAX_RESULTS = 5;
 
@@ -195,15 +196,17 @@ export const TOOLS = {
                 // messages_fts (porter-stemmed): terms AND'd — all must
                 // hit — with an OR pass when strict matching finds
                 // nothing; LIKE %q% catches what term-matching can't
-                // (partial words, punctuation runs).
+                // (partial words, punctuation runs). ftsClause expands
+                // each term to its irregular-forms group ("fell" also
+                // asks for "fall"/"fallen") — stemming alone can't.
                 const terms = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
                 let ids = [];
                 if (terms.length) {
                     const fts = db.prepare(`SELECT rowid AS id FROM messages_fts
                         WHERE messages_fts MATCH ? ORDER BY bm25(messages_fts) LIMIT 500`);
-                    ids = fts.all(terms.map(t => `"${t}"`).join(' ')).map(r => r.id);
+                    ids = fts.all(ftsClause(terms, ' ')).map(r => r.id);
                     if (!ids.length && terms.length > 1)
-                        ids = fts.all(terms.map(t => `"${t}"`).join(' OR ')).map(r => r.id);
+                        ids = fts.all(ftsClause(terms, ' OR ')).map(r => r.id);
                 }
                 if (ids.length) {
                     wh.push(`m.messages_id_pk IN (${ids.map(() => '?').join(',')})`);
@@ -289,7 +292,9 @@ export const TOOLS = {
             // FTS5 (porter-stemmed) does recall + ranking over content:
             // terms are AND'd — every word must hit — with an OR pass
             // only when the strict query found nothing (a sloppy extra
-            // word shouldn't sink a real memory). bm25() weighs rare
+            // word shouldn't sink a real memory). ftsClause expands each
+            // term to its irregular-forms group ("fell" → "fell" OR
+            // "fall" OR "fallen") — stemming alone can't. bm25() weighs rare
             // words heavy, so a name used constantly can't flood the
             // tail. Trigger words and arc titles aren't in the index —
             // rows matching only there join as extras after ranked hits.
@@ -301,8 +306,8 @@ export const TOOLS = {
             if (q && terms.length) {
                 const fts = db.prepare(`SELECT rowid AS id FROM memories_fts
                     WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT 300`);
-                let ids = fts.all(terms.map(t => `"${t}"`).join(' ')).map(r => r.id);
-                if (!ids.length && terms.length > 1) ids = fts.all(terms.map(t => `"${t}"`).join(' OR ')).map(r => r.id);
+                let ids = fts.all(ftsClause(terms, ' ')).map(r => r.id);
+                if (!ids.length && terms.length > 1) ids = fts.all(ftsClause(terms, ' OR ')).map(r => r.id);
                 rank = new Map(ids.map((id, i) => [id, i]));
             }
             const scored = q

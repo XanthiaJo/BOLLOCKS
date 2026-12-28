@@ -315,11 +315,15 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const room = (await s.post('rooms', { name: 'Hist fts room' })).json.id;
         await s.post('say', { room, text: 'nearly fainted at midnight' });
         await s.post('say', { room, text: 'just the midnight chimes' });
+        await s.post('say', { room, text: 'the stool had fallen over by the sink' });
         // 'faint' stems to the same root as 'fainted' — a LIKE substring
         // never reached this. 'midnight'-only noise is AND'd out.
         const found = await s.post('say', { room, text: '/tool history search=faint midnight' });
         assert.match(found.json.text, /: nearly fainted at midnight/);
         assert.doesNotMatch(found.json.text, /: just the midnight chimes/);
+        // Irregular forms: 'fell' expands to its group and hits 'fallen'.
+        const fell = await s.post('say', { room, text: '/tool history search=fell' });
+        assert.match(fell.json.text, /: the stool had fallen over/);
         // Partial words FTS can't tokenize still fall back to substring —
         // neither 'dnight' nor 'chim' is a token, so LIKE must find it.
         const partial = await s.post('say', { room, text: '/tool history search=dnight chim' });
@@ -1117,6 +1121,9 @@ describe('memory_search', () => {
         assert.doesNotMatch(both, /battery died|different alarm|old alarm line/);
         // Stemming: 'winding' stems to 'wind', matching 'winds'.
         assert.match(await call({ query: 'winding' }), /Rem secretly winds/);
+        // Irregulars: 'fell' expands to its group, reaching 'fallen'.
+        mem('The vase fell off the sill', {});
+        assert.match(await call({ query: 'fallen' }), /vase fell off the sill/);
         // OR fallback: no row holds both words, each alone still lands.
         const or = await call({ query: 'gift vault' });
         assert.match(or, /gift from Karima/);
