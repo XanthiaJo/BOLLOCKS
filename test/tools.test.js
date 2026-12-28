@@ -309,6 +309,24 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('/tool history search stems words and ANDs terms', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist fts room' })).json.id;
+        await s.post('say', { room, text: 'nearly fainted at midnight' });
+        await s.post('say', { room, text: 'just the midnight chimes' });
+        // 'faint' stems to the same root as 'fainted' — a LIKE substring
+        // never reached this. 'midnight'-only noise is AND'd out.
+        const found = await s.post('say', { room, text: '/tool history search=faint midnight' });
+        assert.match(found.json.text, /: nearly fainted at midnight/);
+        assert.doesNotMatch(found.json.text, /: just the midnight chimes/);
+        // Partial words FTS can't tokenize still fall back to substring —
+        // neither 'dnight' nor 'chim' is a token, so LIKE must find it.
+        const partial = await s.post('say', { room, text: '/tool history search=dnight chim' });
+        assert.match(partial.json.text, /: just the midnight chimes/);
+        await s.post('rooms/delete', { id: room });
+    });
+
     test('tool sys lines drop from prompt history after a reply (history-bound)', async () => {
         const profId = (await s.get('profiles')).json.profiles[0].id;
         // web_search is bound to profiles[0] from the first test; history

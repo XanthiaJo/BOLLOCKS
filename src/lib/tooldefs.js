@@ -169,7 +169,7 @@ export const TOOLS = {
                         until: { type: 'string', description: 'YYYY-MM-DD — only messages on/before this date' },
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
-                        search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
+                        search: { type: 'string', description: 'Only messages matching this text — word forms count ("fell" finds "falling"); skips sys lines except image captions' },
                         count: { type: 'integer', description: 'Limit to the newest N in range — omit to get everything' },
                     },
                 },
@@ -192,7 +192,26 @@ export const TOOLS = {
             if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
             const q = String(search || '').trim();
             if (q) {
-                wh.push('m.text LIKE ?'); args.push(`%${q}%`);
+                // messages_fts (porter-stemmed): terms AND'd — all must
+                // hit — with an OR pass when strict matching finds
+                // nothing; LIKE %q% catches what term-matching can't
+                // (partial words, punctuation runs).
+                const terms = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
+                let ids = [];
+                if (terms.length) {
+                    const fts = db.prepare(`SELECT rowid AS id FROM messages_fts
+                        WHERE messages_fts MATCH ? ORDER BY bm25(messages_fts) LIMIT 500`);
+                    ids = fts.all(terms.map(t => `"${t}"`).join(' ')).map(r => r.id);
+                    if (!ids.length && terms.length > 1)
+                        ids = fts.all(terms.map(t => `"${t}"`).join(' OR ')).map(r => r.id);
+                }
+                if (ids.length) {
+                    wh.push(`m.messages_id_pk IN (${ids.map(() => '?').join(',')})`);
+                    args.push(...ids);
+                } else {
+                    wh.push('m.text LIKE ?');
+                    args.push(`%${q}%`);
+                }
                 // Sys lines are display noise for search (dice rolls, tool
                 // echoes, catch-ups) — except image captions, which carry
                 // real content. Mirrors MSG_SQL's sys-kind + 'image' stype.
