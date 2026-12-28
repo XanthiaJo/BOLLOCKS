@@ -7,7 +7,10 @@ allowed (`usesCleartextTraffic`); self-signed certs are accepted.
 
 The shell asks for the server address once (e.g. `http://192.168.0.92:8100`),
 remembers it, and from then on behaves like the site: login, chat, SSE,
-avatars, card import — all the app's own UI. The WebView exposes a
+avatars, card import — all the app's own UI. Used addresses collect into
+a recents list (`server_urls`, most-recent-first, 5 max) shown on the
+setup and Change-server screens — one tap connects (per-origin
+`localStorage` keeps each server's login), long-press removes. The WebView exposes a
 `window.BOLLOCKS` JS bridge and the site's nav then shows a ⚙ icon left
 of the account icon with *Change server* / *Reload*; if the server is
 unreachable the app drops back to the address screen automatically.

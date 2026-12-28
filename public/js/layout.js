@@ -5,6 +5,19 @@
      <div id="content">…main…</div>
      <script src="layout.js"></script>
 */
+/* Shared page helpers — every page loads layout.js first, so these are
+   window props (not consts — a page-level `const esc` would collide with
+   a lexical decl; a window prop just gets shadowed, harmlessly). They go
+   FIRST: the IIFE below uses them too, and an unassigned window.get takes
+   the whole script down with it. */
+window.H = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') });
+window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
+    method, headers: H(),
+    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
+}).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
+window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 (() => {
     const NAV = [
         ['Chat', '/'],
@@ -49,16 +62,22 @@
             `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<span class="grow"></span>' +
+        // Header search — field/page index (SEARCH below), autosuggest
+        // dropdown; matches navigate to the page (+#field anchor when the
+        // field has a stable id).
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search"><span class="ico i-search"></span></a>' +
+        '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
+        '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
         // Android WebView (window.BOLLOCKS bridge): Change server + Reload.
         (window.BOLLOCKS ? '<span class="usermenu">' +
-        '<a id="mpappbtn" class="navtoggle" title="App">⚙</a>' +
+        '<a id="mpappbtn" class="navtoggle" title="App"><span class="ico i-settings"></span></a>' +
         '<div class="userdrop" id="mpappdrop">' +
         '<a id="mpappserver" href="#">Change server</a>' +
         '<a id="mpappreload" href="#">Reload</a>' +
         '</div></span>' : '') +
         '<span class="usermenu">' +
-        '<a id="mpuserbtn" class="navtoggle" title="Account">👤</a>' +
+        '<a id="mpuserbtn" class="navtoggle" title="Account"><span class="ico i-user"></span></a>' +
         '<div class="userdrop" id="mpuserdrop">' +
         '<a href="/profile.html">Profile settings</a><hr>' +
         `<a href="/api/logout" onclick="localStorage.removeItem('mp_token')">Logout</a>` +
@@ -108,7 +127,7 @@
     if (side) {
         const b = document.createElement('a');
         b.className = 'navtoggle';
-        b.textContent = '💬';
+        b.innerHTML = '<span class="ico i-message"></span>';
         b.title = 'Toggle chat list';
         b.onclick = () => {
             if (!mob()) { side.classList.toggle('hide'); return; }
@@ -116,14 +135,14 @@
             openDrawer(side);
         };
         const cvh = content.querySelector('.cvhead');
-        if (cvh) cvh.prepend(b); else nav.querySelector('.usermenu').before(b);
+        if (cvh) cvh.prepend(b); else nav.querySelector('#mpsearchwrap').before(b);
     }
     // Hamburger for the site links — mobile only (CSS hides it on desktop).
     // Lives in the nav; the .mp-navmenu dropdown above renders them.
     const navmenu = nav.querySelector('#mpnavmenu');
     const menub = document.createElement('a');
     menub.className = 'navtoggle mp-menutgl';
-    menub.textContent = '☰';
+    menub.innerHTML = '<span class="ico i-menu"></span>';
     menub.title = 'Menu';
     menub.onclick = e => {
         e.stopPropagation();
@@ -147,6 +166,200 @@
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
     document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) udrop.classList.remove('open'); });
+    /* Header search — {l: shown label, pg: page label, p: href, a: field-id
+       anchor, k: extra match words, adm: admin-only}. Chat logs are
+       deliberately out of scope — this indexes pages and their fields. */
+    let isAdmin = false;
+    const SEARCH = [
+        { l: 'Chat', pg: 'Chat', p: '/', k: 'messages rooms talk conversation home' },
+        { l: 'Characters', pg: 'Characters', p: '/characters.html', k: 'cards ai bots personas' },
+        { l: 'World', pg: 'World', p: '/world.html', k: 'lorebook books places world info' },
+        { l: 'Stories', pg: 'Stories', p: '/stories.html', k: 'arcs threads timeline beats' },
+        { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
+        { l: 'Settings · Overview', pg: 'Settings', p: '/settings.html', k: 'settings index sections' },
+        { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
+        { l: 'Memory settings', pg: 'Settings', p: '/memsettings.html', k: 'extraction injection memory profile' },
+        { l: 'Chat behavior', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
+        { l: 'Tools', pg: 'Settings', p: '/tools.html', k: 'functions web search calling' },
+        { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
+        { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
+        { l: 'Admin · user management', pg: 'Admin', p: '/admin.html', k: 'users create promote delete', adm: 1 },
+        // Characters
+        { l: 'Name', pg: 'Characters', p: '/characters.html', a: 'ed_name', k: 'card title' },
+        { l: 'Avatar', pg: 'Characters', p: '/characters.html', a: 'ed_av', k: 'image picture icon' },
+        { l: 'Description', pg: 'Characters', p: '/characters.html', a: 'ed_desc', k: 'long bio card body' },
+        { l: 'Personality', pg: 'Characters', p: '/characters.html', a: 'ed_personality', k: 'traits summary' },
+        { l: 'Scenario', pg: 'Characters', p: '/characters.html', a: 'ed_scenario', k: 'scene setting circumstances situation' },
+        { l: 'First message', pg: 'Characters', p: '/characters.html', a: 'ed_first', k: 'greeting opener' },
+        { l: 'Example dialogue', pg: 'Characters', p: '/characters.html', a: 'ed_mesex', k: 'mes_example examples sample chat' },
+        { l: 'Nicknames', pg: 'Characters', p: '/characters.html', a: 'ed_nicks', k: 'alternate names aliases' },
+        { l: 'System prompt', pg: 'Characters', p: '/characters.html', a: 'ed_sysp', k: 'override' },
+        { l: 'Post-history instructions', pg: 'Characters', p: '/characters.html', a: 'ed_phi', k: 'post history override jailbreak' },
+        { l: 'API profile', pg: 'Characters', p: '/characters.html', a: 'ed_profile', k: 'connection override llm' },
+        { l: 'Import card', pg: 'Characters', p: '/characters.html', a: 'imp', k: 'png tavern upload' },
+        // World
+        { l: 'Book name', pg: 'World', p: '/world.html', a: 'book_name', k: 'lorebook title rename' },
+        { l: 'Entry title', pg: 'World', p: '/world.html', a: 'ed_comment', k: 'comment reference' },
+        { l: 'Keywords', pg: 'World', p: '/world.html', a: 'ed_keys', k: 'trigger keys match primary' },
+        { l: 'Secondary keywords', pg: 'World', p: '/world.html', a: 'ed_keys2', k: 'filter all must match' },
+        { l: 'Entry content', pg: 'World', p: '/world.html', a: 'ed_content', k: 'lore text body' },
+        { l: 'Always active', pg: 'World', p: '/world.html', a: 'ed_const', k: 'constant no keyword always on' },
+        { l: 'Entry order', pg: 'World', p: '/world.html', a: 'ed_ord', k: 'priority insertion sort' },
+        { l: 'Places', pg: 'World', p: '/world.html', a: 'pl_name', k: 'location area place' },
+        { l: 'Import book', pg: 'World', p: '/world.html', a: 'book_impbtn', k: 'json upload' },
+        // Settings · Connections
+        { l: 'Profile name', pg: 'Connections', p: '/connection.html', a: 'ed_name', k: 'connection label' },
+        { l: 'API URL', pg: 'Connections', p: '/connection.html', a: 'ed_url', k: 'endpoint base url' },
+        { l: 'Model', pg: 'Connections', p: '/connection.html', a: 'ed_model', k: 'llm picker' },
+        { l: 'API key', pg: 'Connections', p: '/connection.html', a: 'ed_key', k: 'token secret bearer' },
+        { l: 'Extra headers', pg: 'Connections', p: '/connection.html', a: 'ed_headers', k: 'request headers' },
+        { l: 'Reasoning', pg: 'Connections', p: '/connection.html', a: 'ed_noreason', k: 'thinking disable' },
+        { l: 'Extra body', pg: 'Connections', p: '/connection.html', a: 'ed_xbody', k: 'custom request json' },
+        { l: 'Group', pg: 'Connections', p: '/connection.html', a: 'ed_grp', k: 'profile group' },
+        { l: 'Context size', pg: 'Connections', p: '/connection.html', a: 'ed_ctx', k: 'tokens history window' },
+        { l: 'Max response length', pg: 'Connections', p: '/connection.html', a: 'ed_maxr', k: 'max tokens reply' },
+        { l: 'Temperature', pg: 'Connections', p: '/connection.html', a: 'ed_temp', k: 'sampling randomness' },
+        { l: 'Top P', pg: 'Connections', p: '/connection.html', a: 'ed_topp', k: 'sampling nucleus' },
+        { l: 'Top K', pg: 'Connections', p: '/connection.html', a: 'ed_topk', k: 'sampling candidates' },
+        { l: 'Min P', pg: 'Connections', p: '/connection.html', a: 'ed_minp', k: 'sampling floor' },
+        { l: 'Frequency penalty', pg: 'Connections', p: '/connection.html', a: 'ed_freq', k: 'sampling repetition' },
+        { l: 'Presence penalty', pg: 'Connections', p: '/connection.html', a: 'ed_pres', k: 'sampling novelty' },
+        { l: 'Repetition penalty', pg: 'Connections', p: '/connection.html', a: 'ed_rep', k: 'sampling repeat' },
+        { l: 'Seed', pg: 'Connections', p: '/connection.html', a: 'ed_seed', k: 'sampling reproducible random' },
+        { l: 'Logit bias', pg: 'Connections', p: '/connection.html', a: 'ed_logit', k: 'sampling token bias' },
+        { l: 'Current time injection', pg: 'Connections', p: '/connection.html', a: 'inj_time', k: 'clock prompt' },
+        { l: 'Prompt order', pg: 'Connections', p: '/connection.html', a: 'order_list', k: 'block order injection' },
+        // Settings · Memory
+        { l: 'Extraction profile', pg: 'Memory settings', p: '/memsettings.html', a: 'set_profile', k: 'which llm extracts' },
+        { l: 'Extract after every N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_every', k: 'extraction cadence' },
+        { l: 'Always inject newest N memories', pg: 'Memory settings', p: '/memsettings.html', a: 'set_recent', k: 'pinned recency' },
+        { l: 'Memory injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_budget', k: 'tokens' },
+        { l: 'Max stored smart memories', pg: 'Memory settings', p: '/memsettings.html', a: 'set_max', k: 'cap total prune' },
+        { l: 'Extraction prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prompt', k: 'template override' },
+        { l: 'Sweep prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweepprompt', k: 'template override' },
+        { l: 'Sweep with the LLM', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweep', k: 'dedupe retrospective' },
+        { l: 'Sweep every N extractions', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweep_every', k: 'cadence' },
+        { l: 'Track scene state', pg: 'Memory settings', p: '/memsettings.html', a: 'set_state', k: 'snapshot' },
+        { l: 'Scene-state prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_stateprompt', k: 'template override' },
+        { l: 'Max tracked arcs', pg: 'Memory settings', p: '/memsettings.html', a: 'set_max_arcs', k: 'active threads' },
+        { l: 'Thread close prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_closeprompt', k: 'arc template' },
+        { l: 'Thread members prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_arcmembersprompt', k: 'arc template' },
+        { l: 'Prune dormant after N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
+        { l: 'Unified injection', pg: 'Memory settings', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
+        { l: 'Show activity indicator', pg: 'Memory settings', p: '/memsettings.html', a: 'set_activity', k: 'memory lines' },
+        { l: 'Detailed activity lines', pg: 'Memory settings', p: '/memsettings.html', a: 'set_actdetail', k: 'verbose extraction' },
+        { l: 'Read-only mode', pg: 'Memory settings', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
+        { l: 'Auto-tune budgets', pg: 'Memory settings', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
+        { l: 'Canon injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },
+        // Settings · Chat behavior
+        { l: 'Spontaneous speech', pg: 'Chat behavior', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
+        { l: 'Speak up after', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
+        { l: 'Random jitter', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_jitter_n', k: 'cadence randomness' },
+        { l: 'Max AI chain', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
+        { l: 'Quiet hours', pg: 'Chat behavior', p: '/chatsettings.html', k: 'quiet from until night' },
+        // Settings · Tools
+        { l: 'Reply loop tool hops', pg: 'Tools', p: '/tools.html', a: 'tool_hops', k: 'tool-call rounds recurse limit budget' },
+        { l: 'Search backends', pg: 'Tools', p: '/tools.html', k: 'web search tavily brave searxng' },
+        { l: 'Caption worker', pg: 'Tools', p: '/tools.html', k: 'image describe vision connection' },
+        { l: 'Caption prompt', pg: 'Tools', p: '/tools.html', k: 'image describe prompt' },
+        { l: 'Tool connections', pg: 'Tools', p: '/tools.html', k: 'usable by which profile gate' },
+        { l: 'Custom tools', pg: 'Tools', p: '/tools.html', k: 'new tool http webhook' },
+        { l: 'Result processing', pg: 'Tools', p: '/tools.html', k: 'proc distill cheap model' },
+        // Settings · Catch-up
+        { l: 'Recap length', pg: 'Catch-up', p: '/tldr.html', k: 'tldr tokens brief detailed' },
+        { l: 'Min missed lines', pg: 'Catch-up', p: '/tldr.html', k: 'tldr threshold' },
+        // Account
+        { l: 'Username / handle', pg: 'Account', p: '/profile.html', a: 'p_handle', k: 'name display' },
+        { l: 'Email', pg: 'Account', p: '/profile.html', a: 'p_email', k: 'contact' },
+        { l: 'Change password', pg: 'Account', p: '/profile.html', a: 'pw_new', k: 'reset credentials' },
+    ];
+    const sinp = nav.querySelector('#mpsearch');
+    const sdrop = nav.querySelector('#mpsdrop');
+    const swrap = nav.querySelector('#mpsearchwrap');
+    // Mobile: the 🔍 toggle drops the input as an under-nav strip.
+    nav.querySelector('#mpsearchtgl').onclick = e => {
+        e.stopPropagation();
+        swrap.classList.toggle('on');
+        if (swrap.classList.contains('on')) sinp.focus();
+    };
+    let sHits = [], sSel = -1;
+    const sScore = (e, q) => {
+        const l = e.l.toLowerCase(), k = ' ' + (e.k || '') + ' ', p = e.pg.toLowerCase();
+        if (l === q) return 100;
+        if (l.startsWith(q)) return 80;
+        if (l.includes(' ' + q) || l.includes('-' + q)) return 60;
+        if (k.includes(' ' + q)) return 50;
+        if (l.includes(q)) return 40;
+        if (k.includes(q)) return 25;
+        if (p.includes(q)) return 15;
+        return 0;
+    };
+    const renderSearch = () => {
+        const q = sinp.value.trim().toLowerCase();
+        sSel = -1;
+        if (!q) { sdrop.hidden = true; return; }
+        sHits = SEARCH.filter(e => !e.adm || isAdmin)
+            .map(e => ({ e, s: sScore(e, q) })).filter(h => h.s).sort((a, b) => b.s - a.s).slice(0, 9);
+        sdrop.innerHTML = sHits.map((h, i) =>
+            `<div class="opt frow" data-i="${i}"><span class="ellip grow">${esc(h.e.l)}</span><small>${esc(h.e.pg)}</small></div>`).join('')
+            || '<div class="opt note">No matching fields</div>';
+        sdrop.hidden = false;
+    };
+    /* Search deep-link: scroll + flash the field once the page has rendered
+       it (editors build lazily, so poll briefly and bail if it stays
+       hidden — e.g. inside an editor that only opens on pick). */
+    const seekField = id => {
+        let tries = 0;
+        const t = setInterval(() => {
+            const el = document.getElementById(id);
+            // Rendered but hidden inside a closed accordion → open that
+            // section and let the next tick find it.
+            if (el && !el.getClientRects().length) {
+                const accH = el.closest('.acc')?.querySelector(':scope > .acc-h');
+                if (accH && !accH.classList.contains('open')) accH.click();
+            }
+            if (el && el.getClientRects().length) {
+                clearInterval(t);
+                el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                el.classList.add('mp-seekhi');
+                setTimeout(() => el.classList.remove('mp-seekhi'), 2200);
+            } else if (++tries > 15) clearInterval(t);
+        }, 200);
+    };
+    const sGo = i => {
+        const h = sHits[i]; if (!h) return;
+        sdrop.hidden = true;
+        swrap.classList.remove('on');
+        if (h.e.p === here || h.e.p === location.pathname) {
+            if (h.e.a) { history.replaceState(null, '', '#' + h.e.a); seekField(h.e.a); }
+            return;
+        }
+        location = h.e.p + (h.e.a ? '#' + h.e.a : '');
+    };
+    sinp.oninput = renderSearch;
+    sinp.onfocus = renderSearch;
+    sinp.onkeydown = e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!sHits.length) return;
+            sSel = (sSel + (e.key === 'ArrowDown' ? 1 : -1) + sHits.length) % sHits.length;
+            sdrop.querySelectorAll('[data-i]').forEach((a, i) => a.classList.toggle('sel', i === sSel));
+        } else if (e.key === 'Enter') { e.preventDefault(); sGo(sSel >= 0 ? sSel : 0); }
+        else if (e.key === 'Escape') { sinp.blur(); sdrop.hidden = true; swrap.classList.remove('on'); }
+    };
+    sdrop.onmousedown = e => { const o = e.target.closest('[data-i]'); if (o) { e.preventDefault(); sGo(+o.dataset.i); } };
+    document.addEventListener('click', e => { if (!e.target.closest('#mpsearchwrap,#mpsearchtgl')) { sdrop.hidden = true; swrap.classList.remove('on'); } });
+    // Clear buttons — one delegated handler covers every input+× pair.
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.clrbtn');
+        if (!b) return;
+        const inp = b.parentElement.querySelector('input');
+        inp.value = '';
+        inp.dispatchEvent(new Event('input'));
+        inp.focus();
+    });
+    // Landing with #field-id (cross-page search hit) → seek it.
+    if (location.hash.length > 1) seekField(location.hash.slice(1));
     const abtn = document.getElementById('mpappbtn');
     if (abtn) {
         const adrop = document.getElementById('mpappdrop');
@@ -157,9 +370,10 @@
     }
     // Admins get the server-policy section tabs on settings pages (they live
     // in the header card's section row — appended once /api/me confirms).
-    fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.ok ? r.json() : null).then(d => {
+    get('me')
+        .then(d => {
             if (d?.admin) {
+                isAdmin = true;
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
                     SETTINGS.filter(s => s[3])
                         .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));
@@ -169,170 +383,7 @@
                         .map(([label, href, desc]) => `<a class="rprof" href="${href}"><div class="txt"><div class="n">${label}</div><div class="m">${desc}</div></div></a>`).join(''));
             }
         }).catch(() => {});
-    fetch('/api/version').then(r => r.json()).then(d => {
-        mpVer = d.version || '';
-        mpVerSha = d.sha || null;
-        mpVerBadge();
-    }).catch(() => {});
 })();
-
-/* Version badge + update check.
-   The badge sits right of the brand name in the nav and opens a popover
-   that checks GitHub for updates on a chosen channel: stable = latest
-   release, beta = latest vX.Y.Z-beta.N prerelease, nightly = latest dev
-   commit (compared against the running build's git sha). */
-let mpVer = '', mpVerSha = null, mpUpd, mpUpdAnchor, mpUpdLast, mpAdmin = false;
-
-function mpVerBadge() {
-    const el = document.getElementById('mpver');
-    if (!el) return;
-    el.onclick = e => { e.preventDefault(); mpUpdOpen(el); };
-    if (!mpVer) return;
-    el.textContent = 'v' + mpVer;
-    if (mpVerSha) {
-        const s = document.createElement('span');
-        s.textContent = ' ' + mpVerSha;
-        s.style.opacity = '.7';
-        el.appendChild(s);
-    }
-}
-
-const mpEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// Anchor the popover to the badge (clamped to the viewport), flipping above
-// it when the badge sits low. Re-run whenever the popover's content grows —
-// the check result lands async, so the skeleton's height isn't final.
-function mpUpdPlace() {
-    if (!mpUpd || !mpUpdAnchor || !mpUpd.classList.contains('open')) return;
-    mpUpd.style.top = mpUpd.style.left = '';
-    const r = mpUpdAnchor.getBoundingClientRect();
-    mpUpd.style.left = Math.max(8, Math.min(r.left, innerWidth - mpUpd.offsetWidth - 8)) + 'px';
-    if (r.bottom + mpUpd.offsetHeight + 8 > innerHeight) mpUpd.style.top = Math.max(8, r.top - mpUpd.offsetHeight - 6) + 'px';
-    else mpUpd.style.top = (r.bottom + 6) + 'px';
-}
-
-function mpUpdOpen(anchor) {
-    if (!mpUpd) {
-        mpUpd = document.createElement('div');
-        mpUpd.className = 'mp-upd';
-        document.body.appendChild(mpUpd);
-        document.addEventListener('click', e => { if (!e.target.closest('.mp-upd,#mpver')) mpUpd.classList.remove('open'); });
-        addEventListener('keydown', e => { if (e.key === 'Escape') mpUpd.classList.remove('open'); });
-    }
-    if (mpUpd.classList.contains('open')) return mpUpd.classList.remove('open');
-    mpUpdAnchor = anchor;
-    const saved = localStorage.mp_updchan || 'stable';
-    mpUpd.innerHTML = '<div class="updh">Check for updates</div>' +
-        '<div class="updchans">' +
-        ['stable', 'beta', 'nightly', 'branch'].map(c =>
-            `<button${c === saved ? ' class="on"' : ''} onclick="mpUpdCheck('${c}')">${c[0].toUpperCase() + c.slice(1)}</button>`).join('') +
-        '</div><div class="updres" id="mpupdres"></div>';
-    mpUpd.classList.add('open');
-    mpUpdPlace();
-    mpUpdCheck(saved);
-    // Am I admin? Decides whether the pull/update action is offered.
-    fetch('/api/me', { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.ok ? r.json() : null).then(d => {
-            if (d?.admin) { mpAdmin = true; if (mpUpdLast) mpUpdRender(mpUpdLast); }
-        }).catch(() => {});
-}
-
-function mpUpdRender(d) {
-    const res = document.getElementById('mpupdres');
-    if (!res) return;
-    if (d.error) { res.textContent = d.error; return; }
-    const pull = (ch, br) => mpAdmin
-        ? `<br><button class="act" onclick="mpUpdPull('${ch}'${br ? `,'${mpEsc(br)}'` : ''})">Pull &amp; update</button>` : '';
-    if (d.channel === 'branch') {
-        const sel = `<br><select onchange="mpUpdCheck('branch',this.value)">` +
-            `<option value="">— pick a branch —</option>` +
-            (d.branches || []).map(n => `<option${n === d.branch ? ' selected' : ''}>${mpEsc(n)}</option>`).join('') +
-            '</select>';
-        if (!d.branch) { res.innerHTML = 'Track a specific origin branch:' + sel; mpUpdPlace(); return; }
-        if (!d.latest) { res.innerHTML = `No commits found on ${mpEsc(d.branch)}.` + sel; mpUpdPlace(); return; }
-        res.innerHTML = sel +
-            `<br>${mpEsc(d.branch)} tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
-            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
-            (d.update === true ? '<br><b>New commit available.</b>'
-                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
-            (d.update !== false ? pull('branch', d.branch) : '');
-        mpUpdPlace(); return;
-    }
-    if (d.channel === 'nightly') {
-        if (!d.latest) { res.textContent = 'No commits found on dev.'; return; }
-        res.innerHTML = `Dev tip: <b>${mpEsc(d.latest.sha)}</b> — ${mpEsc(d.latest.message)}<br>` +
-            `<a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View commit</a>` +
-            (d.update === true ? '<br><b>New commit available.</b>'
-                : d.update === null ? "<br>(running build has no git sha — can't compare)" : '<br>Up to date.') +
-            // Nightly can always be synced by an admin (null = sha unknown).
-            (d.update !== false ? pull('nightly') : '');
-    } else if (d.latest) {
-        res.innerHTML = (d.update
-            ? `New release available: <b>${mpEsc(d.latest.tag)}</b><br><a href="${mpEsc(d.latest.url)}" target="_blank" rel="noopener">View release</a>`
-            : `Up to date — latest ${d.channel} is <b>${mpEsc(d.latest.tag)}</b>`) + (d.update ? pull(d.channel) : '');
-        // Running inside the Android shell: when this build is older than
-        // the release and it ships a client APK, offer the in-app install.
-        // (The install itself is refused if the asset was built by a
-        // different signing key — the installer says so plainly.)
-        if (d.apkUpdate === true && d.apk?.client && typeof window.BOLLOCKS?.updateApk === 'function')
-            res.innerHTML += `<br><button class="act" onclick="BOLLOCKS.updateApk('${mpEsc(d.apk.client.url)}')">Update this app → ${mpEsc(d.latest.tag)}</button>`;
-    } else {
-        res.textContent = `No ${d.channel} releases yet.`;
-    }
-    mpUpdPlace();
-}
-
-function mpUpdCheck(ch, branch) {
-    localStorage.mp_updchan = ch;
-    for (const b of mpUpd.querySelectorAll('.updchans button'))
-        b.classList.toggle('on', b.getAttribute('onclick') === `mpUpdCheck('${ch}')`);
-    const res = document.getElementById('mpupdres');
-    if (!res) return;
-    res.textContent = 'Checking…';
-    mpUpdPlace();
-    // Inside the Android shell, report the APK's own version so the check
-    // can flag an app update independently of the server's.
-    const apkV = typeof window.BOLLOCKS?.apkVersion === 'function' ? window.BOLLOCKS.apkVersion() : null;
-    fetch('/api/update?channel=' + ch + (branch ? '&branch=' + encodeURIComponent(branch) : '')
-        + (apkV ? '&apk=' + encodeURIComponent(apkV) : ''),
-        { headers: { Authorization: 'Bearer ' + (localStorage.mp_token || '') } })
-        .then(r => r.status === 401 ? (location = '/login.html') : r.json())
-        .then(d => { if (d) { mpUpdLast = d; mpUpdRender(d); } })
-        .catch(() => { res.textContent = 'Update check failed.'; mpUpdPlace(); });
-}
-
-// Admin action: fast-forward the checkout to the channel's branch and let the
-// server restart itself; poll /api/version until the new build answers.
-function mpUpdPull(ch, branch) {
-    const res = document.getElementById('mpupdres');
-    if (!res) return;
-    res.textContent = 'Pulling…';
-    fetch('/api/update/pull', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.mp_token || '') },
-        body: JSON.stringify({ channel: ch, branch }),
-    })
-        .then(r => r.status === 401 ? (location = '/login.html') : r.json())
-        .then(d => {
-            if (!d) return;
-            if (d.error) { res.textContent = d.error; mpUpdPlace(); return; }
-            res.innerHTML = `Updated to <b>${mpEsc(d.sha)}</b> (${mpEsc(d.branch)}) — restarting…`;
-            mpUpdPlace();
-            const t0 = Date.now();
-            const iv = setInterval(() => {
-                fetch('/api/version').then(r => r.json()).then(v => {
-                    if ((v.sha && v.sha !== mpVerSha) || (!v.sha && Date.now() - t0 > 4000)) {
-                        clearInterval(iv);
-                        location.reload();
-                    } else if (Date.now() - t0 > 20000) {
-                        clearInterval(iv);
-                        res.textContent = 'Restart pending — reload the page in a moment.';
-                    }
-                }).catch(() => {});
-            }, 1200);
-        })
-        .catch(() => { res.textContent = 'Update failed.'; });
-}
 
 // Right-sidebar profile quick-activate (used by connection page's rail).
 function activateProf(id) {
@@ -369,6 +420,9 @@ function mpCloseEditor(){
 // Transient "saved" toast — every explicit save flashes this so a write is
 // always acknowledged, whether the form stays open or collapses.
 function mpFlashSaved(msg = 'Saved') {
+    // stamp marks a completed save — initEdHeads' Save flips the locked
+    // editor back to view only when the save fn actually flashed.
+    mpFlashSaved.stamp = (mpFlashSaved.stamp || 0) + 1;
     let t = document.getElementById('mpsaved');
     if (!t) {
         t = document.createElement('div');
@@ -386,13 +440,12 @@ function mpFlashSaved(msg = 'Saved') {
    #smart_mprof / #smart_mprof_hint; the room owner picks from their own
    profiles, everyone else just sees the followed name. */
 function renderMprofPicker(rm, memProfiles) {
-    const escP = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
-    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${escP(p.name)}</option>`).join('');
+        const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
+    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
     // Non-owners can't see the owner's profile list — show the followed name only.
     const followedName = followed?.name || rm?.mem_profile_name || null;
     const sel = document.getElementById('smart_mprof');
-    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${escP(followedName || 'Disabled')}</option>`;
+    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${esc(followedName || 'Disabled')}</option>`;
     sel.value = String(rm?.mem_profiles_id_fk ?? 0);
     document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
         ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
@@ -500,6 +553,25 @@ new MutationObserver(muts => {
 }).observe(document.body, { childList: true, subtree: true });
 window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
 
+/* Wheel-over-anything scrolling — the page body never scrolls (the
+   chat log / <main> is the scroller), so wheel input landing on dead
+   chrome (shell gaps, margins, a capped sidebar) forwards to the page
+   scroller. A scrollable element under the cursor that still has room
+   in the wheel direction keeps the event. */
+document.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.shiftKey) return;
+    const sc = document.getElementById('msgs') || document.querySelector('main');
+    if (!sc || sc.contains(e.target)) return;
+    for (let el = e.target; el && el !== document.documentElement; el = el.parentElement) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+            const room = e.deltaY > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+            if (room > 0) return;
+        }
+    }
+    sc.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sc.clientHeight : e.deltaY;
+}, { passive: true });
+
 /* Editor form header — every editor's first child is
    <div class="edhead" data-save="fnName" data-cancel="fnName"><h3 id="…">…</h3></div>
    and this injects the shared [Cancel][Save] pair wired to those globals.
@@ -511,7 +583,10 @@ window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault
    [Cancel][Save] and unlocks. "Did I change anything" is then
    unambiguous — fields only take input in edit mode. Pages call
    edSetEditing(el, on) when a flow opens the form already editing
-   (new-item drafts) or returns it to view (existing item loaded). */
+   (new-item drafts) or returns it to view (existing item loaded).
+   The injected Save is centralised: it awaits the data-save fn and,
+   when mpFlashSaved fired (i.e. the save succeeded — failure paths
+   return before the flash), flips a locked editor back to view. */
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
@@ -523,7 +598,19 @@ function initEdHeads(root = document) {
             b.onclick = onclick; bar.appendChild(b); return b;
         };
         const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
-        const savBtn = mk('Save', 'act', () => { window[h.dataset.save]?.(); clearDirty(); });
+        // Save is awaited: a successful save flashes (mpFlashSaved.stamp
+        // advances) → a data-edlock editor returns to view mode. Validation/
+        // API failures return before the flash, so the form stays editing.
+        // Panels the save re-renders rebuild locked anyway — the flip is a
+        // no-op on the detached head.
+        const savBtn = mk('Save', 'act', async () => {
+            const t = mpFlashSaved.stamp;
+            try { await window[h.dataset.save]?.(); }
+            finally {
+                if (mpFlashSaved.stamp !== t) h.__edSetEditing?.(false);
+                clearDirty();
+            }
+        });
         if (h.hasAttribute('data-edlock')) {
             let setEditing;
             const editBtn = mk('Edit', 'act', () => setEditing(true));
@@ -560,8 +647,7 @@ initEdHeads();
    setupAcc(document.getElementById('profpanel'), 'mp_mem_acc') */
 function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
     if (!panel) return;
-    const escAcc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const stored = localStorage[key];
+        const stored = localStorage[key];
     let openSet = null; try { openSet = stored == null ? null : new Set(JSON.parse(stored)); } catch { }
     if (!openSet) openSet = new Set(openDefault);
     const saveAcc = () => { localStorage[key] = JSON.stringify([...panel.querySelectorAll('.acc-h.open')].map(h => h.dataset.acc)); };
@@ -570,7 +656,7 @@ function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
         const header = document.createElement('div'); header.className = 'acc-h';
         header.dataset.acc = h.textContent.trim();
         const title = document.createElement('div'); title.className = 'acc-t';
-        title.innerHTML = escAcc(h.textContent);
+        title.innerHTML = esc(h.textContent);
         const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '▸';
         header.append(title, arrow);
         const body = document.createElement('div'); body.className = 'acc-b';

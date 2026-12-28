@@ -12,13 +12,6 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 
 const AS = '';
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    ...(method === 'POST' ? { body: JSON.stringify(b || {}) } : {}),
-}).then(r => r.status === 401 ? location = '/login.html' : r.json());
-const get = p => api(p, null, 'GET');
 
 // Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
@@ -139,10 +132,11 @@ async function loadRoom() {
     const rr = roomsRes.rooms;
     // Self-heal a stale room id (e.g. room 1 when only room 2 exists).
     if (r.error) {
-        if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; return loadRoom(); }
+        if (Array.isArray(rr) && rr.length) { room = rr[0].id; localStorage.mp_room = room; imgClear(); return loadRoom(); }
         return;
     }
     newBelow = 0; {const b=$('newmsgs');if(b)b.hidden=true;}
+    notLatest = false; // chat-search history window resets to the live tail
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
@@ -252,7 +246,7 @@ function fillAddPick() {
         users.filter(x => !memberCur.has('u' + x.id)).map(x => `<option value="u${x.id}">${x.handle}</option>`).join('') +
         cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (ai)</option>`).join('') || '<option>— everyone\'s in —</option>';
 }
-function pick(id) { room = id; localStorage.mp_room = id; loadRoom(); }
+function pick(id) { room = id; localStorage.mp_room = id; imgClear(); loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without
 // this, messages that streamed in while hidden stay unread forever.
 // It's also the zombie-socket check: after a suspend the stream may

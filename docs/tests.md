@@ -159,6 +159,9 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Extraction files the run's memory under the first `[arc*]` line that follows it — the write-time link so beats land under their thread without waiting for close
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
+- [x] Stale snapshot (>30min) re-runs the pass before a reply and on `GET /api/room` — a ≥45min-quiet room opened carries the `MEM_STATE_LAPSE` drift note measured to the view
+- [x] Arc close retitles the record from the chronicler's `Title:` line (beats drift while titles stay fixed); the line is stripped from the summary, and a same-name title is a no-op
+- [x] `mem_recent` recency grace: the newest N triggered memories inject without a keyword hit (0 disables; state/canon excluded)
 - [x] Stale-scene refresh (`refreshStaleState`): a >30min-old snapshot + new messages re-runs the pass inside generation; a ≥45min silence prepends the `MEM_STATE_LAPSE` drift instruction (elapsed gap + plausible repositioning) so characters can have "moved" during quiet hours
 - [x] Chat images: the caption posts into the room as a `sys: image → <caption>` line (grey, extraction-skip) and rides history as its own message — one describe call through the **uploader's** bound `img_worker` connection, cached in `image_desc`— no `image_url` parts ever reach a reply request (direct attach for VL connections is a deferred feature)
 
@@ -174,7 +177,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] stable = `releases/latest`; no release yet (404) → `latest: null`, not an update
 - [x] beta = newest `vX.Y.Z-beta.N` prerelease only (stable/alpha releases skipped)
 - [x] nightly = dev tip commit (short sha + message + link); `update` is true/false, null when the running build has no git sha to compare
-- [x] branch = origin branch list for the picker, then a named ref's tip like nightly (`?branch=`); junk ref names 400 before they reach git or the GitHub path
+- [x] branch = origin branch list for the picker, then a named ref's tip like nightly (`?branch=`); junk ref names 400 before they reach git or the GitHub path; `?fresh=1` bypasses the 5-min GitHub response cache (a moved branch tip shows without waiting it out)
 - [x] unknown channel falls back to stable; the route requires a session (401 otherwise)
 - [x] `overlayDir` (the tarball self-update's file sync): adds, replaces, and deletes to mirror the staged tree; `data/`, `node_modules`, `.deploy-sha` are preserved
 - [x] `update/pull`: bogus channel 400, `branch` without/with malformed `branch` 400, non-admin 403, unauthenticated 401 (the happy path stays manual — it runs git/tar against the real install)
@@ -201,6 +204,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
 - [x] custom tools join the `use_tool` index per-user via the same `tool_conns` binding (no-name list + describe expose their schema; other users' tools invisible)
+- [x] `tools/connTools` — the invocation gate transposed for the Connection page: one call rewrites a connection's tool set (removed elsewhere, added to the named ones), unknown tools 400, foreign profile 404, empty set unbinds everywhere
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`

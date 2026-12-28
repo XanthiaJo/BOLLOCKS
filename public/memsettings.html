@@ -32,6 +32,7 @@
       <div>
         <div class="row"><span class="lbl" title="Max tokens the memory LLM may use per extraction call. Unlimited (0) warns it may be slow/costly.">Generation budget (tokens)</span><span class="hint">How much the memory-writer may write per run. ~4 characters ≈ 1 token. Default: 2000. 0 = unlimited — can be slow or expensive on paid APIs.</span><input type="number" id="set_genbudget" min="0" max="32768" value="2000"></div>
         <label class="row cbrow"><span class="lbl">Show activity indicator</span><span class="hint">Show a snackbar in the chat when the memory-writer runs — handy to see it's working.</span><input type="checkbox" id="set_activity"></label>
+        <label class="row cbrow"><span class="lbl">Detailed activity lines</span><span class="hint">Activity lines say what the pass actually did (what was stored, filed, folded, or dropped) instead of just counts. Needs the activity indicator on.</span><input type="checkbox" id="set_actdetail"></label>
         <div class="row"><span class="lbl">Contextual triggers</span><span class="hint">Always on: the writer tags each memory with keywords, and a memory is only added to the prompt when a keyword appeared in the last few messages. A memory without keywords is refused.</span></div>
         <label class="row cbrow phoff"><span class="lbl">Auto-tune budgets</span><span class="hint">Automatically raise the injection token budget (below) if stored memories keep getting cut off. Temporarily disabled while the design gets reworked.</span><input type="checkbox" id="set_autotune" disabled></label>
       </div>
@@ -83,6 +84,8 @@
     <div class="pgroup" id="pg_inj">
       <div class="pgt">Injection</div>
       <span class="hint">What stored memory spends in each reply's prompt.</span>
+
+      <div class="row"><span class="lbl" title="The newest N memories inject every reply regardless of trigger words.">Always inject newest N memories</span><span class="hint">Recent happenings stay in reach without needing a keyword — they age out as newer memories land, then behave like the rest (trigger-gated). Default: 3.</span><input type="number" id="set_recent" min="0" max="50" value="3"></div>
 
       <h4>Budgets</h4>
       <span class="hint">Token caps on each block of memory text added to a reply's prompt — the totals at the bottom are the worst case and the average per turn.</span>
@@ -144,6 +147,7 @@
 </main>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script src="js/memsettings.js"></script>
 <script src="js/memprofiles.js"></script>

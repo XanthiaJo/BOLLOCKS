@@ -15,7 +15,7 @@ export const arcNames = roomId => new Set(
     db.prepare('SELECT c.name AS n FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=?')
         .all(roomId).flatMap(r => r.n.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)));
 
-const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
+export const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\b/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !ARC_STOP.has(w) && !names.has(w)));
 
 // Arc-line "Title — summary" split, shared by extraction and the sweep.
@@ -24,7 +24,7 @@ const arcWords = (title, names) => new Set(title.toLowerCase().replace(/['’]s\
 // summary: a paragraph-length title breaks fuzzy matching (it shares ≥2
 // words with everything) and makes the closed-arc headline fire on every
 // reappearing word.
-const ARC_TITLE_MAX = 80;
+export const ARC_TITLE_MAX = 80;
 // Stored summaries/beat lines cap at a sentence boundary — a hard char cut
 // leaves mid-word fragments ("before fleeing to") in the prompt and UI.
 const ARC_SUM_MAX = 400;
@@ -70,12 +70,12 @@ export function arcBeatShift(arcId, incoming) {
  *  containment, ≥2 shared content words, or one shared word unique across
  *  the open titles. Exactly one hit → that arc; zero or ambiguous → null
  *  (a missed merge leaves a dup arc; a wrong merge corrupts a thread). */
-export function arcVariant(roomId, title) {
+export function arcVariant(roomId, title, status = 'open') {
     const names = arcNames(roomId);
     const cand = arcWords(title, names);
     if (!cand.size) return null;
-    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status='open'")
-        .all(roomId).map(a => ({ ...a, w: arcWords(a.title, names) }));
+    const open = db.prepare("SELECT room_arcs_id_pk AS id, title FROM room_arcs WHERE rooms_id_fk=? AND status=?")
+        .all(roomId, status).map(a => ({ ...a, w: arcWords(a.title, names) }));
     let hit = null;
     for (const a of open) {
         const shared = [...cand].filter(w => a.w.has(w));

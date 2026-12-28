@@ -13,6 +13,7 @@ import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
 import { purgeMsgImgs } from '../lib/vision.js';
 import { maybeTldr } from '../tldr.js';
+import { refreshStaleState } from '../lib/memstate.js';
 
 export default {
     'POST /api/members': async (req, res, u) => {
@@ -117,6 +118,10 @@ export default {
         // A subscribed member opening the room gets a catch-up recap of
         // what they missed — fire-and-forget, SSE delivers it when ready.
         maybeTldr(u.users_id_pk, roomId).catch(e => console.error('[tldr]', e.message));
+        // Opening a room left quiet for hours heals its frozen scene —
+        // the snapshot drifts plausibly over the silence instead of
+        // staying mid-action until somebody next speaks.
+        refreshStaleState(roomId, true).catch(e => console.error('[mem]', e.message));
         // for_users_id_fk targets a sys line at one user (catch-ups) —
         // everyone else never sees it, here or in SSE.
         const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, u.users_id_pk, MSG_PAGE).reverse();
@@ -140,13 +145,43 @@ export default {
         const q = new URL(req.url, 'http://x').searchParams;
         const roomId = Number(q.get('room'));
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
         const n = Math.min(Math.max(Number(q.get('n') || MSG_PAGE), 1), 200);
+        // around=<id> — chat-search jump: a window ending at that message
+        // (plus ~30% forward context) with hasNewer so the client knows
+        // the live tail isn't loaded. Load-earlier pages back as usual.
+        const around = Number(q.get('around'));
+        if (around) {
+            const back = Math.max(1, Math.ceil(n * 0.7)), fwd = n - back;
+            const older = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, around, u.users_id_pk, back).reverse();
+            const newer = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk LIMIT ?').all(roomId, around, u.users_id_pk, fwd);
+            const messages = [...older, ...newer];
+            const hasMore = older.length
+                ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, older[0].messages_id_pk, u.users_id_pk)
+                : false;
+            const hasNewer = messages.length
+                ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, messages[messages.length - 1].messages_id_pk, u.users_id_pk)
+                : false;
+            return send(res, 200, { messages, hasMore, hasNewer });
+        }
+        const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
         const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, u.users_id_pk, n).reverse();
         const hasMore = rows.length
             ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, rows[0].messages_id_pk, u.users_id_pk)
             : false;
         send(res, 200, { messages: rows, hasMore });
+    },
+    // Chat search — the "Search chat…" box beside ☑ Select. Newest-first
+    // text hits in the visible view (same for_users_id_fk filter); matches
+    // sys lines too but not swipe variants (swipes JSON isn't searched).
+    'GET /api/messages/search': (req, res, u) => {
+        const q = new URL(req.url, 'http://x').searchParams;
+        const roomId = Number(q.get('room'));
+        if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
+        const text = (q.get('q') || '').trim().toLowerCase();
+        if (text.length < 2) return send(res, 200, { hits: [] });
+        const n = Math.min(Math.max(Number(q.get('n') || 30), 1), 50);
+        const hits = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND instr(lower(m.text),?)>0 AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, text, u.users_id_pk, n);
+        send(res, 200, { hits });
     },
     'POST /api/room/trigger': async (req, res, u) => {
         const b = await readBody(req);

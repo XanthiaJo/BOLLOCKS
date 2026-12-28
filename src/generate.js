@@ -4,7 +4,9 @@ import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
-import { refreshStaleState } from './memwriter.js';
+import { refreshStaleState } from './lib/memstate.js';
+import { requestSampling } from './lib/sampling.js';
+import { toolMaxHops } from './lib/toolcfg.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
@@ -15,7 +17,7 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId, nudge) {
+export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -152,7 +154,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // ambient hit ("bed", "sudo") can't resurrect a multi-keyword memory.
     const trigWords = r => String(r.triggers || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
     const hits = r => (r._h ??= trigWords(r).filter(t => wordHit(chatText, t)).length);
-    const active = r => !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
+    const active = r => recentIds.has(r.id) || !r.triggers || hits(r) >= Math.min(2, trigWords(r).length);
     // Under budget pressure, highest-hit then newest wins — previously the
     // cap kept OLDEST, so month-old ambient memories outlived fresh ones.
     const pick = (rows, max, acc = 0) => {
@@ -166,6 +168,17 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
     const NO_TRIG = `NOT ${HAS_TRIG}`;
     const LIVE = `m.superseded_by_memories_id_fk IS NULL`; // retracted rows never inject
+    // Recency grace: the newest mem_recent triggered memories inject even
+    // when nothing in the last 10 lines names them — "what just happened"
+    // is always in reach. Each ages out of the window as fresher rows land;
+    // beyond it, trigger-gating keeps old stuff quiet. (state rows have
+    // their own always-on block; canon needs no grace.)
+    const recentIds = new Set(
+        (mem?.mem_recent ?? 0) > 0
+            ? db.prepare(`SELECT m.memories_id_pk AS id FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG} AND ${LIVE}
+                ORDER BY m.memories_id_pk DESC LIMIT ?`).all(roomId, mem.mem_recent).map(r => r.id)
+            : []);
     // Event bullets carry their created stamp — an event is a past truth,
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
@@ -419,6 +432,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         }
     }
 
+    const sampling = requestSampling(conn);
     const reqBody = {
         model: conn.model || 'local',
         messages: [
@@ -434,11 +448,16 @@ export async function generateReply(roomId, card, beforeId, nudge) {
             // model reads right before replying.
             ...(postSys ? [{ role: 'system', content: postSys }] : []),
             // Final nudge — primes the model to continue as this character;
-            // the human-lead steer rides inside it. A caller-supplied
-            // nudge (e.g. the chatsweep's spontaneity aside) goes first.
-            { role: 'user', content: [nudge, steer, `${card.name}:`].filter(Boolean).join('\n\n') },
+            // the human-lead steer rides inside it for normal replies. A
+            // caller-supplied nudge (e.g. the chatsweep's spontaneity
+            // aside) goes first, and callers that are explicitly
+            // unprompted can suppress the latest-line steer entirely.
+            { role: 'user', content: [nudge, followLastSay ? steer : '', `${card.name}:`].filter(Boolean).join('\n\n') },
         ],
-        temperature: 0.8,
+        // Profile sampling knobs apply to chat replies only — extraction,
+        // sweep, TLDR, and vision calls keep their own fixed temperatures.
+        ...sampling,
+        temperature: sampling.temperature ?? 0.8,
         max_tokens: conn.max_response || 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
@@ -447,12 +466,20 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     // that keeps calling can't spin forever.
     const tools = toolsFor(conn);
     if (tools.length) reqBody.tools = tools;
-    // Generous but bounded — a real investigation is ~3 hops (list →
-    // overview → detail); 5 catches search→fetch→fetch chains without
-    // letting a stuck model spin.
-    const MAX_TOOL_HOPS = 5;
+    // Generous but bounded — the Tools page's per-user hop budget caps a
+    // stuck model without changing which tools a connection may call.
+    const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
+    let wrappedUp = false;
     let data, text = '';
+    // A dead generation must still say *something* in the room — typing
+    // on then silence reads as a hang. The ' → ' in the line lands it in
+    // the 'tool' stype bucket, same toggle family as the tool echoes.
+    const failLine = (reason) => { try {
+        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+            .run(roomId, `${card.name} → couldn't reply — ${reason}`);
+        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+    } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
         // respond but errored" must be diagnosable from the Debug log,
@@ -460,21 +487,35 @@ export async function generateReply(roomId, card, beforeId, nudge) {
         const fail = (warn, detail = '') => logPrompt(roomId, card.id, 'reply', reqBody, detail, null, warn);
         let resp;
         try { resp = await llmFetch(conn, reqBody); }
-        catch (e) { fail('http net'); throw e; }
+        catch (e) { fail('http net'); failLine('the endpoint is unreachable'); throw e; }
         if (!resp.ok) {
             const errText = (await resp.text()).slice(0, 500);
             fail(`http ${resp.status}`, errText);
+            failLine(`the endpoint answered ${resp.status}`);
             throw new Error(`AI ${resp.status}: ${errText}`);
         }
         data = await resp.json();
         const apiErr = data?.error ? (typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error)) : null;
-        if (apiErr) { fail('api error', apiErr); throw new Error(`AI error: ${apiErr}`); }
+        if (apiErr) { fail('api error', apiErr); failLine(`the endpoint rejected it — ${apiErr.slice(0, 140)}`); throw new Error(`AI error: ${apiErr}`); }
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
-        if (!calls.length || hop >= MAX_TOOL_HOPS) { text = (msg?.content || '').trim(); break; }
+        if (!calls.length || wrappedUp) { text = (msg?.content || '').trim(); break; }
+        if (hop >= maxToolHops) {
+            // Hop budget spent but the model still wants tools — one
+            // forced reply-only pass (defs stripped, outstanding calls
+            // stub-answered) so the room gets the answer it gathered
+            // instead of a silent drop.
+            wrappedUp = true;
+            delete reqBody.tools;
+            reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
+            for (const c of calls)
+                reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: 'Tool call budget spent — reply with what you already have.' });
+            toolLog.push('(hop budget spent — forced a no-tools wrap-up)');
+            continue;
+        }
         reqBody.messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: calls });
         for (const c of calls) {
-            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId);
+            const out = await runTool(c.function?.name, c.function?.arguments, conn, roomId, card.id);
             reqBody.messages.push({ role: 'tool', tool_call_id: c.id, content: out });
             toolLog.push(`${c.function?.name}(${c.function?.arguments})\n${out}`);
             // Every tool result posts into the room as a system message
@@ -493,6 +534,7 @@ export async function generateReply(roomId, card, beforeId, nudge) {
     }
     if (!text) {
         logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty');
+        failLine('it returned nothing');
         throw new Error('empty AI response');
     }
     if (toolLog.length) {

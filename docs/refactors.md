@@ -15,26 +15,41 @@ update them when you touch a listed file.
   rows + paging + multi-select), `composer.js` (typing/commands/say/NPC/tool picker), `debug.js`
   (Debug tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
   app.js keeps shared state + `loadRoom`/SSE dispatch + start().
-- [ ] **`src/memwriter.js`** (~630) — extraction pass, scene-state pass, LLM
-  sweep, arc consolidation, cap machinery. Done: arc-title matching →
-  `lib/arcmatch.js`. Remaining seams: the scene-state pass
-  (`maybeUpdateState`/`refreshStaleState`) and `maybeLlmSweep` are each
-  self-contained enough for their own module.
-- [ ] **`src/db.js`** (~470) — schema baseline + `migrateSchema()` + auth/
-  session helpers + seed. The migration body is the bulk; issue #93
-  already flags its readability — revisit only when a rebuild is next
-  touched, per that issue's advice.
-- [ ] **`src/routes/chat.js`** (~400) — crossed the line with the msgimg
+- [x] **`src/memwriter.js`** (~490) — done: scene-state pass →
+  `lib/memstate.js`, LLM sweep + state audit → `lib/memsweep.js`, the
+  shared activity-note/conn plumbing → `lib/mempass.js`, arc-title
+  matching → `lib/arcmatch.js` (earlier). What's left is the extraction
+  pass (`maybeSummarize`) + `consolidateArc` + skip plumbing — one
+  coherent unit.
+- [ ] **`src/db.js`** (~721) — schema baseline + `migrateSchema()` + auth/
+  session helpers + seed. The `MIGRATIONS` array (~190 lines, pure data)
+  could lift to `lib/migrations.js` cheaply, but issue #93 flags the
+  migration body's readability generally — revisit only when a rebuild
+  is next touched, per that issue's advice.
+- [ ] **`src/routes/chat.js`** (~411) — crossed the line with the msgimg
   room-tree work. Seams: the msgimg upload/serve trio and the `/roll` +
   `/ruling` + `/tool` command resolvers are each self-contained enough
   for their own module.
-- [ ] **`public/js/layout.js`** (~460) — shared shell: nav, sidebar
-  framework, editor helpers, accordions, `.rprof` builder. Seams:
-  `initSidebar` machinery vs. edhead/dirty-guard helpers vs. `rprofRow`.
+- [x] **`public/js/layout.js`** (~451) — done: the version badge +
+  update-check popover (~180 lines, a feature lump like the app.js
+  splits) → `js/update.js`. What remains is the shared shell — nav,
+  `initSidebar`, edhead/dirty-guard helpers, `.rprof` builder — left
+  whole: it's one utility layer, splitting would scatter imports.
+- [x] **`src/lib/tools.js`** (~232) — done: split three ways.
+  `lib/toolcfg.js` (users.settings plumbing — search backends, tool
+  conns, param overrides, processor config) → `lib/tooldefs.js` (the
+  `TOOLS` registry + its private runners) → `tools.js` (dispatcher:
+  catalog, `use_tool` arg-massage, proc pipeline, `runTool`). Clean
+  layering, no cycles.
+- [ ] **`src/generate.js`** (~546) — crossed the threshold with the
+  image/history/tools work. Looked at: it's one sequential pipeline —
+  splitting means threading a dozen locals (history, card, room, mem
+  rows, conn) through helpers. Fragile for little gain; revisit only if
+  it keeps growing.
 
 ## Watch (300–400)
 
-- [ ] **`scripts/release.mjs`** (~380)
-- [ ] **`src/generate.js`** (~360)
-- [ ] **`public/js/cardguided.js`** (~320)
-- [ ] **`public/js/characters.js`** (~310)
+- [ ] **`scripts/release.mjs`** (~378)
+- [ ] **`public/js/cardguided.js`** (~317)
+- [ ] **`public/js/characters.js`** (~329)
+- [ ] **`public/js/composer.js`** (~393)

@@ -27,6 +27,49 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — tool-loop budget + per-connection sampling become user levers
+
+**Shipped:** two knobs surfacing existing behavior rather than fixing a
+bug — `users.settings.tool_max_hops` (Tools page → "reply loop", 1–20,
+default 5) controls how many tool-result rounds a reply may run before
+the PR #391 forced wrap-up fires; and `users.settings.conn_sampling`
+(Connection page — temperature, top_p/top_k/min_p, freq/presence/
+repetition penalties, seed, logit_bias) spreads into reply request
+bodies per connection profile (default temperature stays 0.8; seed -1
+is the ST random sentinel, never sent). Extraction, sweep, TLDR and
+vision calls deliberately keep their fixed temperatures — only chat
+replies + `profiles/test` take the knobs.
+
+**Open:** whether a higher hop budget helps or just burns tokens on
+small models that loop — 5 was chosen for ~3-hop real investigations;
+watch `prompt_logs` `reply-tool` counts if it gets raised.
+
+## 2026-12 — unprompted lines answered absent humans
+
+**Observed:** a chatsweep-fired Ellie reply recognized that it was
+unprompted but still said goodnight as though the humans were awake and
+reading.
+
+**Mechanism:** the sweep supplied a one-line spontaneity nudge, but
+`generateReply` still appended the normal human-lead steer (`Answer
+<name>'s latest line`). The final instruction therefore mixed "speak on
+your own initiative" with "answer the last human", so the model treated
+the stale line as a live cue.
+
+**Shipped (this PR):**
+- The sweep now builds a randomized idle-room nudge: it names the quiet
+  duration, says the humans may be away, picks a broad initiative angle
+  (observation, small action, fresh topic, stray thought, or natural
+  continuation), and bars greetings to absent people plus meta talk
+  about being unprompted.
+- `generateReply` gained a `followLastSay` switch; the chatsweep sets it
+  false so an unprompted reply does not inherit `Answer <name>'s latest
+  line`. Explicit user-triggered replies keep the steer.
+
+**Still open:**
+- Whether randomized initiative produces enough variety without
+  sacrificing scene continuity; watch the next overnight sweep lines.
+
 ## 2026-12 — tool calls emitted but the envelope fumbled
 
 **Observed:** follow-up to the entry below — after #361's prompt sell
@@ -170,3 +213,18 @@ message follows them; re-fetchable via the `history` tool).
 **Shipped (PR #350):** when the `history` tool is bound, `A → tool → B`
 sys lines leave prompt history after one reply cycle — re-fetchable on
 demand. Dice/rulings (`sys=2`), captions, memory lines, catch-ups stay.
+
+## 2026-12 — tool-loop exhaustion looked like a hang
+
+**Observed:** Rackington chained 5 github calls investigating the repo
+(live log 18:37 — tree → src → file memwriter → file db); the 6th
+fetch hit `MAX_TOOL_HOPS` with calls still coming and empty content →
+`empty` warn → throw → console-only. The room saw typing-on then
+nothing.
+
+**Shipped (PR #391):** at the cap with calls outstanding, defs are
+stripped and one forced wrap-up pass asks the model to reply with what
+it gathered (outstanding calls get stub "budget spent" tool messages).
+Any failure shape — net, HTTP, api-error, empty — now also posts a
+`<card> → couldn't reply — <reason>` sys line (stype `tool`, same
+toggle bucket as the echoes it follows) before the error propagates.

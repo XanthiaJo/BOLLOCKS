@@ -52,7 +52,7 @@ async function regenChain(roomId, afterId) {
                 push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
             }
         } catch (e) { console.error('[regen]', e.message); }
-        finally { push(roomId, { type: 'typing', name: card.name, off: 1 }); }
+        finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
     }
 }
 
@@ -212,8 +212,57 @@ export default {
                     }
                     argsJson = JSON.stringify(args);
                 }
-                const out = await runTool(tname, argsJson, conn, roomId);
+                const out = await runTool(tname, argsJson, conn, roomId, tcard?.cards_id_pk);
                 text = `${who0} → ${tname} → ${out}`;
+            } else if (cmd[1] === 'continue') {
+                // /continue [<card>] — nudge an AI to keep going: retry
+                // after a couldn't-reply line or carry a cut-short reply
+                // forward. Default target: the card that last tried to
+                // speak (a couldn't-reply line counts), else the last AI
+                // message's speaker. A marker line posts first so the
+                // model reads the nudge in its history, like tool echoes.
+                const aisql = `SELECT c.*, c.cards_id_pk AS id FROM room_members rm
+                    JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                    WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
+                let cont;
+                if (cmd[2]?.trim()) {
+                    cont = db.prepare(`${aisql} AND c.name=?`).get(roomId, cmd[2].trim());
+                    if (!cont) return send(res, 400, { error: `no AI member named ${cmd[2].trim()}` });
+                } else {
+                    const last = db.prepare('SELECT cards_id_fk, text, sys FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1').get(roomId);
+                    const failName = last?.sys ? last.text.match(/^(.+?) → couldn't reply/)?.[1] : null;
+                    cont = failName && db.prepare(`${aisql} AND c.name=?`).get(roomId, failName);
+                    if (!cont && last?.cards_id_fk)
+                        cont = db.prepare(`${aisql} AND c.cards_id_pk=?`).get(roomId, last.cards_id_fk);
+                    if (!cont) cont = db.prepare(`${aisql} ORDER BY rm.cards_id_fk`).get(roomId);
+                    if (!cont) return send(res, 400, { error: 'no AI member to continue' });
+                }
+                // Only the card's owner may nudge it — in a shared room a
+                // continue steers somebody else's character.
+                if (cont.owner_users_id_fk !== u.users_id_pk)
+                    return send(res, 403, { error: `only ${cont.name}'s owner can nudge them` });
+                if (genBusy.has(roomId)) return send(res, 409, { error: 'generation in progress' });
+                const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                    .run(roomId, `${who} → continue ${cont.name}`);
+                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mark.lastInsertRowid) });
+                genBusy.add(roomId);
+                push(roomId, { type: 'typing', name: cont.name, ai: 1 });
+                try {
+                    const ctext = await generateReply(roomId, cont, undefined,
+                        `(${who} asked you to carry on — continue where you left off, in character.)`);
+                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
+                        .run(roomId, cont.id, ctext);
+                    msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
+                    push(roomId, { type: 'message', message: msg });
+                    send(res, 200, msg);
+                    maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
+                } catch (err) {
+                    send(res, 500, { error: String(err?.message || err) });
+                } finally {
+                    push(roomId, { type: 'typing', name: cont.name, off: 1 });
+                    genBusy.delete(roomId);
+                }
+                return;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
                 .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
@@ -281,7 +330,7 @@ export default {
                             const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                             push(msg.rooms_id_fk, { type: 'message', message: m2 });
                         } catch (e) { console.error('[gen]', e.message); }
-                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1 }); }
+                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
                     }
                 } finally {
                     genBusy.delete(msg.rooms_id_fk);
@@ -375,15 +424,28 @@ export default {
         if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
         genBusy.add(m.rooms_id_fk);
         push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+        let chain = false;
         try {
             const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk);
             if (!text?.trim()) return send(res, 502, { error: 'empty AI response' });
             apply(text);
+            chain = !!b.chain;
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1 });
+            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 });
             genBusy.delete(m.rooms_id_fk);
+        }
+        // chain:true — the swipe prompt's "regen everything after" — refreshes
+        // the contiguous AI run like the edit's save&regen. Detached, answers
+        // over SSE, and owns genBusy until done.
+        if (chain) {
+            genBusy.add(m.rooms_id_fk);
+            (async () => {
+                try { await regenChain(m.rooms_id_fk, m.messages_id_pk); }
+                catch (e) { console.error('[regen]', e.message); }
+                finally { genBusy.delete(m.rooms_id_fk); }
+            })();
         }
     },
     'POST /api/generate': async (req, res, u) => {
@@ -405,7 +467,7 @@ export default {
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(roomId, { type: 'typing', name: npc.name, off: 1 });
+            push(roomId, { type: 'typing', name: npc.name, off: 1, ai: 1 });
         }
     },
 };

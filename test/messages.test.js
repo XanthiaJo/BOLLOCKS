@@ -2,7 +2,7 @@
 // live fan-out that keeps every client in sync.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, tmp, pub, asUser, mockLLM, openStream } from './helpers.js';
+import { boot, tmp, pub, asUser, mockLLM, openStream, until } from './helpers.js';
 
 let s;
 before(async () => { s = await boot(tmp('data')); await s.login('admin'); });
@@ -259,6 +259,38 @@ describe('message edit and swipes', () => {
         assert.equal((await s.post('messages/swipe', { id: mid, dir: -1 })).status, 400);
     });
 
+    test('swipe with chain:true regens the AI replies that follow', async () => {
+        const r2 = (await s.post('rooms', { name: 'Swipe chain' })).json.id;
+        const vesper = (await s.post('cards', { name: 'Vesper' })).json.id;
+        try {
+            await s.post('members', { room: r2, cardId: card });
+            await s.post('members', { room: r2, cardId: vesper });
+            await s.post('say', { room: r2, text: 'chain me' });
+            const first = (await s.post('generate', { room: r2, card })).json;
+            await s.post('generate', { room: r2, card: vesper });
+            // A human line ends the run — replies past it must not regen.
+            await s.post('say', { room: r2, text: 'human tail' });
+            await s.post('generate', { room: r2, card });
+
+            const before = llm.requests.length;
+            const sw = await s.post('messages/swipe', { id: first.id, dir: 1, chain: true });
+            assert.equal(sw.status, 200);
+            assert.equal(sw.json.swipe_idx, 1);
+            const tail = await until(async () => {
+                const ai = (await s.get(`room?id=${r2}`)).json.messages.filter(m => m.kind === 'ai');
+                return ai.length === 3 && ai.slice(0, 2).every(m => (m.swipes ? JSON.parse(m.swipes).length : 0) === 2) ? ai : null;
+            }, 'chain regen variants');
+            assert.equal(tail[2].swipes || null, null); // past the human break — untouched
+            // Vesper regenerated after Kira, against the swiped variant.
+            const gens = llm.requests.slice(before).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+            assert.equal(gens.length, 2);
+            assert.deepEqual(gens.map(g => g.messages.at(-1).content.split('\n\n').at(-1)), ['Kira:', 'Vesper:']);
+        } finally {
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: vesper });
+        }
+    });
+
     test('editing a swiped message updates the active variant', async () => {
         const gen = await s.post('generate', { room, card });
         await s.post('messages/swipe', { id: gen.json.id, dir: 1 });
@@ -293,5 +325,44 @@ describe('message edit and swipes', () => {
         // The older page ends exactly where the window begins — contiguous, no dupes.
         assert.equal(older.messages.filter(m => m.id === r.messages[0].id).length, 0);
         assert.equal(typeof older.hasMore, 'boolean');
+    });
+
+    test('messages?around= windows on a deep hit and flags hasNewer', async () => {
+        // Room 1 has 100+ messages by now — jump ~90 back from the tail.
+        const latest = (await s.get('room?id=1')).json.messages;
+        const mid = latest[10].id;
+        const w = (await s.get(`messages?room=1&around=${mid}&n=10`)).json;
+        const idx = w.messages.findIndex(m => m.id === mid);
+        assert.ok(idx >= 0);
+        // ~70% back / ~30% forward around the hit, and the live tail is
+        // flagged missing so the client can offer "back to latest".
+        assert.ok(w.messages.at(-1).id > mid);
+        assert.equal(w.hasNewer, true);
+        assert.equal(typeof w.hasMore, 'boolean');
+        // At the actual tail there's nothing newer — no flag.
+        const atEnd = (await s.get(`messages?room=1&around=${latest.at(-1).id}&n=10`)).json;
+        assert.equal(atEnd.hasNewer, false);
+    });
+
+    test('messages/search finds text newest-first, member-gated, ≥2 chars', async () => {
+        await s.post('say', { room: 1, text: 'unique-search-needle alpha' });
+        await s.post('say', { room: 1, text: 'unique-search-needle beta' });
+        const r = await s.get('messages/search?room=1&q=needle');
+        assert.equal(r.status, 200);
+        const hits = r.json.hits;
+        assert.ok(hits.length >= 2);
+        const ids = hits.map(h => h.id);
+        assert.deepEqual(ids, [...ids].sort((a, b) => b - a)); // newest first
+        assert.equal(hits[0].text, 'unique-search-needle beta');
+        assert.ok(hits[0].name); // sender label rides along
+        // Case-insensitive; <2 chars is a no-op.
+        assert.ok((await s.get('messages/search?room=1&q=NEEDLE')).json.hits.length >= 2);
+        assert.equal((await s.get('messages/search?room=1&q=x')).json.hits.length, 0);
+        // Non-member gets nothing.
+        const handle = 'findstranger' + Date.now();
+        await s.post('register', { handle, password: 'pw123456' });
+        const token = (await s.post('login', { handle, password: 'pw123456' })).json.token;
+        const g = await fetch(s.base + '/api/messages/search?room=1&q=needle', { headers: { Cookie: 'mp_token=' + token } });
+        assert.equal(g.status, 403);
     });
 });

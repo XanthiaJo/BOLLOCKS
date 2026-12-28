@@ -21,7 +21,7 @@
 
 <div id="content">
   <div id="chat">
-    <div class="cvhead"><h2 id="chatname">Chat</h2><div class="cvbtns"><button id="selbtn" class="sec" onclick="selToggle()" title="Select messages to copy together">☑ Select</button></div></div>
+    <div class="cvhead rel"><h2 id="chatname">Chat</h2><div class="cvbtns"><span class="rel frow"><input id="chatfind" type="search" placeholder="Search chat…" autocomplete="off" spellcheck="false"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button></span><span id="findnav" class="frow" hidden><button class="sec" title="Older match" onclick="findStep(1)">↑</button><span id="findpos" class="fs85 txd"></span><button class="sec" title="Newer match" onclick="findStep(-1)">↓</button></span><button id="selbtn" class="sec" onclick="selToggle()" title="Select messages to copy together"><span class="ico i-selbox"></span> <span class="seltx">Select</span></button></div><div id="findmenu" class="menu" hidden></div></div>
     <ul id="msgs"></ul>
     <button id="newmsgs" onclick="jumpLatest()" hidden>↓ New</button>
     <div id="typing"></div>
@@ -31,11 +31,11 @@
       <div id="imgprev" hidden></div>
       <textarea id="in" placeholder="Type a message — / for commands" autofocus rows="1" onkeydown="inKey(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"></textarea>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp" hidden onchange="imgPicked(this)">
-      <button id="imgbtn" onclick="$('imgfile').click()" title="Attach an image">📎</button>
-      <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker">😀</button>
-      <button id="toolbtn" onclick="toolPick()" title="Run a bound tool">🔧</button>
-      <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud">🔇</button>
-      <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" hidden>🎤</button>
+      <button id="imgbtn" onclick="$('imgfile').click()" title="Attach an image"><span class="ico i-paperclip"></span></button>
+      <button id="emojibtn" onclick="emojiMenu()" title="Emoji picker"><span class="ico i-smile"></span></button>
+      <button id="toolbtn" onclick="toolPick()" title="Run a bound tool"><span class="ico i-wrench"></span></button>
+      <button id="ttsbtn" onclick="ttsToggle(this)" title="Read AI replies aloud"><span class="ico i-volx"></span></button>
+      <button id="micbtn" onclick="sttToggle(this)" title="Dictate to composer" hidden><span class="ico i-mic"></span></button>
       <button id="npcbtn" onclick="npcMenu()">NPC ▸</button>
       <button class="gen" onclick="say()">Send</button>
       <div id="npcmenu" class="menu" hidden></div>
@@ -44,6 +44,7 @@
   </div>
 </div>
 <script src="js/layout.js"></script>
+<script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script src="js/tts.js"></script>
 <script src="js/emoji.js"></script>

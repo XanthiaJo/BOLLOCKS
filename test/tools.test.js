@@ -4,8 +4,11 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
-import { toolsFor, runTool, toolCatalog, setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/tools.js';
+import { toolsFor, runTool, toolCatalog } from '../src/lib/tools.js';
+import { setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/toolcfg.js';
 import { db, createUser } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
@@ -116,7 +119,7 @@ describe('tool registry', () => {
 });
 
 describe('reply tool loop (mock LLM + mock searx)', () => {
-    let s, llm, searx;
+    let s, llm, searx, dataDir;
     before(async () => {
         searx = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'application/json');
@@ -134,7 +137,8 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
             : { content: '', finish_reason: 'tool_calls', tool_calls: [
                 { id: 'call_1', type: 'function', function: { name: 'use_tool', arguments: '{"name":"web_search","arguments":{"query":"earl grey tea"}}' } },
             ] });
-        s = await boot(tmp('tools'));
+        dataDir = tmp('tools');
+        s = await boot(dataDir);
         await s.login('admin');
         // The only backend is the in-app one — no env fallbacks exist.
         await s.post('tools/backend', { apiUrl: searxUrl });
@@ -243,6 +247,36 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('/tool history windows by days, since and until', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist date room' })).json.id;
+        for (const t of ['oldnews', 'freshnews']) await s.post('say', { room, text: t });
+        // Backdate one message so the windows have something to exclude.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("UPDATE messages SET send_date='2026-12-20 10:00:00' WHERE rooms_id_fk=? AND text='oldnews'").run(room);
+        ldb.close();
+        // days=1 keeps today only — "last week" requests get a date mode
+        // instead of forcing the model to guess ids or keywords.
+        const day = await s.post('say', { room, text: '/tool history days=1' });
+        assert.match(day.json.text, /: freshnews/);
+        assert.doesNotMatch(day.json.text, /: oldnews/);
+        assert.match(day.json.text, /last 1d — \d+ message/);
+        // since+until pin a single day — the backdated row is in, today's out.
+        const win = await s.post('say', { room, text: '/tool history since=2026-12-20 until=2026-12-20' });
+        assert.match(win.json.text, /: oldnews/);
+        assert.doesNotMatch(win.json.text, /: freshnews/);
+        assert.match(win.json.text, /since 2026-12-20, until 2026-12-20/);
+        // A bare-date until includes that whole day, not just midnight.
+        const incl = await s.post('say', { room, text: '/tool history until=2026-12-20' });
+        assert.match(incl.json.text, /: oldnews/);
+        // Malformed dates refuse instead of silently widening to everything.
+        const bad = await s.post('say', { room, text: '/tool history since=december' });
+        assert.match(bad.json.text, /YYYY-MM-DD/);
+        await s.post('rooms/delete', { id: room });
+    });
+
     test('/tool history search matches chat + image captions, not other sys', async () => {
         const profId = (await s.get('profiles')).json.profiles[0].id;
         await s.post('tools/conns', { name: 'history', conns: [profId] });
@@ -282,6 +316,29 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('tools/conns', { name: 'history', conns: [] });
         assert.match(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
         await s.post('rooms/delete', { id: room });
+    });
+
+    test('tools/connTools rewrites one connection\'s whole tool set — the transposed gate', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        const otherId = (await s.post('profiles', { name: 'Other', apiUrl: 'http://x/v1', model: 'm' })).json.id;
+        await s.post('tools/conns', { name: 'web_search', conns: [profId, otherId] });
+        await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+        // Bind the connection to a different set in one call: web_search
+        // out, history + get_time in.
+        let r = await s.post('tools/connTools', { conn: profId, tools: ['get_time', 'history'] });
+        assert.equal(r.status, 200);
+        const cat = (await s.get('tools')).json.tools;
+        assert.deepEqual(cat.find(t => t.name === 'web_search').conns, [otherId]); // other bindings untouched
+        assert.deepEqual(cat.find(t => t.name === 'get_time').conns, [profId]);
+        assert.deepEqual(cat.find(t => t.name === 'history').conns, [profId]);
+        // Guards: foreign/unknown names and profiles are rejected.
+        assert.equal((await s.post('tools/connTools', { conn: profId, tools: ['nope'] })).status, 400);
+        assert.equal((await s.post('tools/connTools', { conn: 999999, tools: [] })).status, 404);
+        // Empty set unbinds the connection everywhere.
+        await s.post('tools/connTools', { conn: profId, tools: [] });
+        const cat2 = (await s.get('tools')).json.tools;
+        assert.deepEqual(cat2.find(t => t.name === 'get_time').conns, []);
+        assert.deepEqual(cat2.find(t => t.name === 'history').conns, []);
     });
 
     test('edit regen re-calls the tool — the reply\'s own old echo stays out of the prompt', async () => {
@@ -449,7 +506,7 @@ describe('search backends (users.settings)', () => {
     test('GET /api/tools lists the registry and the user’s backends', async () => {
         const r = await s.get('tools');
         assert.equal(r.status, 200);
-        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'web_fetch', 'github']);
+        assert.deepEqual(r.json.tools.map(t => t.name), ['web_search', 'get_time', 'history', 'memory_search', 'web_fetch', 'github']);
         assert.ok(r.json.tools[0].description.length > 10);
         // The backend added above shows as a search connection.
         assert.equal(r.json.backends.searchConns.length, 1);
@@ -500,6 +557,17 @@ describe('search backends (users.settings)', () => {
         r = await s.get('tools');
         assert.equal(r.json.tools.find(t => t.name === 'web_search').parameters.properties.query.description, 'The search query');
         assert.equal(r.json.tools.find(t => t.name === 'web_search').overridden, false);
+    });
+
+    test('tools/hops sets the user-wide reply tool budget', async () => {
+        assert.equal((await s.get('tools')).json.maxHops, 5); // default
+        assert.equal((await s.post('tools/hops', { maxHops: 0 })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 2.5 })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 21 })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 'x' })).status, 400);
+        assert.equal((await s.post('tools/hops', { maxHops: 9 })).status, 200);
+        assert.equal((await s.get('tools')).json.maxHops, 9);
+        await s.post('tools/hops', { maxHops: 5 });
     });
 
 });
@@ -897,3 +965,216 @@ describe('web_fetch tool', () => {
         assert.match(await runTool('web_fetch', JSON.stringify({ url: 'not a url' })), /bad url/);
     });
 });
+
+describe('memory_search', () => {
+    let uid, room, cardA, cardB, arcId;
+    const mem = (content, { type = 'fact', trigs = [], card = null, arc = null, sup = null, room: r } = {}) => {
+        const mid = db.prepare('INSERT INTO memories (content,type,origin,room_arcs_id_fk) VALUES (?,?,?,?)')
+            .run(content, type, 'smart', arc).lastInsertRowid;
+        db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(r ?? room, mid);
+        for (const w of trigs) db.prepare('INSERT INTO memory_triggers (memories_id_fk,word) VALUES (?,?)').run(mid, w);
+        if (card) db.prepare('INSERT INTO memory_cards (memories_id_fk,cards_id_fk) VALUES (?,?)').run(mid, card);
+        if (sup === 'self') db.prepare('UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk WHERE memories_id_pk=?').run(mid);
+        else if (sup) db.prepare('UPDATE memories SET superseded_by_memories_id_fk=? WHERE memories_id_pk=?').run(sup, mid);
+        return mid;
+    };
+    const call = (args, cardId = cardA, conn) =>
+        runTool('memory_search', JSON.stringify(args), conn ?? boundConn(uid, 9, { memory_search: [9] }), room, cardId);
+
+    before(() => {
+        uid = createUser('memsrch', 'pw');
+        room = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Memsrch room', ?)").run(uid).lastInsertRowid;
+        cardA = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Rem')").run(uid).lastInsertRowid;
+        cardB = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Jex')").run(uid).lastInsertRowid;
+        arcId = db.prepare("INSERT INTO room_arcs (rooms_id_fk,title,status) VALUES (?,'The Heist','resolved')").run(room).lastInsertRowid;
+        const other = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Elsewhere', ?)").run(uid).lastInsertRowid;
+        mem('The alarm clock was a gift from Karima', { trigs: ['alarm', 'karima'] });
+        mem('Rem secretly winds the alarm every night', { card: cardA });
+        mem('Jex dreads the alarm and all mornings', { card: cardB });
+        mem('They cracked the vault at dawn', { arc: arcId });
+        mem('The alarm battery died last winter', { sup: 'self' });
+        const win = mem('A different alarm entirely', {});
+        mem('This old alarm line was replaced', { sup: win });
+        mem('An alarm in another room', { room: other });
+    });
+
+    test('finds shared + own card rows, marked and headed', async () => {
+        const out = await call({ query: 'alarm' });
+        assert.match(out, /^"alarm" — \d+ memories:/);
+        assert.match(out, /gift from Karima.*\(triggers: alarm, ?karima\)/);
+        assert.match(out, /Rem secretly winds.*\(for: Rem\)/);
+        assert.match(out, /battery died.*\(retired\)/);
+        assert.match(out, /line was replaced.*\(superseded\)/);
+        assert.doesNotMatch(out, /Jex dreads|another room/);
+    });
+
+    test("card scope is per-caller — another card's notes never leak", async () => {
+        const asB = await call({ query: 'alarm' }, cardB);
+        assert.match(asB, /Jex dreads.*\(for: Jex\)/);
+        assert.doesNotMatch(asB, /Rem secretly/);
+        // No card (a human's bare /tool call): shared only.
+        const anon = await call({ query: 'alarm' }, null);
+        assert.doesNotMatch(anon, /Rem secretly|Jex dreads/);
+    });
+
+    test('arc titles search — folded beats reachable by thread name', async () => {
+        const out = await call({ query: 'heist' });
+        assert.match(out, /cracked the vault at dawn.*\(story: The Heist\)/);
+    });
+
+    test('count caps; empty and missing queries explain themselves', async () => {
+        const one = await call({ query: 'alarm', count: 1 });
+        assert.match(one, /^"alarm" — 1 of \d+ memories:/);
+        assert.match(await call({ query: 'zzzznothing' }), /No memories matching "zzzznothing"/);
+        assert.match(await call({}), /query or a date window/);
+        assert.match(await runTool('memory_search', '{"query":"alarm"}',
+            boundConn(uid, 9, { memory_search: [9] }), room), /Rem secretly|alarm/i); // null cardId → shared + unfolded only
+    });
+
+    test('hits carry a chat-id breadcrumb back to the transcript', async () => {
+        const early = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,'the alarm talk')").run(room).lastInsertRowid;
+        const late = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,NULL,'later talk')").run(room).lastInsertRowid;
+        const anchor = mem('The alarm has a chat anchor', {});
+        // Pin send_dates around the memory's created stamp — datetime
+        // resolution is seconds, so real same-second inserts can't
+        // order the assertion deterministically.
+        db.prepare("UPDATE messages SET send_date='2026-12-20 10:00:00' WHERE messages_id_pk=?").run(early);
+        db.prepare("UPDATE messages SET send_date='2026-12-20 11:00:00' WHERE messages_id_pk=?").run(late);
+        db.prepare("UPDATE memories SET created='2026-12-20 10:05:00' WHERE memories_id_pk=?").run(anchor);
+        const out = await call({ query: 'chat anchor' });
+        assert.match(out, new RegExp(`chat #${early}\\b`));
+        assert.doesNotMatch(out, new RegExp(`chat #${late}\\b`));
+    });
+
+    test('windows by days, since and until — date-only recall works', async () => {
+        const old = mem('The old alarm story from weeks ago', {});
+        db.prepare("UPDATE memories SET created='2026-12-01 10:00:00' WHERE memories_id_pk=?").run(old);
+        // days=1 keeps today only — "last week" asks get a date mode
+        // instead of widening the query into word soup.
+        const day = await call({ query: 'alarm', days: 1 });
+        assert.match(day, /gift from Karima/);
+        assert.doesNotMatch(day, /weeks ago/);
+        // A bare window needs no query — "what do I remember from last week".
+        const win = await call({ since: '2026-12-01', until: '2026-12-10' });
+        assert.match(win, /since 2026-12-01, until 2026-12-10 — 1 memory:/);
+        assert.match(win, /weeks ago/);
+        assert.doesNotMatch(win, /gift from Karima/);
+        // Malformed dates refuse instead of silently widening.
+        assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
+    });
+});
+
+describe('hop cap wrap-up + failure lines', () => {
+    let s, llm, llmDown, dataDir;
+    before(async () => {
+        // Calls a tool on every pass while defs are attached; with defs
+        // stripped (the cap wrap-up) it answers with what it gathered.
+        let n = 0;
+        llm = await mockLLM(body => JSON.parse(body).tools
+            ? { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: `call_${++n}`, type: 'function', function: { name: 'use_tool', arguments: '{"name":"get_time","arguments":"{}"}' } },
+            ] }
+            : { content: 'Wrapped up with what I had.' });
+        llmDown = await mockLLM({ status: 500 });
+        dataDir = tmp('tools-cap');
+        s = await boot(dataDir);
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); await llmDown.close(); });
+
+    test('hop cap strips tools and forces a wrap-up reply', async () => {
+        const profId = (await s.post('profiles', { name: 'Cap', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Looper', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Cap room' })).json.id;
+        await s.post('members', { room, cardId: card });
+
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        // The wrap-up pass produced the reply rather than dropping silent.
+        assert.equal(r.json.text, 'Wrapped up with what I had.');
+
+        const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+        // 5 call-executing hops + the capped fetch + 1 wrap-up = 7; the
+        // last request carries no defs and stub tool replies.
+        assert.equal(reqs.length, 7);
+        assert.equal(reqs[6].tools, undefined);
+        const stub = reqs[6].messages.filter(m => m.role === 'tool').at(-1);
+        assert.match(stub.content, /budget spent/);
+    });
+
+    test('the tools/hops setting shrinks the loop budget', async () => {
+        assert.equal((await s.post('tools/hops', { maxHops: 2 })).status, 200);
+        try {
+            const profId = (await s.post('profiles', { name: 'Cap2', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('tools/conns', { name: 'get_time', conns: [profId] });
+            const card = (await s.post('cards', { name: 'Looper2', profileId: profId })).json.id;
+            const room = (await s.post('rooms', { name: 'Cap2 room' })).json.id;
+            await s.post('members', { room, cardId: card });
+
+            const at = llm.requests.length;
+            const r = await s.post('generate', { room, card });
+            assert.equal(r.status, 200);
+            assert.equal(r.json.text, 'Wrapped up with what I had.');
+            // 2 call-executing hops + the capped fetch + 1 wrap-up = 4.
+            const reqs = llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+            assert.equal(reqs.length, 4);
+            assert.equal(reqs[3].tools, undefined);
+        } finally { await s.post('tools/hops', { maxHops: 5 }); }
+    });
+
+    test('a dead endpoint posts a couldnt-reply line instead of hanging', async () => {
+        const profId = (await s.post('profiles', { name: 'Down', apiUrl: `${llmDown.url}/v1`, model: 'mock-7b' })).json.id;
+        const card = (await s.post('cards', { name: 'Silent', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Down room' })).json.id;
+        await s.post('members', { room, cardId: card });
+
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 500);
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const line = msgs.find(m => m.kind === 'sys' && /couldn't reply/.test(m.text));
+        assert.match(line.text, /^Silent → couldn't reply — the endpoint answered 500/);
+        assert.equal(line.stype, 'tool'); // same toggle bucket as the echoes
+    });
+    test('/continue nudges the last AI speaker and posts a marker', async () => {
+        // Fresh profile with no tools bound — the mock answers in text.
+        const profId = (await s.post('profiles', { name: 'Plain', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        const card = (await s.post('cards', { name: 'Again', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Cont room' })).json.id;
+        await s.post('members', { room, cardId: card });
+
+        const r = await s.post('say', { room, text: '/continue' });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.kind, 'ai');
+        assert.equal(r.json.text, 'Wrapped up with what I had.');
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const mark = msgs.find(m => m.kind === 'sys' && /→ continue Again/.test(m.text));
+        assert.equal(mark.stype, 'tool'); // the → glob groups it with the echoes
+
+        // A couldn't-reply line retargets the default — a second member
+        // speaks last, but the nudge still picks the card that died.
+        const ghost = (await s.post('cards', { name: 'Ghost', profileId: profId })).json.id;
+        await s.post('members', { room, cardId: ghost });
+        await s.post('say', { room, text: 'After you, Ghost.' });
+        await s.post('say', { room, text: '/sys Ghost → couldn\'t reply — it returned nothing' });
+        await s.post('say', { room, text: '/continue' });
+        const marks = (await s.get(`room?id=${room}`)).json.messages
+            .filter(m => m.kind === 'sys' && /→ continue/.test(m.text));
+        assert.match(marks.at(-1).text, /continue Ghost/);
+
+        // Named targeting + refusal on unknown name.
+        assert.equal((await s.post('say', { room, text: '/continue Nobody' })).status, 400);
+
+        // Only the card's owner may nudge — another member is refused.
+        await s.post('register', { handle: 'alice', password: 'pw123456' });
+        const alice = (await s.get('users')).json.users.find(u => u.handle === 'alice');
+        await s.post('members', { room, userId: alice.id });
+        const denied = await asUser(s, 'alice')(() => s.post('say', { room, text: '/continue Again' }));
+        assert.equal(denied.status, 403);
+        assert.match(denied.json.error, /only Again's owner/);
+
+        await s.post('rooms/delete', { id: room });
+    });
+
+});
+

@@ -29,6 +29,10 @@ describe('generation (mock LLM)', () => {
         card = (await s.post('cards', { name: 'Kira', description: 'Kira is {{char}}.' })).json.id;
         await s.post('members', { room, cardId: card });
         await s.post('say', { room, text: 'Hi Kira' });
+        // Trigger-gating assertions need the recency grace off — a fresh
+        // memory would otherwise inject as one of the newest mem_recent.
+        const gp = (await s.post('memprofiles', { name: 'GateOff', recent: 0 })).json.id;
+        await s.post('room/memsettings', { room, memProfile: gp });
     });
     after(async () => {
         await s.post('rooms/delete', { id: room });
@@ -238,6 +242,8 @@ describe('generation (mock LLM)', () => {
         // Fresh room — "Kira" has never been SAID here, she's just seated.
         const mroom = (await s.post('rooms', { name: 'Ambient room' })).json.id;
         await s.post('members', { room: mroom, cardId: card });
+        const gp = (await s.post('memprofiles', { name: 'GateOffA', recent: 0 })).json.id;
+        await s.post('room/memsettings', { room: mroom, memProfile: gp });
         await s.post('say', { room: mroom, text: 'just ambient chatter' });
         const sysOf = async () => {
             llm.requests.length = 0;
@@ -510,6 +516,25 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('mem_activity_detail posts the ops text instead of counts', async () => {
+        const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'ExtractD', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'MemDetail room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
+            const note = await until(async () =>
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem' && /extraction \(/.test(m.text)) || null,
+                'detailed mem sys line');
+            // Says what the pass did, not just that it ran — the stored
+            // op carries the memory's content preview.
+            assert.match(note.text, /^memory → extraction \(interval\): stored memory \d+ "Wren hums a tune\." \[fact\]/);
+            const notes = (await s.get(`room?id=${mroom}`)).json.messages.filter(m => m.stype === 'mem');
+            assert.ok(!notes.some(m => /extraction ran/.test(m.text)), 'short form must not also post');
+        } finally { await ext.close(); }
+    });
+
     test('promptAppend rides a custom prompt after the built-in instead of replacing it', async () => {
         const ext = await mockLLM('- [fact] Wren hums. (triggers: hum)');
         try {
@@ -676,6 +701,26 @@ describe('generation (mock LLM)', () => {
         const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
         assert.match(sys, /- \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\) Wren found the flapjack tin empty\./);
         await s.post('memories/delete', { id: ev });
+    });
+
+    test('newest mem_recent memories inject without a trigger hit', async () => {
+        const mroom = (await s.post('rooms', { name: 'Recent grace room' })).json.id;
+        const profId = (await s.post('profiles', { name: 'RecentLLM', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        const mp = (await s.post('memprofiles', { name: 'RecentGrace', every: 1, profileId: profId, recent: 2 })).json.id;
+        try {
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('members', { room: mroom, cardId: card });
+            const ids = [];
+            for (const c of ['OLDEST RECENT OLD', 'MIDDLE RECENT MID', 'NEWEST RECENT NEW'])
+                ids.push((await s.post('memories', { room: mroom, content: c, type: 'event', triggers: 'neverfires' })).json.id);
+            llm.requests.length = 0;
+            await s.post('generate', { room: mroom, card });
+            const sys = JSON.parse(llm.requests.at(-1).body).messages[0].content;
+            assert.ok(sys.includes('NEWEST RECENT NEW'), 'newest injects');
+            assert.ok(sys.includes('MIDDLE RECENT MID'), 'second-newest injects');
+            assert.ok(!sys.includes('OLDEST RECENT OLD'), 'past the window stays trigger-gated');
+            for (const id of ids) await s.post('memories/delete', { id });
+        } finally { await s.post('rooms/delete', { id: mroom }); }
     });
 
     test('arcs: API lifecycle and open-thread injection', async () => {
@@ -916,6 +961,27 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('a mention revives a dropped arc instead of opening a duplicate', async () => {
+        const ext = await mockLLM('- [arc] The conservatory build — glazing resumed after the frost');
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcRevive', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcRevive', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Revive room' })).json.id;
+            // The long-running project fell off the open-arc cap unfinished.
+            const aId = (await s.post('arcs', { room: mroom, title: 'The conservatory build' })).json.id;
+            await s.post('arcs/update', { id: aId, status: 'dropped' });
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'back to the glazing today' });
+            const arc = await until(async () => {
+                const arcs = (await s.get(`arcs?room=${mroom}`)).json.arcs;
+                return arcs.length === 1 && arcs[0].status === 'open' ? arcs[0] : null;
+            }, 'revived arc');
+            assert.equal(arc.id, aId); // same thread — history not split
+            assert.match(arc.summary, /glazing resumed/);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('cap-dropped arc anchors its close — the fold window ends at last activity', async () => {
         const ext = await mockLLM(body => {
             const sys = JSON.parse(body).messages[0].content;
@@ -962,6 +1028,51 @@ describe('generation (mock LLM)', () => {
             assert.equal(late.room_arcs_id_fk, null);
             const kept = (await s.get(`arcs?room=${mroom}`)).json.arcs.find(x => x.id === aNew);
             assert.equal(kept.status, 'open');
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
+    test('member fold rejects picks that share no content word with the thread', async () => {
+        let extCalls = 0;
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            // The model over-picks — names both candidates. The gate must
+            // keep only the one sharing a content word with the thread.
+            if (sys.includes('file stored memories')) return 'Members: 1, 2';
+            if (sys.includes('chronicler')) return 'It ended.';
+            return ++extCalls === 1 ? 'On-thread beat. (triggers: beat)' : 'Karima admired the new curtains. (triggers: curtains)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'ArcGate', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcGate', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Gate room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The Bound Thread' })).json.id;
+            await s.post('say', { room: mroom, text: 'something happened' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length >= 1 ? m : null;
+            }, 'first smart memory');
+            await s.post('say', { room: mroom, text: 'more happened' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length >= 2 ? m : null;
+            }, 'second smart memory');
+            await s.post('arcs/resolve', { id: arcId });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.status === 'resolved' && a.mems?.length ? a : null;
+            }, 'gated fold');
+            // 'beat' shares 'thread' with the title; 'curtains' shares
+            // nothing — the pick folds but the mismatch stays top-level.
+            assert.equal(arc.mems.length, 1);
+            assert.equal(arc.mems[0].content, 'On-thread beat.');
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.equal(mems.find(m => /curtains/.test(m.content)).room_arcs_id_fk, null);
+            await until(async () => {
+                const l = (await s.get(`promptlog?room=${mroom}&n=50`)).json.logs;
+                return l?.some(x => x.kind === 'mem' && /shared no thread words/.test(x.response || '')) ? l : null;
+            }, 'gated-pick log row');
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
     });
@@ -1494,7 +1605,7 @@ describe('generation (mock LLM)', () => {
         const ext = await mockLLM('- [event] A filler event. (triggers: filler)');
         try {
             const profId = (await s.post('profiles', { name: 'Prn', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'Prn', every: 1, profileId: profId, pruneMessages: 5 })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Prn', every: 1, profileId: profId, pruneMessages: 5, recent: 0 })).json.id;
             const mroom = (await s.post('rooms', { name: 'Prune room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('members', { room: mroom, cardId: card }); // generate needs a non-persona member
@@ -1811,6 +1922,66 @@ describe('generation (mock LLM)', () => {
         } finally { await srv.stop(); await ext.close(); }
     });
 
+    test('opening a quiet room drifts its frozen scene — view-refresh carries the silence', async () => {
+        const dir = tmp('data');
+        const srv = await boot(dir);
+        await srv.login('admin');
+        const stateBodies = [];
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? (stateBodies.push(body), '{"Wren":"drifted to the sofa"}')
+            : '- [event] A filler beat. (triggers: filler)');
+        try {
+            const profId = (await srv.post('profiles', { name: 'DriftV', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await srv.post('memprofiles', { name: 'DriftV', every: 1,
+                state: 1, stateEvery: 1, profileId: profId })).json.id;
+            const mroom = (await srv.post('rooms', { name: 'Drift-view room' })).json.id;
+            await srv.post('room/memsettings', { room: mroom, memProfile: mp });
+            const cardId = (await srv.post('cards', { name: 'Wren' })).json.id;
+            await srv.post('members', { room: mroom, cardId });
+            await srv.post('say', { room: mroom, text: 'scene one' });
+            await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
+            // Rewind 2h: snapshot and the last message both stale — nobody
+            // speaks, the room just gets opened.
+            const old = new Date(Date.now() - 2 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
+            const db = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
+            db.prepare('UPDATE memories SET created=?').run(old);
+            db.prepare('UPDATE messages SET send_date=?').run(old);
+            db.close();
+            await srv.get(`room?id=${mroom}`);
+            const lapse = await until(() => stateBodies.find(b => b.includes('passed in silence')) || null, 'view lapse pass');
+            assert.match(lapse, /About 2 hours passed in silence/);
+            const st = (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .filter(m => m.type === 'state' && !m.superseded_by_memories_id_fk);
+            assert.ok(st.some(m => m.content === 'Wren — drifted to the sofa'));
+        } finally { await srv.stop(); await ext.close(); }
+    });
+
+    test('arc close retitles the record to what the thread became', async () => {
+        const ext = await mockLLM(body => {
+            const sys = JSON.parse(body).messages[0].content;
+            if (sys.includes('file stored memories')) return 'Members: none';
+            if (sys.includes('chronicler')) return 'Wren lost the trial but kept the spoon.\nTitle: The Spoon Verdict';
+            return 'A filler beat. (triggers: filler)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'Retitle', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Retitle', every: 1, profileId: profId, arcProfileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Retitle room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const arcId = (await s.post('arcs', { room: mroom, title: 'The Tea Protocol' })).json.id;
+            await s.post('say', { room: mroom, text: 'the verdict came down' });
+            await s.post('arcs/resolve', { id: arcId });
+            const arc = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs[0];
+                return a?.summary?.includes('spoon') ? a : null;
+            }, 'consolidated summary');
+            // The drifted title is renamed; the summary carries no Title line.
+            assert.equal(arc.title, 'The Spoon Verdict');
+            assert.equal(arc.summary, 'Wren lost the trial but kept the spoon.');
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('save-and-regen refreshes the AI replies after an edit, in order', async () => {
         const r2 = (await s.post('rooms', { name: 'Regen room' })).json.id;
         const vesper = (await s.post('cards', { name: 'Vesper' })).json.id;
@@ -1870,9 +2041,15 @@ describe('spontaneous chat sweep (#231)', () => {
         await until(async () => (await aiCount()) >= 2 ? true : null, 'second spontaneous reply');
         await new Promise(r => setTimeout(r, 2500));
         assert.equal(await aiCount(), 2, 'max_chain caps the monologue at 2');
-        // The spontaneity nudge rode the last prompt.
+        // The spontaneity nudge rode the last prompt — and did not also
+        // steer the model to answer the absent human's latest line.
         const last = mllm.requests.map(r => JSON.parse(r.body)).at(-1);
-        assert.match(last.messages.at(-1).content, /speak up/);
+        const final = last.messages.at(-1).content;
+        assert.match(final, /quiet for .*nobody prompted you/);
+        assert.match(final, /On your own initiative/);
+        assert.match(final, /may be away/);
+        assert.doesNotMatch(final, /latest line/);
+        assert.match(final, /Kira:$/);
     });
 
     test('rooms with no chat profile never fire', async () => {
