@@ -27,6 +27,38 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — confabulating instead of searching memory
+
+**Observed (live):** the human referenced a past event ("falling
+over") that extraction had stored, but its triggers didn't fire — so
+the memory never entered the prompt. The AI treated absence from the
+prompt as absence from existence and improvised rather than checking.
+
+**Mechanism:** the Functions pointer sells *answering asks* and
+*stale info* but never says the prompt is a subset of what the card
+can know — nothing distinguishes "I don't have that memory" from "I
+haven't looked yet". Trigger-gated injection means most stored
+memories are invisible most of the time by design.
+
+**Shipped (this PR):** when `memory_search` and/or `history` is bound
+to the replying connection, the pointer gains one sentence — "You
+hold more than this prompt shows — if you half-remember something or
+someone acts like you should know it, call \<tools\> before denying
+it or guessing." Conditional on the catalog: naming an unbound tool
+would sell a dead call, and a connection with neither bound truly has
+no recall beyond the prompt.
+
+**Deliberately not done / open:**
+- *Depends on the binding existing* — if live confabulation
+  continues, first check the card's connection actually has
+  `memory_search`/`history` in `tool_conns` (Tools tab "Usable by" /
+  the connection's Functions checklist); the clause can't appear
+  otherwise.
+- *Small models may still not self-initiate* — the corrective re-ask
+  (detect a "don't remember" reply with no search call made, re-ask
+  once) is the heavier lever, unbuilt pending evidence this clause
+  isn't enough.
+
 ## 2026-12 — regenerating one reply left the AI run stale
 
 **Observed:** the edit bar's save&regen refreshed the contiguous AI
