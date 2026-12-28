@@ -359,11 +359,15 @@ export function setUserSetting(userId, key, value) {
  *     edit an existing step (a DB that logged the old name would drift).
  *   - Steps must be idempotent (guarded ALTERs / existence checks) — a
  *     crash mid-step re-runs it cleanly on the next boot.
- *   - CAP: keep the list ≤ MIGRATION_CAP entries. When it crosses,
- *     squash: fold the oldest non-baseline steps into a NEW
- *     `v<x.y>-baseline` entry placed after the previous baseline, and
- *     delete the folded entries. Never merge into a baseline name a DB
- *     may already have logged — the folded steps would be skipped there. */
+ *   - CAP: keep the list ≤ MIGRATION_CAP entries. Squashing is
+ *     AUTOMATIC — don't run it by hand: the Migration Squash workflow
+ *     runs scripts/squash-migrations.mjs on any push touching this file
+ *     (PR branches too) and commits the fold back; the Stable Release
+ *     workflow squashes again at version-bump. The squash folds the
+ *     oldest non-baseline steps into a NEW `v<x.y>-baseline` entry
+ *     placed after the previous baseline and deletes the folded
+ *     entries. Never merge into a baseline name a DB may already have
+ *     logged — the folded steps would be skipped there. */
 const colsOf = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 const addCol = (t, c, decl) => { if (!colsOf(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${decl}`); };
 
