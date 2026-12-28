@@ -27,6 +27,24 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — regenerating one reply left the AI run stale
+
+**Observed:** the edit bar's save&regen refreshed the contiguous AI
+run after an edit, but stepping **›** past the last swipe variant
+regenerated only that one message — the replies after it still
+answered the replaced variant.
+
+**Shipped (PR #394):**
+- `messages/swipe` accepts `chain:true` — after the single regen
+  lands it hands `genBusy` to a detached `regenChain`, refreshing the
+  following run in original speaking order over SSE.
+- The swipe stepper asks "Regenerate the AI replies that follow too?"
+  when a contiguous AI run follows; `aiRunAfter` shares the run-walk
+  (sys lines don't break it, a human message does) with the edit bar.
+- Rows mark while they regenerate so the in-flight run is visible.
+
+**Open:** none recorded — same regen semantics as save&regen.
+
 ## 2026-12 — tool-loop budget + per-connection sampling become user levers
 
 **Shipped:** two knobs surfacing existing behavior rather than fixing a
@@ -228,3 +246,8 @@ it gathered (outstanding calls get stub "budget spent" tool messages).
 Any failure shape — net, HTTP, api-error, empty — now also posts a
 `<card> → couldn't reply — <reason>` sys line (stype `tool`, same
 toggle bucket as the echoes it follows) before the error propagates.
+`/continue [<card>]` ships alongside as the human's recovery gesture:
+a `<who> → continue <card>` marker posts (the model reads it in
+history like a tool echo), then the target regenerates with a
+carry-on nudge — default target is the card that last *tried* to
+speak, so a couldn't-reply line counts.

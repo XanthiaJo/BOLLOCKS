@@ -149,3 +149,49 @@ closed threads record the wrong name.
   their true span; the word gate handles the grab-bag quality problem
   that remained. If misfilings continue, next lever is dropping the
   member pick on cap-drops entirely.
+
+## Dropped-arc revival + self-expiring state (2026-12-28)
+
+**Symptom (live):** two gaps from a live-data review —
+- A project that fell off the open-arc cap and got mentioned again
+  spawned a *duplicate* arc instead of continuing the old thread.
+- Self-expiring state rows lived for hours past their moment —
+  `laundry load 2 — 15 mins left` needed no contradiction to be
+  false, just time.
+
+**Shipped (PR #396):**
+- `[arc]` advances fuzzy-match `dropped` arcs (exact title, then
+  `arcVariant`) — a quiet stretch revives the thread with its
+  history; `upArc` re-anchors `opened`/`closed` on revival.
+  `resolved` stays closed by design.
+- Extraction + sweep prompts teach that recurring work is one long
+  thread — quiet ≠ complete.
+- The state audit retracts rows that expire by nature — countdowns,
+  held items, mid-motion states — when chat has moved on, no
+  contradiction needed.
+
+**Deliberately not done / open:**
+- *Revival trusts the fuzzy match* — a genuinely-new thread sharing a
+  title variant could hijack an old arc's history; watch `mem` rows
+  for surprise advances on long-dead arcs.
+
+## Recency grace: mem_recent (2026-12-28)
+
+**Symptom (live):** bots forgot the washing-machine incident by
+evening — a memory whose triggers stopped being said went silent
+within a handful of messages, and `mem_max_event` tombstoned it soon
+after. Extraction → trigger-gated injection → cap retirement had no
+layer between "happened ten messages ago" and "ancient history".
+
+**Shipped (PR #399):**
+- `mem_profiles.mem_recent` (default 3): the newest N triggered
+  memories inject unconditionally — a sliding recent-happenings
+  window; rows age out as fresher ones land and resume normal
+  trigger-gating. `0` disables; `state` and canon rows excluded.
+- Mem-profile defaults aligned across schema, API and UI in the same
+  PR — the three had drifted.
+
+**Deliberately not done / open:**
+- *Recency counts extraction order, not salience* — three mundane
+  bullets push a consequential one out of the window. If that bites,
+  rank the window by trigger-hit recency rather than `created`.
