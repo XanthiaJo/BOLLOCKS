@@ -452,6 +452,30 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('extraction skips a bullet identical to a live memory', async () => {
+        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: Biscuits, Tin)');
+        try {
+            const profId = (await s.post('profiles', { name: 'ExtractDup', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtDup', auto: true, every: 1, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Dup room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren keeps biscuits in the tin.' });
+            await until(async () => {
+                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                return m?.length ? m : null;
+            }, 'first smart memory');
+            // Second pass retells the same sentence — must not store twice.
+            await s.post('say', { room: mroom, text: 'Wren mentioned the biscuits again.' });
+            await until(async () => {
+                const logs = (await s.get(`promptlog?room=${mroom}`)).json.logs;
+                return logs.find(l => l.kind === 'mem' && /skipped a duplicate/.test(l.response || '')) || null;
+            }, 'dupe-skip ops row');
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.equal(mems.length, 1);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('extraction skips mechanical system lines but keeps rolls/rulings', async () => {
         const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: Biscuits)');
         try {

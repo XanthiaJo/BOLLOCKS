@@ -195,3 +195,55 @@ layer between "happened ten messages ago" and "ancient history".
 - *Recency counts extraction order, not salience* — three mundane
   bullets push a consequential one out of the window. If that bites,
   rank the window by trigger-hit recency rather than `created`.
+## Reported-event extraction gap + mention-memories (2026-12-28)
+
+**Symptom (live):** "remember me falling over the other day?" — two
+days after Karima reported falling in the garden, hurting her thumb
+and nearly passing out. Pulling the live DB showed the *event was
+never stored*: the pass over her message wrote only scene-state
+rows, and the next pass filed "her hand injury has healed and she
+can move it without major swelling" — turning "it hurt a lot" into
+"healed". When the recall ask landed, extraction filed the *mention*
+— "Karima mentioned falling over recently, prompting Ellie to
+immediately suspect a new injury or incident" — which also baked
+Ellie's confabulated guess (a "beanbag ambush") into stored fact.
+A memory_search for the fall can therefore only surface the
+meta-mention; the real event isn't in the store at all.
+
+**Mechanism:**
+- Retrospective human reports look under-weighted — a one-message
+  "I fell over earlier / it hurt / it's fine now" reads
+  resolved-in-the-same-breath, and the pass produced states but no
+  event line.
+- Mention-memories: a recall question + the AI's guess parses like
+  an event to the extractor — it stores hearsay rather than
+  resolving the referent, and the event+fact dual-write doubles it.
+- Whatever the AI *says* during the span is extraction material, so
+  a confabulated guess gets preserved as fact.
+
+**Shipped (this PR):**
+- Extraction prompt gains the weighting line — a human recounting a
+  real-world happening (injury, scare, appointment, visitor) keeps
+  its full weight even told after the fact or self-resolved: write
+  the happening, never the mention; an excerpt that only references
+  an older happening yields the happening in past tense, the
+  reference alone is not a memory.
+- Insert-time content dedupe in `memwriter.js` — a bullet identical
+  (normalized) to a live same-room row is skipped outright and logged
+  in the `mem` ops row. The trigger-overlap `dedupeNew` only covers
+  `type='event'`, which is why the [event]/[fact] twins and the
+  [fact] triple (#2420/#2426/#2427) survived. A bullet carrying
+  [supersede] tags always stores — it is the replacement.
+
+**Deliberately not done / open:**
+- *Near-duplicate content* — the new check is exact-normalized only;
+  paraphrased retellings still rely on `dedupeNew` (events) and the
+  LLM sweep (the rest). If twins keep appearing reworded, the next
+  lever is widening `eventRows` beyond `type='event'`.
+- *Confabulation capture* — the AI's wrong guesses remain legal
+  extraction material; suppressing them needs source attribution the
+  store doesn't carry.
+- *memory_search breadth* — a three-word query returned 653 hits;
+  whole-word scoring lets common names dominate. If recall keeps
+  surfacing meta-mentions over substance, weight rows about the
+  subject over rows about mentions of the subject.
