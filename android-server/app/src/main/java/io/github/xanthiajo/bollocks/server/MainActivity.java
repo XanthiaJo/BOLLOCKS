@@ -41,6 +41,8 @@ public class MainActivity extends Activity implements ServerService.Listener {
     private static final int ERR = Color.rgb(0xff, 0x72, 0x85);
     private static final int AMBER = Color.rgb(0xc9, 0xa2, 0x27);
     private static final int MAX_LINES = 400;
+    private static final int REQ_BACKUP_TREE = 7;
+    private static final int REQ_RESTORE_ZIP = 8;
 
     private View dot;
     private TextView status, url, log;
@@ -114,6 +116,18 @@ public class MainActivity extends Activity implements ServerService.Listener {
         row2.addView(openBtn);
         row2.addView(updBtn);
         head.addView(row2);
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        Button backupBtn = new Button(this);
+        backupBtn.setText("Backup");
+        Button restoreBtn = new Button(this);
+        restoreBtn.setText("Restore");
+        backupBtn.setOnClickListener(v -> backup());
+        restoreBtn.setOnClickListener(v -> restore());
+        row3.addView(backupBtn);
+        row3.addView(restoreBtn);
+        head.addView(row3);
         root.addView(head);
 
         scroll = new ScrollView(this);
@@ -158,6 +172,47 @@ public class MainActivity extends Activity implements ServerService.Listener {
             if (install) { ApkUpdate.install(this, hit[1]); return; }
             onLog("app update available: " + hit[0] + " — tap Update", false);
         }));
+    }
+
+    // Backup/restore of rt/data via SAF — see Backup.java. Both refuse
+    // while the server runs: copying a live SQLite db can tear, and a
+    // restore under a running server would be overwritten from memory.
+    private void backup() {
+        if (ServerService.running) { onLog("stop the server first — a live backup can tear the database", false); return; }
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_BACKUP_TREE);
+        } catch (Exception e) { onLog("no file picker on this device: " + e.getMessage(), true); }
+    }
+
+    private void restore() {
+        if (ServerService.running) { onLog("stop the server first — restoring under a running server corrupts it", false); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*"); // some pickers don't recognise application/zip and grey the file out
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/octet-stream"});
+            startActivityForResult(i, REQ_RESTORE_ZIP);
+        } catch (Exception e) { onLog("no file picker on this device: " + e.getMessage(), true); }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (req == REQ_BACKUP_TREE) {
+            onLog("writing backup…", false);
+            new Thread(() -> {
+                try { Backup.exportTree(this, uri, line -> runOnUiThread(() -> onLog(line, false))); }
+                catch (Exception e) { runOnUiThread(() -> onLog("backup failed: " + e.getMessage(), true)); }
+            }).start();
+        } else if (req == REQ_RESTORE_ZIP) {
+            onLog("restoring…", false);
+            new Thread(() -> {
+                try { Backup.importZip(this, uri, line -> runOnUiThread(() -> onLog(line, false))); }
+                catch (Exception e) { runOnUiThread(() -> onLog("restore failed: " + e.getMessage(), true)); }
+            }).start();
+        }
     }
 
     private String lanUrl() {
