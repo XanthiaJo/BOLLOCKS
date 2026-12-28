@@ -27,6 +27,38 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — history `search` is FTS5 now (follow-up to recall-sell)
+
+The recall-sell clause (#417) only pays off if the search itself finds
+things — and `history`'s `search` was a `LIKE %q%` substring: "faint"
+never reached "fainted", and a multi-word query had to appear verbatim.
+
+**Shipped:**
+- `messages_fts` — porter-stemmed FTS5 shadow of `messages.text`
+  (base schema + `messages-fts` migration backfill; `AFTER INSERT` /
+  `DELETE` / `UPDATE OF text` triggers sync every write path, same
+  pattern as `memories_fts`).
+- `search` builds terms from the query (AND'd — all must hit — with an
+  OR pass only when strict matching finds nothing), id-INs into the
+  existing scoped query, and keeps `LIKE %q%` as the fallback for what
+  term-matching can't tokenize (partial words, punctuation runs).
+- Results stay chronological — `history` is a transcript reader, not a
+  ranker; relevance ordering belongs to `memory_search`.
+- Irregular forms (`fell`↔`fall`↔`fallen`, `went`↔`go`, UK `-t`
+  endings like `dreamt`) expand query-side via `lib/enforms.js` — a
+  static lemma-group table emitting `("fell" OR "fall" OR "fallen")`
+  per term, shared with `memory_search`. Porter covers regulars; a
+  real lemmatizer dep (compromise/wink) was rejected — ~150 groups of
+  data beats the project's first runtime dependency.
+
+**Open:**
+- The `memory_search` counterpart shipped as #423; between them the
+  recall surface is term-matched end to end. `memories` trigger-word
+  matching (prompt injection) still uses plain whole-word regex —
+  same irregular gap lives there if it ever bites.
+
+---
+
 ## 2026-12 — confabulating instead of searching memory
 
 **Observed (live):** the human referenced a past event ("falling

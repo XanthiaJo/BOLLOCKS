@@ -76,6 +76,20 @@ CREATE TABLE IF NOT EXISTS messages (
     for_users_id_fk INTEGER REFERENCES users(users_id_pk)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
+-- FTS5 shadow of messages.text for history's search — term matching +
+-- porter stemming where a LIKE %q% substring misses inflected forms
+-- ("fell over" vs "falling over"). Triggers keep it in sync.
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, tokenize='porter');
+CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+    INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
+END;
 CREATE TABLE IF NOT EXISTS world_books (
     world_books_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk),
@@ -404,18 +418,27 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-    ['memprofile-sweep-cols', () => {
-        addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
-        addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
-        addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
-    }],
-    // ST-style swipes: alternative texts for a message (JSON array; `text`
-    // is always the active one) plus the index the user is viewing.
-    ['message-swipe-cols', () => {
-        addCol('messages', 'swipes', 'TEXT');
-        addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // memprofile-sweep-cols, message-swipe-cols. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.10.0-baseline-2', () => {
+        const squashed = [
+            // memprofile-sweep-cols
+            () => {
+                    addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+                    addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+                    addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+                    addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+                    addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                },
+            // message-swipe-cols
+            () => {
+                    addCol('messages', 'swipes', 'TEXT');
+                    addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+                }
+        ];
+        for (const run of squashed) run();
     }],
     ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
     ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
@@ -586,6 +609,21 @@ export const MIGRATIONS = [
         db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
             DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
             INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+    }],
+    // The same FTS5 shadow for history's search over messages.text —
+    // term matching + stemming where LIKE %q% missed inflected forms.
+    ['messages-fts', () => {
+        db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, tokenize='porter')`);
+        db.exec(`INSERT INTO messages_fts(rowid, content)
+            SELECT m.messages_id_pk, m.text FROM messages m
+            WHERE NOT EXISTS (SELECT 1 FROM messages_fts f WHERE f.rowid=m.messages_id_pk)`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+            INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid=old.messages_id_pk; END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+            INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
     }],
 ];
 
