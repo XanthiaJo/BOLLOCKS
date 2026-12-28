@@ -418,18 +418,27 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-    ['memprofile-sweep-cols', () => {
-        addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
-        addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
-        addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
-    }],
-    // ST-style swipes: alternative texts for a message (JSON array; `text`
-    // is always the active one) plus the index the user is viewing.
-    ['message-swipe-cols', () => {
-        addCol('messages', 'swipes', 'TEXT');
-        addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // memprofile-sweep-cols, message-swipe-cols. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.10.0-baseline-2', () => {
+        const squashed = [
+            // memprofile-sweep-cols
+            () => {
+                    addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+                    addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+                    addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+                    addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+                    addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                },
+            // message-swipe-cols
+            () => {
+                    addCol('messages', 'swipes', 'TEXT');
+                    addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+                }
+        ];
+        for (const run of squashed) run();
     }],
     ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
     ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
