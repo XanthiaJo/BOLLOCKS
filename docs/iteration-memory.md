@@ -247,3 +247,37 @@ meta-mention; the real event isn't in the store at all.
   whole-word scoring lets common names dominate. If recall keeps
   surfacing meta-mentions over substance, weight rows about the
   subject over rows about mentions of the subject.
+
+## 2026-12-28 — memory_search recall is FTS5 now (#421)
+
+The "653 hits on a three-word query" open item from the falling-over
+entry: whole-word scoring was OR'd — any single word hit passed the
+`score > 0` filter, so a name used constantly ("karima" appears in
+hundreds of rows) flooded the tail and `count` was the only trim.
+
+**Shipped:**
+- `memories_fts` — a porter-stemmed FTS5 shadow of `memories.content`,
+  created in the base schema + a `memories-fts` migration backfilling
+  existing rows. SQL triggers (`AFTER INSERT` / `DELETE` / `UPDATE OF
+  content`) keep it synced for every write path — extraction, sweeps,
+  state rows, manual edits, cascade deletes, seeds — no code path can
+  forget it.
+- Query terms are AND'd (all must hit); an OR pass runs only when the
+  strict query found nothing. `bm25()` ranks: rare words weigh heavy,
+  frequent ones barely register — BM25 is the IDF lever done properly.
+- Trigger words + arc titles aren't in the index (they live in other
+  tables); rows matching only there join as extras after ranked hits,
+  preserving the "a memory filed under the word is about it" reach.
+- Results cap at 50 by default (`count` widens); the head already
+  reported `k of N`.
+- Fix detail: FTS5's `'delete'` command syntax errors on plain tables —
+  `DELETE FROM memories_fts WHERE rowid=…` inside the triggers instead.
+
+**Open:**
+- `history` `search` still uses `LIKE %q%` — the opposite failure
+  ("fell over" won't match "falling over"). A `messages_fts` swap is
+  the natural follow-up.
+- bm25 ranks content only; trigger/arc extras sort below ranked hits
+  rather than being scored in. If a filed-under-the-word memory keeps
+  landing below weak content hits, fold the extras into the FTS row
+  (index a denormalized triggers/arc column) instead of unioning.

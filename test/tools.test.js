@@ -1091,6 +1091,30 @@ describe('memory_search', () => {
         // Malformed dates refuse instead of silently widening.
         assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
     });
+
+    test('FTS recall: AND semantics drop one-word noise, OR rescues sloppy queries', async () => {
+        // Both words must hit content — 'alarm'-only rows are noise now.
+        const both = await call({ query: 'alarm gift' });
+        assert.match(both, /gift from Karima/);
+        assert.doesNotMatch(both, /battery died|different alarm|old alarm line/);
+        // Stemming: 'winding' stems to 'wind', matching 'winds'.
+        assert.match(await call({ query: 'winding' }), /Rem secretly winds/);
+        // OR fallback: no row holds both words, each alone still lands.
+        const or = await call({ query: 'gift vault' });
+        assert.match(or, /gift from Karima/);
+        assert.match(or, /cracked the vault/);
+    });
+
+    test('uncapped results trim to 50 — the head reports the real total', async () => {
+        for (let i = 0; i < 55; i++) mem(`Filler alarm variant ${i}`, {});
+        const out = await call({ query: 'alarm' });
+        const total = out.match(/^"alarm" — 50 of (\d+) memories:/);
+        assert.ok(total, out.slice(0, 80));
+        assert.ok(Number(total[1]) > 50);
+        // count still pages past the cap.
+        const wide = await call({ query: 'alarm', count: 60 });
+        assert.match(wide, /^"alarm" — 60 of \d+ memories:/);
+    });
 });
 
 describe('hop cap wrap-up + failure lines', () => {

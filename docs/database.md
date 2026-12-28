@@ -252,6 +252,7 @@ erDiagram
 - **room_memories** — junction: which memories a room can inject
 - **memory_cards** — junction: narrows a memory to one character (unlinked = room-shared)
 - **memory_triggers** — one row per trigger keyword; keyword-gates injection
+- **memories_fts** — FTS5 (porter) shadow of `memories.content` for `memory_search` recall + `bm25()` ranking; kept in sync by `memories_fts_a{i,d,u}` triggers on `memories`, so every write path indexes automatically
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers, per-pass prompt overrides (extraction/state/sweep/thread-close/member-selection). `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
@@ -283,9 +284,14 @@ Rules for adding changes:
 - **Idempotent** — use the `addCol(table, col, decl)` helper or
   existence guards. A crash mid-step re-runs it cleanly next boot.
 - **Cap** — `MIGRATION_CAP` (30) bounds the list; `upgrade.test.js`
-  enforces it. The Stable Release workflow squashes automatically —
-  `scripts/squash-migrations.mjs` (also `npm run migrations:squash`)
-  folds the oldest non-baseline steps into a NEW `v<x.y>-baseline` entry
-  placed after the previous baseline and deletes the folded entries.
+  enforces it. Squashing is automatic — **don't run it by hand**: the
+  Migration Squash workflow runs `scripts/squash-migrations.mjs` on any
+  push that touches `src/db.js`, PR branches included, and commits the
+  fold back onto that branch (a cap-crossing PR turns green on its own).
+  The Stable Release workflow squashes again at version-bump time, where
+  the baseline takes the release version as its name. The script folds
+  the oldest non-baseline steps into a NEW `v<x.y>-baseline` entry placed
+  after the previous baseline and deletes the folded entries; it
+  verifies the result by replaying every step against a throwaway DB.
   Never merge into a baseline name a DB may already have logged — its
   folded steps would be skipped there.
