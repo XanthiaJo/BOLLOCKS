@@ -124,6 +124,7 @@ export default [
         selToggle: "readonly",
         notLatest: "writable",
         jumpMsg: "readonly",
+        imgClear: "readonly",
       },
     },
   },
