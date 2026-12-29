@@ -10,7 +10,7 @@
 // maybeSummarize — so swipes, unread counts and memory cadence all see
 // a normal message.
 import { db, MSG_SQL } from './db.js';
-import { generateReply } from './generate.js';
+import { generateReply, memCtxJson } from './generate.js';
 import { push } from './lib/sse.js';
 import { maybeSummarize } from './memwriter.js';
 import { genBusy } from './routes/chat.js';
@@ -47,10 +47,11 @@ const wait = rm => rm.chat_after * 1000 + Math.random() * rm.chat_jitter * 1000;
 async function fire(roomId, card, nudge) {
     push(roomId, { type: 'typing', name: card.name, ai: 1 });
     try {
-        const text = await generateReply(roomId, card, undefined, nudge, false);
+        const rg = {};
+        const text = await generateReply(roomId, card, undefined, nudge, false, rg);
         if (!text?.trim()) return;
-        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
-            .run(roomId, card.id, text);
+        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
+            .run(roomId, card.id, text, memCtxJson(rg));
         push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
     } catch (e) { console.error('[chatsweep]', e.message); }
     finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }

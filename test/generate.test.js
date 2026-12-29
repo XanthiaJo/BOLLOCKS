@@ -1829,6 +1829,29 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('replies pin their injected context — mem_ctx column and variant m/a', async () => {
+        const mroom = (await s.post('rooms', { name: 'Pin room' })).json.id;
+        await s.post('members', { room: mroom, cardId: card });
+        const memId = (await s.post('memories', { room: mroom, content: 'The chapel hides a tin vault.', type: 'fact', triggers: 'tin' })).json.id;
+        const arcId = (await s.post('arcs', { room: mroom, title: 'The vault hunt' })).json.id;
+        await s.post('say', { room: mroom, text: 'the tin again' });
+        const gen = (await s.post('generate', { room: mroom, card })).json;
+        // The original reply's pin: every injected memory + open arc id.
+        const ctx = JSON.parse(gen.mem_ctx);
+        assert.ok(ctx.m.includes(memId));
+        assert.ok(ctx.a.includes(arcId));
+        // A swipe regen carries its own pin — and the folded variant 0
+        // inherits the original generation's.
+        await s.post('messages/swipe', { id: gen.id, dir: 1 });
+        const msg = (await s.get(`messages?room=${mroom}`)).json.messages.find(m => m.id === gen.id);
+        const swipes = JSON.parse(msg.swipes);
+        assert.ok(swipes[1].m.includes(memId));
+        assert.ok(swipes[1].a.includes(arcId));
+        assert.deepEqual(swipes[0].m, ctx.m);
+        assert.deepEqual(swipes[0].a, ctx.a);
+        await s.post('rooms/delete', { id: mroom });
+    });
+
     test('extraction auto-dedupes an untagged retelling of a live event', async () => {
         const ext = await mockLLM('- [event] Sir Rackington cleared Buddy and named Blake the flapjack thief. (triggers: flapjack, crumbs, blake, culprit)');
         try {

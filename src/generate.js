@@ -30,6 +30,13 @@ export const REPLY_INSTRUCTIONS = name =>
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
+// The reply-context pin for a fresh generation — the memory/arc ids the
+// gen out-param collected during assembly. Stored per-message (mem_ctx)
+// and per-variant (m/a): "what did it see" stays answerable after
+// prompt_logs' 500-row cap rolls past.
+export const memCtxJson = g => (g?.memIds?.length || g?.arcIds?.length)
+    ? JSON.stringify({ m: g.memIds || [], a: g.arcIds || [] }) : null;
+
 // `gen` is an optional out-param: {sysIds: []} collects the rowids of the
 // sys lines this pass posts (tool echoes, thinking, couldn't-reply) so a
 // regen caller can fold them into the new swipe variant's payload.
@@ -211,7 +218,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // Canon: memories with no trigger keywords are always-true — injected
     // every generation, bypassing the refresh counter, capped by their own
     // budget. Shared canon + this card's canon both apply.
-    const canonRows = cap(db.prepare(`SELECT m.content, m.type, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+    const canonRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${LIVE} AND ${NO_TRIG} AND (NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
             OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))
         ORDER BY m.memories_id_pk`).all(roomId, card.id), mem?.mem_canon_budget ?? 800);
@@ -221,9 +228,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // headline is the latest note; prior advance notes ride as dated
     // sub-lines — the beats timeline (#145) keeps a long thread's
     // development instead of losing it to each summary overwrite.
-    const arcRows = cap(db.prepare(`SELECT title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
         FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
-        .map(a => ({ content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
+        .map(a => ({ id: a.id, content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
         mem?.mem_arc_budget ?? 700);
     // Closed arcs are consolidated chapters: the headline injects when a
     // title word reappears in context OR a folded memory's trigger fires —
@@ -253,7 +260,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // not a truth claim. Gap recovery: if the room slept and woke, the
     // snapshot predates the new epoch — refresh it before reading it.
     await refreshStaleState(roomId);
-    const sceneRows = cap(db.prepare(`SELECT m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+    const sceneRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE} ORDER BY m.memories_id_pk`).all(roomId),
         mem?.mem_state_budget ?? 400);
     const newestAt = sceneRows.map(r => r.created).sort().at(-1) || '';
@@ -276,6 +283,14 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         const wm = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
         db.prepare(`UPDATE memories SET last_fired_messages_id_fk=?, last_fired_at=datetime('now')
             WHERE memories_id_pk IN (${firedIds.map(() => '?').join(',')})`).run(wm, ...firedIds);
+    }
+    // Reply-context pin: every memory/arc row that made this prompt —
+    // callers store it on the reply (mem_ctx) and each swipe variant
+    // (m/a) so "what did the model see" survives prompt_logs' cap.
+    if (gen) {
+        gen.memIds = [...(injectMem ? [...roomMems, ...mems] : []),
+            ...canonRows, ...sceneRows, ...pastArcs.flatMap(a => hitKids[a.id] || [])].map(r => r.id);
+        gen.arcIds = [...arcRows, ...pastArcs].map(r => r.id);
     }
 
     const memText = (injectMem && (roomMems.length || mems.length))
