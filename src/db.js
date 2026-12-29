@@ -330,7 +330,7 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     -- '<card> → <tool> → …'), anything else is 'sys'. The named prefixes
     -- precede the tool glob — each also matches '% → %'. memNote lines
     -- sub-classify by their leading word (extraction / scene state /
-    -- state audit / sweep / arc) so each pass toggles on its own;
+    -- state audit / sweep / arc — one stype per pass);
     -- unqualified 'memory →' lines stay 'mem'.
     CASE WHEN m.sys=2 THEN 'dice'
          WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
@@ -339,7 +339,7 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
             WHEN m.text LIKE 'memory →%' THEN CASE
                WHEN m.text LIKE 'memory → extraction%' THEN 'mem_extract'
                WHEN m.text LIKE 'memory → scene state%' THEN 'mem_state'
-               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_state'
+               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_audit'
                WHEN m.text LIKE 'memory → sweep%' THEN 'mem_sweep'
                WHEN m.text LIKE 'memory → arc%' THEN 'mem_arc'
                ELSE 'mem' END

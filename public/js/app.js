@@ -47,8 +47,8 @@ initSidebar({
 const SYS_TYPES = [
     ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['thinking', 'AI thinking'],
     ['mem', 'Memory activity'],
-    ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'state+audit', 'cbsub'],
-    ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],
+    ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'state', 'cbsub'],
+    ['mem_audit', 'audit', 'cbsub'], ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],
     ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
 const sysHidden = k => (k.startsWith('mem_') && sysShow.mem === false) || sysShow[k] === false;
@@ -99,8 +99,8 @@ $('optbox').innerHTML = `
 const MEM_EMIT = {
     mem: `<label class="lvl" title="Room-wide — post memory → lines when passes run, and flash the indicator">post <input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)"></label>`,
     mem_extract: `<select id="ma_extract" class="emitsel" title="Room-wide — extraction pass: what it stored or refused" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select>`,
-    mem_state: `<label class="lvl" title="Room-wide — scene-state refresh; 'changes' lists added/changed/dropped keys">state <select id="ma_state" class="emitsel" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select></label>
-        <label class="lvl" title="Room-wide — state audit corrections and retractions">audit <select id="ma_audit" class="emitsel" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>`,
+    mem_state: `<select id="ma_state" class="emitsel" title="Room-wide — scene-state refresh; 'changes' lists added/changed/dropped keys" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select>`,
+    mem_audit: `<select id="ma_audit" class="emitsel" title="Room-wide — state audit corrections and retractions" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
     mem_sweep: `<select id="ma_sweep" class="emitsel" title="Room-wide — LLM sweep merges" onchange="setMemAct('actSweep',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
     mem_arc: `<select id="ma_arc" class="emitsel" title="Room-wide — thread close-out folds" onchange="setMemAct('actArc',this.value)"><option value="off">off</option><option value="detail">outcomes</option></select>`,
 };

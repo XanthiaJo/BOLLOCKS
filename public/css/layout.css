@@ -235,7 +235,7 @@ label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;wid
 .emit{margin-left:auto;display:flex;flex-direction:column;gap:2px;align-items:flex-end}
 .emit .lvl{display:flex;align-items:center;gap:6px;font-size:.8em;color:var(--muted)}
 .emit .lvl input{margin:0}
-select.emitsel{width:auto;min-width:88px;padding:2px 20px 2px 6px;margin:0;font-size:.92em}
+select.emitsel{width:96px;padding:2px 20px 2px 6px;margin:0;font-size:.92em}
 label.cb input{margin:0;cursor:pointer}
 /* Checkboxes render as toggle switches app-wide. */
 input[type=checkbox]{appearance:none;-webkit-appearance:none;width:34px;height:18px;border-radius:9px;background:var(--input);border:1px solid var(--border);position:relative;cursor:pointer;margin:0;padding:0;flex:none;transition:background .15s,border-color .15s;vertical-align:middle}

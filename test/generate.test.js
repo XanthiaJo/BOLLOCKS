@@ -657,7 +657,7 @@ describe('generation (mock LLM)', () => {
         const lines = [
             ['memory → extraction ran (interval) — 2 new', 'mem_extract'],
             ['memory → scene state refreshed (3 entries)', 'mem_state'],
-            ['memory → state audit: 1 corrected, 0 retracted', 'mem_state'],
+            ['memory → state audit: 1 corrected, 0 retracted', 'mem_audit'],
             ['memory → sweep merged 2 group(s)', 'mem_sweep'],
             ['memory → arc 4 "the kettle": folded 2', 'mem_arc'],
             ['memory → something else entirely', 'mem'],
