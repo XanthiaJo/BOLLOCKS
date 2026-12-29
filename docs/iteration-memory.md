@@ -17,7 +17,7 @@ anti-circling record. Date entries `YYYY-MM`; one entry per bug —
 append follow-ups to the existing entry rather than starting a second
 one for the same symptom.
 
-How to observe: **Debug tab** prompt log shows the injected memory
+How to observe: **Log tab** prompt log shows the injected memory
 block per reply; `memory →` sys lines log extraction/sweep outcomes;
 the `prompt_logs` kinds `memory`, `state`, `sweep`, `arc-close` hold
 each pass's request+warn, and `mem` rows record arc-close fold
@@ -62,7 +62,7 @@ decision —
 - Bullet→arc filing falls back to the last *preceding* arc line when
   none follows; prompt clarified to "FIRST among the arc lines".
 - Fold outcome now lands in `prompt_logs` as a `mem` row (folded N of M,
-  or why nothing folded) — visible in the Debug tab. Each extraction pass
+  or why nothing folded) — visible in the Log tab. Each extraction pass
   likewise ends with a `mem` row naming what it stored/filed/refused/
   retired — an `extract` row's raw model text alone couldn't say.
 

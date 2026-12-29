@@ -13,15 +13,19 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 const AS = '';
 const $ = id => document.getElementById(id);
 
-// Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
+// Chat info — Members full-span on row 1, Options / Log / Display on row 2,
+// appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
 // markup lives here and is injected so ids ($('trigsel') etc.) resolve
 // before start() → loadRoom() reads them.
 initSidebar({
     tabs: [
-        { label: 'Members', on: true, onclick: 'chatTab(0)' },
-        { label: 'Options', onclick: 'chatTab(1)' },
-        { label: 'Debug', onclick: 'chatTab(2)' },
+        [{ label: 'Members', on: true, onclick: 'chatTab(0)' }],
+        [
+            { label: 'Options', onclick: 'chatTab(1)' },
+            { label: 'Log', onclick: 'chatTab(2)' },
+            { label: 'Display', onclick: 'chatTab(3)' },
+        ],
     ],
     sections: [
         { title: 'In this chat', id: 'members', wrap: 'w_mem' },
@@ -30,9 +34,10 @@ initSidebar({
         { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
+        { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis' },
     ],
 });
-// Sys-line visibility — Options → Tools sliders hide whole system-message
+// Sys-line visibility — Display-tab checkboxes hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
 const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['mem', 'Memory activity'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
@@ -65,8 +70,6 @@ $('optbox').innerHTML = `
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
         <button onclick="clearBg()" class="wauto nomargin">✕</button>
     </div>
-    <div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
-    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Composer</div>
     <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
@@ -75,10 +78,12 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
     <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>
     <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
+$('sysvis').innerHTML = `<div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines</div>
+    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}`;
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
-const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog']];
+const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog'], ['w_sysvis']];
 let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;

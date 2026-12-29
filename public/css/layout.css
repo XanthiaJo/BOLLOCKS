@@ -175,6 +175,7 @@ button.sec{background:var(--neutral)}
 button.imp{background:var(--violet)}
 #sidebar>button{width:100%;margin-top:8px}
 #sidebar .tabs{margin:12px 0 0}
+#sidebar .tabs+.tabs{margin-top:6px}
 #sidebar .tab{flex:1;text-align:center}
 #sidebar .tab:not([onclick]){cursor:default}
 #sidebar .tab:disabled{opacity:.45;cursor:default}

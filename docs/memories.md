@@ -504,7 +504,7 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   thread ("Members: n, m"); an unparseable reply folds nothing. The
   outcome logs to the console (`[mem] arc N close: …`) and to the prompt
   log (kind `mem`) so empty folds are distinguishable from empty pools in
-  the Debug tab. Each extraction pass also ends with a `mem` prompt-log
+  the Log tab. Each extraction pass also ends with a `mem` prompt-log
   row listing what it did — stored/filed/refused/retired — since the
   `extract` row's raw model text alone doesn't say what landed. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,

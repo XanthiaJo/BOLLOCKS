@@ -1,6 +1,6 @@
-// Debug tab — the sidebar's third tab: the prompt log (last-25 LLM calls)
+// Log tab — the sidebar's third tab: the prompt log (last-25 LLM calls)
 // and the prompt-token inspector with its request/section modals.
-// Prompt log — Debug-tab inspector for /api/promptlog (last-25 LLM calls:
+// Prompt log — Log-tab inspector for /api/promptlog (last-25 LLM calls:
 // reply/extract/state/sweep). Rows toggle an inline request+response detail;
 // expanded ids survive refresh so a live log doesn't collapse under you.
 const plogOpen = new Set();
