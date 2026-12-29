@@ -8,7 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog } from '../src/lib/tools.js';
-import { setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/toolcfg.js';
+import { setParamOverrides, setToolConns, setSearchBackends, setToolDirect, isToolDirect } from '../src/lib/toolcfg.js';
 import { db, createUser, migrateSchema } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
@@ -43,6 +43,24 @@ describe('tool registry', () => {
         assert.doesNotMatch(list, /nope/);
         // A direct tool_call by an unbound connection is rejected too.
         assert.match(await runTool('web_search', '{"query":"x"}', { users_id_fk: uid, api_profiles_id_pk: 9 }), /Unknown tool/);
+    });
+
+    test('direct call style ships the real defs alongside use_tool', () => {
+        const uid = createUser('direct_' + Date.now(), 'pw');
+        setToolConns(uid, { get_time: [2, 9], web_search: [2] });
+        const conn = { users_id_fk: uid, api_profiles_id_pk: 2 };
+        // Default stays catalog.
+        assert.deepEqual(toolsFor(conn).map(d => d.function.name), ['use_tool']);
+        assert.equal(isToolDirect(conn), false);
+        // Flagged: real defs ship (schemas included — no describe hop)
+        // with use_tool kept as the index fallback.
+        setToolDirect(uid, [2]);
+        assert.equal(isToolDirect(conn), true);
+        const defs = toolsFor(conn);
+        assert.deepEqual(defs.map(d => d.function.name).sort(), ['get_time', 'use_tool', 'web_search']);
+        assert.ok(defs.find(d => d.function.name === 'get_time').function.parameters);
+        // A bound-but-unflagged connection on the same owner stays catalog.
+        assert.deepEqual(toolsFor({ users_id_fk: uid, api_profiles_id_pk: 9 }).map(d => d.function.name), ['use_tool']);
     });
 
     test('runTool reports unknown tools and bad args instead of throwing', async () => {
@@ -1308,3 +1326,112 @@ describe('hop cap wrap-up + failure lines', () => {
 
 });
 
+
+describe('direct call style + mid-loop retry', () => {
+    let s, llm, script;
+    before(async () => {
+        // A scriptable mock: each test queues the replies its hops need;
+        // an empty queue answers plainly.
+        script = [];
+        llm = await mockLLM(() => script.length ? script.shift() : { content: 'Kira: done.' });
+        s = await boot(tmp('tools-direct'));
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); });
+
+    const mkRoom = async (name, cardName, { direct = false, tools = [] } = {}) => {
+        const profId = (await s.post('profiles', { name, apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/connTools', { conn: profId, tools, direct });
+        const card = (await s.post('cards', { name: cardName, profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: `${name} room` })).json.id;
+        await s.post('members', { room, cardId: card });
+        return { profId, card, room };
+    };
+    const reqs = at => llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+
+    test('connTools direct flag round-trips and ships real defs in the request', async () => {
+        const { profId, card, room } = await mkRoom('Direct', 'Dira', { direct: true, tools: ['get_time'] });
+        assert.ok((await s.get('tools')).json.direct.includes(profId));
+
+        script = [
+            { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: 'call_d1', type: 'function', function: { name: 'get_time', arguments: '{}' } }] },
+            { content: 'Dira: it is noon somewhere.' },
+        ];
+        const at = llm.requests.length;
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'it is noon somewhere.');
+        const bodies = reqs(at);
+        // Real defs ride the request with use_tool kept as the index —
+        // and the model's direct get_time call ran in one hop.
+        const names = bodies[0].tools.map(t => t.function.name);
+        assert.ok(names.includes('get_time'));
+        assert.ok(names.includes('use_tool'));
+        assert.equal(bodies.length, 2);
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        assert.ok(msgs.some(m => /^Dira → get_time → /.test(m.text)));
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('catalog connections still get only the use_tool envelope', async () => {
+        const { card, room } = await mkRoom('Cata', 'Catta', { tools: ['get_time'] });
+        script = [{ content: 'Catta: plain answer.' }];
+        const at = llm.requests.length;
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        assert.deepEqual(reqs(at)[0].tools.map(t => t.function.name), ['use_tool']);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('an empty response retries once before giving up', async () => {
+        const { card, room } = await mkRoom('Flaky', 'Flake');
+        script = [{ content: '' }, { content: 'Flake: back after the blank.' }];
+        const at = llm.requests.length;
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'back after the blank.');
+        assert.equal(reqs(at).length, 2);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('a mid tool-call death names itself and /continue steers the resume', async () => {
+        const { card, room } = await mkRoom('MidTool', 'Midway', { direct: true, tools: ['get_time'] });
+        script = [
+            { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: 'call_m1', type: 'function', function: { name: 'get_time', arguments: '{}' } }] },
+            { content: '' }, // the post-tool hop dies empty
+            { content: '' }, // and so does the one retry
+        ];
+        assert.equal((await s.post('generate', { room, card })).status, 500);
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const line = msgs.find(m => m.kind === 'sys' && /couldn't reply/.test(m.text));
+        assert.match(line.text, /^Midway → couldn't reply — it returned nothing mid tool-call$/);
+        assert.ok(msgs.some(m => /^Midway → get_time → /.test(m.text)));
+
+        // /continue sees the in-flight echo and tells the model to pick
+        // the call back up rather than apologize and move on.
+        script = [{ content: 'Midway: it was half past when I checked.' }];
+        const at = llm.requests.length;
+        const c = await s.post('say', { room, text: '/continue' });
+        assert.equal(c.status, 200);
+        assert.match(JSON.stringify(reqs(at)[0].messages), /cut off mid function-call/);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/continue after a plain failure stays generic', async () => {
+        const { card, room } = await mkRoom('Plain', 'Placid');
+        script = [{ content: '' }, { content: '' }];
+        assert.equal((await s.post('generate', { room, card })).status, 500);
+        const line = (await s.get(`room?id=${room}`)).json.messages
+            .find(m => m.kind === 'sys' && /couldn't reply/.test(m.text));
+        assert.match(line.text, /^Placid → couldn't reply — it returned nothing$/);
+
+        script = [{ content: 'Placid: second try.' }];
+        const at = llm.requests.length;
+        assert.equal((await s.post('say', { room, text: '/continue' })).status, 200);
+        const body = JSON.stringify(reqs(at)[0].messages);
+        assert.doesNotMatch(body, /mid function-call/);
+        assert.match(body, /carry on/);
+        await s.post('rooms/delete', { id: room });
+    });
+});

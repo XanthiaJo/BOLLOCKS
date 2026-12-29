@@ -105,8 +105,11 @@ describe('generation (mock LLM)', () => {
                 assert.equal(logs[0].warn, want);
             }
             const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
-            assert.match(logs[1].response, /upstream overloaded/);
-            assert.match(logs[2].response, /reasoning/);
+            // The empty case logs two rows now — the re-ask warns first.
+            assert.equal(logs[0].warn, 'empty');
+            assert.equal(logs[1].warn, 'empty — retrying');
+            assert.match(logs[2].response, /upstream overloaded/);
+            assert.match(logs[3].response, /reasoning/);
         } finally {
             await s.post('cards/update', { id: card, profileId: null });
             await s.post('profiles/delete', { id: prof });

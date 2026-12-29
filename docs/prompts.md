@@ -32,7 +32,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | The tool-use policy (quoted below), shown when the picked connection has tools enabled; followed by the bound tool names; full schemas are fetched through `use_tool` |
+| `tool_use` | The tool-use policy (quoted below), shown when the picked connection has tools enabled; followed by the bound tool names. Catalog connections fetch schemas through `use_tool`; direct-flagged ones get `TOOL_USE_DIRECT` (below) since the real defs already ride the request |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -48,9 +48,11 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |
 
 **Tool-use override** — the `tool_use` row is the built-in (`TOOL_USE_DEFAULT`
-in `src/lib/toolcfg.js`); `users.settings.tool_system_prompt` replaces it
-per user (Tools → *tool system prompt*; `POST /api/tools/prompt`, at most
-12,000 characters — blank restores the built-in). The recall pointer
+in `src/lib/toolcfg.js`, or `TOOL_USE_DIRECT` on connections flagged in
+`users.settings.tool_direct` — Connection page → Functions → Call style);
+`users.settings.tool_system_prompt` replaces either per user (Tools →
+*tool system prompt*; `POST /api/tools/prompt`, at most 12,000 characters —
+blank restores the built-in). The recall pointer
 (`You hold more than this prompt shows…`, present only when `memory_search`
 or `history` is bound to the connection) names the bound tools, so it still
 rides after a custom prompt.
@@ -58,6 +60,15 @@ rides after a custom prompt.
 <!-- prompt:TOOL_USE_DEFAULT -->
 ```text
 You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. Your available functions are listed after this instruction — that list is the whole of what exists, so check it before claiming a request cannot be served. Call the use_tool function {name, describe:true} for a function's parameter schema when you need it, then {name, arguments} to run it. Emit the actual function call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.
+```
+<!-- /prompt -->
+
+And the direct-mode default (`TOOL_USE_DIRECT`) — same policy, but the
+real defs ride the request so the describe/envelope sentences drop out:
+
+<!-- prompt:TOOL_USE_DIRECT -->
+```text
+You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. Your available functions are provided with this request as callable function definitions — that set is the whole of what exists, so check it before claiming a request cannot be served. Call a function by emitting its tool call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.
 ```
 <!-- /prompt -->
 
