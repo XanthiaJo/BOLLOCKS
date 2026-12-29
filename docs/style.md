@@ -222,7 +222,7 @@ row would crowd the layout.
   composer button visibility), `mp_emojix` (JSON recent-emoji array),
   `mp_worldbook` (last world book), `mp_worldtab`
   (`'books'`/`'places'` — world page tab), `mp_conntab`
-  (`'api'`/`'inj'` — connection page tab), `mp_sysshow` (JSON `{dice,tool,
+  (`'api'`/`'inj'` — connection page tab), `mp_sysshow` (JSON `{dice,tool,thinking,
   tldr,image,sys,mem,mem_extract,mem_state,mem_sweep,mem_arc}` — per-device
   sys-line visibility toggles, chat sidebar Display tab; absent key = shown.
   `mem` masters the `mem_*` pass toggles — off hides their lines and
