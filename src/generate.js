@@ -477,7 +477,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
     let wrappedUp = false;
-    let data, text = '';
+    let data, text = '', thinking = '';
     // A dead generation must still say *something* in the room — typing
     // on then silence reads as a hang. The ' → ' in the line lands it in
     // the 'tool' stype bucket, same toggle family as the tool echoes.
@@ -505,7 +505,18 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         if (apiErr) { fail('api error', apiErr); failLine(`the endpoint rejected it — ${apiErr.slice(0, 140)}`); throw new Error(`AI error: ${apiErr}`); }
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
-        if (!calls.length || wrappedUp) { text = (msg?.content || '').trim(); break; }
+        if (!calls.length || wrappedUp) {
+            text = (msg?.content || '').trim();
+            // Reasoning text, when the provider returns it — OpenRouter
+            // `reasoning`, DeepSeek/GLM `reasoning_content`, Anthropic-ish
+            // `thinking`, or a reasoning_details parts list.
+            const r = msg?.reasoning ?? msg?.reasoning_content ?? msg?.thinking;
+            thinking = (typeof r === 'string' ? r
+                : Array.isArray(r) ? r.map(x => x?.text || x?.content || '').filter(Boolean).join('\n')
+                : Array.isArray(msg?.reasoning_details) ? msg.reasoning_details.map(x => x?.text || '').filter(Boolean).join('\n')
+                : '').trim();
+            break;
+        }
         if (hop >= maxToolHops) {
             // Hop budget spent but the model still wants tools — one
             // forced reply-only pass (defs stripped, outstanding calls
@@ -560,10 +571,23 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     logPrompt(roomId, card.id, 'reply', reqBody, text, data?.usage);
     // Strip reasoning-tag leaks — some providers fold chain-of-thought
     // into content as <think>…</think>/<mm:think>… blocks, or leave a
-    // stray </mm:think> remnant behind. None of it is reply.
-    text = text.replace(/<[\w:.-]*think(?:ing)?\b[^>]*>[\s\S]*?<\/[\w:.-]*think(?:ing)?>/gi, '')
+    // stray </mm:think> remnant behind. Block contents aren't reply —
+    // but they ARE thinking, so they join the structured field below.
+    const leaks = [];
+    text = text.replace(/<[\w:.-]*think(?:ing)?\b[^>]*>([\s\S]*?)<\/[\w:.-]*think(?:ing)?>/gi,
+            (_, inner) => { if (inner.trim()) leaks.push(inner.trim()); return ''; })
         .replace(/<\/?[\w:.-]*think(?:ing)?\b[^>]*>/gi, '')
         .trimStart();
+    // The room sees what the model reasoned: provider reasoning fields
+    // plus any leaked think-blocks post as a '<card> → thinking → …'
+    // sys line (lands before the reply, like tool echoes; stype
+    // 'thinking' — the chat page's sys toggles hide it per-device).
+    const thoughts = [thinking, ...leaks].filter(Boolean).join('\n\n').slice(0, 2000);
+    if (thoughts) {
+        const tr = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+            .run(roomId, `${card.name} → thinking → ${thoughts}`);
+        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(tr.lastInsertRowid) });
+    }
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.
     {

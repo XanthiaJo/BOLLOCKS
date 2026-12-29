@@ -200,6 +200,26 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('reasoning surfaces as a thinking sys line — provider field + leaked tags', async () => {
+        const ext = await mockLLM({ content: '<think>mulling the kettle</think>The kettle boiled.', reasoning: 'structured pondering' });
+        try {
+            const profId = (await s.post('profiles', { name: 'Think2', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const rack = (await s.post('cards', { name: 'Rack', profileId: profId })).json.id;
+            const r2 = (await s.post('rooms', { name: 'Think2 room' })).json.id;
+            await s.post('members', { room: r2, cardId: rack });
+            const g = await s.post('generate', { room: r2, card: rack });
+            assert.equal(g.json.text, 'The kettle boiled.'); // think-tag still stripped from the reply
+            const msgs = (await s.get(`room?id=${r2}`)).json.messages;
+            const think = msgs.find(m => m.stype === 'thinking');
+            assert.ok(think, 'no thinking sys line posted');
+            assert.match(think.text, /Rack → thinking → /);
+            assert.match(think.text, /structured pondering/);
+            assert.match(think.text, /mulling the kettle/);
+            await s.post('rooms/delete', { id: r2 });
+            await s.post('cards/delete', { id: rack });
+        } finally { await ext.close(); }
+    });
+
     test('memory triggers phrase-match whole comma-separated keywords', async () => {
         const mem = (await s.post('memories', { room, content: 'SECRET PHRASE FACT', type: 'fact', triggers: 'dr pepper' })).json.id;
         const sysOf = async () => {
