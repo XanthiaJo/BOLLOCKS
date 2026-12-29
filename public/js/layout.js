@@ -247,7 +247,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Prune dormant after N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
         { l: 'Unified injection', pg: 'Memory settings', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
         { l: 'Show activity indicator', pg: 'Memory settings', p: '/memsettings.html', a: 'set_activity', k: 'memory lines' },
-        { l: 'Detailed activity lines', pg: 'Memory settings', p: '/memsettings.html', a: 'set_actdetail', k: 'verbose extraction' },
+        { l: 'Activity lines per pass', pg: 'Memory settings', p: '/memsettings.html', a: 'set_act_state', k: 'verbose detail levels off mute' },
         { l: 'Read-only mode', pg: 'Memory settings', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
         { l: 'Auto-tune budgets', pg: 'Memory settings', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
         { l: 'Canon injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },

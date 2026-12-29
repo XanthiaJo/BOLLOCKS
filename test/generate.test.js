@@ -560,11 +560,11 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
-    test('mem_activity_detail posts the ops text instead of counts', async () => {
+    test('extract detail level posts the ops text instead of counts', async () => {
         const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'ExtractD', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, actExtract: 'detail', profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'MemDetail room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
@@ -576,6 +576,76 @@ describe('generation (mock LLM)', () => {
             assert.match(note.text, /^memory → extraction \(interval\): stored memory \d+ "Wren hums a tune\." \[fact\]/);
             const notes = (await s.get(`room?id=${mroom}`)).json.messages.filter(m => m.stype === 'mem_extract');
             assert.ok(!notes.some(m => /extraction ran/.test(m.text)), 'short form must not also post');
+        } finally { await ext.close(); }
+    });
+
+    test('legacy activityDetail flag still forces every pass to its top level', async () => {
+        const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'ExtractL', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtL', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'MemLegacy room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
+            const note = await until(async () =>
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem_extract' && /extraction \(/.test(m.text)) || null,
+                'detailed mem sys line');
+            assert.match(note.text, /^memory → extraction \(interval\): stored memory/);
+        } finally { await ext.close(); }
+    });
+
+    test('a pass level of off mutes it while other passes still post', async () => {
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? '{"kettle":"on the stove"}'
+            : '- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'LvlOff', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'LvlOff', auto: true, every: 1, activity: true,
+                state: 1, stateEvery: 1, actExtract: 'off', actState: 'summary', profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'LvlOff room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren put the kettle on.' });
+            const note = await until(async () =>
+                (await s.get(`messages?room=${mroom}`)).json.messages.find(m => m.stype === 'mem_state') || null,
+                'state sys line');
+            assert.match(note.text, /^memory → scene state refreshed \(1 entries\)/);
+            // The state note lands after extraction's note would have — its
+            // absence by now means the pass is genuinely muted, not slow.
+            const msgs = (await s.get(`messages?room=${mroom}`)).json.messages;
+            assert.ok(!msgs.some(m => m.stype === 'mem_extract'), 'extract level off must post nothing');
+        } finally { await ext.close(); }
+    });
+
+    test('state diffs level posts only the changed keys', async () => {
+        let stateCalls = 0;
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? (++stateCalls === 1
+                ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning"}'
+                : '{"Wren":"by the door","blue tin":"on the counter"}')
+            : '- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'LvlDiff', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'LvlDiff', auto: true, every: 1, activity: true,
+                state: 1, stateEvery: 1, actState: 'diffs', profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'LvlDiff room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'scene one' });
+            // Poll the messages route, not the room view — GET /api/room
+            // fires a forced state pass on a stale snapshot, which would
+            // race the pass under test.
+            const first = await until(async () =>
+                (await s.get(`messages?room=${mroom}`)).json.messages.find(m => m.stype === 'mem_state') || null,
+                'first diffs line');
+            // First snapshot is all adds.
+            assert.equal(first.text, 'memory → scene state: +Wren: in the kitchen; +blue tin: on the counter; +hearth fire: burning');
+            await s.post('say', { room: mroom, text: 'scene two' });
+            const second = await until(async () =>
+                (await s.get(`messages?room=${mroom}`)).json.messages.filter(m => m.stype === 'mem_state')[1] || null,
+                'second diffs line');
+            // Wren changed (~), the tin held, the fire dropped (-).
+            assert.equal(second.text, 'memory → scene state: ~Wren: by the door; -hearth fire');
+            const msgs = (await s.get(`messages?room=${mroom}`)).json.messages;
+            assert.ok(!msgs.some(m => /refreshed \(/.test(m.text)), 'summary form must not also post');
         } finally { await ext.close(); }
     });
 

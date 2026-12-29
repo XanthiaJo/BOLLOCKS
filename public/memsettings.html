@@ -32,7 +32,14 @@
       <div>
         <div class="row"><span class="lbl" title="Max tokens the memory LLM may use per extraction call. Unlimited (0) warns it may be slow/costly.">Generation budget (tokens)</span><span class="hint">How much the memory-writer may write per run. ~4 characters ≈ 1 token. Default: 2000. 0 = unlimited — can be slow or expensive on paid APIs.</span><input type="number" id="set_genbudget" min="0" max="32768" value="2000"></div>
         <label class="row cbrow"><span class="lbl">Show activity indicator</span><span class="hint">Show a snackbar in the chat when the memory-writer runs — handy to see it's working.</span><input type="checkbox" id="set_activity"></label>
-        <label class="row cbrow"><span class="lbl">Detailed activity lines</span><span class="hint">Activity lines say what the pass actually did (what was stored, filed, folded, or dropped) instead of just counts. Needs the activity indicator on.</span><input type="checkbox" id="set_actdetail"></label>
+        <div class="row"><span class="lbl" title="Each pass posts memory → lines at this detail — off mutes that pass entirely.">Activity lines per pass</span><span class="hint">How much each pass reports into the chat. Needs the activity indicator on; the Display tab still picks which kinds this device shows.</span></div>
+        <div class="lvls">
+          <label class="lvl"><span>Extraction</span><select id="set_act_extract"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select></label>
+          <label class="lvl"><span>Scene state</span><select id="set_act_state"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes only</option><option value="detail">every entry</option></select></label>
+          <label class="lvl"><span>Sweep</span><select id="set_act_sweep"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>
+          <label class="lvl"><span>State audit</span><select id="set_act_audit"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>
+          <label class="lvl"><span>Thread folds</span><select id="set_act_arc"><option value="off">off</option><option value="detail">fold outcomes</option></select></label>
+        </div>
         <div class="row"><span class="lbl">Contextual triggers</span><span class="hint">Always on: the writer tags each memory with keywords, and a memory is only added to the prompt when a keyword appeared in the last few messages. A memory without keywords is refused.</span></div>
         <label class="row cbrow phoff"><span class="lbl">Auto-tune budgets</span><span class="hint">Automatically raise the injection token budget (below) if stored memories keep getting cut off. Temporarily disabled while the design gets reworked.</span><input type="checkbox" id="set_autotune" disabled></label>
       </div>
