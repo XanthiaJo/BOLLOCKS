@@ -26,7 +26,10 @@ let me='',allCards=[];
 async function load(){
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
   me=who.handle;allCards=cards||[];
-  if(!selCardId()){const c=allCards.find(x=>x.id===Number(localStorage.mp_char));if(c)edit(c);else localStorage.mp_char=0}
+  // Always re-run edit() for the remembered card — on refresh the browser
+  // may restore ed_id/charsel while every other field stays empty, which
+  // used to satisfy selCardId() and skip the repopulation entirely.
+  {const c=allCards.find(x=>x.id===Number(localStorage.mp_char||selCardId()));if(c)edit(c);else localStorage.mp_char=0}
   fillSel('charsel',allCards.map(c=>({id:c.id,name:c.name+(c.is_persona?' ★':'')})),selCardId(),'— pick a character —');
   syncCharBar(allCards.find(c=>c.id===selCardId()));
 }
@@ -126,10 +129,10 @@ function edit(c){
   $('charsel').value=c.id;syncCharBar(c);
   mpOpenEditor('inline');
   // edlock view: own cards open locked behind [Edit]; foreign cards are
-  // view-only — no Edit affordance, fields never unlock.
+  // view-only — no Edit affordance, fields never unlock. Mode toggles
+  // stay live on view — they switch presentation, they don't edit.
   edSetEditing($('editor'),false);
   const eb=$('editor').querySelector('.edbtns .ededit');if(eb)eb.hidden=!mine;
-  // Mode toggles stay live on view — switching views is always safe.
   ['p_guided','p_raw','m_rows','m_raw'].forEach(i=>{$(i).disabled=false;$(i).removeAttribute('data-edlock')});}
 let cropImg=null,cropX=0,cropY=0,cropSize=0,cropScale=1;
 function pickAvatar(inp){
