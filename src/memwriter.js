@@ -113,10 +113,15 @@ export async function maybeSummarize(roomId) {
         ? 'Current memories (numbered — a [supersede N] tag retires one):\n'
             + supersedable.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') + '\n\n'
         : '';
+    // Scale the number of memories with the amount of chat being distilled,
+    // while keeping short extraction windows deliberately conservative.
+    const memoryLimit = Math.ceil(excerpt.length / 2);
+    const extractionPrompt = memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix)
+        + `\n\nOutput no more than ${memoryLimit} memory bullet${memoryLimit === 1 ? '' : 's'} for this extraction. Use fewer when the excerpt contains fewer distinct lasting memories; never pad the count. Keep each memory on its own line. When a memory belongs to a thread, put its matching [arc-open], [arc], or [arc-close] line immediately after that memory, before the next memory bullet.`;
     const reqBody = {
         model: conn.model || 'local',
         messages: [
-            { role: 'system', content: memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix) },
+            { role: 'system', content: extractionPrompt },
             { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
         temperature: 0.3, max_tokens: memGenBudget(mem),
@@ -152,15 +157,13 @@ export async function maybeSummarize(roomId) {
     const closeArc = db.prepare(`UPDATE room_arcs SET status='resolved', closed_messages_id_fk=?,
         summary=COALESCE(NULLIF(?,''),summary), beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?`);
     const closedArcs = [];
-    // A memory bullet that narrates a thread beat files under that thread
-    // immediately — the model just made the association with the full
-    // excerpt in front of it, which beats re-guessing from a numbered
-    // list at close. The bullet lands first in model output, so the FIRST
-    // arc line after it claims it; later arc lines in the same output are
-    // other threads and don't. If NO arc line follows, the bullet falls
-    // back to the last arc line seen before it — covers models that read
-    // the prompt literally and lead with the arc line.
-    let addedId = null, memLinked = false, preArcId = null;
+    // A memory's matching arc line immediately follows it in model output.
+    // Also accept an arc line immediately before its memory for older/custom
+    // prompts. Each memory is tracked independently so multi-memory passes
+    // cannot accidentally file every bullet under the same thread. The two
+    // slots are exclusive by construction — an arc line only waits when no
+    // memory is waiting, and vice versa — so nothing is left over at the end.
+    let pendingMemoryId = null, preArcId = null;
     // What the pass actually did — logged as a 'mem' prompt-log row at the
     // end, since an 'extract' row alone (raw model text) doesn't say what
     // was stored, linked, or refused.
@@ -198,12 +201,11 @@ export async function maybeSummarize(roomId) {
             if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, summary, arcBeatShift(ex.id, summary), ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
             else if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), lastId, ex.id); arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
             else { arcId = insArc.run(roomId, title, summary, lastId).lastInsertRowid; ops.push(`opened arc ${arcId} "${title}"`); }
-            if (arcId && addedId && !memLinked) {
-                db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, addedId);
-                memLinked = true;
-                ops.push(`memory ${addedId} filed under arc ${arcId}`);
-            }
-            if (arcId && !memLinked) preArcId = arcId;
+            if (arcId && pendingMemoryId) {
+                db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, pendingMemoryId);
+                ops.push(`memory ${pendingMemoryId} filed under arc ${arcId}`);
+                pendingMemoryId = null;
+            } else if (arcId) preArcId = arcId;
             continue;
         }
         let triggers = '';
@@ -213,7 +215,7 @@ export async function maybeSummarize(roomId) {
             triggers = tr[1].split(',').map(s => s.trim().replace(/^triggers?\s*:/i, '').toLowerCase()).filter(Boolean).join(',');
             fact = (fact.slice(0, tr.index) + fact.slice(tr.index + tr[0].length)).trim();
         }
-        if (fact.length > 10 && !added) {
+        if (fact.length > 10 && added < memoryLimit) {
             if (!triggers) {
                 // No trigger keys = canon (injected on every prompt) —
                 // smart memories are never canon, so the line is refused.
@@ -227,8 +229,13 @@ export async function maybeSummarize(roomId) {
             }
             const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
-            linkRoom.run(roomId, mid); added++; addedId = mid;
+            linkRoom.run(roomId, mid); added++;
             liveContents.add(normContent(fact));
+            if (preArcId) {
+                db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(preArcId, mid);
+                ops.push(`memory ${mid} filed under arc ${preArcId}`);
+                preArcId = null;
+            } else pendingMemoryId = mid;
             ops.push(`stored memory ${mid} "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}" [${type}]`);
             // [supersede N]: the new memory retires list entry N — marked, not
             // deleted, so the audit trail survives (FK SET NULL revives the
@@ -244,15 +251,9 @@ export async function maybeSummarize(roomId) {
             // decides by trigger overlap instead.
             const dups = dedupeNew(roomId, mid);
             if (dups.length) ops.push(`memory ${mid} auto-supersedes ${dups.join(', ')}`);
-            // One memory per extraction run — but keep scanning the rest of
-            // the output for [arc*] lines.
+            // Continue until the excerpt-derived memory limit is reached;
+            // arc lines remain independent of that limit.
         }
-    }
-    // Backward fallback: the bullet narrated a beat but no arc line
-    // followed it — file it under the last arc line seen before it.
-    if (addedId && !memLinked && preArcId) {
-        db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(preArcId, addedId);
-        ops.push(`memory ${addedId} filed under arc ${preArcId}`);
     }
     // Only advance the watermark once extraction actually ran — a failed
     // call retries on the next message instead of silently skipping.

@@ -32,6 +32,7 @@ There are two kinds of memory, distinguished by `origin`:
 ### Smart memories (AI-extracted)
 
 - Created automatically by `maybeSummarize()` after every `mem_every` messages, when the room follows a profile.
+- **Per-pass ceiling** — a pass stores up to **one memory per two messages** in its excerpt (`ceil(excerpt / 2)`, so a full 30-message window caps at 15); valid bullets past it are cut, and arc lines don't count against it. The ceiling is appended to whatever extraction prompt the profile uses, so a custom one inherits it.
 - **Profile link:** a room follows a smart-memory profile via `rooms.mem_profiles_id_fk` — *the link itself is the on/off switch* (the profile dropdown; the old `auto_mem` column has been dropped). Profiles stay user-owned presets (`mem_profiles.users_id_fk`); a room may only follow a profile owned by the room's owner, and only the room owner can change the link (`POST /api/room/memsettings`). No link → smart memories are *off* (no fallback to a default profile). Deleting a profile re-points only the owner's own rooms at another of their profiles.
 - Extraction runs only through the room owner's configured extraction profile (`extraction_api_profiles_id_fk` on the memory profile). No fallback: if it is unset, missing, or belongs to someone other than the room owner, extraction is skipped.
 - **Smart memories belong to the chat (room) only** - they are always stored as shared room memories (no `memory_cards` row).
@@ -461,12 +462,14 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   `[arc-open] Title — summary` inserts/updates, `[arc] Title — beat` updates
   the summary (the outgoing line becomes a dated `beats` entry instead of
   being lost), `[arc-close] Title` resolves — matched case-insensitively on
-  title. Arc lines coexist with the single memory bullet: extra memory lines
-  are still ignored, but the scan no longer stops at the first bullet. The
-  run's memory bullet files under the FIRST arc line that follows it — the
-  prompt asks the model to put the narrated thread first, so the beat lands
-  under its own storyline. If no arc line follows the bullet at all, it
-  falls back to the last arc line that preceded it. Titles are capped at
+  title. Arc lines don't count against the per-pass memory ceiling. Each
+  memory files under the arc line that **immediately follows it** — the
+  prompt asks the model to put a thread's arc line right after the memory
+  that narrates its beat, before the next bullet — so every memory in a
+  multi-memory pass lands under its own storyline. An arc line that
+  immediately *precedes* a memory claims it instead (the shape custom
+  prompts tend to produce); a memory with no adjacent arc line stays
+  top-level. Titles are capped at
   ~80 chars at parse: a model that skips the ` — ` delimiter and writes a
   prose line gets its overflow moved into the summary rather than storing
   a paragraph-length title (which would break fuzzy matching and make the

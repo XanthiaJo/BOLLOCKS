@@ -139,7 +139,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Prompt profiles: `prompt_order` reorders system blocks (missing keys slot into canonical position); `include_time` injects a current-time block below history
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match. Canon is manual-only — extraction hard-drops any smart bullet without trigger keywords
 - [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans a ~10-line recent window — a trigger that falls out of the window stops firing so dead topics decay out
-- [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
+- [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), up to one memory per two excerpt messages per run (the ceiling rides the prompt; bullets past it are cut), trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
+- [x] Multi-memory arc filing: in one pass each memory files under the arc line immediately following it — never an earlier bullet's thread — and a trailing memory with no adjacent arc line stays top-level
 - [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings); `sys=1` echoes don't advance the extraction interval either
 - [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (stype `mem`)
 - [x] `promptAppend` (`mem_prompt_append`) rides a custom prompt after the built-in default; unflagged text still replaces it outright
