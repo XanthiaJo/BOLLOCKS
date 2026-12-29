@@ -25,6 +25,83 @@ outcomes.
 
 ---
 
+## 2026-12-29 — the state pass invented a bridging event to reconcile a contradiction
+
+**Observed (live, room 2):** state had Sir Rackington on the bed all day
+(warm-spot rows since 12:01). His replies then confessed the paw reports
+were staged — "from floor level he never had a sightline." At 13:52 the
+state pass wrote `SirRackington — in Karima's arms, being carried
+downstairs` (row 3021) — a carry event **nobody said**: the pass
+bridged "was on bed" + "confesses floor level" into a plausible
+transition rather than leaving the contradiction. Still live at 14:23 —
+no audit fired on it. When Karima asked "how did you end up on the
+floor," the *card* was the one with the working epistemics: his thinking
+grounded "floor" in anatomy (casters can't climb), the still-open
+transport-request arc (nobody lifted him), and his own confession —
+then corrected the premise in character: "the bed was apparently a
+rumour you all agreed to believe."
+
+**Mechanism:** `MEM_STATE_PROMPT` asks for current truth but has no
+rule against *synthesizing the transition*: a contradictory chat +
+carried set invites the model to invent the event that explains the
+change. Third confabulation class logged (after reply-invention and
+extraction-copying): reconciliation interpolation.
+
+**Levers:**
+- Cheap: a clause in `MEM_STATE_PROMPT` — rows state what's true now;
+  never invent the event that explains a change; when the chat and the
+  previous set conflict, take the chat's claim for that subject and
+  drop what the chat doesn't support.
+- Middle: a correction should be an audit trigger — a state pass that
+  tombstones/supersedes a row is precisely the moment to re-verify the
+  rest of the set against chat (audit currently rides sweep cadence,
+  so 3021 sat live).
+- Deep: state-row provenance like `mem_runs` — tag each row with the
+  pass + evidence span that produced it; contradiction kills the row
+  with its evidence instead of letting it linger.
+- Note the good half: open arcs gave him real positional evidence —
+  the card self-corrected from thread state. Open threads are already
+  stronger grounding than rows get credit for.
+
+**Open:** whether the prompt clause reaches the interpolation habit;
+whether corrections cluster at scene transitions (location changes are
+where contradictions surface).
+
+---
+
+## 2026-12-29 — swiped variants kept their extracted memories as canon
+
+**Observed:** a swipe replaces the reply's displayed text, but memories
+extracted from the replaced variant stayed stored — the paw incident's
+second half. Canon said "paw on the laptop" even after the reply that
+invented it was swiped away, because extraction is watermark-batched and
+nothing linked a stored memory back to the text that produced it.
+
+**Shipped (PR pending):** extraction-run provenance — each pass records
+its `(lo, hi]` message window + a hash of the texts it read (`mem_runs`;
+`memories.mem_runs_id_fk`). A swipe/flip/edit on a message inside a run
+window rehashes it: hash mismatch retracts that run's live memories
+(self-supersede + a `retracted` bookkeeping flag, so cap/dormancy
+tombstones can't be accidentally revived) and re-reads the window
+against current texts; a match — e.g. flipping back to the variant the
+pass actually read — reactivates the original rows verbatim with no LLM
+call. A forced `maybeUpdateState` follows a rewrite so scene state
+re-derives too. A pass that detects canon moving mid-read (swipe during
+extraction) hands straight to the rewrite path — the race self-heals.
+
+**Open:**
+- Arcs deliberately don't re-do: `[arc]` advances, opened threads and
+  baked beats/summaries from a retracted run stay. A thread opened off a
+  swiped-away variant keeps existing until normal lifecycle — full arc
+  versioning needs per-run arc provenance if it ever bites.
+- `memory →` activity lines stay live room rows (chronological room
+  truth, not variant context) — including the retract/re-read lines a
+  rewrite posts.
+- Dedupe interacts honestly: a retelling superseded under a retracted
+  memory doesn't revive — the re-read is what restores coverage.
+
+---
+
 ## 2026-12-26 — arc folding correctness audit ("not convinced memories fold right")
 
 **Observed:** live inspection found paragraph-length arc titles (a whole

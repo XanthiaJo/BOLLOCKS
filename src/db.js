@@ -463,8 +463,19 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-    ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
-    ['apiprofile-tools', () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")],
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // apiprofile-extra-body, apiprofile-tools. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.1-baseline-2', () => {
+        const squashed = [
+            // apiprofile-extra-body
+            () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
+            // apiprofile-tools
+            () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+        ];
+        for (const run of squashed) run();
+    }],
     // api_profiles.kind is gone — 'search' rows were web_search backends.
     // Port them into users.settings.search_backends, free the references,
     // then drop the column. DBs that never had the column skip cleanly.
@@ -659,6 +670,26 @@ export const MIGRATIONS = [
         db.exec(`UPDATE mem_profiles SET mem_act_extract='detail', mem_act_state='detail',
             mem_act_sweep='detail', mem_act_audit='detail', mem_act_arc='detail'
             WHERE mem_activity_detail=1`);
+    }],
+    // Extraction-run provenance for swipe/edit canon rewrites: each pass
+    // records the exact message window it read plus a hash of those texts,
+    // and each stored memory points back at its run. A swiped/edited
+    // message rehashes its containing window — mismatch retracts the run's
+    // memories (self-supersede + `retracted` bookkeeping flag, so a
+    // flip-back restores exactly what that variant produced and lifecycle
+    // tombstones are never revived).
+    ['mem-runs', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS mem_runs (
+            mem_runs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+            rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+            lo_messages_id_fk INTEGER NOT NULL,
+            hi_messages_id_fk INTEGER NOT NULL,
+            texts_hash TEXT NOT NULL,
+            created TEXT DEFAULT (datetime('now'))
+        )`);
+        db.exec('CREATE INDEX IF NOT EXISTS idx_mem_runs_room ON mem_runs(rooms_id_fk, lo_messages_id_fk, hi_messages_id_fk)');
+        addCol('memories', 'mem_runs_id_fk', 'INTEGER');
+        addCol('memories', 'retracted', 'INTEGER DEFAULT 0');
     }],
 ];
 
