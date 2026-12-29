@@ -204,6 +204,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `web_search` names its failure: no backends → "not set up" (points at Tools page / env vars); every backend dead → error listing each by name; mixed → honest `No results.` plus which backend failed
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
+- [x] `tools/prompt` stores the per-user tool-use instruction override (non-text and >12,000 chars rejected; blank restores the built-in, which `GET /api/tools` ships as `toolPromptDefault`); a custom prompt replaces the built-in instruction in the generated system prompt while the bound-tool recall pointer still rides after it
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
 - [x] custom tools join the `use_tool` index per-user via the same `tool_conns` binding (no-name list + describe expose their schema; other users' tools invisible)
 - [x] `tools/connTools` — the invocation gate transposed for the Connection page: one call rewrites a connection's tool set (removed elsewhere, added to the named ones), unknown tools 400, foreign profile 404, empty set unbinds everywhere

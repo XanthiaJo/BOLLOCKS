@@ -38,6 +38,20 @@ export function setParamOverrides(uid, map) {
     setUserSetting(uid, 'tool_params', map);
 }
 
+// The built-in tool-use instruction (the `tool_use` prompt block's body
+// when tools are enabled). One source of truth: generate.js falls back to
+// it and the Tools page shows it as the override box's placeholder.
+export const TOOL_USE_DEFAULT = 'You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. The function list is not in this prompt. Call the use_tool function with no name to list every available function and its parameters, then call it with {name, arguments} to run one. Emit the actual function call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.';
+
+// Optional per-user replacement for the built-in tool-use instruction.
+// Blank means generate.js uses TOOL_USE_DEFAULT.
+export function toolSystemPrompt(uid) {
+    return String(userSettings(uid).tool_system_prompt || '');
+}
+export function setToolSystemPrompt(uid, prompt) {
+    setUserSetting(uid, 'tool_system_prompt', String(prompt || '').slice(0, 12000));
+}
+
 // Fallback instruction when a processor profile is picked but no custom
 // prompt is written.
 export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.';

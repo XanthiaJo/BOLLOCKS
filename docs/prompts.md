@@ -27,7 +27,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | `When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.` — a pointer only, shown when the picked connection has tools enabled; the tool index itself is fetched lazily via `use_tool` |
+| `tool_use` | `You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. The function list is not in this prompt. Call the use_tool function with no name to list every available function and its parameters, then call it with {name, arguments} to run one. Emit the actual function call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.` — the tool-use policy, shown when the picked connection has tools enabled; the tool index itself is fetched lazily through `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -41,6 +41,14 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `instructions` | The fixed "speak only as yourself" text (below) + the card's **Post-history instructions** field |
 | `history` | Position marker for the message log |
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |
+
+**Tool-use override** — the `tool_use` row is the built-in (`TOOL_USE_DEFAULT`
+in `src/lib/toolcfg.js`); `users.settings.tool_system_prompt` replaces it
+per user (Tools → *tool system prompt*; `POST /api/tools/prompt`, at most
+12,000 characters — blank restores the built-in). The recall pointer
+(`You hold more than this prompt shows…`, present only when `memory_search`
+or `history` is bound to the connection) names the bound tools, so it still
+rides after a custom prompt.
 
 Default instructions text (with the card's post-history instructions
 appended when set):

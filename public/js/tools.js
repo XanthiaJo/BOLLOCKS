@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 
 let tools=[],customTools=[],backends={},connProfiles=[],imgPrefs={worker:null,capable:[]};
-let procDefault='',imgDefault='',maxHops=5;
+let procDefault='',imgDefault='',toolPromptDefault='',maxHops=5,toolPrompt='';
 
 // A connection/backend is a black .acc panel — click the name for details.
 // `title` is raw HTML (caller escapes); badge is plain text.
@@ -185,8 +185,17 @@ function renderEditor(){
   clearDirty();
   const t=selTool(),isNew=selKey==='new';
   $('tool_del').hidden=!(t&&!t.builtin);
-  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'){$('toolpanel').hidden=true;return}
+  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
+  if(selKey==='prompt'){
+    $('tedtitle').textContent='Edit tool system prompt';
+    $('tedit').innerHTML=
+      `<div class="m mb8">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
+      secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(toolPromptDefault||'tool-use instruction — blank uses the default')}" title="${esc(toolPromptDefault)}">${esc(toolPrompt)}</textarea>`,
+        'Up to 12,000 characters. Applies to all your connections and characters.');
+    edSetEditing($('toolpanel'), false);
+    return;
+  }
   if(selKey==='hops'){
     $('tedtitle').textContent='Edit reply loop';
     $('tedit').innerHTML=
@@ -248,6 +257,11 @@ document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id=
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
+  if(selKey==='prompt'){
+    const r=await api('tools/prompt',{prompt:$('tool_prompt').value});
+    if(r?.error)return alert(r.error);
+    toolPrompt=$('tool_prompt').value;mpFlashSaved();load();return;
+  }
   if(selKey==='hops'){
     const r=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
     if(r?.error)return alert(r.error);
@@ -309,19 +323,19 @@ async function load(){
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
   tools=tl;customTools=ct;backends=b;
   imgPrefs={worker:im.worker||null,prompt:im.prompt||'',append:!!im.append,capable:Array.isArray(im.capable)?im.capable:[]};
-  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';maxHops=Number(r.maxHops)||5;
+  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';toolPromptDefault=r.toolPromptDefault||'';maxHops=Number(r.maxHops)||5;toolPrompt=r.toolSystemPrompt||'';
   connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
   allTools=[
     ...tools.map(t=>({...t,builtin:true})),
     ...customTools.map(t=>({...t,builtin:false})),
   ];
-  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&!selTool())selKey=null;
+  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&!selTool())selKey=null;
   if(!selKey){
     const saved=localStorage.mp_toolsel;
-    selKey=(saved==='img'||saved==='hops'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
+    selKey=(saved==='img'||saved==='hops'||saved==='prompt'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
   }
   fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
-    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'}]),selKey,'— pick a tool —');
+    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'},{id:'prompt',name:'tool system prompt (settings)'}]),selKey,'— pick a tool —');
   renderEditor();
 }
 load();
