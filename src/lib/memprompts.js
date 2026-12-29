@@ -41,13 +41,15 @@ export const MEM_SUPERSEDE_SUFFIX = ' If the memory you write restates, updates,
 
 // Periodic LLM dedupe pass — unlike the scripted trigger-overlap sweep it
 // can see through paraphrases. The model reviews the room's live memories
-// and retires true duplicates by emitting merge lines: each [supersede N]
-// tag folds that numbered row into the fresh memory the line carries.
+// and retires true duplicates AND updated facts by emitting merge lines:
+// each [supersede N] tag folds that numbered row into the fresh memory the
+// line carries. Two axes (Graphiti-style): restated = duplicate, changed =
+// contradiction — both merge under the current truth; merely related stays.
 export const MEM_SWEEP_PROMPT = `You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
-Find entries that say the SAME thing — one event retold, one fact restated, one feeling rephrased — even in different words. For each duplicate group, write ONE merge line:
+Find entries that say the SAME thing — one event retold, one fact restated, one feeling rephrased — even in different words. Also merge pairs where one row UPDATES the other: the same subject whose state, possession or situation changed (a new title, a moved object, a corrected claim) — the merged line carries the current truth. For each group, write ONE merge line:
 - [supersede N] [supersede M] The single best version of that memory. (trigger, keywords)
 Each [supersede] tag retires that numbered row — your line replaces all of them at once. Keep the most complete phrasing, name the subject in a full sentence, and always add trigger keywords in parentheses so the merged memory can resurface.
-Merge ONLY true duplicates — different facts or events about the same people, places, or objects are not duplicates and stay separate. When in doubt, leave both. If nothing duplicates, reply exactly "- none".`;
+Merge ONLY true duplicates and true updates — different facts or events about the same people, places, or objects stay separate: a new event involving a subject does not retire who or what they are, and a detail compatible with an existing row is an addition, not a merge. Never retire a row merely because another is newer — the update must make the old version false or restated. When in doubt, leave both. If nothing merges, reply exactly "- none".`;
 
 // Optional suffix for the sweep prompt when the room tracks story threads
 // (mem_max_arcs > 0): retrospective arc detection — the case forward
