@@ -75,7 +75,7 @@ $('optbox').innerHTML = `
     <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select>
     <div class="cap">Chat profile</div>
     <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
-    <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
+    <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded; the smaller of this and the replying connection's context size wins">Max prompt tokens (0 = unlimited, ≤ connection)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
     <div class="fs80 txd mt8" title="Keep only the newest N images posted in this chat — older ones are deleted for good">Keep chat images (0 = keep all)</div>
     <input type="number" id="imgkeep" min="0" step="5" onchange="setImgKeep(this.value)" class="wfull">

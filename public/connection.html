@@ -42,9 +42,9 @@
     </div>
     <div class="pgroup">
       <div class="pgt">Chat completion</div>
-      <span class="hint">Prompt and reply budgets for this model.</span>
-      <div class="row"><span class="lbl">Context size</span><span class="hint">Prompt token cap for this model — 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
-      <div class="row"><span class="lbl">Max response length</span><span class="hint">Max tokens the model may write per reply.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
+      <span class="hint">Prompt and reply budgets for this model — the envelope: each room's Max prompt tokens and every injection budget spend inside Context size; the smaller wins. Also editable per-connection on the <a href="/chat.html" class="txm">Chat</a> settings page.</span>
+      <div class="row"><span class="lbl">Context size (input)</span><span class="hint">Prompt token cap for this model — the total everything else spends inside. 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
+      <div class="row"><span class="lbl">Max response length (output)</span><span class="hint">Max tokens the model may write per reply — the output cap, not part of the prompt budget.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
     </div>
     <div class="pgroup">
       <div class="pgt">Sampling</div>
