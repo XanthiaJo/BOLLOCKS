@@ -168,7 +168,7 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.equal(reqs.length, 2);
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
         // The Functions prompt block is a pointer — the index stays lazy.
-        assert.match(reqs[0].messages[0].content, /outside your scope/);
+        assert.match(reqs[0].messages[0].content, /function list is not in this prompt/);
         assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
         // No recall tool bound → no "you hold more" clause (it names tools).
         assert.doesNotMatch(reqs[0].messages[0].content, /more than this prompt shows/);
@@ -212,14 +212,14 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         try {
             const sys = await systemPrompt();
             assert.match(sys, /Check the archives before denying a memory\./);
-            assert.doesNotMatch(sys, /outside your scope/);
+            assert.doesNotMatch(sys, /function list is not in this prompt/);
             // The recall pointer names the connection's bound tools — a
             // stored prompt can't — so it rides after the override too.
             assert.match(sys, /more than this prompt shows/);
             assert.match(sys, /call memory_search/);
         } finally { await s.post('tools/prompt', { prompt: '' }); }
         // Blank restores the built-in instruction.
-        assert.match(await systemPrompt(), /outside your scope/);
+        assert.match(await systemPrompt(), /function list is not in this prompt/);
     });
 
     test('/tool runs a bound tool as the user and posts the result', async () => {
@@ -641,7 +641,7 @@ describe('search backends (users.settings)', () => {
         assert.equal((await g()).toolSystemPrompt, '');
         // The editor's placeholder is the real built-in, served like the
         // other override defaults — never a hand-kept copy.
-        assert.match((await g()).toolPromptDefault, /^When asked to do something outside your scope/);
+        assert.match((await g()).toolPromptDefault, /^You have tools:/);
         assert.equal((await s.post('tools/prompt', { prompt: 42 })).status, 400);
         assert.equal((await s.post('tools/prompt', { prompt: 'x'.repeat(12001) })).status, 400);
         assert.equal((await s.post('tools/prompt', { prompt: 'Check first, then answer.' })).status, 200);
@@ -802,7 +802,7 @@ describe('custom tool CRUD + reply loop', () => {
         assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        assert.match(reqs[0].messages[0].content, /outside your scope/);
+        assert.match(reqs[0].messages[0].content, /function list is not in this prompt/);
         assert.doesNotMatch(reqs[0].messages[0].content, /get_weather — Get the weather/);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
