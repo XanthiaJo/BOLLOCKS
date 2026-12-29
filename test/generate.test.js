@@ -2113,14 +2113,22 @@ describe('generation (mock LLM)', () => {
             await srv.post('say', { room: mroom, text: 'scene one' });
             await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
             assert.ok(!stateBodies[0].includes('passed in silence')); // cadence passes never lapse
+            // The mock logs the request before the pass commits — wait for
+            // the live row or the rewind below misses it: refresh then
+            // reads stAt=0 (an epoch lapse) or finds fresh rows and skips.
+            await until(async () => (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .some(m => m.type === 'state' && !m.superseded_by_memories_id_fk) || null, 'first snapshot commit');
             // Rewind 3h: snapshot and the last message both stale — the chat
             // has been silent since.
             const old = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
             const db = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
             db.prepare('UPDATE memories SET created=?').run(old);
             db.prepare('UPDATE messages SET send_date=?').run(old);
+            // The resume message is inserted, not said — say fires a cadence
+            // pass that could commit before generate's stale read and
+            // suppress the refresh this test exists to check.
+            db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)').run(mroom, cardId, 'hello again');
             db.close();
-            await srv.post('say', { room: mroom, text: 'hello again' });
             assert.equal((await srv.post('generate', { room: mroom, card: cardId })).status, 200);
             const lapse = stateBodies.find(b => b.includes('passed in silence'));
             assert.ok(lapse, 'refresh pass should carry the lapse instruction');
@@ -2150,6 +2158,11 @@ describe('generation (mock LLM)', () => {
             await srv.post('members', { room: mroom, cardId });
             await srv.post('say', { room: mroom, text: 'scene one' });
             await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
+            // Same committed-row wait — the view-refresh must see pass 1's
+            // rows, not a mid-flight pass (stAt=0 lapses as an epoch drift,
+            // and the try-latch blocks a correct retry for 30min).
+            await until(async () => (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .some(m => m.type === 'state' && !m.superseded_by_memories_id_fk) || null, 'first snapshot commit');
             // Rewind 2h: snapshot and the last message both stale — nobody
             // speaks, the room just gets opened.
             const old = new Date(Date.now() - 2 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
