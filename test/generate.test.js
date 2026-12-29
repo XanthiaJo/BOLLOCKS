@@ -1566,6 +1566,45 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('a correcting state pass triggers the audit immediately', async () => {
+        // sweepEvery=99 — the cadence path can't fire inside a few
+        // extractions, so any audit call proves the trigger. First pass
+        // is all adds (no audit); the second rewrites Wren's row (a chg —
+        // the pass just contradicted its own history), firing a forced
+        // audit that fixes the invented replacement row.
+        let stateCalls = 0, auditCalls = 0;
+        const ext = await mockLLM(body => {
+            if (body.includes('audit scene-state')) { auditCalls++; return '- [fix] Wren — on the floor'; }
+            if (body.includes('keyed set'))
+                return ++stateCalls === 1
+                    ? '{"Wren":"in the kitchen","blue tin":"on the counter"}'
+                    : '{"Wren":"being carried downstairs","blue tin":"on the counter"}';
+            return '- [fact] Wren hums. (triggers: hum)';
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'ATrig', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ATrig', auto: true, every: 1,
+                state: 1, stateEvery: 1, sweep: 1, sweepEvery: 99, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'ATrig room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const states = async () =>
+                ((await s.get(`memories?card=0&room=${mroom}`)).json.memories || []).filter(m => m.type === 'state');
+            await s.post('say', { room: mroom, text: 'Wren settles into the kitchen.' });
+            await until(async () => (await states()).length === 2 ? true : null, 'first snapshot');
+            assert.equal(auditCalls, 0); // add-only diff — nothing contradicted, no audit
+            await s.post('say', { room: mroom, text: 'Wren says she never left the floor.' });
+            const all = await until(async () => {
+                const st = await states();
+                return st.some(m => m.content === 'Wren — on the floor' && !m.superseded_by_memories_id_fk) ? st : null;
+            }, 'audit-corrected row');
+            assert.equal(auditCalls, 1);
+            const carry = all.find(m => m.content === 'Wren — being carried downstairs');
+            const floor = all.find(m => m.content === 'Wren — on the floor');
+            assert.equal(carry.superseded_by_memories_id_fk, floor.memories_id_pk);
+            await s.post('rooms/delete', { id: mroom });
+        } finally { await ext.close(); }
+    });
+
     test('state audit corrects rows the pass anchored on (#303)', async () => {
         // The pass sees its own previous set — the mock makes it carry the
         // stale set forward verbatim (the anchoring failure the audit is
