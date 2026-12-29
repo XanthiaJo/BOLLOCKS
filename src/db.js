@@ -596,7 +596,7 @@ export const MIGRATIONS = [
     }],
     // Thinking-model usage: providers report it under
     // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
-    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // usage.reasoning_tokens — stored apart so the Log tab can show the
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
     ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
