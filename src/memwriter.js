@@ -160,7 +160,9 @@ export async function maybeSummarize(roomId) {
     // A memory's matching arc line immediately follows it in model output.
     // Also accept an arc line immediately before its memory for older/custom
     // prompts. Each memory is tracked independently so multi-memory passes
-    // cannot accidentally file every bullet under the same thread.
+    // cannot accidentally file every bullet under the same thread. The two
+    // slots are exclusive by construction — an arc line only waits when no
+    // memory is waiting, and vice versa — so nothing is left over at the end.
     let pendingMemoryId = null, preArcId = null;
     // What the pass actually did — logged as a 'mem' prompt-log row at the
     // end, since an 'extract' row alone (raw model text) doesn't say what
@@ -252,11 +254,6 @@ export async function maybeSummarize(roomId) {
             // Continue until the excerpt-derived memory limit is reached;
             // arc lines remain independent of that limit.
         }
-    }
-    // Backward fallback for an arc line that preceded the final memory.
-    if (pendingMemoryId && preArcId) {
-        db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(preArcId, pendingMemoryId);
-        ops.push(`memory ${pendingMemoryId} filed under arc ${preArcId}`);
     }
     // Only advance the watermark once extraction actually ran — a failed
     // call retries on the next message instead of silently skipping.
