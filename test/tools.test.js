@@ -196,6 +196,32 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.match(req.messages[0].content, /call memory_search/);
     });
 
+    test('a custom tool-use prompt replaces the built-in instruction and keeps the recall pointer', async () => {
+        const profId = (await s.post('profiles', { name: 'CustomPrompt', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'memory_search', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira3', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Custom prompt room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Do you remember the fall?' });
+        const systemPrompt = async () => {
+            const before = llm.requests.filter(r => r.url.endsWith('/chat/completions')).length;
+            await s.post('generate', { room, card });
+            return JSON.parse(llm.requests.filter(r => r.url.endsWith('/chat/completions'))[before].body).messages[0].content;
+        };
+        await s.post('tools/prompt', { prompt: 'Check the archives before denying a memory.' });
+        try {
+            const sys = await systemPrompt();
+            assert.match(sys, /Check the archives before denying a memory\./);
+            assert.doesNotMatch(sys, /outside your scope/);
+            // The recall pointer names the connection's bound tools — a
+            // stored prompt can't — so it rides after the override too.
+            assert.match(sys, /more than this prompt shows/);
+            assert.match(sys, /call memory_search/);
+        } finally { await s.post('tools/prompt', { prompt: '' }); }
+        // Blank restores the built-in instruction.
+        assert.match(await systemPrompt(), /outside your scope/);
+    });
+
     test('/tool runs a bound tool as the user and posts the result', async () => {
         // The admin's first (auto-active) profile is the caller's connection;
         // web_search is bound to it from the previous test.
@@ -608,6 +634,20 @@ describe('search backends (users.settings)', () => {
         assert.equal((await s.post('tools/hops', { maxHops: 9 })).status, 200);
         assert.equal((await s.get('tools')).json.maxHops, 9);
         await s.post('tools/hops', { maxHops: 5 });
+    });
+
+    test('tools/prompt stores the tool-use prompt override — blank restores the built-in', async () => {
+        const g = async () => (await s.get('tools')).json;
+        assert.equal((await g()).toolSystemPrompt, '');
+        // The editor's placeholder is the real built-in, served like the
+        // other override defaults — never a hand-kept copy.
+        assert.match((await g()).toolPromptDefault, /^When asked to do something outside your scope/);
+        assert.equal((await s.post('tools/prompt', { prompt: 42 })).status, 400);
+        assert.equal((await s.post('tools/prompt', { prompt: 'x'.repeat(12001) })).status, 400);
+        assert.equal((await s.post('tools/prompt', { prompt: 'Check first, then answer.' })).status, 200);
+        assert.equal((await g()).toolSystemPrompt, 'Check first, then answer.');
+        assert.equal((await s.post('tools/prompt', { prompt: '' })).status, 200);
+        assert.equal((await g()).toolSystemPrompt, '');
     });
 
 });
