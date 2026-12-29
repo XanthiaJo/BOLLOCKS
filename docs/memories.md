@@ -259,7 +259,10 @@ against recent chat ([#303](https://github.com/XanthiaJo/BOLLOCKS/issues/303)) �
 the state pass sees its own previous set and can anchor on a wrong row, so
 the audit decides per row: `[fix]` supersedes it with the chat's truth,
 `[retract]` tombstones a row the chat ended. Unmentioned rows stay —
-silence isn't a contradiction.
+silence isn't a contradiction. The audit call spends the same
+**generation budget** as every other memory-pipeline call (the profile's
+*Generation budget* setting, `-1` only when the profile opts into
+unlimited) — there is no separate cap.
 Or drag one live card onto another
 on the Memories page — `POST /api/memories/link` merges the two chains
 with the newest-`created` head staying live. The inverse works too:

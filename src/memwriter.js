@@ -10,7 +10,7 @@ import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
-    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
+    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memGenBudget, memPrompt,
 } from './lib/memprompts.js';
 import { memNote, extractionConn, ownerConn } from './lib/mempass.js';
 import { maybeUpdateState } from './lib/memstate.js';
@@ -119,7 +119,7 @@ export async function maybeSummarize(roomId) {
             { role: 'system', content: memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix) },
             { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
-        temperature: 0.3, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
+        temperature: 0.3, max_tokens: memGenBudget(mem),
     };
     const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
     const text = r.text;
