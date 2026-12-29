@@ -55,6 +55,59 @@ jobs:
             pr-sha.txt
           retention-days: 5
 
+  commits:
+    name: Commit convention
+    runs-on: ubuntu-latest
+    steps:
+      # Full history — the check diffs base..head, which a shallow fetch
+      # can't see.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Every PR commit must carry a Conventional Commits subject —
+      # `type(scope): summary`, types from AGENTS.md, `!` marks breaking.
+      # Merge + autosquash commits (fixup!/squash!/amend!) are exempt:
+      # they aren't real subjects. Bad subjects list in commits-output.txt
+      # for the commenter.
+      - name: Check commit subjects
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          RE='^[0-9a-f]+ (feat|fix|chore|docs|refactor|ci|test|perf|style)(\([a-zA-Z0-9_/.-]+\))?!?: .+'
+          BAD=$(git log --format='%h %s' "$BASE_SHA..$HEAD_SHA" \
+            | grep -vE '^[0-9a-f]+ (Merge |fixup! |squash! |amend! )' \
+            | grep -vE "$RE" || true)
+          if [ -n "$BAD" ]; then
+            {
+              echo "Commits missing a Conventional Commits subject (type(scope): summary):"
+              echo
+              echo "$BAD"
+              echo
+              echo "types: feat fix chore docs refactor ci test perf style — '!' marks breaking (see AGENTS.md)"
+            } | tee commits-output.txt
+            exit 1
+          fi
+          echo "All commit subjects follow Conventional Commits." | tee commits-output.txt
+
+      - name: Stage commits output for commenter
+        if: failure()
+        run: |
+          echo "${{ github.event.pull_request.number }}" > pr-number.txt
+          echo "${{ github.event.pull_request.head.sha }}" > pr-sha.txt
+
+      - name: Upload commits output
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: commits-failure
+          path: |
+            commits-output.txt
+            pr-number.txt
+            pr-sha.txt
+          retention-days: 5
+
   style:
     name: Style contract
     runs-on: ubuntu-latest
