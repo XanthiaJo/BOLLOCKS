@@ -40,11 +40,13 @@ export default {
         if (!b.name) return send(res, 400, { error: 'name required' });
         const list = v => JSON.stringify(typeof v === 'string' ? v.split(',').map(t => t.trim()).filter(Boolean) : (v || []));
         const id = db.prepare(`INSERT INTO cards (owner_users_id_fk,name,description,personality,scenario,first_message,
-            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk,
+            acp_command,acp_cwd,acp_perms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
             .run(u.users_id_pk, b.name, b.description || '', b.personality || '', b.scenario || '', b.first_message || '',
                 b.mes_example || '', b.system_prompt || '', b.post_history_instructions || '',
                 list(b.tags), list(b.nicknames),
-                b.creator || '', b.profileId || null).lastInsertRowid;
+                b.creator || '', b.profileId || null,
+                b.acp_command || '', b.acp_cwd || '', b.acp_perms || 'ask').lastInsertRowid;
         send(res, 200, { id });
     },
     // Import a SillyTavern card: {png_b64} for PNG cards, {card} for JSON.
@@ -169,12 +171,17 @@ export default {
             personality=COALESCE(?,personality), scenario=COALESCE(?,scenario),
             first_message=COALESCE(?,first_message), mes_example=COALESCE(?,mes_example),
             system_prompt=COALESCE(?,system_prompt), post_history_instructions=COALESCE(?,post_history_instructions),
-            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=? WHERE cards_id_pk=? AND owner_users_id_fk=?`)
+            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=?,
+            acp_command=COALESCE(?,acp_command), acp_cwd=COALESCE(?,acp_cwd), acp_perms=COALESCE(?,acp_perms)
+            WHERE cards_id_pk=? AND owner_users_id_fk=?`)
             .run(b.name ?? null, b.description ?? null, b.personality ?? null, b.scenario ?? null, b.first_message ?? null, b.mes_example ?? null,
                 b.system_prompt ?? null, b.post_history_instructions ?? null,
                 b.tags !== undefined ? JSON.stringify(typeof b.tags === 'string' ? b.tags.split(',').map(t => t.trim()).filter(Boolean) : b.tags) : null,
                 b.nicknames !== undefined ? JSON.stringify(typeof b.nicknames === 'string' ? b.nicknames.split(',').map(t => t.trim()).filter(Boolean) : b.nicknames) : null,
-                b.creator ?? null, pin, id, u.users_id_pk);
+                b.creator ?? null, pin,
+                b.acp_command ?? null, b.acp_cwd ?? null,
+                b.acp_perms && ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : null,
+                id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/cards/delete': async (req, res, u) => {

@@ -6,8 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../db.js';
 import { MSGIMG_DIR } from './files.js';
+import { killCardSessions, killRoomSessions } from './acp.js';
 
 export function deleteRoomCascade(rid) {
+    killRoomSessions(rid); // ACP agent subprocesses bound to the room
     const memIds = 'SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?';
     db.prepare('DELETE FROM prompt_logs WHERE rooms_id_fk=?').run(rid);
     // The room's whole image dir goes with it — the messages DELETE
@@ -27,6 +29,7 @@ export function deleteRoomCascade(rid) {
 }
 
 export function deleteCardCascade(cid) {
+    killCardSessions(cid); // ACP agent subprocesses bound to the card
     db.prepare('DELETE FROM prompt_logs WHERE cards_id_fk=?').run(cid);
     db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE cards_id_fk=? OR supersedes_messages_id_fk IN (SELECT messages_id_pk FROM messages WHERE cards_id_fk=?)').run(cid, cid);
     db.prepare('DELETE FROM messages WHERE cards_id_fk=?').run(cid);

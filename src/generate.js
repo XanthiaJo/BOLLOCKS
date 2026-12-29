@@ -8,6 +8,7 @@ import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
 import { chatBudget } from './lib/chatbudget.js';
 import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT } from './lib/toolcfg.js';
+import { acpReply } from './lib/acp.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
@@ -41,6 +42,9 @@ export const memCtxJson = g => (g?.memIds?.length || g?.arcIds?.length)
 // sys lines this pass posts (tool echoes, thinking, couldn't-reply) so a
 // regen caller can fold them into the new swipe variant's payload.
 export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true, gen) {
+    // ACP agent cards: generation is a turn on the card's live agent
+    // session — no connection lookup, no prompt assembly (lib/acp.js).
+    if (card.acp_command) return acpReply(roomId, card, beforeId);
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk

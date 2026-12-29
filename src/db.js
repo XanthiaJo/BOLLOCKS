@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS cards (
     alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
-    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk),
+    acp_command TEXT DEFAULT '', acp_cwd TEXT DEFAULT '', acp_perms TEXT DEFAULT 'ask'
 );
 CREATE TABLE IF NOT EXISTS messages (
     messages_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -729,6 +730,16 @@ export const MIGRATIONS = [
     // prompt_logs' 500-row cap rolls past; swipe variants carry the same
     // pair as m/a keys in their payload.
     ['msg-mem-ctx', () => addCol('messages', 'mem_ctx', 'TEXT')],
+
+    // ACP agent cards: a card carrying an Agent Client Protocol spawn
+    // command is a live agent, not an LLM character — generation routes to
+    // a session with that subprocess instead of /chat/completions.
+    // acp_perms: 'ask' (in-chat /allow + /deny) or 'auto' (approve all).
+    ['card-acp', () => {
+        addCol('cards', 'acp_command', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_cwd', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_perms', "TEXT DEFAULT 'ask'");
+    }],
 ];
 
 export function migrateSchema() {

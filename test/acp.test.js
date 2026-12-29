@@ -1,0 +1,83 @@
+// ACP agent cards: a card with acp_command is backed by a live agent
+// subprocess (JSON-RPC over stdio) instead of an LLM connection. Covers
+// the session lifecycle — named-trigger prompts, tool-call sys lines,
+// fs/permission client requests, and the /allow /deny /stop answers.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { boot, tmp, until } from './helpers.js';
+
+const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-acp-agent.js');
+
+let s, room, card, workdir;
+const msgs = async () => (await s.get(`room?id=${room}`)).json.messages;
+const findMsg = (pred) => until(async () => (await msgs()).find(pred), 'room message');
+before(async () => {
+    workdir = tmp('acpwork');
+    fs.writeFileSync(path.join(workdir, 'hello.txt'), 'hello from the workspace');
+    s = await boot(tmp('data'));
+    await s.login('admin');
+    room = (await s.post('rooms', { name: 'Agent room' })).json.id;
+    card = (await s.post('cards', {
+        name: 'Devin',
+        acp_command: `${process.execPath} ${FAKE}`,
+        acp_cwd: workdir,
+    })).json.id;
+    await s.post('members', { room, cardId: card });
+    await s.post('room/trigger', { room, mode: 'named' });
+});
+after(async () => { await s.stop(); });
+
+describe('acp agent cards', () => {
+    test('a named mention spawns the agent and lands its reply', async () => {
+        await s.post('say', { room, text: 'Hey Devin, say hi' });
+        const m = await findMsg(x => x.kind === 'ai' && x.name === 'Devin');
+        assert.equal(m.text, 'Fake agent reply.');
+        // The tool-call update pair landed as sys lines in the
+        // 'Name → verb → title' convention.
+        const tool = await findMsg(x => x.stype === 'tool' && /Devin → think → ponder the request/.test(x.text));
+        assert.ok(tool);
+        await findMsg(x => x.stype === 'tool' && /ponder the request → completed/.test(x.text));
+    });
+
+    test('the agent sees unseen room lines as "Name: text"', async () => {
+        await s.post('say', { room, text: 'Devin, readfile please' });
+        const m = await findMsg(x => x.kind === 'ai' && x.name === 'Devin' && x.text.startsWith('Read:'));
+        // fs/read_text_file ran server-side, confined to acp_cwd.
+        assert.equal(m.text, 'Read: hello from the workspace');
+    });
+
+    test('permission requests wait for /allow', async () => {
+        await s.post('say', { room, text: 'Devin, this needs approval' });
+        await findMsg(x => x.stype === 'tool' && /permission → delete everything/.test(x.text));
+        const r = await s.post('say', { room, text: '/allow' });
+        assert.equal(r.status, 200);
+        await findMsg(x => x.kind === 'ai' && x.name === 'Devin' && /granted/.test(x.text));
+    });
+
+    test('/deny resolves a pending request as refused', async () => {
+        await s.post('say', { room, text: 'Devin, this also needs approval' });
+        await findMsg(x => /permission → delete everything — reply/.test(x.text));
+        await s.post('say', { room, text: '/deny' });
+        await findMsg(x => x.kind === 'ai' && x.name === 'Devin' && /refused/.test(x.text));
+    });
+
+    test('/allow errors politely when nothing is pending', async () => {
+        const r = await s.post('say', { room, text: '/allow' });
+        assert.equal(r.status, 400);
+        assert.match(r.json.error, /nothing is waiting/);
+    });
+
+    test('/stop cancels the in-flight turn', async () => {
+        const r = await s.post('say', { room, text: '/stop' });
+        assert.equal(r.status, 200);
+    });
+
+    test('non-acp commands are untouched', async () => {
+        const r = await s.post('say', { room, text: '/bogus' });
+        assert.equal(r.status, 400);
+        assert.match(r.json.error, /unknown command/);
+    });
+});
