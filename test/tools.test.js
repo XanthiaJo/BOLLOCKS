@@ -1346,7 +1346,8 @@ describe('direct call style + mid-loop retry', () => {
 
     const mkRoom = async (name, cardName, { direct = false, tools = [] } = {}) => {
         const profId = (await s.post('profiles', { name, apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
-        await s.post('tools/connTools', { conn: profId, tools, direct });
+        await s.post('tools/connTools', { conn: profId, tools });
+        if (direct) assert.equal((await s.post('tools/style', { conn: profId, style: 'direct' })).status, 200);
         const card = (await s.post('cards', { name: cardName, profileId: profId })).json.id;
         const room = (await s.post('rooms', { name: `${name} room` })).json.id;
         await s.post('members', { room, cardId: card });
@@ -1357,6 +1358,9 @@ describe('direct call style + mid-loop retry', () => {
     test('connTools direct flag round-trips and ships real defs in the request', async () => {
         const { profId, card, room } = await mkRoom('Direct', 'Dira', { direct: true, tools: ['get_time'] });
         assert.ok((await s.get('tools')).json.direct.includes(profId));
+        // Route guards: unknown profile 404, bad style 400.
+        assert.equal((await s.post('tools/style', { conn: 999999, style: 'direct' })).status, 404);
+        assert.equal((await s.post('tools/style', { conn: profId, style: 'sideways' })).status, 400);
 
         script = [
             { content: '', finish_reason: 'tool_calls', tool_calls: [

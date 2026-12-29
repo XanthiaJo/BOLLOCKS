@@ -101,7 +101,7 @@ flowchart TB
   returns the enabled catalog + schemas, then the model picks — the
   `tool_use` prompt block carries just the policy + the bound names. A
   connection flagged for **direct** call style
-  (`users.settings.tool_direct`, Connection page → Functions) skips the
+  (`users.settings.tool_direct`, Tools → call style settings) skips the
   envelope entirely: the real defs ride the request's `tools` field and
   the model calls them by name in one hop — names + parameter schemas
   only, the function-level description prose is stripped (`describe:true`
