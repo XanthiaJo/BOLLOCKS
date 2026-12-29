@@ -603,7 +603,13 @@ function initEdHeads(root = document) {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
             b.onclick = onclick; bar.appendChild(b); return b;
         };
-        const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
+        // Cancel resets fields via the page fn, then a data-edlock editor
+        // returns to view mode — awaited like Save so an async re-render
+        // lands before the lock pass disables the fresh fields.
+        const canBtn = mk('Cancel', 'sec', async () => {
+            try { await window[h.dataset.cancel]?.(); }
+            finally { h.__edSetEditing?.(false); clearDirty(); }
+        });
         // Save is awaited: a successful save flashes (mpFlashSaved.stamp
         // advances) → a data-edlock editor returns to view mode. Validation/
         // API failures return before the flash, so the form stays editing.
