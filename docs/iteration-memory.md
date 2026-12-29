@@ -67,6 +67,13 @@ extraction-copying): reconciliation interpolation.
 whether corrections cluster at scene transitions (location changes are
 where contradictions surface).
 
+**Shipped:** the prompt clause (#450); a state pass that rewrites or
+retracts rows now fires the audit off-cadence — the middle lever, so a
+row like 3021 dies in the pass that wrote it instead of waiting for
+sweep cadence. Adds alone don't trigger (a new subject extends the set
+without contradicting it). State-row provenance and arcs-as-evidence
+stay open.
+
 ---
 
 ## 2026-12-29 — swiped variants kept their extracted memories as canon
