@@ -121,6 +121,14 @@ export function memPrompt(mem, field, def) {
     return app.includes(field) ? `${def}\n\n${custom}` : custom;
 }
 
+// The max_tokens every memory-pipeline call sends: the profile's
+// generation budget (response length as the fallback), or -1 — Ollama's
+// "no limit" — when the profile opts into unlimited. -1 only ever goes out
+// as that opt-in: OpenAI-style endpoints reject a negative max_tokens.
+export function memGenBudget(mem) {
+    return mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000);
+}
+
 // Named system-prompt sections in cache-optimal order (stable content first —
 // see the assembly comment in generateReply). The user's active
 // prompt_profiles row can reorder them via prompt_order (JSON array of

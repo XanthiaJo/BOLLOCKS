@@ -7,7 +7,7 @@
 import { db, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcTitleSplit, arcVariant, arcBeatShift } from './arcmatch.js';
-import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memPrompt } from './memprompts.js';
+import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memGenBudget, memPrompt } from './memprompts.js';
 import { memNote, ownerConn } from './mempass.js';
 
 // LLM dedupe sweep: every mem_sweep_every extraction runs, the model
@@ -37,7 +37,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
             { role: 'system', content: memPrompt(mem, 'mem_sweep_prompt', MEM_SWEEP_PROMPT + (arcsOn ? MEM_SWEEP_ARCS_SUFFIX : '')) },
             { role: 'user', content: 'Live memories (numbered):\n' + rows.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') },
         ],
-        temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
+        temperature: 0.2, max_tokens: memGenBudget(mem),
     };
     try {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'sweep' });
@@ -173,7 +173,7 @@ export async function maybeStateAudit(roomId, mem, fallbackConn) {
             { role: 'user', content: 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n')
                 + '\n\nRecent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
-        temperature: 0.1, max_tokens: 800,
+        temperature: 0.1, max_tokens: memGenBudget(mem),
     };
     try {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'state-audit' });

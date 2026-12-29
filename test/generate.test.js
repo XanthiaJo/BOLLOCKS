@@ -1451,6 +1451,35 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('state audit spends the profile generation budget, not a fixed cap', async () => {
+        // The audit used to cap at 800 tokens whatever the profile said. It
+        // now sends the same budget as every other memory call: the
+        // profile's generation budget — or -1 only when the profile opts
+        // into unlimited (OpenAI-style endpoints reject a negative cap, so
+        // it must never go out by default).
+        for (const [profile, want] of [[{}, 2000], [{ genBudget: 650 }, 650], [{ unlimited: true }, -1]]) {
+            const ext = await mockLLM(body => {
+                if (body.includes('audit scene-state')) return '- none';
+                if (body.includes('keyed set')) return '{"blue tin":"on the counter"}';
+                if (body.includes('deduplicate')) return '- none';
+                return '- [fact] Wren hums. (triggers: hum)';
+            });
+            try {
+                const profId = (await s.post('profiles', { name: 'Budget', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+                const mp = (await s.post('memprofiles', { name: 'Budget', auto: true, every: 1,
+                    state: 1, stateEvery: 1, sweep: 1, sweepEvery: 1, profileId: profId, ...profile })).json.id;
+                const mroom = (await s.post('rooms', { name: 'Budget room' })).json.id;
+                await s.post('room/memsettings', { room: mroom, memProfile: mp });
+                await s.post('say', { room: mroom, text: 'Wren put the blue tin away in the cupboard.' });
+                const audit = await until(async () => ext.requests
+                    .map(r => JSON.parse(r.body))
+                    .find(b => b.messages?.[0]?.content?.includes('audit scene-state')) || null, 'state audit request');
+                assert.equal(audit.max_tokens, want, JSON.stringify(profile));
+                await s.post('rooms/delete', { id: mroom });
+            } finally { await ext.close(); }
+        }
+    });
+
     test('state pass drops container-keyed occupancy rows', async () => {
         // "beanbag: has admin on it" is the occupant's location keyed
         // backwards — the fact belongs under the occupant ("admin: on the
