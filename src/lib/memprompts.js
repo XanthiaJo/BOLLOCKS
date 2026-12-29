@@ -7,7 +7,7 @@ import { db } from '../db.js';
 export const MEM_EXTRACT_PROMPT = `You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
 System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
-Output exactly ONE bullet point — the single most important lasting memory from this excerpt. "- " prefix, one line, starting with exactly one type tag — pick the most specific that fits:
+Output up to the extraction limit supplied after this prompt — one memory per bullet, each on its own line. Prioritise the most important distinct lasting memories; never pad the count or split one event into several bullets. Each line starts with exactly one type tag — pick the most specific that fits:
 - [event] — something that HAPPENED and is DONE: a self-contained action or beat, closed the moment it occurs. "Karima opened the fridge" is an event — nothing stays pending afterward.
 - [relationship] — how characters FEEL about each other or a thing. "Ellie adores teasing SirRackington" is a relationship.
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
@@ -23,7 +23,7 @@ Example output:
 // single memory bullet; [arc] advances and [arc-close] resolves a thread.
 // The core teaching is event-vs-thread: a memory is history, a thread is an
 // unresolved situation that stays open until something settles it.
-export const MEM_ARCS_SUFFIX = ` Threads: after the memory bullet, ALWAYS check the excerpt for a pending situation — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. The ONE-bullet limit applies to memories only; arc lines are additional output written after it:
+export const MEM_ARCS_SUFFIX = ` Threads: check the excerpt for pending situations — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. Arc lines are additional output and do not count against the memory limit. When a memory bullet narrates a thread beat, put that thread's arc line immediately after that memory bullet, before the next memory bullet:
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
