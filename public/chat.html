@@ -16,8 +16,8 @@
 <main>
   <div id="pagehead"></div>
   <div class="panel settings">
-    <div class="edhead" data-edlock data-save="chatSaveConns" data-cancel="chatCancelConns"><h3>Reply budgets</h3></div>
-    <span class="hint">The token envelope for replies — a room's "Max prompt tokens" and every injection budget (memory, canon, threads, scene) spend inside a connection's context size; the smaller wins. These are the same fields as each connection's editor — the Chat completion group.</span>
+    <div class="edhead" data-edlock data-save="chatSaveConns" data-cancel="chatCancelConns"><h3>Token ceilings</h3></div>
+    <span class="hint">The hard ceiling for every call a connection makes — replies, memory passes, recaps: whatever a page's own budget asks, these cap it (a room's "Max prompt tokens" additionally trims history). Same fields as each connection's editor — the Token ceilings group.</span>
     <div id="connlist"></div>
   </div>
   <div id="roomlist"></div>

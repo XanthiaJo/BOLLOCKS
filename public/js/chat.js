@@ -9,8 +9,8 @@ const opt=(v,l,c)=>`<option value="${v}"${String(v)===String(c)?' selected':''}>
 function renderConns(){
   $('connlist').innerHTML=conns.length?conns.map(p=>`
     <div class="cap mt8">${esc(p.name)}${p.model?` <span class="txd">· ${esc(p.model)}</span>`:''}</div>
-    <div class="row"><span class="lbl" title="Prompt token cap for this model">Context size (input)</span><span class="hint">The total prompt cap — the room's cap and all injection budgets spend inside it. 0 = unlimited.</span><input type="number" id="cctx_${p.id}" min="0" step="512" value="${p.context_size||0}"></div>
-    <div class="row"><span class="lbl" title="Max tokens the model may write per reply">Max response length (output)</span><span class="hint">Per-reply output cap — not part of the prompt budget.</span><input type="number" id="cmax_${p.id}" min="128" step="128" value="${p.max_response||2048}"></div>`).join('')
+    <div class="row"><span class="lbl" title="Prompt token cap for this model">Context size (input)</span><span class="hint">Total prompt cap — every call kind clamps to it. 0 = unlimited.</span><input type="number" id="cctx_${p.id}" min="0" step="512" value="${p.context_size||0}"></div>
+    <div class="row"><span class="lbl" title="Max tokens the model may write per reply">Max response length (output)</span><span class="hint">Output cap per call — every call kind, not just replies.</span><input type="number" id="cmax_${p.id}" min="128" step="128" value="${p.max_response||2048}"></div>`).join('')
     :'<span class="hint">No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.</span>';
 }
 

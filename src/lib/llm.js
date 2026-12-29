@@ -17,6 +17,36 @@ export const tok = s => Math.ceil((s || '').length / 4); // rough chars/4 estima
 
 const extraBody = conn => { try { return JSON.parse(conn.extra_body || '{}'); } catch { return {}; } };
 
+// Connection ceilings — the max this connection will use no matter what a
+// page's own budget asks: max_response caps (and supplies) max_tokens,
+// context_size caps the total prompt (the oldest text in the biggest
+// non-system message shrinks first; system prompts are never cut).
+const msgTok = m => typeof m.content === 'string' ? tok(m.content)
+    : (m.content || []).filter(p => p.type === 'text').reduce((a, p) => a + tok(p.text), 0);
+
+function applyCeilings(conn, body) {
+    const out = { ...body };
+    if (conn.max_response > 0) out.max_tokens = Math.min(out.max_tokens ?? Infinity, conn.max_response);
+    const cap = conn.context_size || 0;
+    if (!cap) return out;
+    while ((out.messages || []).reduce((a, m) => a + msgTok(m), 0) > cap) {
+        let idx = -1;
+        for (let i = 0; i < out.messages.length; i++)
+            if (out.messages[i].role !== 'system' && msgTok(out.messages[i]) > (idx < 0 ? 0 : msgTok(out.messages[idx]))) idx = i;
+        if (idx < 0) break;
+        const over = out.messages.reduce((a, m) => a + msgTok(m), 0) - cap;
+        const shrink = Math.min(over, msgTok(out.messages[idx]) - 50);
+        if (shrink <= 0) break;
+        const m = out.messages[idx];
+        out.messages = out.messages.slice();
+        out.messages[idx] = typeof m.content === 'string'
+            ? { ...m, content: '…' + m.content.slice(shrink * 4) }
+            : { ...m, content: m.content.map((p, j) => p.type === 'text' && j === m.content.findIndex(q => q.type === 'text')
+                ? { ...p, text: '…' + p.text.slice(shrink * 4) } : p) };
+    }
+    return out;
+}
+
 // POST /chat/completions — one place for the connection boilerplate
 // (url normalize, bearer key, custom headers, profile extra_body params
 // like OpenRouter's reasoning/exclude_reasoning — caller fields win).
@@ -27,7 +57,7 @@ export const llmFetch = (conn, reqBody, opts = {}) => fetch(`${conn.apiUrl.repla
         ...(conn.key ? { Authorization: `Bearer ${conn.key}` } : {}),
         ...(() => { try { return JSON.parse(conn.headers || '{}'); } catch { return {}; } })(),
     },
-    body: JSON.stringify({ ...extraBody(conn), ...reqBody }),
+    body: JSON.stringify(applyCeilings(conn, { ...extraBody(conn), ...reqBody })),
     ...opts,
 });
 
@@ -50,16 +80,18 @@ export async function llmCall(conn, reqBody, { roomId, cardId = null, kind, chec
         return { ok: resp.ok, http: resp.status, text: c?.message?.content?.trim() || '', finish: c?.finish_reason || '', usage: data?.usage || null };
     };
     const warnOf = r => !r.ok ? `http ${r.http || 'net'}` : !r.text ? 'empty' : r.finish === 'length' ? 'truncated' : (check?.(r.text) ?? null);
+    const wire = applyCeilings(conn, reqBody); // logged rows show what actually went out
     const r = await attempt(reqBody);
-    logPrompt(roomId, cardId, kind, reqBody, r.text, r.usage, warnOf(r));
+    logPrompt(roomId, cardId, kind, wire, r.text, r.usage, warnOf(r));
     if (r.ok && warnOf(r)) {
-        // A length-truncated call re-tries at double the budget — same-cap
-        // retries are doomed when the ceiling, not rambling, was the cause.
+        // A length-truncated call re-tries at double the budget — that raise
+        // still can't pass the connection ceiling, but the be-brief note can
+        // rescue a call whose own smaller budget was the binding one.
         const body2 = { ...reqBody, messages: [...reqBody.messages, { role: 'user', content: retryNote }],
             ...(r.finish === 'length' && reqBody.max_tokens ? { max_tokens: reqBody.max_tokens * 2 } : {}) };
         const r2 = await attempt(body2);
         const w2 = warnOf(r2);
-        logPrompt(roomId, cardId, kind, body2, r2.text, r2.usage, w2);
+        logPrompt(roomId, cardId, kind, applyCeilings(conn, body2), r2.text, r2.usage, w2);
         if (r2.ok && r2.text && (!r.text || !w2)) return r2;
     }
     return r;
