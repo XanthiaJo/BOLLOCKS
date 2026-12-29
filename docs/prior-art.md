@@ -91,8 +91,12 @@ Their update op produces `"Loves cheese and chicken pizza"` from
 `"likes cheese pizza"` + `"loves chicken pizza"` — old detail
 survives inside the same row. Our `[supersede N]` always drops the
 old text. Replace is right for contradictions but lossy for
-*enrichment* ("likes tea" + "likes Earl Grey"). A `[merge N]` verb
-is a maybe — flagging, not committing.
+*enrichment* ("likes tea" + "likes Earl Grey"). **Shipped** — not as
+a new verb: after the pure-ADD split the sweep owns all merges, and
+`MEM_SWEEP_PROMPT` now treats same-claim enrichments as a merge class
+that folds the old specifics into the merged sentence ("likes tea" +
+"likes Earl Grey" → "likes Earl Grey tea"), while a *different*
+compatible fact still stays separate.
 
 ### 6. Split extraction from retirement (Mem0 v3)
 
