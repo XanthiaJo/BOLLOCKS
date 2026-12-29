@@ -72,6 +72,51 @@ export function cmpVersion(a, b) {
 // Top-level install-root entries the tarball overlay must never remove —
 // runtime state and deploy-layer artifacts that aren't in the repo tree.
 const PRESERVE = new Set(['data', 'node_modules', '.deploy-sha']);
+// The directory a pull writes to / restarts from — the repo root in a
+// checkout, the install dir in a container. Env-overridable so tests can
+// point the tarball path at a throwaway root.
+const INSTALL_ROOT = process.env.BOLLOCKS_INSTALL_ROOT || path.join(PUB, '..');
+// One pull at a time — concurrent pulls would interleave tar fetches,
+// overlays and exit timers unpredictably.
+let pulling = false;
+
+// Parse-check every .js/.mjs in a tree about to become the install root —
+// a ref carrying a file that doesn't parse bricks the deploy into a
+// supervisor crash-loop the API can no longer answer (observed on live:
+// the container restart-looped ~30min on a PR tip whose generate.js had a
+// syntax error CI had reported green). `node --check` can't do this job:
+// on Node 22 it silently exits 0 on ESM .js files without parsing them
+// (module detection short-circuits) — exactly the files a real tree is
+// made of. One child spawn instead: SourceTextModule constructs
+// parse-only — nothing executes — and behaves the same on 22 and 24.
+const CHECK_SRC = `
+import vm from 'node:vm';
+import fs from 'node:fs';
+import path from 'node:path';
+const root = process.env.BOLLOCKS_CHECK_DIR;
+const bad = [];
+(function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue; }
+        if (!/\\.m?js$/.test(e.name)) continue;
+        try { new vm.SourceTextModule(fs.readFileSync(p, 'utf8'), { identifier: p }); }
+        catch (err) { bad.push(path.relative(root, p) + ': ' + String(err && err.message || err).split('\\n')[0]); }
+    }
+})(root);
+process.stdout.write(bad.join('\\n'));
+`;
+export function checkStagedTree(dir) {
+    let out;
+    try {
+        out = execFileSync(process.execPath,
+            ['--experimental-vm-modules', '--input-type=module', '--eval', CHECK_SRC],
+            { env: { ...process.env, BOLLOCKS_CHECK_DIR: dir }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 22 });
+    } catch (e) {
+        throw new Error(`staged-tree syntax check unavailable: ${e?.message || e}`);
+    }
+    return out.trim() ? out.trim().split('\n') : [];
+}
 
 // Mirror src into dst: copy new/changed files, delete dst entries src
 // lacks, prune emptied dirs. tar overlays but never deletes, so files
@@ -235,36 +280,38 @@ export default {
         if (!channel) return send(res, 400, { error: 'channel must be stable, beta, nightly or branch' });
         if (isBranch && !branchOk(branch)) return send(res, 400, { error: 'bad branch name' });
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
-        // Standalone exe: binary-swap self-update — fetch the platform
-        // asset, stage <exe>.new + swap script, then exit and let it swap.
-        if (isSea()) {
-            if (channel !== 'stable' && channel !== 'beta') return send(res, 400, { error: 'only release channels ship a prebuilt binary' });
-            const release = channel === 'stable'
-                ? await gh('releases/latest')
-                : (await gh('releases?per_page=30') || []).find(x => x.prerelease && /-beta\.\d+$/.test(x.tag_name));
-            if (!release) return send(res, 404, { error: `no ${channel} release found` });
-            const asset = seaAsset(release);
-            if (!asset) return send(res, 404, { error: `${release.tag_name} ships no ${process.platform}-${process.arch} binary` });
-            try {
-                const sw = await stageSeaUpdate(asset);
-                send(res, 200, { ok: true, branch: channel, sha: release.tag_name });
-                setTimeout(() => {
-                    globalThis.mpServer?.close();
-                    // shell:true — an explicit `cmd /c "<path>"` dies silently
-                    // when the script path contains spaces (verified).
-                    const p = process.platform === 'win32'
-                        ? spawn(sw.file, [], { detached: true, stdio: 'ignore', shell: true, windowsHide: true })
-                        : spawn('sh', [sw.file], { detached: true, stdio: 'ignore' });
-                    p.unref();
-                    setTimeout(() => process.exit(0), 400);
-                }, 200);
-            } catch (e) {
-                send(res, 500, { error: `update failed: ${e?.message || e}` });
-            }
-            return;
-        }
-        const root = path.join(PUB, '..');
+        if (pulling) return send(res, 409, { error: 'an update is already in progress' });
+        pulling = true;
         try {
+            // Standalone exe: binary-swap self-update — fetch the platform
+            // asset, stage <exe>.new + swap script, then exit and let it swap.
+            if (isSea()) {
+                if (channel !== 'stable' && channel !== 'beta') return send(res, 400, { error: 'only release channels ship a prebuilt binary' });
+                const release = channel === 'stable'
+                    ? await gh('releases/latest')
+                    : (await gh('releases?per_page=30') || []).find(x => x.prerelease && /-beta\.\d+$/.test(x.tag_name));
+                if (!release) return send(res, 404, { error: `no ${channel} release found` });
+                const asset = seaAsset(release);
+                if (!asset) return send(res, 404, { error: `${release.tag_name} ships no ${process.platform}-${process.arch} binary` });
+                try {
+                    const sw = await stageSeaUpdate(asset);
+                    send(res, 200, { ok: true, branch: channel, sha: release.tag_name });
+                    setTimeout(() => {
+                        globalThis.mpServer?.close();
+                        // shell:true — an explicit `cmd /c "<path>"` dies silently
+                        // when the script path contains spaces (verified).
+                        const p = process.platform === 'win32'
+                            ? spawn(sw.file, [], { detached: true, stdio: 'ignore', shell: true, windowsHide: true })
+                            : spawn('sh', [sw.file], { detached: true, stdio: 'ignore' });
+                        p.unref();
+                        setTimeout(() => process.exit(0), 400);
+                    }, 200);
+                } catch (e) {
+                    send(res, 500, { error: `update failed: ${e?.message || e}` });
+                }
+                return;
+            }
+            const root = INSTALL_ROOT;
             // Managed/container deploy — no checkout to pull. Extract the
             // channel's tarball to staging, mirror it over the install root
             // (deleting files removed upstream), stamp the resolved sha for
@@ -283,6 +330,16 @@ export default {
                     // Pure-JS extract — no tar binary on Android hosts (and
                     // PATH there is only rt/node/bin anyway).
                     untarGz(Buffer.from(await t.arrayBuffer()), stage, { strip: 1 });
+                    // Parse-check the staged tree BEFORE it touches the
+                    // install root — overlaying a syntax-broken commit
+                    // brick-loops the process with no API left to undo it.
+                    if (!fs.existsSync(path.join(stage, 'src', 'server.js'))) {
+                        return send(res, 502, { error: 'staged tarball has no src/server.js — refusing to overlay' });
+                    }
+                    const bad = checkStagedTree(stage);
+                    if (bad.length) {
+                        return send(res, 502, { error: `staged tree fails syntax check — refusing to overlay:\n${bad.join('\n')}` });
+                    }
                     overlayDir(stage, root);
                     fs.writeFileSync(path.join(root, '.deploy-sha'), sha);
                 } finally {
@@ -297,6 +354,14 @@ export default {
             git('fetch', 'origin', branch);
             git('checkout', '-B', branch, `origin/${branch}`);
             const sha = git('rev-parse', '--short', 'HEAD');
+            // Same gate as the tarball path — a broken ref must not be
+            // restarted into. The checkout moved, but the running process
+            // still has the old code loaded, so refusing the respawn leaves
+            // a live server.
+            const bad = fs.existsSync(path.join(root, 'src', 'server.js')) ? checkStagedTree(root) : ['src/server.js missing'];
+            if (bad.length) {
+                return send(res, 502, { error: `pulled ${sha} fails syntax check — not restarting:\n${bad.join('\n')}` });
+            }
             send(res, 200, { ok: true, branch, sha });
             // Self-restart: release the port, then respawn a detached twin so
             // the pulled code takes over — `npm start` shells need no
@@ -310,6 +375,8 @@ export default {
             }, 200);
         } catch (e) {
             send(res, 500, { error: `update failed: ${e?.message || e}` });
+        } finally {
+            pulling = false;
         }
     },
 };

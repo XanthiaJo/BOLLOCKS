@@ -7,7 +7,7 @@ import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { boot, tmp, pub, asUser } from './helpers.js';
-import { cmpVersion, overlayDir, seaAsset, seaSwapScript, stageSeaUpdate } from '../src/routes/update.js';
+import { cmpVersion, overlayDir, seaAsset, seaSwapScript, stageSeaUpdate, checkStagedTree } from '../src/routes/update.js';
 import { unzipEntry } from '../src/lib/unzip.mjs';
 import { untarGz } from '../src/lib/untar.mjs';
 import { zipStore } from '../scripts/lib/zip.mjs';
@@ -17,7 +17,7 @@ import path from 'node:path';
 const RUNNING_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // Minimal GitHub API stand-in: canned payloads per path family.
-function mockGH({ latest = null, releases = [], commits = [], branches = [] } = {}) {
+function mockGH({ latest = null, releases = [], commits = [], branches = [], tarball = null, tarballDelay = 0 } = {}) {
     const srv = http.createServer((req, res) => {
         res.setHeader('Content-Type', 'application/json');
         if (req.url.endsWith('/releases/latest')) {
@@ -27,6 +27,11 @@ function mockGH({ latest = null, releases = [], commits = [], branches = [] } = 
         if (req.url.includes('/releases?')) return res.end(JSON.stringify(releases));
         if (req.url.includes('/branches?')) return res.end(JSON.stringify(branches));
         if (req.url.includes('/commits')) return res.end(JSON.stringify(typeof commits === 'function' ? commits() : commits));
+        if (req.url.includes('/tarball/')) {
+            if (!tarball) { res.statusCode = 404; return res.end('{}'); }
+            if (tarballDelay) return setTimeout(() => res.end(tarball), tarballDelay);
+            return res.end(tarball);
+        }
         res.statusCode = 404;
         res.end('{}');
     });
@@ -234,6 +239,103 @@ test('update/pull: admin-only, valid channel required', async () => {
 
         const p = pub(s);
         assert.equal((await p.post('update/pull', { channel: 'stable' })).status, 401);
+    } finally { await s.stop(); await gh.close(); }
+});
+
+// --- pull happy path + the staged-tree gate ------------------------------
+// BOLLOCKS_INSTALL_ROOT points the container branch of pull at a throwaway
+// root, so the real checkout is never touched and the tarball overlay is
+// end-to-end testable. The gate: a staged tree that doesn't parse must
+// refuse BEFORE overlayDir — that brick-looped live for ~30min once.
+
+// A GitHub-shaped tarball fixture: one top-level dir holding the tree.
+function tarOf(files) {
+    const fix = tmp('pull-tar-src');
+    for (const [name, content] of Object.entries(files)) {
+        const p = path.join(fix, 'repo-sha', name);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, content);
+    }
+    return execFileSync('tar', ['-czf', '-', '-C', fix, 'repo-sha'], { encoding: 'buffer', maxBuffer: 1 << 26 });
+}
+
+test('checkStagedTree flags files that do not parse', () => {
+    const dir = tmp('check-tree');
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'good.js'), 'export const ok = true;\n');
+    fs.writeFileSync(path.join(dir, 'src', 'bad.js'), 'export const o = { a: (1 || (2),\n');
+    const bad = checkStagedTree(dir);
+    assert.equal(bad.length, 1);
+    assert.match(bad[0], /bad\.js/);
+    // And the real tree the suite runs against parses clean.
+    assert.deepEqual(checkStagedTree(path.join(import.meta.dirname, '..', 'src')), []);
+});
+
+test('update/pull: refuses to overlay a tree that fails syntax check', async () => {
+    const tarball = tarOf({
+        'package.json': '{"name":"x"}',
+        'src/server.js': 'export const ok = true;\n',
+        'src/broken.js': 'export const o = { a: (1 || (2),\n',
+    });
+    const gh = await mockGH({ commits: [commit('deadbee0000')], tarball });
+    const root = tmp('pull-bad-root');
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'server.js'), '// old tree\n');
+    const s = await boot(tmp('update-pull-bad'), { BOLLOCKS_GH_API: gh.url, BOLLOCKS_INSTALL_ROOT: root });
+    try {
+        await s.login('admin');
+        const r = await s.post('update/pull', { channel: 'nightly' });
+        assert.equal(r.status, 502);
+        assert.match(r.json.error, /syntax check/);
+        assert.match(r.json.error, /broken\.js/);
+        // The refusal landed before overlayDir — install root untouched.
+        assert.equal(fs.readFileSync(path.join(root, 'src', 'server.js'), 'utf8'), '// old tree\n');
+        assert.equal(fs.existsSync(path.join(root, 'package.json')), false);
+        assert.equal(fs.existsSync(path.join(root, '.deploy-sha')), false);
+    } finally { await s.stop(); await gh.close(); }
+});
+
+test('update/pull: overlays a healthy tarball and stamps .deploy-sha', async () => {
+    const tarball = tarOf({
+        'package.json': '{"name":"x","version":"9.9.9"}',
+        'src/server.js': 'export const ok = true;\n',
+        'src/newfile.js': 'export const n = 1;\n',
+    });
+    const gh = await mockGH({ commits: [commit('deadbee0000')], tarball });
+    const root = tmp('pull-ok-root');
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'server.js'), '// old tree\n');
+    fs.writeFileSync(path.join(root, 'src', 'stale.js'), '// deleted upstream\n');
+    fs.writeFileSync(path.join(root, 'data', 'keep.txt'), 'keep');
+    const s = await boot(tmp('update-pull-ok'), { BOLLOCKS_GH_API: gh.url, BOLLOCKS_INSTALL_ROOT: root });
+    try {
+        await s.login('admin');
+        const r = await s.post('update/pull', { channel: 'nightly' });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.sha, 'deadbee');
+        assert.equal(fs.readFileSync(path.join(root, 'src', 'server.js'), 'utf8'), 'export const ok = true;\n');
+        assert.equal(fs.readFileSync(path.join(root, 'src', 'newfile.js'), 'utf8'), 'export const n = 1;\n');
+        assert.equal(fs.existsSync(path.join(root, 'src', 'stale.js')), false);
+        assert.equal(fs.readFileSync(path.join(root, 'data', 'keep.txt'), 'utf8'), 'keep');
+        assert.equal(fs.readFileSync(path.join(root, '.deploy-sha'), 'utf8'), 'deadbee');
+    } finally {
+        // The server self-exits ~300ms after responding — stop() tolerates it.
+        await s.stop(); await gh.close();
+    }
+});
+
+test('update/pull: a second pull while one runs gets 409', async () => {
+    const tarball = tarOf({ 'package.json': '{}', 'src/server.js': 'export const ok = true;\n' });
+    const gh = await mockGH({ commits: [commit('deadbee0000')], tarball, tarballDelay: 800 });
+    const s = await boot(tmp('update-pull-409'), { BOLLOCKS_GH_API: gh.url, BOLLOCKS_INSTALL_ROOT: tmp('pull-409-root') });
+    try {
+        await s.login('admin');
+        const p1 = s.post('update/pull', { channel: 'nightly' });
+        const r2 = await s.post('update/pull', { channel: 'nightly' });
+        assert.equal(r2.status, 409);
+        assert.match(r2.json.error, /in progress/);
+        assert.equal((await p1).status, 200);
     } finally { await s.stop(); await gh.close(); }
 });
 
