@@ -226,6 +226,10 @@ async function loadRoom() {
         if (d.type === 'delete') {
             if (d.after) document.querySelectorAll('li[data-mid]').forEach(li => { if (+li.dataset.mid >= d.after) li.remove(); });
             else document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+            // Variant sys payloads have no row id — orphans die with their reply.
+            document.querySelectorAll('li[data-vsysfor]').forEach(v => {
+                if (!document.querySelector(`li[data-mid="${v.dataset.vsysfor}"]`)) v.remove();
+            });
         }
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');

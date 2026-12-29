@@ -29,7 +29,10 @@ export const REPLY_INSTRUCTIONS = name =>
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true) {
+// `gen` is an optional out-param: {sysIds: []} collects the rowids of the
+// sys lines this pass posts (tool echoes, thinking, couldn't-reply) so a
+// regen caller can fold them into the new swipe variant's payload.
+export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true, gen) {
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -489,6 +492,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const failLine = (reason) => { try {
         const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
             .run(roomId, `${card.name} → couldn't reply — ${reason}`);
+        gen?.sysIds?.push(r.lastInsertRowid);
         push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
     } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
@@ -550,6 +554,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
                 .run(roomId, `${card.name} → ${tname} → ${out}`);
+            gen?.sysIds?.push(r.lastInsertRowid);
             push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
@@ -591,6 +596,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     if (thoughts) {
         const tr = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
             .run(roomId, `${card.name} → thinking → ${thoughts}`);
+        gen?.sysIds?.push(tr.lastInsertRowid);
         push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(tr.lastInsertRowid) });
     }
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
