@@ -49,7 +49,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 
 **Tool-use override** — the `tool_use` row is the built-in (`TOOL_USE_DEFAULT`
 in `src/lib/toolcfg.js`, or `TOOL_USE_DIRECT` on connections flagged in
-`users.settings.tool_direct` — Connection page → Functions → Call style);
+`users.settings.tool_direct` — Tools → call style settings);
 `users.settings.tool_system_prompt` replaces either per user (Tools →
 *tool system prompt*; `POST /api/tools/prompt`, at most 12,000 characters —
 blank restores the built-in). The recall pointer

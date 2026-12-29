@@ -16,7 +16,7 @@ initHead($('pagehead'),{
   barHtml:'<button id="btn_groups" onclick="manageGroups()">Groups</button>',
 });
 let curTab=localStorage.mp_conntab||'api';
-let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolCatalog=[],directConns=[];
+let allProfs=[],connGroups=[],injProfs=[],promptBlocks=[],orderKeys=[],toolCatalog=[];
 function connTab(t){curTab=t;localStorage.mp_conntab=t;load();newProf()}
 
 async function load(){
@@ -29,7 +29,7 @@ async function load(){
     syncBar(injProfs.find(p=>p.prompt_profiles_id_pk===curId()));
   } else {
     const r=await get('profiles');allProfs=r?.profiles||[];connGroups=r?.groups||[];
-    const tr=await get('tools');toolCatalog=[...(tr?.tools||[]),...(tr?.customTools||[])];directConns=tr?.direct||[];
+    const tr=await get('tools');toolCatalog=[...(tr?.tools||[]),...(tr?.customTools||[])];
     // Grouped picker: ungrouped profiles first, then one <optgroup> per
     // stored group name (plus stray labels) in the user's group order.
     const members={};
@@ -83,7 +83,6 @@ function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
   $('ed_grp').value=p.grp||'';
-  $('ed_toolstyle').value=directConns.includes(p.id)?'direct':'catalog';
   renderTools();
   showEd('editor');edSetEditing($('editor'),false)}
 function editInj(id){const p=injProfs.find(x=>x.prompt_profiles_id_pk===id);if(!p)return;
@@ -265,7 +264,7 @@ async function saveProf(){
   const pid=Number(id)||r?.id;
   if(pid){
     const tools=[...$('ed_tools').querySelectorAll('input:checked')].map(cb=>cb.dataset.tn);
-    const rc=await api('tools/connTools',{conn:pid,tools,direct:$('ed_toolstyle').value==='direct'});
+    const rc=await api('tools/connTools',{conn:pid,tools});
     if(rc?.error)return alert(rc.error);
   }
   if(!id)clearEd();

@@ -52,7 +52,7 @@ Three compounding mechanisms, not one:
   message" to the model — the echoes were in history but unmarked.
 
 Shipped (#470): per-connection **direct call style**
-(`users.settings.tool_direct`, Connection → Functions → Call style)
+(`users.settings.tool_direct`, Tools → call style settings)
 ships the real defs (name + schema, prose stripped) so calls fire in
 one hop; the loop re-asks once on a no-calls/no-content response
 (warn `empty — retrying`); a mid-loop empty posts `…mid tool-call`,

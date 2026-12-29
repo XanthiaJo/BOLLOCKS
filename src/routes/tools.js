@@ -205,12 +205,22 @@ export default {
         for (const n of names) map[n] = [...(map[n] || []), pid];
         for (const k of Object.keys(map)) if (!map[k].length) delete map[k];
         setToolConns(u.users_id_pk, map);
-        // Call style rides the same save — {direct:true} flags the
-        // connection for real defs in the request; absent/false unflags.
-        const dl = toolDirect(u.users_id_pk).filter(id => id !== pid);
-        if (b.direct) dl.push(pid);
-        setToolDirect(u.users_id_pk, dl);
         send(res, 200, { ok: true });
+    },
+    // Call style — {conn, style:'catalog'|'direct'} flags/unflags a
+    // connection for real function defs in the request
+    // (users.settings.tool_direct); the Tools page's per-connection rows.
+    'POST /api/tools/style': async (req, res, u) => {
+        const b = await readBody(req);
+        const pid = Number(b.conn);
+        if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+            return send(res, 404, { error: 'unknown profile' });
+        if (b.style !== 'catalog' && b.style !== 'direct')
+            return send(res, 400, { error: 'style must be catalog or direct' });
+        const dl = toolDirect(u.users_id_pk).filter(id => id !== pid);
+        if (b.style === 'direct') dl.push(pid);
+        setToolDirect(u.users_id_pk, dl);
+        send(res, 200, { ok: true, direct: toolDirect(u.users_id_pk) });
     },
     // Per-user tool-use system prompt. Blank resets to the generated built-in.
     'POST /api/tools/prompt': async (req, res, u) => {
