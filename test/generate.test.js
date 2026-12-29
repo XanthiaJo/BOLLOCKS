@@ -582,7 +582,10 @@ describe('generation (mock LLM)', () => {
             await s.post('say', { room: mroom, text: 'Wren hummed again.' });
             await until(() => ext.requests.length >= 1 || null, 'second extraction');
             sys = JSON.parse(ext.requests.at(-1).body).messages[0].content;
-            assert.equal(sys, 'EXTRA RULE: only remember humming.');
+            // …and only the per-pass limit instruction still rides after it.
+            assert.ok(sys.startsWith('EXTRA RULE: only remember humming.'), sys);
+            assert.doesNotMatch(sys, /You extract lasting memories/);
+            assert.match(sys, /Output no more than 1 memory bullet for this extraction\./);
         } finally { await ext.close(); }
     });
 
@@ -1245,21 +1248,65 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); await sw.close(); }
     });
 
-    test('extraction stores only one memory per run even when the model returns several', async () => {
-        const ext = await mockLLM('- [fact] Wren keeps biscuits in the blue tin. (triggers: biscuits, tin)\n- [event] Wren offered tea.\n- [preference] Wren prefers black tea.');
+    test('extraction stores up to one memory per two excerpt messages — and no more', async () => {
+        // The per-pass ceiling scales with the window: ceil(excerpt / 2).
+        // A one-message window stays at one; wider windows lift it, valid
+        // bullets past it are cut, and the limit rides the prompt itself so
+        // a custom extraction prompt gets the same ceiling.
+        const reply = ['- [fact] Wren keeps biscuits in the blue tin. (triggers: biscuits, tin)',
+            '- [event] Wren offered tea to the guests. (triggers: tea)',
+            '- [preference] Wren prefers black tea over green. (triggers: black tea)',
+            '- [relationship] Wren dotes on her guests. (triggers: guests)'].join('\n');
+        for (const [messages, want] of [[1, 1], [4, 2], [6, 3]]) {
+            const ext = await mockLLM(reply);
+            try {
+                const profId = (await s.post('profiles', { name: 'ExtractN', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+                const mp = (await s.post('memprofiles', { name: 'ExtN', auto: true, every: messages, profileId: profId })).json.id;
+                const mroom = (await s.post('rooms', { name: 'Mem many room' })).json.id;
+                await s.post('room/memsettings', { room: mroom, memProfile: mp });
+                for (let i = 0; i < messages; i++) await s.post('say', { room: mroom, text: `Wren noted happening number ${i}.` });
+                await until(async () => {
+                    const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+                    return m?.length >= want ? m : null;
+                }, `${want} smart memories`);
+                await new Promise(r => setTimeout(r, 200)); // let any extra inserts land
+                assert.equal((await s.get(`memories?card=0&room=${mroom}`)).json.memories.length, want, `${messages} messages`);
+                const bodies = ext.requests.map(r => r.body).filter(b => b.startsWith('{')).map(b => JSON.parse(b));
+                const sys = bodies.find(b => b.messages?.[0]?.content?.includes('Output no more than')).messages[0].content;
+                assert.match(sys, new RegExp(`Output no more than ${want} memory bullet${want === 1 ? '' : 's'} for this extraction\\.`));
+                await s.post('rooms/delete', { id: mroom });
+            } finally { await ext.close(); }
+        }
+    });
+
+    test('each memory files under its own adjacent arc line in a multi-memory pass', async () => {
+        // Arc lines don't count against the memory limit and each memory
+        // claims the arc line that follows IT — never the thread of an
+        // earlier bullet. A trailing memory with no arc line stays
+        // top-level.
+        const ext = await mockLLM([
+            '- [event] Karima discovered her boots are missing. (triggers: boots)',
+            '- [arc-open] The missing boots — Karima needs them for the outing',
+            '- [relationship] Buddy adores guarding the boot rack for Karima. (triggers: buddy, boot rack)',
+            '- [arc-open] Buddy\'s vigil — Buddy has been guarding the rack all morning',
+            '- [fact] The boot rack stands by the kitchen door. (triggers: boot rack, kitchen door)',
+        ].join('\n'));
         try {
-            const profId = (await s.post('profiles', { name: 'Extract1', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'Ext1', auto: true, every: 1, profileId: profId })).json.id;
-            const mroom = (await s.post('rooms', { name: 'Mem one room' })).json.id;
+            const profId = (await s.post('profiles', { name: 'ArcEach', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ArcEach', auto: true, every: 6, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Arc each room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
-            await s.post('say', { room: mroom, text: 'Wren offered me tea.' });
-            const mems = await until(async () => {
-                const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
-                return m?.length ? m : null;
-            }, 'smart memory');
-            await new Promise(r => setTimeout(r, 200)); // let any extra inserts land
-            assert.equal((await s.get(`memories?card=0&room=${mroom}`)).json.memories.length, 1);
-            assert.equal(mems[0].content, 'Wren keeps biscuits in the blue tin.');
+            for (let i = 0; i < 6; i++) await s.post('say', { room: mroom, text: `Scene beat number ${i}.` });
+            const arcs = await until(async () => {
+                const a = (await s.get(`arcs?room=${mroom}`)).json.arcs || [];
+                return a.length === 2 && a.every(x => x.mems?.length) ? a : null;
+            }, 'both threads holding their own memory');
+            const byTitle = Object.fromEntries(arcs.map(a => [a.title, a]));
+            assert.deepEqual(byTitle['The missing boots'].mems.map(m => m.content), ['Karima discovered her boots are missing.']);
+            assert.deepEqual(byTitle["Buddy's vigil"].mems.map(m => m.content), ['Buddy adores guarding the boot rack for Karima.']);
+            const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
+            assert.equal(mems.length, 3);
+            assert.equal(mems.find(m => m.content.startsWith('The boot rack stands')).room_arcs_id_fk, null);
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
     });
