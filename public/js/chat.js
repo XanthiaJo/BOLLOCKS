@@ -4,7 +4,7 @@ initHead($('pagehead'),{title:'Chat',nav:mpSettingsTabs(),select:{id:'connsel',o
 
 let conns=[],curConn=Number(localStorage.mp_chatconn)||0;
 
-window.pickConn=id=>{curConn=id;localStorage.mp_chatconn=id||'';renderConns();};
+window.pickConn=id=>{curConn=id;localStorage.mp_chatconn=id||'';render();};
 
 const SROWS=[['s_temp','Temperature',0,'How random each token pick is. 0 ≈ always the most likely token (flat, repetitive); ~0.8 is a good chat default; >1.5 gets chaotic. Providers clamp ranges differently.','Reply randomness — blank uses the app default of 0.8.','step="0.05"'],
 ['s_topp','Top P',0,'Nucleus sampling: only the most likely tokens adding up to P probability are considered per step. 0.9 ≈ \'the likely 90%\'. Lower = safer, more predictable wording.','Nucleus sampling cap from 0 to 1 — blank uses the provider default.','min="0" max="1" step="0.01"'],
@@ -65,6 +65,9 @@ function render(){
   renderConns();initEdHeads();
   // Fields render after the edlock wired — re-assert view mode.
   edSetEditing(document.querySelector('.panel.settings'),false);
+  // Nothing to edit until a connection is picked.
+  const editBtn=[...document.querySelectorAll('.edhead .edbtns button')].find(b=>b.textContent==='Edit');
+  if(editBtn)editBtn.hidden=!conns.find(x=>x.id===curConn);
 }
 
 window.chatSaveConns=async()=>{
@@ -75,7 +78,7 @@ window.chatSaveConns=async()=>{
   mpFlashSaved?.();
   await load();
 };
-window.chatCancelConns=()=>renderConns();
+window.chatCancelConns=()=>render();
 
 async function load(){
   conns=(await get('profiles'))?.profiles||[];

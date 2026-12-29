@@ -27,6 +27,9 @@ function render(){
   initEdHeads();
   // Fields are rendered after the edlock wired — re-assert view mode.
   edSetEditing(document.querySelector('.panel.settings'),false);
+  // Nothing to edit until a room is picked.
+  const editBtn=[...document.querySelectorAll('.edhead .edbtns button')].find(b=>b.textContent==='Edit');
+  if(editBtn)editBtn.hidden=!r;
 }
 
 window.tldrSave=async()=>{
