@@ -10,7 +10,7 @@ import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
-    MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX, MEM_SUPERSEDE_SUFFIX,
+    MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memGenBudget, memPrompt,
 } from './lib/memprompts.js';
 import { memNote, extractionConn, ownerConn } from './lib/mempass.js';
@@ -118,24 +118,25 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const arcsSuffix = (mem.mem_max_arcs ?? 10) > 0
         ? MEM_ARCS_SUFFIX + (openArcs.length ? ` Currently open threads: ${openArcs.join('; ')}.` : '')
         : '';
-    // Supersede-eligible memories — smart, live, shared, non-state, unfolded —
-    // listed with reference numbers so the writer can retire one by emitting
-    // "- [supersede N] new fact". User memories are never offered: only the
-    // system retracts what the system wrote.
-    const supersedable = db.prepare(`SELECT m.memories_id_pk AS id, m.type, m.content FROM memories m
+    // Live smart memories as context only — extraction is pure-ADD. The
+    // writer reports what the excerpt establishes; every retirement
+    // decision lives in the compare stage (the scripted retelling sweep
+    // on insert, the LLM sweep on cadence, caps, and the retraction
+    // path). The list steadies naming and stops the pass re-writing what
+    // is already known — it is not numbered and carries no tag channel.
+    const known = db.prepare(`SELECT m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
           AND m.superseded_by_memories_id_fk IS NULL
         ORDER BY COALESCE(m.last_fired_messages_id_fk, m.memories_id_pk) DESC LIMIT 30`).all(roomId).reverse();
-    const supersedeSuffix = supersedable.length ? MEM_SUPERSEDE_SUFFIX : '';
-    const memList = supersedable.length
-        ? 'Current memories (numbered — a [supersede N] tag retires one):\n'
-            + supersedable.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') + '\n\n'
+    const memList = known.length
+        ? 'Current memories (context — do not re-write what is already known):\n'
+            + known.map(m => `- ${m.content}`).join('\n') + '\n\n'
         : '';
     // Scale the number of memories with the amount of chat being distilled,
     // while keeping short extraction windows deliberately conservative.
     const memoryLimit = Math.ceil(excerpt.length / 2);
-    const extractionPrompt = memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix + supersedeSuffix)
+    const extractionPrompt = memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix)
         + `\n\nOutput no more than ${memoryLimit} memory bullet${memoryLimit === 1 ? '' : 's'} for this extraction. Use fewer when the excerpt contains fewer distinct lasting memories; never pad the count. Keep each memory on its own line. When a memory belongs to a thread, put its matching [arc-open], [arc], or [arc-close] line immediately after that memory, before the next memory bullet.`;
     const reqBody = {
         model: conn.model || 'local',
@@ -198,8 +199,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // Live room contents for the insert-time dupe check — trigger-overlap
     // dedupe only covers events, so an identical sentence under another
     // type tag (or a re-extraction of an overlapping span) piles up
-    // otherwise. A bullet carrying [supersede] tags always stores — it is
-    // the replacement, and skipping it would strand the retirements.
+    // otherwise.
     const liveContents = new Set(db.prepare(`SELECT m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.superseded_by_memories_id_fk IS NULL`).all(roomId)
@@ -210,14 +210,13 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
         // drive room_arcs, anything else ([Name]/[shared] scope tags) is
         // stripped. The old single-strip order silently flattened every
         // [event]/[preference]/[relationship] line to 'fact'.
-        let type = 'fact', arc = null, supersedes = null;
+        let type = 'fact', arc = null;
         for (let i = 0; i < 4; i++) {
             const t = fact.match(/^\[([^\]]+)\]\s*/);
             if (!t) break;
             const w = t[1].trim().toLowerCase();
             if (['fact', 'event', 'relationship', 'preference'].includes(w)) type = w;
             else if (['arc', 'arc-open', 'arc-close'].includes(w)) arc = w;
-            else if (/^supersedes?\s*[:#]?\s*\d+$/.test(w)) supersedes = parseInt(w.match(/\d+/)[0], 10);
             fact = fact.slice(t[0].length).trimStart();
         }
         if (arc) {
@@ -250,7 +249,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
                 ops.push(`dropped a keyless memory "${fact.slice(0, 60)}"`);
                 continue;
             }
-            if (!supersedes && liveContents.has(normContent(fact))) {
+            if (liveContents.has(normContent(fact))) {
                 ops.push(`skipped a duplicate of a live memory "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}"`);
                 continue;
             }
@@ -264,18 +263,9 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
                 preArcId = null;
             } else pendingMemoryId = mid;
             ops.push(`stored memory ${mid} "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}" [${type}]`);
-            // [supersede N]: the new memory retires list entry N — marked, not
-            // deleted, so the audit trail survives (FK SET NULL revives the
-            // original if the replacement is ever deleted).
-            const target = supersedes && supersedable[supersedes - 1];
-            if (target) {
-                db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?")
-                    .run(mid, target.id);
-                ops.push(`memory ${mid} supersedes ${target.id}`);
-            }
-            // Untagged retellings of a still-live event chain the same way —
-            // the writer saw the duplicates and didn't tag, so the script
-            // decides by trigger overlap instead.
+            // Retellings of a still-live event chain at insert — the
+            // extraction pass never retires anything, so the scripted
+            // compare decides by trigger overlap instead.
             const dups = dedupeNew(roomId, mid);
             if (dups.length) ops.push(`memory ${mid} auto-supersedes ${dups.join(', ')}`);
             // Continue until the excerpt-derived memory limit is reached;

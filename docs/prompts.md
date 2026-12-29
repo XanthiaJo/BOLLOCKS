@@ -94,7 +94,7 @@ otherwise the built-in below plus the suffixes that apply:
 ```text
 You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
-System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
+System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap").
 Output up to the extraction limit supplied after this prompt — one memory per bullet, each on its own line. Prioritise the most important distinct lasting memories; never pad the count or split one event into several bullets. Each line starts with exactly one type tag — pick the most specific that fits:
 - [event] — something that HAPPENED and is DONE: a self-contained action or beat, closed the moment it occurs. "Karima opened the fridge" is an event — nothing stays pending afterward.
 - [relationship] — how characters FEEL about each other or a thing. "Ellie adores teasing SirRackington" is a relationship.
@@ -131,16 +131,6 @@ Example input: "Karima: my boots have vanished and I need them for the outing.\n
 Example output:
 - [event] Karima discovered her boots are missing.
 - [arc-open] The missing boots — Karima needs them for the outing; Buddy is guarding the rack
-```
-<!-- /prompt -->
-
-**Supersede suffix** — appended to the built-in prompt when the room has
-live smart memories eligible for retirement (they're listed numbered in
-the user message as `Current memories (numbered…)`):
-
-<!-- prompt:MEM_SUPERSEDE_SUFFIX -->
-```text
-If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.
 ```
 <!-- /prompt -->
 
