@@ -12,12 +12,12 @@ passes. Reviewed 2026-12-29: `getzep/graphiti` (Apache-2.0),
 | Their concept | Our nearest equivalent | Verdict |
 |---|---|---|
 | Graphiti bi-temporal edges (`valid_at`/`invalid_at` vs `created`/`expired`) | `created`/`updated` + **`invalidated_at_msg`** (world-time, message-id axis) | **Shipped** — adapted (below) |
-| Graphiti dedupe: `duplicate_facts` vs `contradicted_facts` as separate axes | `dedupeNew` + `[supersede N]` tags | **Steal the rules** — we over-tombstone |
-| Graphiti "HARD RULES" for attribute values | `MEM_STATE_PROMPT` free-prose values | **Steal** — anti-slop clauses |
-| Graphiti "never generalize" extraction rule | "write the happening itself" | **Steal** — specificity clause |
+| Graphiti dedupe: `duplicate_facts` vs `contradicted_facts` as separate axes | `dedupeNew` + sweep `[supersede N]` merge lines | **Shipped** — sweep merges updates under the current truth, with the hard guards |
+| Graphiti "HARD RULES" for attribute values | `MEM_STATE_PROMPT` free-prose values | **Shipped** — values-are-facts clause |
+| Graphiti "never generalize" extraction rule | "write the happening itself" | **Shipped** — specificity clause |
 | Graphiti episodes → provenance | `mem_runs` (PR #449) | Converged independently — good sign |
-| Mem0 `ADD/UPDATE/DELETE/NONE` decision | `[supersede]`/`[arc]` tag parsing | Partial — UPDATE-*merge* is new to us |
-| Mem0 v3 ADD-only extraction + `linked_memory_ids` | Extractor emits `[supersede N]` inline | **Design idea** — separate the jobs |
+| Mem0 `ADD/UPDATE/DELETE/NONE` decision | ADD-only extraction + sweep merges + tombstones | **Shipped** — UPDATE-folds shipped in the sweep (§5) |
+| Mem0 v3 ADD-only extraction + `linked_memory_ids` | Extractor emitted `[supersede N]` inline | **Shipped** — pure-ADD extractor; compare stage retires (§6) |
 | Letta core blocks (always rendered) vs archival (tool-gated) | `mem_recent` injection + trigger-gated rows + `memory_search` | Same architecture, different names |
 | Letta sleeptime agents | `memwriter` / `chatsweep` | We already built the pattern |
 | Letta MemFS (git-backed memory files) | — | Orthogonal; solves distribution, not consistency |
@@ -45,7 +45,12 @@ observed killing a memory before retraction reached it, and the
 sweep's judgment call is unconstrained. Adapting: *a new bullet
 mentioning the same subject is not evidence the old one died — only
 explicit incompatibility retires.* In RP terms: "Karima ate
-breakfast" does not contradict "Karima likes cooking."
+breakfast" does not contradict "Karima likes cooking." **Shipped** in
+`MEM_SWEEP_PROMPT`: updates merge under the current truth, compatible
+detail stays separate, recency alone never retires, and "when in
+doubt, leave both." The scripted `dedupeNew` stayed event-only — its
+overlap signal can't judge compatibility, so judgment lives in the
+LLM pass.
 
 ### 2. Bi-temporal facts — message-id edition (Graphiti)
 
@@ -72,7 +77,9 @@ the state-provenance lever this pairs with.
 `MEM_STATE_PROMPT` values are free prose — *"in Karima's arms, being
 carried downstairs"* was inference smuggled into a value, and
 `"probably still on the bed"` is the same slop in hedge form.
-One-clause port; same fix family as PR #450.
+**Shipped** — `MEM_STATE_PROMPT` values are facts: no hedging, no
+alternatives, no reasoning, no absence-notes; an unsupported subject
+is simply omitted. Same fix family as PR #450.
 
 ### 4. Never generalize (Graphiti `extract_edges` rule 5)
 
@@ -83,7 +90,8 @@ One-clause port; same fix family as PR #450.
 Our prompt says "write the happening itself" but has no
 specificity-preservation rule. If extraction ever flattens "Earl
 Grey" → "tea," canon drift compounds through the memory layer.
-One clause, zero cost.
+**Shipped** — `MEM_EXTRACT_PROMPT` keeps every concrete detail;
+"Earl Grey" stays "Earl Grey."
 
 ### 5. UPDATE merges; it doesn't just replace (Mem0)
 

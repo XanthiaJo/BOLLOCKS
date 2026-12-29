@@ -135,7 +135,8 @@ collapsed in a `<details>` block so open work stays visible.
   not defaults, grounded in member card sheets *(2026-11-16)*
 - [x] **Dedup/merge** — retellings chain under the newest telling via an
   IDF-weighted trigger-overlap scorer (insert-time + sweep + cap-pressure),
-  the writer's `[supersede N]` tag for true paraphrases, and manual
+  the sweep's `[supersede N]` merge lines for true paraphrases (extraction
+  is pure-ADD — retirement lives in the compare stage), and manual
   drag-link/unlink on the memories page (`user_sorted` exempts hand-arranged
   rows) *(2026-11-22)*
 - [x] **Scene-state memories** — temporary states ("under sanction",
@@ -144,9 +145,10 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Scene drift** — a >30min-stale snapshot is re-passed before the
   next reply, carrying a `MEM_STATE_LAPSE` drift note after ≥45min so the
   scene advances plausibly over quiet hours *(2026-12-19)*
-- [x] **Retraction/supersede** — `[supersede N]` extraction tags mark a
-  smart memory replaced by a newer one (kept for audit, never injected)
-  *(2026-11-22)*
+- [x] **Retraction/supersede** — supersede chains mark a smart memory
+  replaced by a newer one (kept for audit, never injected); emitted by
+  the compare stage — scripted dedupe, sweep merges, caps, retraction —
+  never by extraction *(2026-11-22)*
 - [x] **Dormancy pruning** — triggered smart memories that haven't fired
   into a prompt within `mem_prune_messages` retire themselves
   (tombstone, never deleted); caps consolidate before retiring, and

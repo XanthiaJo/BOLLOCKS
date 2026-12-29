@@ -3,7 +3,8 @@ import { db } from '../db.js';
 // Retelling detection: extraction tends to re-summarize the same ongoing
 // event every pass, piling up near-duplicate rows. When a new event
 // substantially retells a still-live one the script supersedes the older
-// row itself — the writer only had to write it, [supersede N] or not.
+// row itself — extraction is pure-ADD, so retirement is the compare
+// stage's job and this is its insert-time half.
 // Match strength is IDF-weighted trigger overlap (overlap coefficient):
 // shared rare words weigh far more than ubiquitous in-room vocabulary
 // like character names. Threshold errs conservative — a retelling whose
