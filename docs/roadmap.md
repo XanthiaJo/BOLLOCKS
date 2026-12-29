@@ -25,7 +25,7 @@ collapsed in a `<details>` block so open work stays visible.
   (per type and per character) so it's clear what the AI is carrying into
   each generation
   - [x] **per-section token inspector + click-to-view section text**
-    (Debug tab) *(2026-12-12)*
+    (Log tab) *(2026-12-12)*
   - [ ] **per-type grouping** in the inspector
   - [ ] **per-member memory views** (only the generating card's scope shows
     today)
@@ -46,7 +46,7 @@ collapsed in a `<details>` block so open work stays visible.
 <summary>Shipped (15)</summary>
 
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
-  Members / Options / Debug tabs in the right sidebar. The room *owner*
+  Members / Options / Log tabs in the right sidebar. The room *owner*
   controls the configuration; members seat their own cards and set their
   own characters' talkativeness.
 - [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
@@ -68,7 +68,7 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Notification affordances** — unread markers per room +
   installed-PWA app badge *(2026-12-12)*
 - [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
-- [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
+- [x] **Prompt-log inspector** in the Log tab *(2026-12-12)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
 - [x] **Tool picker** — schema-driven composer dialog for bound tools;

@@ -517,17 +517,20 @@ function initHead(root, { title = '', nav = [], tabs = [], select = null, action
 }
 
 /* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
-   Members / Options / Debug panel: a tab bar, then one wrapped section per
-   panel. (The room picker lives in the header card — see initHead.)
-     tabs:     [{id?,label,onclick?,on?}]  kind bar
+   Members / Options / Log / Debug panel: tab bars, then one wrapped section
+   per panel. (The room picker lives in the header card — see initHead.)
+     tabs:     [{id?,label,onclick?,on?}]  kind bar — flat for one .tabs row,
+               or [[{…},{…}],[{…}]] nested to stack a row per inner array
      head:     html string between the tab bar and sections
      sections: [{id,title?,wrap?}]         h3 title + <div id> list, always wrapped in .sec
      buttons:  [{label,onclick,cls?}]      full-width actions under the list
      footer:   html string for the trailing <small> caption */
 function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head = '' } = {}) {
     const sb = document.getElementById('sidebar'); if (!sb) return;
+    const rows = tabs.length && Array.isArray(tabs[0]) ? tabs : [tabs];
+    const tab = t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`;
     sb.insertAdjacentHTML('beforeend',
-        (tabs.length ? `<div class="tabs">${tabs.map(t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`).join('')}</div>` : '') +
+        (tabs.length ? rows.map(r => `<div class="tabs">${r.map(tab).join('')}</div>`).join('') : '') +
         head +
         sections.map(s => `<div class="sec" id="${s.wrap || `w_${s.id}`}">${s.title ? `<h3>${s.title}</h3>` : ''}<div id="${s.id}"></div></div>`).join('') +
         buttons.map(b => `<button${b.id ? ` id="${b.id}"` : ''} class="${b.cls || 'act'}" onclick="${b.onclick}">${b.label}</button>`).join('') +

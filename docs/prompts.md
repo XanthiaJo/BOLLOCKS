@@ -4,7 +4,7 @@ Every prompt the server sends to the LLM, verbatim — what it does, when it
 fires, and how to change it. Sources live in `src/lib/memprompts.js`
 (memory passes) and `src/generate.js` (reply assembly).
 
-**Seeing what's actually sent:** the chat sidebar's Debug tab (`#plog`)
+**Seeing what's actually sent:** the chat sidebar's Log tab (`#plog`)
 logs every request per room — kind `reply`, `extract`, `state`, `sweep` —
 with the full request/response inline, plus a token inspector.
 

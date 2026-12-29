@@ -19,7 +19,7 @@ record. Date entries `YYYY-MM`, newest first; keep one entry per bug —
 append follow-ups to the existing entry rather than starting a second
 one for the same symptom.
 
-How to observe: the room's **Debug tab** (prompt log + prompt-token
+How to observe: the room's **Log tab** (prompt log + prompt-token
 inspector) shows the exact request per reply; `prompt_logs` keeps the
 newest 500 per room (`GET /api/promptlog?room=&n=`); `genstats` has the
 section breakdown. Reproduce in tests with `mockLLM` + inspect
