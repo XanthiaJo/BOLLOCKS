@@ -35,7 +35,6 @@ initSidebar({
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
         { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis' },
-        { title: 'Memory activity', id: 'memact', wrap: 'w_memact' },
     ],
 });
 // Sys-line visibility — Display-tab checkboxes hide whole system-message
@@ -48,7 +47,7 @@ initSidebar({
 const SYS_TYPES = [
     ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['thinking', 'AI thinking'],
     ['mem', 'Memory activity'],
-    ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'scene state & audit', 'cbsub'],
+    ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'state+audit', 'cbsub'],
     ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],
     ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
@@ -93,28 +92,28 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
     <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>
     <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
+// Emit side — room-wide, writes the followed profile: each mem_* toggle row
+// carries its pass's level select (mem_state covers two passes → two
+// selects) and the mem master row the activity post switch. Rendered
+// hidden; syncMemAct (roomopt.js) shows + fills them for the room owner.
+const MEM_EMIT = {
+    mem: `<label class="lvl" title="Room-wide — post memory → lines when passes run, and flash the indicator">post <input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)"></label>`,
+    mem_extract: `<select id="ma_extract" class="emitsel" title="Room-wide — extraction pass: what it stored or refused" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select>`,
+    mem_state: `<label class="lvl" title="Room-wide — scene-state refresh; 'changes' lists added/changed/dropped keys">state <select id="ma_state" class="emitsel" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select></label>
+        <label class="lvl" title="Room-wide — state audit corrections and retractions">audit <select id="ma_audit" class="emitsel" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>`,
+    mem_sweep: `<select id="ma_sweep" class="emitsel" title="Room-wide — LLM sweep merges" onchange="setMemAct('actSweep',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
+    mem_arc: `<select id="ma_arc" class="emitsel" title="Room-wide — thread close-out folds" onchange="setMemAct('actArc',this.value)"><option value="off">off</option><option value="detail">outcomes</option></select>`,
+};
 function renderSysVis() {
-    $('sysvis').innerHTML = `<div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines</div>
-        ${SYS_TYPES.map(([k, lbl, cls]) => `<label class="cb${cls ? ` ${cls}` : ''}"><input type="checkbox"${sysShow[k] === false ? '' : ' checked'}${k.startsWith('mem_') && sysShow.mem === false ? ' disabled' : ''} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}`;
+    $('sysvis').innerHTML = `<div class="cap" title="Left side is per-device — hides those lines in this browser only. Right side is room-wide — what the room's profile posts for everyone.">Show system lines <small>right side posts for the room</small></div>
+        ${SYS_TYPES.map(([k, lbl, cls]) => `<div class="cbline${cls ? ` ${cls}` : ''}"><label class="cb"><input type="checkbox"${sysShow[k] === false ? '' : ' checked'}${k.startsWith('mem_') && sysShow.mem === false ? ' disabled' : ''} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>${MEM_EMIT[k] ? `<span class="emit" hidden>${MEM_EMIT[k]}</span>` : ''}</div>`).join('')}`;
+    syncMemAct?.();
 }
 renderSysVis();
-// Memory activity — the emit side of the same lines: room-wide (writes the
-// followed profile), unlike the per-device Show-toggles above. renderMemAct
-// (roomopt.js) fills + hides it unless the room follows a profile you own.
-$('memact').innerHTML = `
-    <div class="cap" title="Room-wide — what each pass posts as memory → lines; writes the followed profile, shown to every device">Posts to the room</div>
-    <label class="cb"><input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)" title="Post memory → lines when passes run, and flash the indicator"> Activity lines + indicator</label>
-    <div class="lvls">
-        <label class="lvl" title="Extraction pass — what it stored or refused">extract <select id="ma_extract" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select></label>
-        <label class="lvl" title="Scene-state refresh — changes only lists added/changed/dropped keys">state <select id="ma_state" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select></label>
-        <label class="lvl" title="LLM sweep — duplicate merges">sweep <select id="ma_sweep" onchange="setMemAct('actSweep',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>
-        <label class="lvl" title="State audit — corrections and retractions">audit <select id="ma_audit" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>
-        <label class="lvl" title="Thread close-out folds">folds <select id="ma_arc" onchange="setMemAct('actArc',this.value)"><option value="off">off</option><option value="detail">outcomes</option></select></label>
-    </div>`;
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
-const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog'], ['w_sysvis', 'w_memact']];
+const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog'], ['w_sysvis']];
 let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;
