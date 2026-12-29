@@ -209,6 +209,7 @@ function fillMsg(li, m) {
     const btns = li.querySelectorAll('.sw button');
     if (btns.length) { btns[0].disabled = idx === 0; btns[1].disabled = false; }
     renderVsys(li, m);
+    sweepRegenSys();
 }
 function updMsg(m) {
     const li = document.querySelector(`li[data-mid="${m.id}"]`);
@@ -238,7 +239,7 @@ function cancelEdit(id) {
 }
 async function saveMsg(id, regen) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
-    const marked = regen ? aiRowsAfter(ta.closest('li')) : [];
+    const marked = regen ? aiRowsAfter(ta.closest('li'), true) : [];
     markRegen(marked);
     const r = await api('messages/update', { id, text: ta.value, ...(regen ? { regen: true } : {}) });
     if (r.error) { marked.forEach(l => l.classList.remove('regen')); return alert(r.error); }
@@ -246,13 +247,16 @@ async function saveMsg(id, regen) {
     updMsg(r); // SSE 'update' refreshes the other clients
 }
 // The contiguous AI rows after this one — sys lines don't break the run;
-// a human message does. Mirrors the server's regenChain walk.
-function aiRowsAfter(li) {
+// a human message does. withSys also returns the sys rows inside the run
+// so the regen dim covers the whole rewritten span (they don't regen —
+// the dim is grouping). Mirrors the server's regenChain walk.
+function aiRowsAfter(li, withSys) {
     const rows = [];
     let n = li?.nextElementSibling;
     while (n) {
         if (n.classList.contains('ai')) { rows.push(n); n = n.nextElementSibling; continue; }
         if (n.classList.contains('mes') && !n.classList.contains('sys')) break;
+        if (withSys && n.classList.contains('sys')) rows.push(n);
         n = n.nextElementSibling;
     }
     return rows;
@@ -266,6 +270,13 @@ function clearRegenMark(name) {
     const li = [...document.querySelectorAll('#msgs li.mes.regen')]
         .find(l => l.querySelector('.n')?.textContent === name);
     li?.classList.remove('regen');
+    sweepRegenSys();
+}
+// Marked sys lines get no update or typing events of their own — they
+// clear once the last marked AI row in the run does.
+function sweepRegenSys() {
+    if (document.querySelector('#msgs li.ai.regen')) return;
+    document.querySelectorAll('#msgs li.sys.regen').forEach(l => l.classList.remove('regen'));
 }
 async function swipeMsg(id, dir) {
     const li = document.querySelector(`li[data-mid="${id}"]`);
@@ -276,7 +287,7 @@ async function swipeMsg(id, dir) {
     const regening = dir > 0 && li && Number(li.dataset.swn || 1) - 1 <= Number(li.dataset.swcur || 0);
     const tail = regening ? aiRowsAfter(li) : [];
     const chain = regening && tail.length && confirm('Regenerate the AI replies that follow too?');
-    const marked = regening ? [li, ...(chain ? tail : [])] : [];
+    const marked = regening ? [li, ...(chain ? aiRowsAfter(li, true) : [])] : [];
     markRegen(marked);
     try {
         const r = await api('messages/swipe', { id, dir, ...(chain ? { chain: true } : {}) });
