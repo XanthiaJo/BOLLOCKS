@@ -446,15 +446,25 @@ async function jumpMsg(mid) {
 }
 // $ lives in app.js — parse-time wiring uses getElementById directly.
 if (document.getElementById('chatfind')) {
-    const cf = document.getElementById('chatfind'), fm = document.getElementById('findmenu');
+    const cf = document.getElementById('chatfind'), fm = document.getElementById('findmenu'),
+        fbox = document.getElementById('chatfindbox');
+    document.getElementById('findtgl').onclick = e => {
+        e.stopPropagation();
+        fbox.hidden = !fbox.hidden;
+        if (!fbox.hidden) cf.focus(); else fm.hidden = true;
+    };
     cf.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findGo, 250); });
     cf.addEventListener('keydown', e => {
         if (e.key === 'Enter' && findHits[0]) { e.preventDefault(); findPick(0); }
-        else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; }
+        else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; if (!cf.value) fbox.hidden = true; }
     });
     fm.addEventListener('mousedown', e => {
         const o = e.target.closest('[data-mid]');
         if (o) { e.preventDefault(); findPick(findHits.findIndex(h => h.id === +o.dataset.mid)); }
     });
-    document.addEventListener('click', e => { if (!e.target.closest('#chatfind,#findmenu')) fm.hidden = true; });
+    document.addEventListener('click', e => {
+        if (e.target.closest('#chatfindbox,#findmenu,#findtgl')) return;
+        fm.hidden = true;
+        if (!cf.value) fbox.hidden = true;
+    });
 }

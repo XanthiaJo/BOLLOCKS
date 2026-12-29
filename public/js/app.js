@@ -13,31 +13,35 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 const AS = '';
 const $ = id => document.getElementById(id);
 
-// Chat info — Members full-span on row 1, Options / Log / Display on row 2,
-// appended under the room list in the left sidebar.
+// Chat info — Members / Options on row 1, Interface / System / Log on
+// row 2, appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
 // markup lives here and is injected so ids ($('trigsel') etc.) resolve
 // before start() → loadRoom() reads them.
 initSidebar({
     tabs: [
-        [{ label: 'Members', on: true, onclick: 'chatTab(0)' }],
         [
+            { label: 'Members', on: true, onclick: 'chatTab(0)' },
             { label: 'Options', onclick: 'chatTab(1)' },
-            { label: 'Log', onclick: 'chatTab(2)' },
-            { label: 'Display', onclick: 'chatTab(3)' },
+        ],
+        [
+            { label: 'Interface', onclick: 'chatTab(2)' },
+            { label: 'System', onclick: 'chatTab(3)' },
+            { label: 'Log', onclick: 'chatTab(4)' },
         ],
     ],
     sections: [
         { title: 'In this chat', id: 'members', wrap: 'w_mem' },
         { title: 'AI trigger', id: 'trigbox', wrap: 'w_trig' },
         { title: 'Chat settings', id: 'optbox', wrap: 'w_opt' },
+        { title: 'This device', id: 'devbox', wrap: 'w_dev' },
         { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
         { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis' },
     ],
 });
-// Sys-line visibility — Display-tab checkboxes hide whole system-message
+// Sys-line visibility — System-tab checkboxes hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
 // 'mem' is the master for the mem_* subtypes: while it is off every mem_*
@@ -83,7 +87,14 @@ $('optbox').innerHTML = `
     <div class="frow">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
         <button onclick="clearBg()" class="wauto nomargin">✕</button>
-    </div>
+    </div>`;
+// Interface tab — everything below is per-device (localStorage-backed), same
+// room settings unaffected.
+$('devbox').innerHTML = `
+    <div class="cap" title="Per-device — colors live in this browser only">Theme</div>
+    <select id="themesel" class="wfull" onchange="setTheme(this.value)">
+        ${Object.entries(THEMES).map(([v, l]) => `<option value="${esc(v)}"${v === (localStorage.mp_theme || '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+    </select>
     <div class="cap">Composer</div>
     <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
@@ -113,19 +124,20 @@ renderSysVis();
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
-const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog'], ['w_sysvis']];
+const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_dev'], ['w_sysvis'], ['w_lastmem', 'w_toks', 'w_plog']];
+const LOG_TAB = 4;
 let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;
     document.querySelectorAll('#sidebar .tab').forEach((t, j) => t.classList.toggle('on', i === j));
     CHAT_TAB_WRAPS.flat().forEach(id => { const w = $(id); if (w) w.hidden = !CHAT_TAB_WRAPS[i].includes(id); });
     localStorage.mp_chatTab = i;
-    if (i === 2) loadPlog();
+    if (i === LOG_TAB) loadPlog();
 }
 chatTab(Math.min(Number(localStorage.mp_chatTab) || 0, CHAT_TAB_WRAPS.length - 1));
 
 // Composer tools — which buttons flank the input, toggled per device under
-// Options → Composer. mp_tools is a {emoji,mic,tts,npc:true/false} map;
+// Interface → Composer. mp_tools is a {emoji,mic,tts,npc:true/false} map;
 // absent key = on. stt.js/tts.js may still .remove() a button entirely
 // when the browser/backend can't support it.
 const TOOL_BTNS = { emoji: 'emojibtn', mic: 'micbtn', tts: 'ttsbtn', npc: 'npcbtn', img: 'imgbtn', tool: 'toolbtn' };

@@ -15,7 +15,8 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] No `<style>` blocks in page markup — page rules live in `css/layout.css` `.pg-*` sections (login.html excepted: self-contained, served without a session)
 - [x] No `style="..."` attributes in `public/` html or js
 - [x] No `.style.display`/`.style.visibility` toggles — show/hide goes through the `hidden` attribute / `.voff`
-- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in the `:root` block
+- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in `:root` or `html[data-theme]` blocks
+- [x] `THEMES` in `js/layout.js` and `html[data-theme]` blocks in `layout.css` stay in sync — adding a theme needs both
 - [x] Every rule inside a `/* ===== <page>.html ===== */` section either contains a page-unique name or carries that page's `.pg-*` scope prefix — page selectors can't leak app-wide
 
 ## `test/promptsdoc.test.js` — prompt-doc drift guard (static)

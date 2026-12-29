@@ -113,14 +113,24 @@ test('page-section rules are self-scoped or carry the .pg- prefix', () => {
     assert.deepEqual(bad, []);
 });
 
-test('custom properties are defined only in the :root token block', () => {
+test('custom properties are defined only in :root or data-theme token blocks', () => {
     const css = fs.readFileSync(path.join(PUB, 'css/layout.css'), 'utf8');
     const bad = [];
     let inRoot = false;
     for (const [i, line] of css.split('\n').entries()) {
-        if (line.includes(':root')) inRoot = true;
+        if (line.includes(':root') || line.includes('[data-theme')) inRoot = true;
         else if (inRoot && /^\s*}/.test(line)) inRoot = false;
         else if (!inRoot && /--[\w-]+\s*:/.test(line) && !line.includes('var(')) bad.push(`${i + 1}: ${line.trim()}`);
     }
     assert.deepEqual(bad, []);
+});
+
+test('THEMES in layout.js and css data-theme blocks stay in sync', () => {
+    const css = fs.readFileSync(path.join(PUB, 'css/layout.css'), 'utf8');
+    const js = fs.readFileSync(path.join(PUB, 'js/layout.js'), 'utf8');
+    const cssThemes = [...new Set([...css.replace(/\/\*[\s\S]*?\*\//g, '')
+        .matchAll(/html\[data-theme="([\w-]+)"\]/g)].map(m => m[1]))].sort();
+    const jsThemes = [...(js.match(/const THEMES\s*=\s*\{([^}]*)\}/)?.[1] || '')
+        .matchAll(/'([\w-]*)'\s*:/g)].map(m => m[1]).filter(Boolean).sort();
+    assert.deepEqual(cssThemes, jsThemes);
 });

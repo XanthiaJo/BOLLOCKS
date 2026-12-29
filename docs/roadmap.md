@@ -241,6 +241,8 @@ collapsed in a `<details>` block so open work stays visible.
   standalone exe *(2026-12-19)*
 - [x] **Android server app** — the phone hosts the chat over LAN;
   Node bundled in the APK *(2026-12-19)*
+- [x] **Themes** — `html[data-theme]` token-override blocks (dark/light)
+  with a per-device picker (Interface → Theme) *(2026-12-26)*
 - [x] **ACP agent members** — a card's Agent command spawns a live
   agent subprocess (Devin CLI, any ACP agent) as a room member;
   tool calls/plans stream in as sys lines, `/allow` `/deny` `/stop`

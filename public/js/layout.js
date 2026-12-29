@@ -18,6 +18,18 @@ window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/* Theme — per-device via localStorage.mp_theme ('' = default dark).
+   A theme is a html[data-theme="name"]{--token:…} override block in
+   layout.css; adding one = new block + a THEMES entry here. Applied
+   before the body renders so there's no flash of the default palette. */
+const THEMES = { '': 'Dark (default)', 'light': 'Light', 'moss': 'Moss' };
+// A stale name (a theme that no longer ships) falls back to the default.
+if (localStorage.mp_theme && !(localStorage.mp_theme in THEMES)) delete localStorage.mp_theme;
+document.documentElement.dataset.theme = localStorage.mp_theme || '';
+function setTheme(name) {
+    if (name) localStorage.mp_theme = name; else delete localStorage.mp_theme;
+    document.documentElement.dataset.theme = name || '';
+}
 (() => {
     const NAV = [
         ['Chat', '/'],
@@ -66,7 +78,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search"><span class="ico i-search"></span></a>' +
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search settings"><span class="ico i-search"></span></a>' +
         '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
         '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
@@ -98,7 +110,6 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     };
     scrim.onclick = closeDrawers;
     const openDrawer = el => {
-        el.style.top = nav.offsetHeight + 'px';
         el.classList.add('open');
         scrim.classList.add('on');
     };
@@ -520,7 +531,7 @@ function initHead(root, { title = '', nav = [], tabs = [], select = null, action
 }
 
 /* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
-   Members / Options / Log / Display panel: tab bars, then one wrapped section
+   Members / Options / Interface / System / Log panel: tab bars, then one wrapped section
    per panel. (The room picker lives in the header card — see initHead.)
      tabs:     [{id?,label,onclick?,on?}]  kind bar — flat for one .tabs row,
                or [[{…},{…}],[{…}]] nested to stack a row per inner array
