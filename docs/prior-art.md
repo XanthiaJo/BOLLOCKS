@@ -98,11 +98,18 @@ is a maybe — flagging, not committing.
 
 Their newer pipeline is pure ADD: extraction emits new facts plus
 `linked_memory_ids` — "this relates to existing X, Y" — and a
-*separate* stage decides what dies. We conflate: the extractor emits
-`[supersede N]` while also trying to notice new facts. Moving all
-retirement decisions into the compare stage (`dedupeNew`/sweep)
-would slim `MEM_EXTRACT_PROMPT`'s job to "what's new, what's it
-near." Worth weighing against the current one-pass cost.
+*separate* stage decides what dies. We conflated: the extractor emitted
+`[supersede N]` while also trying to notice new facts. **Shipped:**
+extraction is now pure-ADD — `MEM_EXTRACT_PROMPT` carries no retirement
+channel, the numbered `supersedable` list and tag parsing are gone, and
+the room's live memories ride the prompt as unnumbered context ("what's
+new, what's it near"). Every retirement decision lives in the compare
+stage: the scripted retelling sweep on insert, the LLM sweep's merge
+lines on cadence, caps, and the retraction path. The trade it accepts:
+a contradicted fact stays live until the next sweep (or scripted
+dedupe catches it), where `[supersede]` once retired it the same pass —
+cadence-bounded, and the sweep's merge semantics keep the replacement
+faithful.
 
 ## Skipped on inspection
 
