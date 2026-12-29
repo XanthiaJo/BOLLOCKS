@@ -26,7 +26,7 @@ function renderConns(){
   <div class="pgroup">
     <div class="pgt">Input/output tokens</div>
     <span class="hint">What a chat reply through this connection may ask for — blank fields ride the connection's Token ceilings.</span>
-    <div class="row"><span class="lbl" title="Prompt cap for chat replies">Max prompt tokens (input)</span><span class="hint">Reply prompt cap — the smallest of this, the room's Max prompt tokens and the connection ceiling wins. (ceiling: ${p.context_size||'unlimited'})</span><input type="number" id="cctx" min="0" step="512" value="${p.chat?.context??''}" placeholder="${p.context_size||'ceiling'}"></div>
+    <div class="row"><span class="lbl" title="Prompt cap for chat replies">Max prompt tokens (input)</span><span class="hint">What a reply may spend on its prompt. (ceiling: ${p.context_size||'unlimited'})</span><input type="number" id="cctx" min="0" step="512" value="${p.chat?.context??''}" placeholder="${p.context_size||'ceiling'}"></div>
     <div class="row"><span class="lbl" title="Max tokens a reply may write">Max response length (output)</span><span class="hint">What a reply may write. (ceiling: ${p.max_response||'unlimited'})</span><input type="number" id="cmax" min="0" step="128" value="${p.chat?.response??''}" placeholder="${p.max_response||'ceiling'}"></div>
   </div>
   <div class="pgroup">
