@@ -987,6 +987,11 @@ describe('generation (mock LLM)', () => {
                 return a?.mems?.length === 1 ? a : null;
             }, 'folded member');
             assert.equal(arcNow.mems[0].content, 'Wren hid the poison in the tin.');
+            // Both close calls spend the profile generation budget — no
+            // fixed cap for a reasoning model's thinking to eat.
+            const reqs = ext.requests.map(r => JSON.parse(r.body));
+            assert.equal(reqs.find(b => b.messages?.[0]?.content?.includes('chronicler'))?.max_tokens, 2000);
+            assert.equal(reqs.find(b => b.messages?.[0]?.content?.includes('file stored memories'))?.max_tokens, 2000);
             // The memories endpoint names the story a folded row lives under
             // — the Memories tab renders it as a 'story ▸' link.
             const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
