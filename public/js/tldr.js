@@ -17,10 +17,13 @@ function render(){
     ?'<span class="hint">You are not in any chats.</span>'
     :!r?'<span class="hint">Pick a room in the bar above.</span>'
     :`
+    <div class="pgroup">
+      <div class="pgt">Recap</div>
       <div class="row"><span class="lbl" title="The connection the recap runs on — must be one of yours.">Connection</span><span class="hint">Pick the cheap profile this room's recaps run on, or "no recap" to pause them.</span><select id="tp" onchange="$('tc').textContent=' (ceiling: '+ceilOf(Number(this.value))+')'"><option value="">— no recap —</option>${profiles.map(p=>`<option value="${p.id}"${s&&s.profileId===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div class="row"><span class="lbl" title="One line, short, a compact paragraph, or bullet points.">Recap length</span><span class="hint">How much the recap says — the prose shape, not the token cap.</span><select id="tl">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select></div>
       <div class="row"><span class="lbl" title="Max tokens the recap may use.">Max tokens</span><span class="hint">0 = no cap here — the picked connection's Max response length still applies. Local models often need the room.<span class="ceil" id="tc"> (ceiling: ${ceilOf(s?.profileId)})</span></span><input type="number" id="tt" min="0" step="50" value="${s?s.maxTokens||0:0}"></div>
-      <div class="row"><span class="lbl" title="Missed lines needed before a recap fires.">Min missed lines</span><span class="hint">Skip the recap when you only missed a few — you can just read those. Default 6.</span><input type="number" id="tm" min="1" step="1" value="${s?(s.minMsgs??6):6}"></div>`;
+      <div class="row"><span class="lbl" title="Missed lines needed before a recap fires.">Min missed lines</span><span class="hint">Skip the recap when you only missed a few — you can just read those. Default 6.</span><input type="number" id="tm" min="1" step="1" value="${s?(s.minMsgs??6):6}"></div>
+    </div>`;
   initEdHeads();
   // Fields are rendered after the edlock wired — re-assert view mode.
   edSetEditing(document.querySelector('.panel.settings'),false);
