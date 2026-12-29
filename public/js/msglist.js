@@ -115,7 +115,7 @@ function msgEl(m) {
     const retryFor = m.kind === 'sys' && m.text.match(/^(.+?) → couldn't reply/)?.[1];
     const canRetry = retryFor && roomMembers.some(mb => mb.card_name === retryFor && mb.mine);
     const ownAi = m.kind === 'ai' && roomMembers.some(mb => mb.cards_id_fk === m.cards_id_fk && mb.mine);
-    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<a href="/characters.html?id=${m.cards_id_fk}"><img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.parentElement.remove()"></a>` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
         (canRetry ? `<button class="retrym" title="Ask them to carry on" onclick="contMsg(this)">↻</button>` : '') +
         (ownAi ? `<button class="contm" title="Keep going — nudge them to reply again" onclick="contMsg(this)">»</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
