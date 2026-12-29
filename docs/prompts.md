@@ -42,6 +42,14 @@ blocks are literal prompt text; the rest are assembled from your data.
 | `history` | Position marker for the message log |
 | `time` | `It is now …` block — only when the injection profile enables **include_time** |
 
+**Tool-use override** — the `tool_use` row is the built-in (`TOOL_USE_DEFAULT`
+in `src/lib/toolcfg.js`); `users.settings.tool_system_prompt` replaces it
+per user (Tools → *tool system prompt*; `POST /api/tools/prompt`, at most
+12,000 characters — blank restores the built-in). The recall pointer
+(`You hold more than this prompt shows…`, present only when `memory_search`
+or `history` is bound to the connection) names the bound tools, so it still
+rides after a custom prompt.
+
 Default instructions text (with the card's post-history instructions
 appended when set):
 
