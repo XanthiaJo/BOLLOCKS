@@ -1,0 +1,113 @@
+# Prior art — external agent-memory systems
+
+Notes from reading the open-source competition for ideas worth
+borrowing. Not a feature comparison — a harvest list: what they do
+that we don't, what we already do under another name, and the
+specific wording worth stealing for `memprompts.js` and the dedupe
+passes. Reviewed 2026-12-29: `getzep/graphiti` (Apache-2.0),
+`mem0ai/mem0`, `letta-ai/letta` (MemGPT's successor).
+
+## The scorecard
+
+| Their concept | Our nearest equivalent | Verdict |
+|---|---|---|
+| Graphiti bi-temporal edges (`valid_at`/`invalid_at` vs `created`/`expired`) | `created` + `superseded_by` (system-time only) | **Gap — adapt, don't copy** (below) |
+| Graphiti dedupe: `duplicate_facts` vs `contradicted_facts` as separate axes | `dedupeNew` + `[supersede N]` tags | **Steal the rules** — we over-tombstone |
+| Graphiti "HARD RULES" for attribute values | `MEM_STATE_PROMPT` free-prose values | **Steal** — anti-slop clauses |
+| Graphiti "never generalize" extraction rule | "write the happening itself" | **Steal** — specificity clause |
+| Graphiti episodes → provenance | `mem_runs` (PR #449) | Converged independently — good sign |
+| Mem0 `ADD/UPDATE/DELETE/NONE` decision | `[supersede]`/`[arc]` tag parsing | Partial — UPDATE-*merge* is new to us |
+| Mem0 v3 ADD-only extraction + `linked_memory_ids` | Extractor emits `[supersede N]` inline | **Design idea** — separate the jobs |
+| Letta core blocks (always rendered) vs archival (tool-gated) | `mem_recent` injection + trigger-gated rows + `memory_search` | Same architecture, different names |
+| Letta sleeptime agents | `memwriter` / `chatsweep` | We already built the pattern |
+| Letta MemFS (git-backed memory files) | — | Orthogonal; solves distribution, not consistency |
+| Swipe-variant canon rewrites | — | **Ours alone.** Nothing out there handles retroactive canon. |
+
+## Steal-able ideas, in detail
+
+### 1. Duplicate ≠ contradiction (Graphiti `prompts/dedupe_edges.py`)
+
+Their dedupe pass outputs *two independent lists* — duplicates (same
+info, no-op) and contradictions (can't both be true). The rules are
+the valuable part:
+
+> *"NEVER mark facts as contradicted unless the new fact explicitly
+> makes the old fact false… Do NOT infer contradiction from recency
+> alone… A person doing work on a project is compatible with that
+> person remaining responsible for it."*
+
+And the example that pins the distinction: *"Alice works at Acme as a
+software engineer"* vs *"as a senior engineer"* → **contradiction,
+not duplicate** (same relationship, updated detail).
+
+Why it matters to us: our tombstoning runs hot — `dedupeNew` has been
+observed killing a memory before retraction reached it, and the
+sweep's judgment call is unconstrained. Adapting: *a new bullet
+mentioning the same subject is not evidence the old one died — only
+explicit incompatibility retires.* In RP terms: "Karima ate
+breakfast" does not contradict "Karima likes cooking."
+
+### 2. Bi-temporal facts — message-id edition (Graphiti)
+
+Their edges carry `valid_at`/`invalid_at` (world-time) alongside
+`created`/`expired` (system-time). RP has no reliable in-world clock
+— but our canon is strictly ordered anyway: **the world-time axis is
+message ids.** A memory could carry `invalid_at_msg` — "true until
+msg #N" — making "on the bed all day" a fact with a documented
+lifespan instead of a stale claim. Pairs with state-row provenance
+(`mem_runs` for state rows): the state pass gains a mechanism for
+"was true then, isn't now" that isn't inventing a bridging event.
+Design note only for now — pairs with the open state-provenance
+lever.
+
+### 3. Anti-slop HARD RULES for structured values (Graphiti `extract_attributes`)
+
+> *"NEVER write reasoning, justification, or commentary into any
+> field… never 'X, or Y, or maybe Z' alternatives… the literal
+> strings 'null', 'N/A', 'not specified' are NOT valid values."*
+
+`MEM_STATE_PROMPT` values are free prose — *"in Karima's arms, being
+carried downstairs"* was inference smuggled into a value, and
+`"probably still on the bed"` is the same slop in hedge form.
+One-clause port; same fix family as PR #450.
+
+### 4. Never generalize (Graphiti `extract_edges` rule 5)
+
+> *"NEVER generalize 'Gamecube' to 'gaming console', 'Ford Mustang'
+> to 'car', 'three screenplays' to 'several screenplays'. Every
+> concrete noun, number, and descriptor must survive into the fact."*
+
+Our prompt says "write the happening itself" but has no
+specificity-preservation rule. If extraction ever flattens "Earl
+Grey" → "tea," canon drift compounds through the memory layer.
+One clause, zero cost.
+
+### 5. UPDATE merges; it doesn't just replace (Mem0)
+
+Their update op produces `"Loves cheese and chicken pizza"` from
+`"likes cheese pizza"` + `"loves chicken pizza"` — old detail
+survives inside the same row. Our `[supersede N]` always drops the
+old text. Replace is right for contradictions but lossy for
+*enrichment* ("likes tea" + "likes Earl Grey"). A `[merge N]` verb
+is a maybe — flagging, not committing.
+
+### 6. Split extraction from retirement (Mem0 v3)
+
+Their newer pipeline is pure ADD: extraction emits new facts plus
+`linked_memory_ids` — "this relates to existing X, Y" — and a
+*separate* stage decides what dies. We conflate: the extractor emits
+`[supersede N]` while also trying to notice new facts. Moving all
+retirement decisions into the compare stage (`dedupeNew`/sweep)
+would slim `MEM_EXTRACT_PROMPT`'s job to "what's new, what's it
+near." Worth weighing against the current one-pass cost.
+
+## Skipped on inspection
+
+- **Embedding/vector retrieval** — we deliberately run FTS +
+  trigger-words; different tradeoff, not a gap.
+- **Letta's agent-self-editing model** — our memory is
+  observer-written canon for a *shared* room, not a single agent's
+  scratchpad; the plumbing doesn't transfer even where the problem
+  rhymes.
+- **Frameworks entirely** — Python/Pydantic/graph-DB stacks; nothing
+  portable to dependency-free `node:sqlite`.
