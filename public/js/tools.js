@@ -1,8 +1,7 @@
 const $=id=>document.getElementById(id);
-const DEFAULT_TOOL_PROMPT="When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call, not a narration of one. Chain calls as needed before answering. If the user asks you to use a function, call it even if you believe you already know the answer. Information in chat may be stale. Never claim a function retrieved information or completed an action unless the call actually did so.";
 
 let tools=[],customTools=[],backends={},connProfiles=[],imgPrefs={worker:null,capable:[]};
-let procDefault='',imgDefault='',maxHops=5,toolPrompt='';
+let procDefault='',imgDefault='',toolPromptDefault='',maxHops=5,toolPrompt='';
 
 // A connection/backend is a black .acc panel — click the name for details.
 // `title` is raw HTML (caller escapes); badge is plain text.
@@ -192,7 +191,7 @@ function renderEditor(){
     $('tedtitle').textContent='Edit tool system prompt';
     $('tedit').innerHTML=
       `<div class="m mb8">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
-      secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(DEFAULT_TOOL_PROMPT)}">${esc(toolPrompt)}</textarea>`,
+      secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(toolPromptDefault||'tool-use instruction — blank uses the default')}" title="${esc(toolPromptDefault)}">${esc(toolPrompt)}</textarea>`,
         'Up to 12,000 characters. Applies to all your connections and characters.');
     edSetEditing($('toolpanel'), false);
     return;
@@ -324,7 +323,7 @@ async function load(){
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
   tools=tl;customTools=ct;backends=b;
   imgPrefs={worker:im.worker||null,prompt:im.prompt||'',append:!!im.append,capable:Array.isArray(im.capable)?im.capable:[]};
-  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';maxHops=Number(r.maxHops)||5;toolPrompt=r.toolSystemPrompt||'';
+  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';toolPromptDefault=r.toolPromptDefault||'';maxHops=Number(r.maxHops)||5;toolPrompt=r.toolSystemPrompt||'';
   connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
   allTools=[
     ...tools.map(t=>({...t,builtin:true})),

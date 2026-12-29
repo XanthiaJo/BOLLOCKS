@@ -38,8 +38,13 @@ export function setParamOverrides(uid, map) {
     setUserSetting(uid, 'tool_params', map);
 }
 
-// Optional per-user replacement for the built-in tool-use system prompt.
-// Blank means generate.js uses its built-in instruction.
+// The built-in tool-use instruction (the `tool_use` prompt block's body
+// when tools are enabled). One source of truth: generate.js falls back to
+// it and the Tools page shows it as the override box's placeholder.
+export const TOOL_USE_DEFAULT = 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.';
+
+// Optional per-user replacement for the built-in tool-use instruction.
+// Blank means generate.js uses TOOL_USE_DEFAULT.
 export function toolSystemPrompt(uid) {
     return String(userSettings(uid).tool_system_prompt || '');
 }

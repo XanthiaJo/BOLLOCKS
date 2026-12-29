@@ -2,7 +2,7 @@
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { TOOLS } from '../lib/tooldefs.js';
-import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, PROC_DEFAULT } from '../lib/toolcfg.js';
+import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, TOOL_USE_DEFAULT, PROC_DEFAULT } from '../lib/toolcfg.js';
 import { customToolsFor } from '../lib/tools.js';
 import { imgPrefs, setImgPrefs, DESCRIBE } from '../lib/vision.js';
 
@@ -78,10 +78,10 @@ export default {
                 .map(t => ({ ...t, conns: Array.isArray(conns[t.name]) ? conns[t.name] : [] })),
             img: imgPrefs(u.users_id_pk),
             maxHops: toolMaxHops(u.users_id_pk),
-            toolSystemPrompt: toolSystemPrompt(u.users_id_pk),
             // The built-in prompts the override boxes fall back to — the
             // editors show them as placeholder text inside the input.
-            procDefault: PROC_DEFAULT, imgDefault: DESCRIBE,
+            procDefault: PROC_DEFAULT, imgDefault: DESCRIBE, toolPromptDefault: TOOL_USE_DEFAULT,
+            toolSystemPrompt: toolSystemPrompt(u.users_id_pk),
             backends: {
                 searchConns,
                 // No env fallbacks — the user's saved list is the whole chain.
