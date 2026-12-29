@@ -2,8 +2,8 @@
 // every call through it — whatever the caller's own budget asks.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { llmFetch } from '../src/lib/llm.js';
 import { mockLLM } from './helpers.js';
+import { llmFetch } from '../src/lib/llm.js';
 
 let ext, conn;
 const sent = async body => {
