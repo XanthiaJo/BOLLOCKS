@@ -323,12 +323,20 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     -- rolls carry sys=2; sys=1 lines are classified by their text prefix
     -- ('Catch-up for', 'image →', 'memory →', '<card> → <tool> → …'),
     -- anything else is 'sys'. 'memory →' must precede the tool glob —
-    -- it matches it.
+    -- it matches it. memNote lines sub-classify by their leading word
+    -- (extraction / scene state / state audit / sweep / arc) so each pass
+    -- toggles on its own; unqualified 'memory →' lines stay 'mem'.
     CASE WHEN m.sys=2 THEN 'dice'
          WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
             WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
             WHEN m.text LIKE 'image →%' THEN 'image'
-            WHEN m.text LIKE 'memory →%' THEN 'mem'
+            WHEN m.text LIKE 'memory →%' THEN CASE
+               WHEN m.text LIKE 'memory → extraction%' THEN 'mem_extract'
+               WHEN m.text LIKE 'memory → scene state%' THEN 'mem_state'
+               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_state'
+               WHEN m.text LIKE 'memory → sweep%' THEN 'mem_sweep'
+               WHEN m.text LIKE 'memory → arc%' THEN 'mem_arc'
+               ELSE 'mem' END
             WHEN m.text LIKE '% → %' THEN 'tool'
             ELSE 'sys' END
     END stype
@@ -588,7 +596,7 @@ export const MIGRATIONS = [
     }],
     // Thinking-model usage: providers report it under
     // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
-    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // usage.reasoning_tokens — stored apart so the Log tab can show the
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
     ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],

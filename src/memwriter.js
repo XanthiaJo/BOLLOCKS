@@ -22,7 +22,7 @@ import { maybeLlmSweep, maybeStateAudit } from './lib/memsweep.js';
  * stored as shared room memories. Runs after every N messages per room.
  */
 // Skip diagnostics: a configured room that doesn't extract used to fail
-// silently — the Debug tab's prompt log now gets one 'mem-skip' row per
+// silently — the Log tab's prompt log now gets one 'mem-skip' row per
 // reason-change so "why no extraction" is answerable from the UI. The map
 // dedupes (maybeSummarize runs after every AI reply) and clears once a
 // pass actually reaches the LLM.
@@ -449,7 +449,7 @@ export async function consolidateArc(roomId, arcId) {
           AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
           AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
         ORDER BY m.memories_id_pk DESC LIMIT 100`).all(spanStart, closeDate, roomId);
-    // Fold outcomes land in the prompt log (kind 'mem') so the Debug tab
+    // Fold outcomes land in the prompt log (kind 'mem') so the Log tab
     // can answer "did anything fold" without server-console access. The
     // re-push refreshes the log — consolidateArc runs detached, so the
     // pass's own 'done' event already fired before this row exists.

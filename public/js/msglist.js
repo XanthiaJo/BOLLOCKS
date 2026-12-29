@@ -25,7 +25,7 @@ function md(src) {
 
 let newBelow = 0;
 // stype → who-column label for system lines (keys not here show as-is)
-const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory' };
+const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory', mem_extract: 'Memory', mem_state: 'Memory', mem_sweep: 'Memory', mem_arc: 'Memory' };
 const SYS_LINES_SHOWN = 5; // longer sys lines accordion behind "▸ N more"
 const SYS_WRAP_CHARS = 500; // one giant line wraps past the fold too
 

@@ -488,7 +488,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
-        // respond but errored" must be diagnosable from the Debug log,
+        // respond but errored" must be diagnosable from the Log tab,
         // not just a silent gap where a reply should be.
         const fail = (warn, detail = '') => logPrompt(roomId, card.id, 'reply', reqBody, detail, null, warn);
         let resp;

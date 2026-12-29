@@ -533,7 +533,7 @@ describe('generation (mock LLM)', () => {
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
             const note = await until(async () =>
-                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem') || null,
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem_extract') || null,
                 'mem sys line');
             assert.match(note.text, /^memory → extraction ran/);
             assert.equal(note.kind, 'sys');
@@ -549,14 +549,34 @@ describe('generation (mock LLM)', () => {
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
             const note = await until(async () =>
-                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem' && /extraction \(/.test(m.text)) || null,
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem_extract' && /extraction \(/.test(m.text)) || null,
                 'detailed mem sys line');
             // Says what the pass did, not just that it ran — the stored
             // op carries the memory's content preview.
             assert.match(note.text, /^memory → extraction \(interval\): stored memory \d+ "Wren hums a tune\." \[fact\]/);
-            const notes = (await s.get(`room?id=${mroom}`)).json.messages.filter(m => m.stype === 'mem');
+            const notes = (await s.get(`room?id=${mroom}`)).json.messages.filter(m => m.stype === 'mem_extract');
             assert.ok(!notes.some(m => /extraction ran/.test(m.text)), 'short form must not also post');
         } finally { await ext.close(); }
+    });
+
+    test('mem sys lines sub-classify by their leading word', async () => {
+        const mroom = (await s.post('rooms', { name: 'MemStype room' })).json.id;
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        const ins = ldb.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)');
+        const lines = [
+            ['memory → extraction ran (interval) — 2 new', 'mem_extract'],
+            ['memory → scene state refreshed (3 entries)', 'mem_state'],
+            ['memory → state audit: 1 corrected, 0 retracted', 'mem_state'],
+            ['memory → sweep merged 2 group(s)', 'mem_sweep'],
+            ['memory → arc 4 "the kettle": folded 2', 'mem_arc'],
+            ['memory → something else entirely', 'mem'],
+        ];
+        for (const [text] of lines) ins.run(mroom, text);
+        ldb.close();
+        const msgs = (await s.get(`room?id=${mroom}`)).json.messages;
+        for (const [text, stype] of lines)
+            assert.equal(msgs.find(m => m.text === text)?.stype, stype, text);
     });
 
     test('promptAppend rides a custom prompt after the built-in instead of replacing it', async () => {
