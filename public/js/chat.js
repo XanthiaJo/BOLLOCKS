@@ -2,9 +2,9 @@
 const $=id=>document.getElementById(id);
 initHead($('pagehead'),{title:'Chat',nav:mpSettingsTabs(),select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
 
-let conns=[],curConn=0;
+let conns=[],curConn=Number(localStorage.mp_chatconn)||0;
 
-window.pickConn=id=>{curConn=id;renderConns();};
+window.pickConn=id=>{curConn=id;localStorage.mp_chatconn=id||'';renderConns();};
 
 const SROWS=[['s_temp','Temperature',0,'How random each token pick is. 0 ≈ always the most likely token (flat, repetitive); ~0.8 is a good chat default; >1.5 gets chaotic. Providers clamp ranges differently.','Reply randomness — blank uses the app default of 0.8.','step="0.05"'],
 ['s_topp','Top P',0,'Nucleus sampling: only the most likely tokens adding up to P probability are considered per step. 0.9 ≈ \'the likely 90%\'. Lower = safer, more predictable wording.','Nucleus sampling cap from 0 to 1 — blank uses the provider default.','min="0" max="1" step="0.01"'],
