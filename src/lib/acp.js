@@ -207,7 +207,12 @@ async function spawnSession(roomId, card) {
         permReq: null, permTimer: null, tools: new Map(), terms: new Map(), termSeq: 0,
         queue: Promise.resolve(), dead: false,
     };
-    s.proc = spawn('sh', ['-c', card.acp_command], { cwd: s.cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+    // The spawn dir only needs to exist HERE — for a remote command
+    // (nc/ssh to an agent host) acp_cwd names the AGENT's dir, which may
+    // not exist in this container at all. Fall back to the server's cwd;
+    // session/new still hands the agent s.cwd.
+    const spawnCwd = fs.existsSync(s.cwd) ? s.cwd : process.cwd();
+    s.proc = spawn('sh', ['-c', card.acp_command], { cwd: spawnCwd, stdio: ['pipe', 'pipe', 'inherit'] });
     s.proc.on('error', e => { s.dead = true; postSys(roomId, `${card.name} → couldn't start → ${e.message}`); });
     s.proc.on('exit', () => {
         s.dead = true;

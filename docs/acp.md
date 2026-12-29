@@ -15,9 +15,11 @@ Characters page → edit (or create) a card → **Agent** section:
   host. `devin acp` for a Devin CLI installed next to the server;
   `ssh user@tablet devin acp` to drive an agent on another machine
   reachable over LAN/tailnet.
-- **Working directory** — the agent's workspace. Its `fs/*` file access
-  is confined to it and its terminals spawn there. Empty = the server's
-  own cwd.
+- **Working directory** — the agent's workspace, on the agent's host. Its
+  `fs/*` file access is confined to it and its terminals spawn there.
+  For a remote command (`nc`/`ssh`) this dir only has to exist where the
+  agent runs — the local spawn ignores it when it doesn't exist here.
+  Empty = the server's own cwd.
 - **Permissions** — `ask` (default): each `session/request_permission`
   posts a sys line answered with `/allow` or `/deny` (unanswered for 5
   minutes = denied). `auto` approves everything without asking.

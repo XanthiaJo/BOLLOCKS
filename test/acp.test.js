@@ -42,6 +42,22 @@ describe('acp agent cards', () => {
         await findMsg(x => x.stype === 'tool' && /ponder the request → completed/.test(x.text));
     });
 
+    test('a remote-style command spawns even when acp_cwd is not local', async () => {
+        // nc/ssh agents live elsewhere — acp_cwd names THEIR dir; the
+        // local spawn must not ENOENT when it doesn't exist here.
+        const remote = (await s.post('cards', {
+            name: 'Remote',
+            acp_command: `${process.execPath} ${FAKE}`,
+            acp_cwd: '/no/such/dir-on-this-host',
+        })).json.id;
+        await s.post('members', { room, cardId: remote });
+        await s.post('say', { room, text: 'Hey Remote, say hi' });
+        const m = await findMsg(x => x.kind === 'ai' && x.name === 'Remote');
+        assert.equal(m.text, 'Fake agent reply.');
+        await s.post('members/remove', { room, cardId: remote });
+        await s.post('cards/delete', { id: remote });
+    });
+
     test('the agent sees unseen room lines as "Name: text"', async () => {
         await s.post('say', { room, text: 'Devin, readfile please' });
         const m = await findMsg(x => x.kind === 'ai' && x.name === 'Devin' && x.text.startsWith('Read:'));
