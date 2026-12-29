@@ -32,7 +32,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | The tool-use policy (quoted below), shown when the picked connection has tools enabled; followed by the bound tool names. Catalog connections fetch schemas through `use_tool`; direct-flagged ones get `TOOL_USE_DIRECT` (below) since the real defs already ride the request |
+| `tool_use` | The tool-use policy (quoted below), shown when the picked connection has tools enabled; followed by the bound tool names. Catalog connections fetch schemas through `use_tool`; direct-flagged ones get `TOOL_USE_DIRECT` (below) since the real defs already ride the request (name + schema, description prose stripped) |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
