@@ -84,25 +84,38 @@ let pulling = false;
 // a ref carrying a file that doesn't parse bricks the deploy into a
 // supervisor crash-loop the API can no longer answer (observed on live:
 // the container restart-looped ~30min on a PR tip whose generate.js had a
-// syntax error CI had reported green). `node --check` with Node's default
-// module detection handles the ESM .js files. Returns the failing
-// relpaths + first error line.
+// syntax error CI had reported green). `node --check` can't do this job:
+// on Node 22 it silently exits 0 on ESM .js files without parsing them
+// (module detection short-circuits) — exactly the files a real tree is
+// made of. One child spawn instead: SourceTextModule constructs
+// parse-only — nothing executes — and behaves the same on 22 and 24.
+const CHECK_SRC = `
+import vm from 'node:vm';
+import fs from 'node:fs';
+import path from 'node:path';
+const root = process.env.BOLLOCKS_CHECK_DIR;
+const bad = [];
+(function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue; }
+        if (!/\\.m?js$/.test(e.name)) continue;
+        try { new vm.SourceTextModule(fs.readFileSync(p, 'utf8'), { identifier: p }); }
+        catch (err) { bad.push(path.relative(root, p) + ': ' + String(err && err.message || err).split('\\n')[0]); }
+    }
+})(root);
+process.stdout.write(bad.join('\\n'));
+`;
 export function checkStagedTree(dir) {
-    const bad = [];
-    const walk = d => {
-        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-            const p = path.join(d, e.name);
-            if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue; }
-            if (!/\.m?js$/.test(e.name)) continue;
-            try { execFileSync(process.execPath, ['--check', p], { stdio: ['ignore', 'ignore', 'pipe'] }); }
-            catch (err) {
-                const lines = String(err.stderr || err.message).split('\n').filter(l => l.trim());
-                bad.push(`${path.relative(dir, p)}: ${lines.find(l => /Error/.test(l)) || lines.pop()}`);
-            }
-        }
-    };
-    walk(dir);
-    return bad;
+    let out;
+    try {
+        out = execFileSync(process.execPath,
+            ['--experimental-vm-modules', '--input-type=module', '--eval', CHECK_SRC],
+            { env: { ...process.env, BOLLOCKS_CHECK_DIR: dir }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 22 });
+    } catch (e) {
+        throw new Error(`staged-tree syntax check unavailable: ${e?.message || e}`);
+    }
+    return out.trim() ? out.trim().split('\n') : [];
 }
 
 // Mirror src into dst: copy new/changed files, delete dst entries src
@@ -325,7 +338,7 @@ export default {
                     }
                     const bad = checkStagedTree(stage);
                     if (bad.length) {
-                        return send(res, 502, { error: `staged tree fails node --check — refusing to overlay:\n${bad.join('\n')}` });
+                        return send(res, 502, { error: `staged tree fails syntax check — refusing to overlay:\n${bad.join('\n')}` });
                     }
                     overlayDir(stage, root);
                     fs.writeFileSync(path.join(root, '.deploy-sha'), sha);
@@ -347,7 +360,7 @@ export default {
             // a live server.
             const bad = fs.existsSync(path.join(root, 'src', 'server.js')) ? checkStagedTree(root) : ['src/server.js missing'];
             if (bad.length) {
-                return send(res, 502, { error: `pulled ${sha} fails node --check — not restarting:\n${bad.join('\n')}` });
+                return send(res, 502, { error: `pulled ${sha} fails syntax check — not restarting:\n${bad.join('\n')}` });
             }
             send(res, 200, { ok: true, branch, sha });
             // Self-restart: release the port, then respawn a detached twin so

@@ -271,7 +271,7 @@ test('checkStagedTree flags files that do not parse', () => {
     assert.deepEqual(checkStagedTree(path.join(import.meta.dirname, '..', 'src')), []);
 });
 
-test('update/pull: refuses to overlay a tree that fails node --check', async () => {
+test('update/pull: refuses to overlay a tree that fails syntax check', async () => {
     const tarball = tarOf({
         'package.json': '{"name":"x"}',
         'src/server.js': 'export const ok = true;\n',
@@ -286,7 +286,7 @@ test('update/pull: refuses to overlay a tree that fails node --check', async () 
         await s.login('admin');
         const r = await s.post('update/pull', { channel: 'nightly' });
         assert.equal(r.status, 502);
-        assert.match(r.json.error, /node --check/);
+        assert.match(r.json.error, /syntax check/);
         assert.match(r.json.error, /broken\.js/);
         // The refusal landed before overlayDir — install root untouched.
         assert.equal(fs.readFileSync(path.join(root, 'src', 'server.js'), 'utf8'), '// old tree\n');

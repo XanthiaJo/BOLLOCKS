@@ -35,8 +35,20 @@ jobs:
 
             PR_NUMBER=$(cat "fail-$KIND/pr-number.txt")
             SHA=$(cat "fail-$KIND/pr-sha.txt")
-            # Comments cap at ~64k chars; keep the tail where the errors are.
-            TAIL=$(tail -c 60000 "fail-$KIND/$KIND-output.txt")
+            # The full output is the whole spiel nobody reads — for node:test
+            # TAP output keep just the failures: the "not ok" name, its
+            # location and the error/diff block (the actionable bit). Lint or
+            # a non-TAP crash yields nothing → bounded tail fallback.
+            DETAIL=$(awk '
+                /^not ok / { inf=1; grab=0; print; next }
+                /^(ok|# )/ { inf=0; grab=0; next }
+                inf && /^  location:/ { print; next }
+                inf && /^  error:/ { print; grab=1; next }
+                inf && grab && /^    / { print; next }
+                inf { grab=0; next }
+            ' "fail-$KIND/$KIND-output.txt")
+            if [ -z "$DETAIL" ]; then DETAIL=$(tail -c 12000 "fail-$KIND/$KIND-output.txt"); fi
+            TAIL=$(printf '%s' "$DETAIL" | tail -c 60000)
             case "$KIND" in
               lint) TITLE='Lint' ;;
               test) TITLE='Tests' ;;
