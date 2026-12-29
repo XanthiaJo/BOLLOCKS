@@ -154,10 +154,10 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
 // same machinery the state pass uses. Unknown subjects are ignored: the
 // audit repairs, it never creates. Same connection resolution as the
 // sweep (sweep profile, falling back to the caller's extraction conn).
-export async function maybeStateAudit(roomId, mem, fallbackConn) {
+export async function maybeStateAudit(roomId, mem, fallbackConn, force = false) {
     const room = db.prepare('SELECT mem_extract_count, owner_users_id_fk FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const every = Math.max(1, mem.mem_sweep_every || 5);
-    if ((room.mem_extract_count || 0) % every !== 0) return;
+    if (!force && (room.mem_extract_count || 0) % every !== 0) return;
     let conn = fallbackConn;
     if (mem.sweep_api_profiles_id_fk) conn = ownerConn(mem.sweep_api_profiles_id_fk, room.owner_users_id_fk) || conn;
     if (!conn) return;
