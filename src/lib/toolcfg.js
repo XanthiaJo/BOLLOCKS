@@ -38,6 +38,15 @@ export function setParamOverrides(uid, map) {
     setUserSetting(uid, 'tool_params', map);
 }
 
+// Optional per-user replacement for the built-in tool-use system prompt.
+// Blank means generate.js uses its built-in instruction.
+export function toolSystemPrompt(uid) {
+    return String(userSettings(uid).tool_system_prompt || '');
+}
+export function setToolSystemPrompt(uid, prompt) {
+    setUserSetting(uid, 'tool_system_prompt', String(prompt || '').slice(0, 12000));
+}
+
 // Fallback instruction when a processor profile is picked but no custom
 // prompt is written.
 export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.';
