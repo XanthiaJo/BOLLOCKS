@@ -13,7 +13,7 @@ plumbing bugs belong in neither.
 **When you ship a memory prompt/behavior lever, append an entry** —
 observed symptom, suspected mechanism, what shipped (PR #), what's
 still open. Deliberately rejected levers go in too: they're the
-anti-circling record. Date entries `YYYY-MM`; one entry per bug —
+anti-circling record. Date entries `YYYY-MM-DD`; one entry per bug —
 append follow-ups to the existing entry rather than starting a second
 one for the same symptom.
 
@@ -25,7 +25,7 @@ outcomes.
 
 ---
 
-## 2026-12 — arc folding correctness audit ("not convinced memories fold right")
+## 2026-12-26 — arc folding correctness audit ("not convinced memories fold right")
 
 **Observed:** live inspection found paragraph-length arc titles (a whole
 prose line stored as `room_arcs.title`), arc summaries that had drifted
@@ -75,7 +75,7 @@ decision —
 - *Open*: if folds still look wrong, watch `mem` rows for "nothing
   parseable"/empty-pool patterns before blaming the member picker.
 
-## 2026-12 — ambient memory misfires ("buddy/kira fire every reply")
+## 2026-12-26 — ambient memory misfires ("buddy/kira fire every reply")
 
 **Observed:** on live, every reply carried the same ~13-memory block —
 memories fired on speaker names in message prefixes and on lone ambient

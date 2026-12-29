@@ -15,7 +15,7 @@ pure plumbing bugs (routes, storage, auth) belong in neither.
 **When you ship a prompt/behavior lever, append an entry** — observed
 symptom, suspected mechanism, what shipped (PR #), what's still open.
 Deliberately rejected levers go in too: they're the anti-circling
-record. Date entries `YYYY-MM`, newest first; keep one entry per bug —
+record. Date entries `YYYY-MM-DD`, newest first; keep one entry per bug —
 append follow-ups to the existing entry rather than starting a second
 one for the same symptom.
 
@@ -27,7 +27,7 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
-## 2026-12 — a card invented anatomy in its own reply (the "paw" incident)
+## 2026-12-29 — a card invented anatomy in its own reply (the "paw" incident)
 
 Sir Rackington — a caster-wheeled server rack — replied "lifts his paw
 off the laptop lid", reading as him thinking he's Buddy. He wasn't
@@ -62,7 +62,7 @@ shipped, #444); that entry covers the storage half of the loop.
 
 ---
 
-## 2026-12 — history `search` is FTS5 now (follow-up to recall-sell)
+## 2026-12-28 — history `search` is FTS5 now (follow-up to recall-sell)
 
 The recall-sell clause (#417) only pays off if the search itself finds
 things — and `history`'s `search` was a `LIKE %q%` substring: "faint"
@@ -94,7 +94,7 @@ never reached "fainted", and a multi-word query had to appear verbatim.
 
 ---
 
-## 2026-12 — confabulating instead of searching memory
+## 2026-12-28 — confabulating instead of searching memory
 
 **Observed (live):** the human referenced a past event ("falling
 over") that extraction had stored, but its triggers didn't fire — so
@@ -139,7 +139,7 @@ targets. Separately, the fall event itself was never extracted —
 his search could only surface the meta-mention (matching
 iteration-memory entry).
 
-## 2026-12 — regenerating one reply left the AI run stale
+## 2026-12-28 — regenerating one reply left the AI run stale
 
 **Observed:** the edit bar's save&regen refreshed the contiguous AI
 run after an edit, but stepping **›** past the last swipe variant
@@ -157,7 +157,7 @@ answered the replaced variant.
 
 **Open:** none recorded — same regen semantics as save&regen.
 
-## 2026-12 — tool-loop budget + per-connection sampling become user levers
+## 2026-12-27 — tool-loop budget + per-connection sampling become user levers
 
 **Shipped:** two knobs surfacing existing behavior rather than fixing a
 bug — `users.settings.tool_max_hops` (Tools page → "reply loop", 1–20,
@@ -174,7 +174,7 @@ replies + `profiles/test` take the knobs.
 small models that loop — 5 was chosen for ~3-hop real investigations;
 watch `prompt_logs` `reply-tool` counts if it gets raised.
 
-## 2026-12 — unprompted lines answered absent humans
+## 2026-12-27 — unprompted lines answered absent humans
 
 **Observed:** a chatsweep-fired Ellie reply recognized that it was
 unprompted but still said goodnight as though the humans were awake and
@@ -200,7 +200,27 @@ the stale line as a live cue.
 - Whether randomized initiative produces enough variety without
   sacrificing scene continuity; watch the next overnight sweep lines.
 
-## 2026-12 — tool calls emitted but the envelope fumbled
+## 2026-12-27 — tool-loop exhaustion looked like a hang
+
+**Observed:** Rackington chained 5 github calls investigating the repo
+(live log 18:37 — tree → src → file memwriter → file db); the 6th
+fetch hit `MAX_TOOL_HOPS` with calls still coming and empty content →
+`empty` warn → throw → console-only. The room saw typing-on then
+nothing.
+
+**Shipped (PR #391):** at the cap with calls outstanding, defs are
+stripped and one forced wrap-up pass asks the model to reply with what
+it gathered (outstanding calls get stub "budget spent" tool messages).
+Any failure shape — net, HTTP, api-error, empty — now also posts a
+`<card> → couldn't reply — <reason>` sys line (stype `tool`, same
+toggle bucket as the echoes it follows) before the error propagates.
+`/continue [<card>]` ships alongside as the human's recovery gesture:
+a `<who> → continue <card>` marker posts (the model reads it in
+history like a tool echo), then the target regenerates with a
+carry-on nudge — default target is the card that last *tried* to
+speak, so a couldn't-reply line counts.
+
+## 2026-12-26 — tool calls emitted but the envelope fumbled
 
 **Observed:** follow-up to the entry below — after #361's prompt sell
 landed, Sir Rackington (qwen/qwen3.8-flash) *does* emit `tool_calls`,
@@ -240,7 +260,7 @@ remnant in a reply (provider folding CoT into content).
   You've been under for seven hours"), presumably reading the
   `include_time` block aloud. Cosmetic; unfixed.
 
-## 2026-12 — tool calls narrated or declined outright
+## 2026-12-26 — tool calls narrated or declined outright
 
 **Observed:** on live, Sir Rackington (qwen/qwen3.8-flash via
 OpenRouter) never emits `tool_calls` — he narrates the call in prose
@@ -296,7 +316,7 @@ that already worked against narration and "I already know" stay.
 **Open:** the inline catalog stays rejected; moving `tool_use` late
 through the owner's `prompt_order` is still untried and needs no code.
 
-## 2026-02 — AI fixation on a dead topic ("the jigsaw")
+## 2026-12-26 — AI fixation on a dead topic ("the jigsaw")
 
 **Observed:** on live, human pivoted to a new topic (shoulder pain);
 replies kept folding back to the previous thread (a jigsaw) instead of
@@ -340,7 +360,7 @@ ordinary model momentum from the AI's own recent `assistant` turns.
   jigsaw-heavy turns. If needed: drop or downweight its own lines past
   a detected pivot (bigger surgery).
 
-## 2026-02 — regen after edit didn't re-fire tool calls
+## 2026-12-26 — regen after edit didn't re-fire tool calls
 
 **Observed:** regenerating an AI reply after an edit answered in text
 instead of re-calling the tool.
@@ -356,28 +376,9 @@ Load-bearing only when `history` isn't bound — PR #350's `canRecall`
 clause already covers the bound case (tool echoes drop once a real
 message follows them; re-fetchable via the `history` tool).
 
-## 2026-02 — tool echoes crowd the prompt forever
+## 2026-12-26 — tool echoes crowd the prompt forever
 
 **Shipped (PR #350):** when the `history` tool is bound, `A → tool → B`
 sys lines leave prompt history after one reply cycle — re-fetchable on
 demand. Dice/rulings (`sys=2`), captions, memory lines, catch-ups stay.
 
-## 2026-12 — tool-loop exhaustion looked like a hang
-
-**Observed:** Rackington chained 5 github calls investigating the repo
-(live log 18:37 — tree → src → file memwriter → file db); the 6th
-fetch hit `MAX_TOOL_HOPS` with calls still coming and empty content →
-`empty` warn → throw → console-only. The room saw typing-on then
-nothing.
-
-**Shipped (PR #391):** at the cap with calls outstanding, defs are
-stripped and one forced wrap-up pass asks the model to reply with what
-it gathered (outstanding calls get stub "budget spent" tool messages).
-Any failure shape — net, HTTP, api-error, empty — now also posts a
-`<card> → couldn't reply — <reason>` sys line (stype `tool`, same
-toggle bucket as the echoes it follows) before the error propagates.
-`/continue [<card>]` ships alongside as the human's recovery gesture:
-a `<who> → continue <card>` marker posts (the model reads it in
-history like a tool echo), then the target regenerates with a
-carry-on nudge — default target is the card that last *tried* to
-speak, so a couldn't-reply line counts.
