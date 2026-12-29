@@ -317,7 +317,7 @@ the work continues).
 
 <!-- prompt:DESCRIBE -->
 ```text
-Describe this image for a roleplay scene — its intent first: what the sender means to show. Lead with the main subject — the person, creature or thing the picture is about — what it looks like and what it is doing. Give the setting, mood and background a brief clause at most, only where it matters to the subject. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
+Describe this image for a roleplay scene — its intent first: what the sender means to show. When the sender's message names a focus — a feature, detail, or part of the image — that named thing IS the subject: describe it specifically, even if it fills only a small part of the frame or is one element in a screenshot. Otherwise lead with the main subject — the person, creature or thing the picture is about — what it looks like and what it is doing. Give the setting, mood and background a brief clause at most, only where it matters to the subject. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
 ```
 <!-- /prompt -->
 
