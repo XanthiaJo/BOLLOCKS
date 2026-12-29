@@ -34,11 +34,12 @@ async function renderMProf(r) {
         renderMemAct(null);
     }
 }
-// The activity lines + per-pass levels live beside the profile link — they
-// write the followed preset (shared across rooms following it) via
-// room/memsettings. Owner-only: members can't read the profile's fields.
+// The activity lines + per-pass levels sit in the Display tab (they gate the
+// same mem_* stypes the checkboxes filter) but write the followed preset —
+// room-wide, shared across rooms following it — via room/memsettings.
+// Owner-only: members can't read the profile's fields.
 function renderMemAct(p) {
-    const box = $('memact'); if (!box) return;
+    const box = $('w_memact'); if (!box) return;
     box.hidden = !(roomIsOwner && p);
     if (box.hidden) return;
     $('memact_on').checked = !!p.mem_activity;
