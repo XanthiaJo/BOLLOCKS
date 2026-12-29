@@ -230,13 +230,15 @@ canonical state, not improvisation: every member reads the same drifted
 snapshot, so answers to "where are you?" stay consistent.
 
 **Supersede** = `memories.superseded_by_memories_id_fk` marks a smart
-memory retired by a newer one. The extraction prompt lists the room's
-current smart memories numbered; a bullet written `- [supersede N]
-new fact` stores the new memory and points the old row at it. A bullet
-whose text is already live in the room (normalized identical, any type)
-is skipped at insert and logged in the `mem` ops row — the check runs
-before the retelling sweep below, which only compares `event` rows.
-Untagged retellings are caught anyway: each new smart `event` is compared against
+memory retired by a newer one. Extraction is **pure-ADD** — the pass
+that reads fresh text never retires anything; it sees the room's current
+smart memories as context only (so it doesn't re-write what is already
+known), and every retirement decision lives in the compare stage. A
+bullet whose text is already live in the room (normalized identical,
+any type) is skipped at insert and logged in the `mem` ops row — the
+check runs before the retelling sweep below, which only compares
+`event` rows.
+Retellings are caught there: each new smart `event` is compared against
 the room's live events by IDF-weighted trigger overlap (`memdedupe.js`,
 shared rare words count, ubiquitous room vocabulary doesn't) and scores
 above `DEDUPE_MIN` chain the same way — `POST /api/memories/dedupe`

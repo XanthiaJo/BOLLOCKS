@@ -1798,30 +1798,33 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
-    test('extraction [supersede N] retires the older smart memory', async () => {
+    test('extraction is pure-ADD — a stray [supersede] tag stores without retiring', async () => {
         const ext = await mockLLM('- [supersede 1][fact] The blue tin is now empty. (triggers: tin)');
         try {
             const profId = (await s.post('profiles', { name: 'Sup', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             const mp = (await s.post('memprofiles', { name: 'Sup', auto: true, every: 1, profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'Sup room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
-            // A live smart memory the writer can retire — seeded via the API
-            // (origin 'user') then promoted, since extraction is the only
-            // producer of 'smart' rows.
+            // A live smart memory a stray tag would once have retired —
+            // seeded via the API (origin 'user') then promoted, since
+            // extraction is the only producer of 'smart' rows.
             const oldId = (await s.post('memories', { room: mroom, content: 'The blue tin is full of biscuits.', type: 'fact', triggers: 'tin' })).json.id;
             await s.post('memories/update', { id: oldId, origin: 'smart' });
             await s.post('say', { room: mroom, text: 'Wren ate the last biscuit.' });
             const mems = await until(async () => {
                 const m = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
-                const old = m?.find(x => x.memories_id_pk === oldId);
-                return old?.superseded_by_memories_id_fk ? m : null;
-            }, 'superseded memory');
+                return m?.find(x => x.content === 'The blue tin is now empty.') ? m : null;
+            }, 'stored memory');
             const old = mems.find(m => m.memories_id_pk === oldId);
-            const neu = mems.find(m => m.memories_id_pk === old.superseded_by_memories_id_fk);
-            assert.equal(neu.content, 'The blue tin is now empty.');
+            const neu = mems.find(m => m.content === 'The blue tin is now empty.');
+            // The tag stripped, the bullet stored — and nothing retired:
+            // retirement is the compare stage's job (dedupe/sweep).
             assert.equal(neu.type, 'fact');
-            // The extraction prompt carried the numbered current-memories list.
-            assert.match(ext.requests.at(-1).body, /Current memories.*1\) \[fact\] The blue tin is full/s);
+            assert.equal(old.superseded_by_memories_id_fk, null);
+            // The prompt lists current memories as context — unnumbered,
+            // with no tag channel for the writer to retire through.
+            assert.match(ext.requests.at(-1).body, /Current memories \(context — do not re-write what is already known\):\\n- The blue tin is full/);
+            assert.doesNotMatch(ext.requests.at(-1).body, /supersede/i);
             await s.post('rooms/delete', { id: mroom });
         } finally { await ext.close(); }
     });
