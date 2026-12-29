@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS cards (
     alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
-    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk),
+    acp_command TEXT DEFAULT '', acp_cwd TEXT DEFAULT '', acp_perms TEXT DEFAULT 'ask'
 );
 CREATE TABLE IF NOT EXISTS messages (
     messages_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -216,6 +217,11 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_refresh INTEGER DEFAULT 1,
     mem_activity INTEGER DEFAULT 0,
     mem_activity_detail INTEGER DEFAULT 0,
+    mem_act_extract TEXT DEFAULT 'summary',
+    mem_act_state TEXT DEFAULT 'summary',
+    mem_act_sweep TEXT DEFAULT 'summary',
+    mem_act_audit TEXT DEFAULT 'summary',
+    mem_act_arc TEXT DEFAULT 'off',
     extraction_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_canon_budget INTEGER DEFAULT 800,
     mem_max_arcs INTEGER DEFAULT 10,
@@ -321,14 +327,24 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
          ELSE 'ai' END kind,
     -- sys subtype for per-type display toggles on the chat page: dice
     -- rolls carry sys=2; sys=1 lines are classified by their text prefix
-    -- ('Catch-up for', 'image →', 'memory →', '<card> → <tool> → …'),
-    -- anything else is 'sys'. 'memory →' must precede the tool glob —
-    -- it matches it.
+    -- ('Catch-up for', 'image →', 'memory →', '<card> → thinking → …',
+    -- '<card> → <tool> → …'), anything else is 'sys'. The named prefixes
+    -- precede the tool glob — each also matches '% → %'. memNote lines
+    -- sub-classify by their leading word (extraction / scene state /
+    -- state audit / sweep / arc — one stype per pass);
+    -- unqualified 'memory →' lines stay 'mem'.
     CASE WHEN m.sys=2 THEN 'dice'
          WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
             WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
             WHEN m.text LIKE 'image →%' THEN 'image'
-            WHEN m.text LIKE 'memory →%' THEN 'mem'
+            WHEN m.text LIKE 'memory →%' THEN CASE
+               WHEN m.text LIKE 'memory → extraction%' THEN 'mem_extract'
+               WHEN m.text LIKE 'memory → scene state%' THEN 'mem_state'
+               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_audit'
+               WHEN m.text LIKE 'memory → sweep%' THEN 'mem_sweep'
+               WHEN m.text LIKE 'memory → arc%' THEN 'mem_arc'
+               ELSE 'mem' END
+            WHEN m.text LIKE '% → thinking →%' THEN 'thinking'
             WHEN m.text LIKE '% → %' THEN 'tool'
             ELSE 'sys' END
     END stype
@@ -418,58 +434,94 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-        // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // memprofile-sweep-cols, message-swipe-cols. The baseline re-runs them so
+            // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.10.0-baseline-2, prompt-log-warn. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
-    ['v0.10.0-baseline-2', () => {
+    ['v0.11.0-beta.1-baseline', () => {
         const squashed = [
-            // memprofile-sweep-cols
+            // v0.10.0-baseline-2
             () => {
-                    addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
-                    addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
-                    addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
-                    addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
-                    addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                    const squashed = [
+                        // memprofile-sweep-cols
+                        () => {
+                                addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+                                addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+                                addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+                                addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+                                addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                            },
+                        // message-swipe-cols
+                        () => {
+                                addCol('messages', 'swipes', 'TEXT');
+                                addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+                            }
+                    ];
+                    for (const run of squashed) run();
                 },
-            // message-swipe-cols
-            () => {
-                    addCol('messages', 'swipes', 'TEXT');
-                    addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
-                }
+            // prompt-log-warn
+            () => addCol('prompt_logs', 'warn', 'TEXT')
         ];
         for (const run of squashed) run();
     }],
-    ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
-    ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
-    ['apiprofile-tools', () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")],
-    // api_profiles.kind is gone — 'search' rows were web_search backends.
-    // Port them into users.settings.search_backends, free the references,
-    // then drop the column. DBs that never had the column skip cleanly.
-    ['search-backends-port', () => {
-        if (!colsOf('api_profiles').includes('kind')) return;
-        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
-        for (const r of searchRows) {
-            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
-            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
-            list.push({ name: r.name, url: r.api_url, key: r.key });
-            s.search_backends = list;
-            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
-        }
-        if (searchRows.length) {
-            const ids = searchRows.map(r => r.api_profiles_id_pk);
-            const q = ids.map(() => '?').join(',');
-            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
-        }
-        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+                    // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-beta.1-baseline-2, card-nicknames. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.1-baseline-3', () => {
+        const squashed = [
+            // v0.11.0-beta.1-baseline-2
+            () => {
+                    const squashed = [
+                        // v0.11.0-beta.1-baseline-3
+                        () => {
+                                const squashed = [
+                                    // v0.11.0-beta.1-baseline-2
+                                    () => {
+                                            const squashed = [
+                                                // apiprofile-extra-body
+                                                () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
+                                                // apiprofile-tools
+                                                () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                            ];
+                                            for (const run of squashed) run();
+                                        },
+                                    // search-backends-port
+                                    () => {
+                                            if (!colsOf('api_profiles').includes('kind')) return;
+                                            const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+                                            for (const r of searchRows) {
+                                                const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+                                                let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+                                                const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+                                                list.push({ name: r.name, url: r.api_url, key: r.key });
+                                                s.search_backends = list;
+                                                db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+                                            }
+                                            if (searchRows.length) {
+                                                const ids = searchRows.map(r => r.api_profiles_id_pk);
+                                                const q = ids.map(() => '?').join(',');
+                                                db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+                                            }
+                                            db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+                                        }
+                                ];
+                                for (const run of squashed) run();
+                            },
+                        // apiprofile-grp
+                        () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
+                    ];
+                    for (const run of squashed) run();
+                },
+            // card-nicknames
+            () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")
+        ];
+        for (const run of squashed) run();
     }],
-    ['apiprofile-grp', () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")],
-    ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
     ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
     ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
@@ -588,7 +640,7 @@ export const MIGRATIONS = [
     }],
     // Thinking-model usage: providers report it under
     // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
-    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // usage.reasoning_tokens — stored apart so the Log tab can show the
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
     ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
@@ -624,6 +676,76 @@ export const MIGRATIONS = [
         db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
             DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
             INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+    }],
+    // Per-pass activity levels (#439): replaces the all-or-nothing
+    // mem_activity_detail flag — a profile that had detail on keeps it by
+    // landing every pass at its top level; the flag column stays (unused).
+    ['mem-act-levels', () => {
+        addCol('mem_profiles', 'mem_act_extract', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_state', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_sweep', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_audit', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_arc', "TEXT DEFAULT 'off'");
+        db.exec(`UPDATE mem_profiles SET mem_act_extract='detail', mem_act_state='detail',
+            mem_act_sweep='detail', mem_act_audit='detail', mem_act_arc='detail'
+            WHERE mem_activity_detail=1`);
+    }],
+    // Extraction-run provenance for swipe/edit canon rewrites: each pass
+    // records the exact message window it read plus a hash of those texts,
+    // and each stored memory points back at its run. A swiped/edited
+    // message rehashes its containing window — mismatch retracts the run's
+    // memories (self-supersede + `retracted` bookkeeping flag, so a
+    // flip-back restores exactly what that variant produced and lifecycle
+    // tombstones are never revived).
+    ['mem-runs', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS mem_runs (
+            mem_runs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+            rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+            lo_messages_id_fk INTEGER NOT NULL,
+            hi_messages_id_fk INTEGER NOT NULL,
+            texts_hash TEXT NOT NULL,
+            created TEXT DEFAULT (datetime('now'))
+        )`);
+        db.exec('CREATE INDEX IF NOT EXISTS idx_mem_runs_room ON mem_runs(rooms_id_fk, lo_messages_id_fk, hi_messages_id_fk)');
+        addCol('memories', 'mem_runs_id_fk', 'INTEGER');
+        addCol('memories', 'retracted', 'INTEGER DEFAULT 0');
+    }],
+
+    // memories.invalidated_at_msg: the story-position where a retired
+    // claim stopped being true (message-id axis — the world-time half of
+    // the pair, `updated` is the system-time half). Written by the
+    // memories_inv_set trigger on any supersede/retract — every write
+    // path covered without per-site plumbing.
+    ['mem-invalidated', () => {
+        addCol('memories', 'invalidated_at_msg', 'INTEGER');
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_inv_set AFTER UPDATE OF superseded_by_memories_id_fk ON memories
+            WHEN NEW.superseded_by_memories_id_fk IS NOT NULL BEGIN
+                UPDATE memories SET invalidated_at_msg = (SELECT MAX(m2.messages_id_pk) FROM messages m2
+                    JOIN room_memories rm ON rm.rooms_id_fk = m2.rooms_id_fk
+                    WHERE rm.memories_id_fk = NEW.memories_id_pk)
+                WHERE memories_id_pk = NEW.memories_id_pk;
+            END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_inv_clr AFTER UPDATE OF superseded_by_memories_id_fk ON memories
+            WHEN NEW.superseded_by_memories_id_fk IS NULL AND OLD.superseded_by_memories_id_fk IS NOT NULL BEGIN
+                UPDATE memories SET invalidated_at_msg = NULL WHERE memories_id_pk = NEW.memories_id_pk;
+            END`);
+    }],
+
+    // messages.mem_ctx: the reply-context pin — JSON {"m":[memory ids],
+    // "a":[arc ids]} naming every memory/arc row injected into that
+    // reply's prompt. "What did the model see" stays answerable after
+    // prompt_logs' 500-row cap rolls past; swipe variants carry the same
+    // pair as m/a keys in their payload.
+    ['msg-mem-ctx', () => addCol('messages', 'mem_ctx', 'TEXT')],
+
+    // ACP agent cards: a card carrying an Agent Client Protocol spawn
+    // command is a live agent, not an LLM character — generation routes to
+    // a session with that subprocess instead of /chat/completions.
+    // acp_perms: 'ask' (in-chat /allow + /deny) or 'auto' (approve all).
+    ['card-acp', () => {
+        addCol('cards', 'acp_command', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_cwd', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_perms', "TEXT DEFAULT 'ask'");
     }],
 ];
 

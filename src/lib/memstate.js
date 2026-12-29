@@ -9,6 +9,7 @@ import { llmCall } from './llm.js';
 import { arcNames } from './arcmatch.js';
 import { MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor, memGenBudget, memPrompt } from './memprompts.js';
 import { memNote, extractionConn } from './mempass.js';
+import { maybeStateAudit } from './memsweep.js';
 
 // Scene-state subjects that can never stay true — a snapshot of "now" is
 // stale the moment it's written. The MEM_STATE_PROMPT ban is advisory;
@@ -159,6 +160,7 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
         if (!set?.size) return;
         const cap = Math.max(0, mem.mem_max_state ?? 30);
         const entries = cap > 0 ? [...set.entries()].slice(0, cap) : [];
+        const diff = { add: [], chg: [], drop: [] };
         db.exec('BEGIN');
         try {
             // History is kept: a changed value gets a fresh row and the old
@@ -187,22 +189,36 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
             const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
             const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
             const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
+            // diff feeds the 'diffs' activity level: +added ~changed -dropped.
             for (const [subject, val] of entries) {
                 const content = `${subject} — ${val}`;
                 const ex = byKey.get(subject.toLowerCase()) ?? fuzzy(norm(subject));
-                if (!ex) { linkRoom.run(roomId, ins.run(content, subject, roomOwner).lastInsertRowid); continue; }
+                if (!ex) { diff.add.push(`${subject}: ${val}`); linkRoom.run(roomId, ins.run(content, subject, roomOwner).lastInsertRowid); continue; }
                 seen.add(ex.id);
                 if (ex.content === content) continue;
+                diff.chg.push(`${subject}: ${val}`);
                 const nid = ins.run(content, subject, roomOwner).lastInsertRowid;
                 linkRoom.run(roomId, nid);
                 sup.run(nid, ex.id);
             }
             const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
-            for (const r of rows) if (!seen.has(r.id)) tomb.run(r.id);
+            for (const r of rows) if (!seen.has(r.id)) { tomb.run(r.id); diff.drop.push(r.state_key); }
             db.exec('COMMIT');
-            if (mem.mem_activity) { memNote(roomId, `scene state refreshed (${entries.length} entries)`, mem, `scene state: ${entries.map(([k, v]) => `${k}: ${v}`).join('; ')}`); }
+            const dtxt = [...diff.add.map(d => `+${d}`), ...diff.chg.map(d => `~${d}`), ...diff.drop.map(d => `-${d}`)].join('; ');
+            memNote(roomId, mem, 'state', {
+                summary: `scene state refreshed (${entries.length} entries)`,
+                diffs: `scene state: ${dtxt || 'no changes'}`,
+                detail: `scene state: ${entries.map(([k, v]) => `${k}: ${v}`).join('; ')}`,
+            });
         } catch (e) { db.exec('ROLLBACK'); throw e; }
+        // A pass that rewrote or retracted rows just contradicted its own
+        // history — re-verify the whole set against the wider chat window
+        // now rather than at the next sweep tick: an invented row dies in
+        // the pass that wrote it. Adds alone don't trigger — a new subject
+        // extends the set without contradicting it.
+        if ((diff.chg.length || diff.drop.length) && mem.mem_sweep)
+            await maybeStateAudit(roomId, mem, conn, true);
     } catch (e) {
-        if (mem.mem_activity) { memNote(roomId, `scene state failed (${e.message})`); }
+        memNote(roomId, mem, 'state', `scene state failed (${e.message})`);
     }
 }

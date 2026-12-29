@@ -28,12 +28,34 @@ async function renderMProf(r) {
         sel.innerHTML = '<option value="0">Disabled</option>' +
             (profiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
         sel.value = String(r?.mem_profiles_id_fk || 0);
+        renderMemAct(profiles?.find(p => p.mem_profiles_id_pk === r?.mem_profiles_id_fk));
     } else {
         sel.innerHTML = `<option>${esc(r?.mem_profile_name || 'Disabled')}</option>`;
+        renderMemAct(null);
     }
+}
+// The activity lines + per-pass levels ride beside their mem_* toggles in
+// the Display tab (they gate the same stypes) but write the followed preset
+// — room-wide, shared across rooms following it — via room/memsettings.
+// Owner-only: members can't read the profile's fields, so the emit column
+// stays hidden for them. memActP caches the profile because renderSysVis
+// rebuilds the selects on every display-toggle flip.
+let memActP = null;
+function renderMemAct(p) { memActP = p || null; syncMemAct(); }
+function syncMemAct() {
+    const on = !!(roomIsOwner && memActP);
+    document.querySelectorAll('#sysvis .emit').forEach(e => { e.hidden = !on; });
+    if (!on || !$('memact_on')) return;
+    $('memact_on').checked = !!memActP.mem_activity;
+    for (const pass of ['extract', 'state', 'sweep', 'audit', 'arc'])
+        $(`ma_${pass}`).value = memActP[`mem_act_${pass}`] || (pass === 'arc' ? 'off' : 'summary');
 }
 async function setMProf(v) {
     await api('room/memsettings', { room, memProfile: Number(v) || 0 });
+    renderMProf({ mem_profiles_id_fk: Number(v) || 0 });
+}
+async function setMemAct(field, val) {
+    await api('room/memsettings', { room, [field]: val });
 }
 async function renderCProf(r) {
     const sel = $('cprofsel'); if (!sel) return;

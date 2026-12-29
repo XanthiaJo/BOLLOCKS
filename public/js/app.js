@@ -13,15 +13,19 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 const AS = '';
 const $ = id => document.getElementById(id);
 
-// Chat info — Members / Options / Debug, appended under the room list in the left sidebar.
+// Chat info — Members full-span on row 1, Options / Log / Display on row 2,
+// appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
 // markup lives here and is injected so ids ($('trigsel') etc.) resolve
 // before start() → loadRoom() reads them.
 initSidebar({
     tabs: [
-        { label: 'Members', on: true, onclick: 'chatTab(0)' },
-        { label: 'Options', onclick: 'chatTab(1)' },
-        { label: 'Debug', onclick: 'chatTab(2)' },
+        [{ label: 'Members', on: true, onclick: 'chatTab(0)' }],
+        [
+            { label: 'Options', onclick: 'chatTab(1)' },
+            { label: 'Log', onclick: 'chatTab(2)' },
+            { label: 'Display', onclick: 'chatTab(3)' },
+        ],
     ],
     sections: [
         { title: 'In this chat', id: 'members', wrap: 'w_mem' },
@@ -30,18 +34,33 @@ initSidebar({
         { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
+        { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis' },
     ],
 });
-// Sys-line visibility — Options → Tools sliders hide whole system-message
+// Sys-line visibility — Display-tab checkboxes hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
-const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['mem', 'Memory activity'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+// 'mem' is the master for the mem_* subtypes: while it is off every mem_*
+// line hides and its checkbox renders disabled but keeps its stored
+// position; while on, each mem_* governs its own pass's lines (unset =
+// shown). Toggling a mem_* on turns the master on too.
+const SYS_TYPES = [
+    ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['thinking', 'AI thinking'],
+    ['mem', 'Memory activity'],
+    ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'state', 'cbsub'],
+    ['mem_audit', 'audit', 'cbsub'], ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],
+    ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
-const sysHidden = k => sysShow[k] === false;
+const sysHidden = k => (k.startsWith('mem_') && sysShow.mem === false) || sysShow[k] === false;
 function setSysMsg(k, on) {
     sysShow[k] = on;
+    if (on && k.startsWith('mem_')) sysShow.mem = true; // a subtype on implies the master on
     localStorage.mp_sysshow = JSON.stringify(sysShow);
-    document.querySelectorAll(`#msgs li[data-stype="${k}"]`).forEach(li => li.classList.toggle('syshide', !on));
+    // Re-evaluate every sys line through sysHidden — the mem master and its
+    // subtypes move each other (master off hides + disables the subs; a sub
+    // on implies master on).
+    document.querySelectorAll('#msgs li[data-stype]').forEach(li => li.classList.toggle('syshide', sysHidden(li.dataset.stype)));
+    renderSysVis();
 }
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" class="wfull">
     <option value="manual">Manual only</option>
@@ -56,7 +75,7 @@ $('optbox').innerHTML = `
     <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select>
     <div class="cap">Chat profile</div>
     <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
-    <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
+    <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded; the smaller of this and the replying connection's context size wins">Max prompt tokens (0 = unlimited, ≤ connection)</div>
     <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
     <div class="fs80 txd mt8" title="Keep only the newest N images posted in this chat — older ones are deleted for good">Keep chat images (0 = keep all)</div>
     <input type="number" id="imgkeep" min="0" step="5" onchange="setImgKeep(this.value)" class="wfull">
@@ -65,8 +84,6 @@ $('optbox').innerHTML = `
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
         <button onclick="clearBg()" class="wauto nomargin">✕</button>
     </div>
-    <div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines (this device)</div>
-    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}
     <div class="cap">Composer</div>
     <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
     <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
@@ -75,10 +92,28 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
     <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>
     <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
+// Emit side — room-wide, writes the followed profile: each mem_* toggle row
+// carries its pass's level select (mem_state covers two passes → two
+// selects) and the mem master row the activity post switch. Rendered
+// hidden; syncMemAct (roomopt.js) shows + fills them for the room owner.
+const MEM_EMIT = {
+    mem: `<label class="lvl" title="Room-wide — post memory → lines when passes run, and flash the indicator">post <input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)"></label>`,
+    mem_extract: `<select id="ma_extract" class="emitsel" title="Room-wide — extraction pass: what it stored or refused" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select>`,
+    mem_state: `<select id="ma_state" class="emitsel" title="Room-wide — scene-state refresh; 'changes' lists added/changed/dropped keys" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select>`,
+    mem_audit: `<select id="ma_audit" class="emitsel" title="Room-wide — state audit corrections and retractions" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
+    mem_sweep: `<select id="ma_sweep" class="emitsel" title="Room-wide — LLM sweep merges" onchange="setMemAct('actSweep',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
+    mem_arc: `<select id="ma_arc" class="emitsel" title="Room-wide — thread close-out folds" onchange="setMemAct('actArc',this.value)"><option value="off">off</option><option value="detail">outcomes</option></select>`,
+};
+function renderSysVis() {
+    $('sysvis').innerHTML = `<div class="cap" title="Left side is per-device — hides those lines in this browser only. Right side is room-wide — what the room's profile posts for everyone.">Show system lines <small>right side posts for the room</small></div>
+        ${SYS_TYPES.map(([k, lbl, cls]) => `<div class="cbline${cls ? ` ${cls}` : ''}"><label class="cb"><input type="checkbox"${sysShow[k] === false ? '' : ' checked'}${k.startsWith('mem_') && sysShow.mem === false ? ' disabled' : ''} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>${MEM_EMIT[k] ? `<span class="emit" hidden>${MEM_EMIT[k]}</span>` : ''}</div>`).join('')}`;
+    syncMemAct?.();
+}
+renderSysVis();
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.
-const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog']];
+const CHAT_TAB_WRAPS = [['w_mem', 'w_trig'], ['w_opt'], ['w_lastmem', 'w_toks', 'w_plog'], ['w_sysvis']];
 let chatTabCur = 0;
 function chatTab(i) {
     chatTabCur = i;
@@ -191,6 +226,10 @@ async function loadRoom() {
         if (d.type === 'delete') {
             if (d.after) document.querySelectorAll('li[data-mid]').forEach(li => { if (+li.dataset.mid >= d.after) li.remove(); });
             else document.querySelector(`li[data-mid="${d.id}"]`)?.remove();
+            // Variant sys payloads have no row id — orphans die with their reply.
+            document.querySelectorAll('li[data-vsysfor]').forEach(v => {
+                if (!document.querySelector(`li[data-mid="${v.dataset.vsysfor}"]`)) v.remove();
+            });
         }
         if (d.type === 'mem') {
             if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');

@@ -13,7 +13,7 @@ update them when you touch a listed file.
 
 - [x] **`public/js/app.js`** (~280) — done: split into `msglist.js` (message
   rows + paging + multi-select), `composer.js` (typing/commands/say/NPC/tool picker), `debug.js`
-  (Debug tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
+  (Log tab), `roomopt.js` (Options pickers), `emoji.js` (popover);
   app.js keeps shared state + `loadRoom`/SSE dispatch + start().
 - [x] **`src/memwriter.js`** (~490) — done: scene-state pass →
   `lib/memstate.js`, LLM sweep + state audit → `lib/memsweep.js`, the

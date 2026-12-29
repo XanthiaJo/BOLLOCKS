@@ -118,6 +118,7 @@ export default [
         renderWorld: "readonly",
         renderMProf: "readonly",
         renderCProf: "readonly",
+        syncMemAct: "readonly",
         sysHidden: "readonly",
         clearRegenMark: "readonly",
         selOn: "writable",

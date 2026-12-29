@@ -40,6 +40,7 @@ There are two kinds of memory, distinguished by `origin`:
 - Capped to `mem_max` per room (oldest live `origin='smart'` rows *retire* — see Retirement below). Under cap pressure the room runs a *consolidation sweep first* (`dedupeRoom` — merges retold events into chains) so duplicates free slots before any real memory retires. Permanent memories are never subject to the cap.
 - **Dormancy pruning:** with `mem_prune_messages > 0` on the profile (new profiles default to 50; existing profiles stay 0/off after upgrade), a triggered smart memory that hasn't reached a prompt within the last N room messages retires itself. Injection stamps `last_fired_messages_id_fk` + `last_fired_at` on every memory that actually makes the prompt (budget-capped rows that never make the cut are precisely what the sweep retires). A memory gets the full window from creation before it can be retired. Canon (no triggers) is exempt — always injected by design — as are `state` rows, folded arc rows, and permanent memories.
 - Watermark (`mem_last_messages_id_fk`) advances only after a successful extraction.
+- **Extraction-run provenance (`mem_runs`):** every pass records the exact message window it read plus a hash of those texts, and each stored memory carries `memories.mem_runs_id_fk`. When a message's displayed text changes (swipe variant, variant flip, edit), `reextractForMessage` rehashes every run window containing it: a **match** reactivates that run's memories verbatim (flip-back restores, no LLM call); a **mismatch** retracts every containing run (self-supersede tombstone + `retracted` bookkeeping flag, so lifecycle tombstones never revive) and re-reads the window against current texts. If the room can no longer extract (no profile/conn) the stale run stays live — stale coverage beats none; and an LLM failure mid-rewrite restores the last run rather than leaving a hole. A pass that notices canon moved mid-read hands straight to the rewrite path. Arcs and their baked beats/summaries are *not* re-done — a thread opened off a swiped-away variant stays until its normal lifecycle.
 
 ## Scoping model
 
@@ -151,7 +152,7 @@ flowchart TD
 | `/api/memories/delete` | POST | user + ownership | `{id}`. Delete if owner/member. |
 | `/api/memories/update` | POST | user + ownership | `{id, content?, type?, triggers?}`. |
 | `/api/memories/move` | POST | user + ownership | `{id, cardId}`. Move between card and shared. |
-| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). |
+| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). Also accepts `{activity, actExtract, actState, actSweep, actAudit, actArc}` — the Display tab's per-pass selects (right of the mem_* toggles), which write the followed profile's `mem_activity`/`mem_act_*` fields (validated per pass). |
 | `/api/lastmem?room=` | GET | user | Latest `origin='smart'` memory in room. |
 
 ## Known issues
@@ -229,13 +230,15 @@ canonical state, not improvisation: every member reads the same drifted
 snapshot, so answers to "where are you?" stay consistent.
 
 **Supersede** = `memories.superseded_by_memories_id_fk` marks a smart
-memory retired by a newer one. The extraction prompt lists the room's
-current smart memories numbered; a bullet written `- [supersede N]
-new fact` stores the new memory and points the old row at it. A bullet
-whose text is already live in the room (normalized identical, any type)
-is skipped at insert and logged in the `mem` ops row — the check runs
-before the retelling sweep below, which only compares `event` rows.
-Untagged retellings are caught anyway: each new smart `event` is compared against
+memory retired by a newer one. Extraction is **pure-ADD** — the pass
+that reads fresh text never retires anything; it sees the room's current
+smart memories as context only (so it doesn't re-write what is already
+known), and every retirement decision lives in the compare stage. A
+bullet whose text is already live in the room (normalized identical,
+any type) is skipped at insert and logged in the `mem` ops row — the
+check runs before the retelling sweep below, which only compares
+`event` rows.
+Retellings are caught there: each new smart `event` is compared against
 the room's live events by IDF-weighted trigger overlap (`memdedupe.js`,
 shared rare words count, ubiquitous room vocabulary doesn't) and scores
 above `DEDUPE_MIN` chain the same way — `POST /api/memories/dedupe`
@@ -504,7 +507,7 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   thread ("Members: n, m"); an unparseable reply folds nothing. The
   outcome logs to the console (`[mem] arc N close: …`) and to the prompt
   log (kind `mem`) so empty folds are distinguishable from empty pools in
-  the Debug tab. Each extraction pass also ends with a `mem` prompt-log
+  the Log tab. Each extraction pass also ends with a `mem` prompt-log
   row listing what it did — stored/filed/refused/retired — since the
   `extract` row's raw model text alone doesn't say what landed. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,

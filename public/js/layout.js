@@ -36,8 +36,9 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     const SETTINGS = [
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
+        ['Chat', '/chat.html', 'Per-connection reply budgets — token ceilings and sampling dials'],
         ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
-        ['Chat profiles', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
+        ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
@@ -178,8 +179,9 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
         { l: 'Settings · Overview', pg: 'Settings', p: '/settings.html', k: 'settings index sections' },
         { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
+        { l: 'Chat', pg: 'Settings', p: '/chat.html', k: 'reply budgets token ceilings sampling' },
         { l: 'Memory settings', pg: 'Settings', p: '/memsettings.html', k: 'extraction injection memory profile' },
-        { l: 'Chat behavior', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
+        { l: 'Idle chat', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
         { l: 'Tools', pg: 'Settings', p: '/tools.html', k: 'functions web search calling' },
         { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
         { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
@@ -218,15 +220,15 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Group', pg: 'Connections', p: '/connection.html', a: 'ed_grp', k: 'profile group' },
         { l: 'Context size', pg: 'Connections', p: '/connection.html', a: 'ed_ctx', k: 'tokens history window' },
         { l: 'Max response length', pg: 'Connections', p: '/connection.html', a: 'ed_maxr', k: 'max tokens reply' },
-        { l: 'Temperature', pg: 'Connections', p: '/connection.html', a: 'ed_temp', k: 'sampling randomness' },
-        { l: 'Top P', pg: 'Connections', p: '/connection.html', a: 'ed_topp', k: 'sampling nucleus' },
-        { l: 'Top K', pg: 'Connections', p: '/connection.html', a: 'ed_topk', k: 'sampling candidates' },
-        { l: 'Min P', pg: 'Connections', p: '/connection.html', a: 'ed_minp', k: 'sampling floor' },
-        { l: 'Frequency penalty', pg: 'Connections', p: '/connection.html', a: 'ed_freq', k: 'sampling repetition' },
-        { l: 'Presence penalty', pg: 'Connections', p: '/connection.html', a: 'ed_pres', k: 'sampling novelty' },
-        { l: 'Repetition penalty', pg: 'Connections', p: '/connection.html', a: 'ed_rep', k: 'sampling repeat' },
-        { l: 'Seed', pg: 'Connections', p: '/connection.html', a: 'ed_seed', k: 'sampling reproducible random' },
-        { l: 'Logit bias', pg: 'Connections', p: '/connection.html', a: 'ed_logit', k: 'sampling token bias' },
+        { l: 'Temperature', pg: 'Chat', p: '/chat.html', a: 's_temp', k: 'sampling randomness' },
+        { l: 'Top P', pg: 'Chat', p: '/chat.html', a: 's_topp', k: 'sampling nucleus' },
+        { l: 'Top K', pg: 'Chat', p: '/chat.html', a: 's_topk', k: 'sampling candidates' },
+        { l: 'Min P', pg: 'Chat', p: '/chat.html', a: 's_minp', k: 'sampling floor' },
+        { l: 'Frequency penalty', pg: 'Chat', p: '/chat.html', a: 's_freq', k: 'sampling repetition' },
+        { l: 'Presence penalty', pg: 'Chat', p: '/chat.html', a: 's_pres', k: 'sampling novelty' },
+        { l: 'Repetition penalty', pg: 'Chat', p: '/chat.html', a: 's_rep', k: 'sampling repeat' },
+        { l: 'Seed', pg: 'Chat', p: '/chat.html', a: 's_seed', k: 'sampling reproducible random' },
+        { l: 'Logit bias', pg: 'Chat', p: '/chat.html', a: 's_logit', k: 'sampling token bias' },
         { l: 'Current time injection', pg: 'Connections', p: '/connection.html', a: 'inj_time', k: 'clock prompt' },
         { l: 'Prompt order', pg: 'Connections', p: '/connection.html', a: 'order_list', k: 'block order injection' },
         // Settings · Memory
@@ -246,17 +248,18 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Thread members prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_arcmembersprompt', k: 'arc template' },
         { l: 'Prune dormant after N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
         { l: 'Unified injection', pg: 'Memory settings', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
-        { l: 'Show activity indicator', pg: 'Memory settings', p: '/memsettings.html', a: 'set_activity', k: 'memory lines' },
-        { l: 'Detailed activity lines', pg: 'Memory settings', p: '/memsettings.html', a: 'set_actdetail', k: 'verbose extraction' },
+        { l: 'Memory activity lines', pg: 'Chat', p: '/', a: 'memact', k: 'per pass levels verbose detail off mute indicator' },
         { l: 'Read-only mode', pg: 'Memory settings', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
         { l: 'Auto-tune budgets', pg: 'Memory settings', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
         { l: 'Canon injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },
-        // Settings · Chat behavior
-        { l: 'Spontaneous speech', pg: 'Chat behavior', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
-        { l: 'Speak up after', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
-        { l: 'Random jitter', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_jitter_n', k: 'cadence randomness' },
-        { l: 'Max AI chain', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
-        { l: 'Quiet hours', pg: 'Chat behavior', p: '/chatsettings.html', k: 'quiet from until night' },
+        // Settings · Idle chat
+        { l: 'Spontaneous speech', pg: 'Idle chat', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
+        { l: 'Speak up after', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
+        { l: 'Random jitter', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_jitter_n', k: 'cadence randomness' },
+        { l: 'Max AI chain', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
+        { l: 'Quiet hours', pg: 'Idle chat', p: '/chatsettings.html', k: 'quiet from until night' },
+        // Settings · Chat
+        { l: 'Input/output tokens', pg: 'Chat', p: '/chat.html', k: 'chat prompt reply budget context response ceiling' },
         // Settings · Tools
         { l: 'Reply loop tool hops', pg: 'Tools', p: '/tools.html', a: 'tool_hops', k: 'tool-call rounds recurse limit budget' },
         { l: 'Search backends', pg: 'Tools', p: '/tools.html', k: 'web search tavily brave searxng' },
@@ -517,17 +520,20 @@ function initHead(root, { title = '', nav = [], tabs = [], select = null, action
 }
 
 /* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
-   Members / Options / Debug panel: a tab bar, then one wrapped section per
-   panel. (The room picker lives in the header card — see initHead.)
-     tabs:     [{id?,label,onclick?,on?}]  kind bar
+   Members / Options / Log / Display panel: tab bars, then one wrapped section
+   per panel. (The room picker lives in the header card — see initHead.)
+     tabs:     [{id?,label,onclick?,on?}]  kind bar — flat for one .tabs row,
+               or [[{…},{…}],[{…}]] nested to stack a row per inner array
      head:     html string between the tab bar and sections
      sections: [{id,title?,wrap?}]         h3 title + <div id> list, always wrapped in .sec
      buttons:  [{label,onclick,cls?}]      full-width actions under the list
      footer:   html string for the trailing <small> caption */
 function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head = '' } = {}) {
     const sb = document.getElementById('sidebar'); if (!sb) return;
+    const rows = tabs.length && Array.isArray(tabs[0]) ? tabs : [tabs];
+    const tab = t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`;
     sb.insertAdjacentHTML('beforeend',
-        (tabs.length ? `<div class="tabs">${tabs.map(t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`).join('')}</div>` : '') +
+        (tabs.length ? rows.map(r => `<div class="tabs">${r.map(tab).join('')}</div>`).join('') : '') +
         head +
         sections.map(s => `<div class="sec" id="${s.wrap || `w_${s.id}`}">${s.title ? `<h3>${s.title}</h3>` : ''}<div id="${s.id}"></div></div>`).join('') +
         buttons.map(b => `<button${b.id ? ` id="${b.id}"` : ''} class="${b.cls || 'act'}" onclick="${b.onclick}">${b.label}</button>`).join('') +
@@ -597,7 +603,13 @@ function initEdHeads(root = document) {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
             b.onclick = onclick; bar.appendChild(b); return b;
         };
-        const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
+        // Cancel resets fields via the page fn, then a data-edlock editor
+        // returns to view mode — awaited like Save so an async re-render
+        // lands before the lock pass disables the fresh fields.
+        const canBtn = mk('Cancel', 'sec', async () => {
+            try { await window[h.dataset.cancel]?.(); }
+            finally { h.__edSetEditing?.(false); clearDirty(); }
+        });
         // Save is awaited: a successful save flashes (mpFlashSaved.stamp
         // advances) → a data-edlock editor returns to view mode. Validation/
         // API failures return before the flash, so the form stays editing.

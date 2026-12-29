@@ -82,7 +82,6 @@ function edit(id){const p=allProfs.find(x=>x.id===id);if(!p)return;
   localStorage.mp_prof_api=id;$('profsel').value=id;syncBar(p);
   modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('edtitle').textContent='Edit '+p.name;$('ed_id').value=p.id;$('ed_name').value=p.name;$('ed_url').value=p.api_url;$('ed_model').value=p.model;$('ed_key').value='';$('ed_headers').value=p.headers&&p.headers!=='{}'?p.headers:'';$('ed_xbody').value=p.extra_body||'';$('ed_noreason').checked=reasonRead();$('ed_ctx').value=p.context_size||0;$('ed_maxr').value=p.max_response||2048;
-  const s=p.sampling||{};$('ed_temp').value=s.temperature??'';$('ed_topp').value=s.top_p??'';$('ed_topk').value=s.top_k??'';$('ed_minp').value=s.min_p??'';$('ed_freq').value=s.frequency_penalty??'';$('ed_pres').value=s.presence_penalty??'';$('ed_rep').value=s.repetition_penalty??'';$('ed_seed').value=s.seed??'';$('ed_logit').value=s.logit_bias?JSON.stringify(s.logit_bias):'';
   $('ed_grp').value=p.grp||'';
   renderTools();
   showEd('editor');edSetEditing($('editor'),false)}
@@ -214,7 +213,7 @@ $('ed_model').addEventListener('keydown',e=>{
 $('ed_model').addEventListener('blur',()=>{$('modelmenu').hidden=true});
 function clearEd(){
   localStorage[curTab==='inj'?'mp_prof_inj':'mp_prof_api']=0;$('profsel').value=0;syncBar(null);
-  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_temp').value='';$('ed_topp').value='';$('ed_topk').value='';$('ed_minp').value='';$('ed_freq').value='';$('ed_pres').value='';$('ed_rep').value='';$('ed_seed').value='';$('ed_logit').value='';$('ed_grp').value='';renderTools();modelList=[];modelsTried=false;$('modelmenu').hidden=true;
+  $('edtitle').textContent='New profile';$('ed_id').value='';$('ed_name').value='';$('ed_url').value='';$('ed_model').value='';$('ed_key').value='';$('ed_headers').value='';$('ed_xbody').value='';$('ed_noreason').checked=false;reasonApply(false);$('ed_ctx').value='';$('ed_maxr').value='';$('ed_grp').value='';renderTools();modelList=[];modelsTried=false;$('modelmenu').hidden=true;
   $('injtitle').textContent='New injection profile';$('inj_id').value='';$('inj_name').value='';$('inj_time').checked=false;orderKeys=orderFrom(null);renderOrder();
 }
 function newProf(){clearEd();const ed=curTab==='inj'?'injeditor':'editor';showEd(ed);edSetEditing($(ed),true);$(curTab==='inj'?'inj_name':'ed_name').focus({preventScroll:true})}
@@ -232,37 +231,15 @@ function headersJson(raw){
 }
 // Blank controls are absent from the request — providers keep their own
 // defaults. Seed -1 is kept as the ST "random" marker but generate.js omits it.
-function samplingBody(){
-  const fields=[['ed_temp','temperature',0],['ed_topp','top_p',0,1],['ed_topk','top_k',0,null,true],['ed_minp','min_p',0,1],['ed_freq','frequency_penalty'],['ed_pres','presence_penalty'],['ed_rep','repetition_penalty',0],['ed_seed','seed',-1,null,true]];
-  const out={};
-  for(const [id,key,min,max,integer] of fields){
-    const raw=$(id).value.trim();if(raw==='')continue;
-    const n=Number(raw);
-    if(!Number.isFinite(n)||(integer&&!Number.isInteger(n))||(min!=null&&n<min)||(max!=null&&n>max)){alert(`${key} must be ${integer?'an integer':'a number'}${min!=null?` >= ${min}`:''}${max!=null?` and <= ${max}`:''}`);return null}
-    out[key]=n;
-  }
-  if(out.repetition_penalty!==undefined&&out.repetition_penalty<=0){alert('repetition_penalty must be > 0');return null}
-  const raw=$('ed_logit').value.trim();
-  if(raw){
-    let bias;
-    try{bias=JSON.parse(raw)}catch{alert('Logit bias must be a JSON object');return null}
-    if(!bias||typeof bias!=='object'||Array.isArray(bias)){alert('Logit bias must be a JSON object');return null}
-    for(const [k,v] of Object.entries(bias))
-      if(!/^\d+$/.test(k)||typeof v!=='number'||!Number.isFinite(v)){alert('Logit bias must map token ids to numbers');return null}
-    out.logit_bias=bias;
-  }
-  return out;
-}
 async function testConn(){
   const el=$('ed_testres');
   const headers=headersJson($('ed_headers').value);
   if(headers===null)return alert('Headers must be JSON or "name: value" lines');
   if($('ed_xbody').value.trim()){try{JSON.parse($('ed_xbody').value)}catch{return alert('Extra body must be JSON')}}
-  const sampling=samplingBody();if(!sampling)return;
   el.className='tres';el.textContent='testing…';
   const r=await api('profiles/test',{profileId:$('ed_id').value?Number($('ed_id').value):null,
     apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),
-    headers,extraBody:$('ed_xbody').value.trim(),sampling}).catch(e=>({error:String(e?.message||e)}));
+    headers,extraBody:$('ed_xbody').value.trim()}).catch(e=>({error:String(e?.message||e)}));
   if(r?.ok)el.className='tres tok',
     el.textContent=`ok · ${(r.latency/1000).toFixed(1)}s${r.reply?` — “${r.reply.slice(0,60)}”`:''}${r.finish==='length'?' (truncated)':''}${r.usage?` · ${r.usage.total_tokens??(r.usage.prompt_tokens??0)+(r.usage.completion_tokens??0)}t`:''}`;
   else{el.className='tres terr';el.textContent='✗ '+(r?.error||'test failed')+(r?.status?` (http ${r.status})`:'')}
@@ -278,8 +255,7 @@ async function saveProf(){
     mpFlashSaved();load();return;
   }
   const id=$('ed_id').value;
-  const sampling=samplingBody();if(!sampling)return;
-  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:headersJson($('ed_headers').value),extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,sampling,
+  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:headersJson($('ed_headers').value),extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:Number($('ed_maxr').value)||2048,
     grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers===null)return alert('Headers must be JSON or "name: value" lines');

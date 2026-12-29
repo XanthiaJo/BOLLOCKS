@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog } from '../src/lib/tools.js';
 import { setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/toolcfg.js';
-import { db, createUser } from '../src/db.js';
+import { db, createUser, migrateSchema } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
 // builds — the gate reads users_id_fk + api_profiles_id_pk off it.
@@ -31,7 +31,8 @@ describe('tool registry', () => {
         assert.equal(defs.length, 1);
         assert.equal(defs[0].function.name, 'use_tool');
         assert.match(defs[0].function.description, /describe:true/);
-        // The index is lazy: the prompt block is a pointer, use_tool lists.
+        // The prompt block lists name+description; use_tool still serves
+        // the full index + schemas on demand.
         const cat = toolCatalog(conn);
         assert.deepEqual(cat.map(t => t.name).sort(), ['get_time', 'web_search']);
         assert.match(cat[0].description, /Search the web|current time/i);
@@ -167,9 +168,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs.length, 2);
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        // The Functions prompt block is a pointer — the index stays lazy.
-        assert.match(reqs[0].messages[0].content, /function list is not in this prompt/);
-        assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
+        // The Functions block carries the bound catalog — name + one-line
+        // description — so the model knows what exists without a discovery hop.
+        assert.match(reqs[0].messages[0].content, /available functions are listed/);
+        assert.match(reqs[0].messages[0].content, /Functions: web_search\./);
+        // Only bound tools are named (github isn't bound to this conn).
+        assert.doesNotMatch(reqs[0].messages[0].content, /github/);
         // No recall tool bound → no "you hold more" clause (it names tools).
         assert.doesNotMatch(reqs[0].messages[0].content, /more than this prompt shows/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
@@ -212,14 +216,15 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         try {
             const sys = await systemPrompt();
             assert.match(sys, /Check the archives before denying a memory\./);
-            assert.doesNotMatch(sys, /function list is not in this prompt/);
-            // The recall pointer names the connection's bound tools — a
-            // stored prompt can't — so it rides after the override too.
+            assert.doesNotMatch(sys, /available functions are listed/);
+            // The bound catalog and recall pointer describe the connection's
+            // bindings — a stored prompt can't — so both ride after it.
+            assert.match(sys, /Functions: memory_search/);
             assert.match(sys, /more than this prompt shows/);
             assert.match(sys, /call memory_search/);
         } finally { await s.post('tools/prompt', { prompt: '' }); }
         // Blank restores the built-in instruction.
-        assert.match(await systemPrompt(), /function list is not in this prompt/);
+        assert.match(await systemPrompt(), /available functions are listed/);
     });
 
     test('/tool runs a bound tool as the user and posts the result', async () => {
@@ -430,11 +435,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.doesNotMatch(JSON.stringify(gens[0].messages), /→ web_search →/);
         // The tool did re-fire: a later hop carries a role:tool result…
         assert.ok(gens.some(g => g.messages.some(m => m.role === 'tool')));
-        // …and a fresh echo posted as its own sys line (appended at the
-        // tail — the reply's slot is mid-transcript; the old echo stays
-        // put as the first swipe's provenance).
-        const echoes = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.stype === 'tool');
-        assert.equal(echoes.length, 2);
+        // …and each pass's echo folded into its own variant's payload —
+        // sys lines travel with their variant now, never tail rows.
+        const a = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'ai');
+        const folded = JSON.parse(a.swipes).flatMap(v => v.s || []).filter(t => t.includes('→ web_search →'));
+        assert.equal(folded.length, 2);
+        assert.ok(!(await s.get(`room?id=${room}`)).json.messages.some(m => m.stype === 'tool'));
         await s.post('rooms/delete', { id: room });
     });
 });
@@ -802,8 +808,9 @@ describe('custom tool CRUD + reply loop', () => {
         assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        assert.match(reqs[0].messages[0].content, /function list is not in this prompt/);
-        assert.doesNotMatch(reqs[0].messages[0].content, /get_weather — Get the weather/);
+        assert.match(reqs[0].messages[0].content, /available functions are listed/);
+        // Custom tools are named in the list alongside built-ins.
+        assert.match(reqs[0].messages[0].content, /Functions: get_weather\./);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
 
@@ -1073,6 +1080,11 @@ describe('memory_search', () => {
         runTool('memory_search', JSON.stringify(args), conn ?? boundConn(uid, 9, { memory_search: [9] }), room, cardId);
 
     before(() => {
+        // The raw-import handle gets the schema block only — server.js is
+        // what runs migrateSchema. memory_search selects a migrated column
+        // (invalidated_at_msg), so this suite migrates its own throwaway
+        // BOLLOCKS_DATA db like a booted server would.
+        migrateSchema();
         uid = createUser('memsrch', 'pw');
         room = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Memsrch room', ?)").run(uid).lastInsertRowid;
         cardA = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Rem')").run(uid).lastInsertRowid;

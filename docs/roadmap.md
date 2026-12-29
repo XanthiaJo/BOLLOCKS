@@ -25,7 +25,7 @@ collapsed in a `<details>` block so open work stays visible.
   (per type and per character) so it's clear what the AI is carrying into
   each generation
   - [x] **per-section token inspector + click-to-view section text**
-    (Debug tab) *(2026-12-12)*
+    (Log tab) *(2026-12-12)*
   - [ ] **per-type grouping** in the inspector
   - [ ] **per-member memory views** (only the generating card's scope shows
     today)
@@ -46,7 +46,7 @@ collapsed in a `<details>` block so open work stays visible.
 <summary>Shipped (15)</summary>
 
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
-  Members / Options / Debug tabs in the right sidebar. The room *owner*
+  Members / Options / Log tabs in the right sidebar. The room *owner*
   controls the configuration; members seat their own cards and set their
   own characters' talkativeness.
 - [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
@@ -68,7 +68,7 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Notification affordances** — unread markers per room +
   installed-PWA app badge *(2026-12-12)*
 - [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
-- [x] **Prompt-log inspector** in the Debug tab *(2026-12-12)*
+- [x] **Prompt-log inspector** in the Log tab *(2026-12-12)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
 - [x] **Tool picker** — schema-driven composer dialog for bound tools;
@@ -135,7 +135,8 @@ collapsed in a `<details>` block so open work stays visible.
   not defaults, grounded in member card sheets *(2026-11-16)*
 - [x] **Dedup/merge** — retellings chain under the newest telling via an
   IDF-weighted trigger-overlap scorer (insert-time + sweep + cap-pressure),
-  the writer's `[supersede N]` tag for true paraphrases, and manual
+  the sweep's `[supersede N]` merge lines for true paraphrases (extraction
+  is pure-ADD — retirement lives in the compare stage), and manual
   drag-link/unlink on the memories page (`user_sorted` exempts hand-arranged
   rows) *(2026-11-22)*
 - [x] **Scene-state memories** — temporary states ("under sanction",
@@ -144,9 +145,10 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Scene drift** — a >30min-stale snapshot is re-passed before the
   next reply, carrying a `MEM_STATE_LAPSE` drift note after ≥45min so the
   scene advances plausibly over quiet hours *(2026-12-19)*
-- [x] **Retraction/supersede** — `[supersede N]` extraction tags mark a
-  smart memory replaced by a newer one (kept for audit, never injected)
-  *(2026-11-22)*
+- [x] **Retraction/supersede** — supersede chains mark a smart memory
+  replaced by a newer one (kept for audit, never injected); emitted by
+  the compare stage — scripted dedupe, sweep merges, caps, retraction —
+  never by extraction *(2026-11-22)*
 - [x] **Dormancy pruning** — triggered smart memories that haven't fired
   into a prompt within `mem_prune_messages` retire themselves
   (tombstone, never deleted); caps consolidate before retiring, and
@@ -239,6 +241,10 @@ collapsed in a `<details>` block so open work stays visible.
   standalone exe *(2026-12-19)*
 - [x] **Android server app** — the phone hosts the chat over LAN;
   Node bundled in the APK *(2026-12-19)*
+- [x] **ACP agent members** — a card's Agent command spawns a live
+  agent subprocess (Devin CLI, any ACP agent) as a room member;
+  tool calls/plans stream in as sys lines, `/allow` `/deny` `/stop`
+  steer it — `docs/acp.md` *(2026-12-29)*
 
 </details>
 

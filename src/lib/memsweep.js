@@ -138,9 +138,12 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
             for (const t of targets) { sup.run(mid, t.id); retired.add(t.id); }
             mergedFacts.push(fact);
         }
-        if (mem.mem_activity && mergedFacts.length) { memNote(roomId, `sweep merged ${mergedFacts.length} group(s)`, mem, `sweep merged: ${mergedFacts.map(f => `"${f.slice(0, 50)}${f.length > 50 ? '…' : ''}"`).join('; ')}`); }
+        if (mergedFacts.length) memNote(roomId, mem, 'sweep', {
+            summary: `sweep merged ${mergedFacts.length} group(s)`,
+            detail: `sweep merged: ${mergedFacts.map(f => `"${f.slice(0, 50)}${f.length > 50 ? '…' : ''}"`).join('; ')}`,
+        });
     } catch (e) {
-        if (mem.mem_activity) { memNote(roomId, `sweep failed (${e.message})`); }
+        memNote(roomId, mem, 'sweep', `sweep failed (${e.message})`);
     }
 }
 
@@ -151,10 +154,10 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
 // same machinery the state pass uses. Unknown subjects are ignored: the
 // audit repairs, it never creates. Same connection resolution as the
 // sweep (sweep profile, falling back to the caller's extraction conn).
-export async function maybeStateAudit(roomId, mem, fallbackConn) {
+export async function maybeStateAudit(roomId, mem, fallbackConn, force = false) {
     const room = db.prepare('SELECT mem_extract_count, owner_users_id_fk FROM rooms WHERE rooms_id_pk=?').get(roomId);
     const every = Math.max(1, mem.mem_sweep_every || 5);
-    if ((room.mem_extract_count || 0) % every !== 0) return;
+    if (!force && (room.mem_extract_count || 0) % every !== 0) return;
     let conn = fallbackConn;
     if (mem.sweep_api_profiles_id_fk) conn = ownerConn(mem.sweep_api_profiles_id_fk, room.owner_users_id_fk) || conn;
     if (!conn) return;
@@ -209,8 +212,11 @@ export async function maybeStateAudit(roomId, mem, fallbackConn) {
             for (const d of drops) tomb.run(d.id);
             db.exec('COMMIT');
         } catch (e) { db.exec('ROLLBACK'); throw e; }
-        if (mem.mem_activity) { memNote(roomId, `state audit: ${fixes.length} corrected, ${drops.length} retracted`, mem, `state audit:${fixes.length ? ` corrected ${fixes.map(f => `${f.row.state_key} → "${f.corrected.slice(0, 50)}"`).join('; ')}` : ''}${drops.length ? ` retracted ${drops.map(d => d.state_key).join(', ')}` : ''}`); }
+        memNote(roomId, mem, 'audit', {
+            summary: `state audit: ${fixes.length} corrected, ${drops.length} retracted`,
+            detail: `state audit:${fixes.length ? ` corrected ${fixes.map(f => `${f.row.state_key} → "${f.corrected.slice(0, 50)}"`).join('; ')}` : ''}${drops.length ? ` retracted ${drops.map(d => d.state_key).join(', ')}` : ''}`,
+        });
     } catch (e) {
-        if (mem.mem_activity) { memNote(roomId, `state audit failed (${e.message})`); }
+        memNote(roomId, mem, 'audit', `state audit failed (${e.message})`);
     }
 }

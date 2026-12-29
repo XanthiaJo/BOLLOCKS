@@ -6,10 +6,24 @@ import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
+import { chatBudget } from './lib/chatbudget.js';
 import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT } from './lib/toolcfg.js';
+import { acpReply } from './lib/acp.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
+
+// The fixed post-history instruction every reply prompt ends on — the
+// card's post_history_instructions field appends after it when set.
+export const REPLY_INSTRUCTIONS = name =>
+    `You are ${name} and ONLY ${name} — an NPC in a shared roleplay. ` +
+    `The other characters listed are separate people speaking for themselves; ` +
+    `do NOT speak for them or imitate them. ` +
+    `Note who each message is addressed to — 'you' usually means the previous addressee, not ${name}; ` +
+    `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
+    `The human player leads the conversation — follow their latest line; ` +
+    `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
+    `Write ONLY ${name}'s next message.`;
 
 /**
  * Server-side generation — the server owns the prompt AND the API call.
@@ -17,7 +31,20 @@ export const genStats = {};
  * config lives in the room owner's settings (user.settings JSON:
  * { apiUrl, model, key }) — read from DB, never reaches clients.
  */
-export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true) {
+// The reply-context pin for a fresh generation — the memory/arc ids the
+// gen out-param collected during assembly. Stored per-message (mem_ctx)
+// and per-variant (m/a): "what did it see" stays answerable after
+// prompt_logs' 500-row cap rolls past.
+export const memCtxJson = g => (g?.memIds?.length || g?.arcIds?.length)
+    ? JSON.stringify({ m: g.memIds || [], a: g.arcIds || [] }) : null;
+
+// `gen` is an optional out-param: {sysIds: []} collects the rowids of the
+// sys lines this pass posts (tool echoes, thinking, couldn't-reply) so a
+// regen caller can fold them into the new swipe variant's payload.
+export async function generateReply(roomId, card, beforeId, nudge, followLastSay = true, gen) {
+    // ACP agent cards: generation is a turn on the card's live agent
+    // session — no connection lookup, no prompt assembly (lib/acp.js).
+    if (card.acp_command) return acpReply(roomId, card, beforeId);
     // Card's own profile wins; otherwise the card owner's active profile.
     // Everyone is responsible for their own API keys — never the room owner's.
     const p = card.api_profiles_id_fk
@@ -25,6 +52,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         : null;
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
+    // Chat-specific budgets for this connection (users.settings.conn_chat) —
+    // what a reply may ask for; the connection's Token ceilings still clamp
+    // the final request in llmFetch.
+    const chatB = chatBudget(conn.users_id_fk, conn.id);
 
     // A say with an image fires its describe eagerly but doesn't block —
     // the caption lands as its own sys line, so a reply triggered by that
@@ -191,7 +222,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // Canon: memories with no trigger keywords are always-true — injected
     // every generation, bypassing the refresh counter, capped by their own
     // budget. Shared canon + this card's canon both apply.
-    const canonRows = cap(db.prepare(`SELECT m.content, m.type, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+    const canonRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${LIVE} AND ${NO_TRIG} AND (NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
             OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))
         ORDER BY m.memories_id_pk`).all(roomId, card.id), mem?.mem_canon_budget ?? 800);
@@ -201,9 +232,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // headline is the latest note; prior advance notes ride as dated
     // sub-lines — the beats timeline (#145) keeps a long thread's
     // development instead of losing it to each summary overwrite.
-    const arcRows = cap(db.prepare(`SELECT title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
         FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
-        .map(a => ({ content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
+        .map(a => ({ id: a.id, content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
         mem?.mem_arc_budget ?? 700);
     // Closed arcs are consolidated chapters: the headline injects when a
     // title word reappears in context OR a folded memory's trigger fires —
@@ -233,7 +264,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // not a truth claim. Gap recovery: if the room slept and woke, the
     // snapshot predates the new epoch — refresh it before reading it.
     await refreshStaleState(roomId);
-    const sceneRows = cap(db.prepare(`SELECT m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+    const sceneRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE} ORDER BY m.memories_id_pk`).all(roomId),
         mem?.mem_state_budget ?? 400);
     const newestAt = sceneRows.map(r => r.created).sort().at(-1) || '';
@@ -256,6 +287,14 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         const wm = db.prepare('SELECT MAX(messages_id_pk) AS m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
         db.prepare(`UPDATE memories SET last_fired_messages_id_fk=?, last_fired_at=datetime('now')
             WHERE memories_id_pk IN (${firedIds.map(() => '?').join(',')})`).run(wm, ...firedIds);
+    }
+    // Reply-context pin: every memory/arc row that made this prompt —
+    // callers store it on the reply (mem_ctx) and each swipe variant
+    // (m/a) so "what did the model see" survives prompt_logs' cap.
+    if (gen) {
+        gen.memIds = [...(injectMem ? [...roomMems, ...mems] : []),
+            ...canonRows, ...sceneRows, ...pastArcs.flatMap(a => hitKids[a.id] || [])].map(r => r.id);
+        gen.arcIds = [...arcRows, ...pastArcs].map(r => r.id);
     }
 
     const memText = (injectMem && (roomMems.length || mems.length))
@@ -290,24 +329,19 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         memories: memText,
         arcs: arcText,
         scene: sceneText,
-        // Enabled tools → a one-line pointer; the index stays out of the
-        // prompt and use_tool answers "what's available" on demand. The
-        // wording carries the whole sell — two observed refusals it pushes
-        // against: narrating the call instead of emitting it, and deciding
-        // "I already saw the answer in chat" so an explicit ask is optional.
+        // Enabled tools → the instruction plus the bound tool names. The
+        // list used to stay out of the prompt entirely (use_tool listed
+        // on demand) — but a model that can't see what exists won't spend
+        // a discovery hop on a soft hint: it answers in prose or claims
+        // it can't fetch. Names alone give the map — describe:true still
+        // serves schemas on demand. A custom prompt replaces the
+        // instruction only — the names and recall pointer describe this
+        // connection's bindings, which no stored text can.
         // No tools → null → the block drops out of the prompt.
-        // A custom prompt replaces the instruction only — the recall pointer
-        // names the tools bound to this connection, which no stored text can.
         tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || TOOL_USE_DEFAULT)
+            + `\n\nFunctions: ${toolCat.map(t => t.name).join(', ')}.`
             + (recallTools.length ? ` You hold more than this prompt shows — if you half-remember something or someone acts like you should know it, call ${recallTools.join(' or ')} before denying it or guessing.` : '')),
-        instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
-            `The other characters listed are separate people speaking for themselves; ` +
-            `do NOT speak for them or imitate them. ` +
-            `Note who each message is addressed to — 'you' usually means the previous addressee, not ${card.name}; ` +
-            `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
-            `The human player leads the conversation — follow their latest line; ` +
-            `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
-            `Write ONLY ${card.name}'s next message.` +
+        instructions: REPLY_INSTRUCTIONS(card.name) +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),
     };
     // The card owner's active injection profile decides section order —
@@ -393,7 +427,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
 
     // Context cap: drop oldest history lines until the prompt fits.
     const roomCtx = db.prepare('SELECT max_context FROM rooms WHERE rooms_id_pk=?').get(roomId)?.max_context || 0;
-    const caps = [roomCtx, conn.context_size || 0].filter(v => v > 0);
+    const caps = [roomCtx, conn.context_size || 0, chatB.context || 0].filter(v => v > 0);
     const maxCtx = caps.length ? Math.min(...caps) : 0;
     if (maxCtx > 0) {
         const overhead = Object.entries(parts).filter(([k]) => k !== 'Chat History')
@@ -464,7 +498,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // sweep, TLDR, and vision calls keep their own fixed temperatures.
         ...sampling,
         temperature: sampling.temperature ?? 0.8,
-        max_tokens: conn.max_response || 2048,
+        max_tokens: chatB.response || conn.max_response || 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
     // get the registry's defs; the loop executes the model's tool_calls, feeds the
@@ -477,18 +511,19 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
     let wrappedUp = false;
-    let data, text = '';
+    let data, text = '', thinking = '';
     // A dead generation must still say *something* in the room — typing
     // on then silence reads as a hang. The ' → ' in the line lands it in
     // the 'tool' stype bucket, same toggle family as the tool echoes.
     const failLine = (reason) => { try {
         const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
             .run(roomId, `${card.name} → couldn't reply — ${reason}`);
+        gen?.sysIds?.push(r.lastInsertRowid);
         push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
     } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
-        // respond but errored" must be diagnosable from the Debug log,
+        // respond but errored" must be diagnosable from the Log tab,
         // not just a silent gap where a reply should be.
         const fail = (warn, detail = '') => logPrompt(roomId, card.id, 'reply', reqBody, detail, null, warn);
         let resp;
@@ -505,7 +540,18 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         if (apiErr) { fail('api error', apiErr); failLine(`the endpoint rejected it — ${apiErr.slice(0, 140)}`); throw new Error(`AI error: ${apiErr}`); }
         const msg = data?.choices?.[0]?.message;
         const calls = msg?.tool_calls || [];
-        if (!calls.length || wrappedUp) { text = (msg?.content || '').trim(); break; }
+        if (!calls.length || wrappedUp) {
+            text = (msg?.content || '').trim();
+            // Reasoning text, when the provider returns it — OpenRouter
+            // `reasoning`, DeepSeek/GLM `reasoning_content`, Anthropic-ish
+            // `thinking`, or a reasoning_details parts list.
+            const r = msg?.reasoning ?? msg?.reasoning_content ?? msg?.thinking;
+            thinking = (typeof r === 'string' ? r
+                : Array.isArray(r) ? r.map(x => x?.text || x?.content || '').filter(Boolean).join('\n')
+                : Array.isArray(msg?.reasoning_details) ? msg.reasoning_details.map(x => x?.text || '').filter(Boolean).join('\n')
+                : '').trim();
+            break;
+        }
         if (hop >= maxToolHops) {
             // Hop budget spent but the model still wants tools — one
             // forced reply-only pass (defs stripped, outstanding calls
@@ -534,6 +580,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
                 .run(roomId, `${card.name} → ${tname} → ${out}`);
+            gen?.sysIds?.push(r.lastInsertRowid);
             push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
@@ -560,10 +607,24 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     logPrompt(roomId, card.id, 'reply', reqBody, text, data?.usage);
     // Strip reasoning-tag leaks — some providers fold chain-of-thought
     // into content as <think>…</think>/<mm:think>… blocks, or leave a
-    // stray </mm:think> remnant behind. None of it is reply.
-    text = text.replace(/<[\w:.-]*think(?:ing)?\b[^>]*>[\s\S]*?<\/[\w:.-]*think(?:ing)?>/gi, '')
+    // stray </mm:think> remnant behind. Block contents aren't reply —
+    // but they ARE thinking, so they join the structured field below.
+    const leaks = [];
+    text = text.replace(/<[\w:.-]*think(?:ing)?\b[^>]*>([\s\S]*?)<\/[\w:.-]*think(?:ing)?>/gi,
+            (_, inner) => { if (inner.trim()) leaks.push(inner.trim()); return ''; })
         .replace(/<\/?[\w:.-]*think(?:ing)?\b[^>]*>/gi, '')
         .trimStart();
+    // The room sees what the model reasoned: provider reasoning fields
+    // plus any leaked think-blocks post as a '<card> → thinking → …'
+    // sys line (lands before the reply, like tool echoes; stype
+    // 'thinking' — the chat page's sys toggles hide it per-device).
+    const thoughts = [thinking, ...leaks].filter(Boolean).join('\n\n').slice(0, 2000);
+    if (thoughts) {
+        const tr = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+            .run(roomId, `${card.name} → thinking → ${thoughts}`);
+        gen?.sysIds?.push(tr.lastInsertRowid);
+        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(tr.lastInsertRowid) });
+    }
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.
     {

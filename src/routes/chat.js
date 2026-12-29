@@ -8,8 +8,9 @@ import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
-import { generateReply, genStats } from '../generate.js';
-import { maybeSummarize } from '../memwriter.js';
+import { generateReply, genStats, memCtxJson } from '../generate.js';
+import { maybeSummarize, reextractForMessage } from '../memwriter.js';
+import { answerPermission, stopAgent } from '../lib/acp.js';
 import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
@@ -17,6 +18,48 @@ import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } fro
 // doesn't start a second one; it's already in history, so the running
 // chain's next pick sees it like any other context.
 export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
+
+// Swipe variants own their generation's sys lines. A regen pass still
+// posts tool echoes/thinking live as rows (so the room watches it work),
+// then they fold into the new variant's payload {t, s:[texts]} and the
+// rows delete — otherwise they'd pile up at the room tail, after the
+// reply they belong to. Variant 0 folds the ORIGINAL pass's sys rows the
+// same way on the first regen, so every variant is self-contained.
+const swipeText = s => (typeof s === 'string' ? s : s?.t ?? '');
+const foldSys = (roomId, ids) => {
+    if (!ids?.length) return [];
+    const texts = [];
+    for (const id of ids) {
+        const r = db.prepare('SELECT text FROM messages WHERE messages_id_pk=?').get(id);
+        if (!r) continue;
+        texts.push(r.text);
+        db.prepare('DELETE FROM messages WHERE messages_id_pk=?').run(id);
+        push(roomId, { type: 'delete', id });
+    }
+    return texts;
+};
+// The original pass's sys rows for this reply: the contiguous block of
+// sys lines carrying this card's generation prefix that sits between it
+// and the previous non-sys message.
+function foldOrigSys(roomId, msgId, cardName) {
+    const rows = db.prepare(`SELECT m.messages_id_pk AS id FROM messages m
+        WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND IFNULL(m.sys,0)>0
+        AND instr(m.text, ?)=1 AND m.messages_id_pk > COALESCE(
+            (SELECT MAX(messages_id_pk) FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND IFNULL(sys,0)=0), 0)
+        ORDER BY m.messages_id_pk`).all(roomId, msgId, `${cardName} → `, roomId, msgId);
+    return rows.length ? foldSys(roomId, rows.map(r => r.id)) : [];
+}
+// Convert a plain-string variant 0 to the payload form, absorbing the
+// original generation's sys rows and its reply-context pin (mem_ctx —
+// the memory/arc ids the original prompt carried). Object variants are
+// already folded.
+function v0Fold(roomId, msgId, cardName, swipes, memCtx) {
+    if (typeof swipes[0] !== 'string') return;
+    swipes[0] = { t: swipes[0], s: foldOrigSys(roomId, msgId, cardName), ...(memCtx ? JSON.parse(memCtx) : {}) };
+}
+// Stored per-message (mem_ctx column) and per-variant (m/a keys) — the
+// m/a pair names the memory/arc rows the generating prompt injected.
+const memCtx = memCtxJson;
 
 // Regenerate the run of AI replies after `afterId`, in original speaking
 // order — each reply regenerates against history ending just before
@@ -42,14 +85,19 @@ async function regenChain(roomId, afterId) {
         if (!card) continue; // member left since — leave the reply be
         push(roomId, { type: 'typing', name: card.name, ai: 1 });
         try {
-            const text = await generateReply(roomId, card, r.id);
+            const gen = { sysIds: [] };
+            const text = await generateReply(roomId, card, r.id, undefined, true, gen);
             if (text?.trim()) {
-                const m = db.prepare('SELECT swipes, text FROM messages WHERE messages_id_pk=?').get(r.id);
+                const m = db.prepare('SELECT swipes, text, mem_ctx FROM messages WHERE messages_id_pk=?').get(r.id);
                 const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
-                swipes.push(text);
+                v0Fold(roomId, r.id, card.name, swipes, m.mem_ctx);
+                swipes.push({ t: text, s: foldSys(roomId, gen.sysIds), m: gen.memIds || [], a: gen.arcIds || [] });
                 db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                     .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
                 push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+                // Canon rewrite, awaited: the next speaker in the chain must
+                // generate against memories distilled from the new text.
+                await reextractForMessage(roomId, r.id).catch(e => console.error('[mem-regen]', e.message));
             }
         } catch (e) { console.error('[regen]', e.message); }
         finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
@@ -248,10 +296,11 @@ export default {
                 genBusy.add(roomId);
                 push(roomId, { type: 'typing', name: cont.name, ai: 1 });
                 try {
+                    const cg = {};
                     const ctext = await generateReply(roomId, cont, undefined,
-                        `(${who} asked you to carry on — continue where you left off, in character.)`);
-                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
-                        .run(roomId, cont.id, ctext);
+                        `(${who} asked you to carry on — continue where you left off, in character.)`, true, cg);
+                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
+                        .run(roomId, cont.id, ctext, memCtx(cg));
                     msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                     push(roomId, { type: 'message', message: msg });
                     send(res, 200, msg);
@@ -263,6 +312,16 @@ export default {
                     genBusy.delete(roomId);
                 }
                 return;
+            } else if (cmd[1] === 'allow' || cmd[1] === 'deny') {
+                // Answer a room agent's pending ACP permission request —
+                // the sys line it posted names what's being approved.
+                const label = answerPermission(roomId, cmd[1] === 'allow');
+                if (!label) return send(res, 400, { error: 'nothing is waiting for approval' });
+                text = `${who} → ${cmd[1]} → ${label}`;
+            } else if (cmd[1] === 'stop') {
+                // Cancel the room agents' in-flight turns (ACP session/cancel).
+                if (!stopAgent(roomId)) return send(res, 400, { error: 'no agent is working in this room' });
+                text = `${who} → stop`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
                 .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
@@ -323,10 +382,11 @@ export default {
                     for (const card of picks) {
                         push(msg.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
                         try {
-                            const text = await generateReply(msg.rooms_id_fk, card);
+                            const rg = {};
+                            const text = await generateReply(msg.rooms_id_fk, card, undefined, undefined, true, rg);
                             if (!text?.trim()) continue;
-                            const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)`)
-                                .run(msg.rooms_id_fk, card.id, text);
+                            const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
+                                .run(msg.rooms_id_fk, card.id, text, memCtx(rg));
                             const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                             push(msg.rooms_id_fk, { type: 'message', message: m2 });
                         } catch (e) { console.error('[gen]', e.message); }
@@ -379,11 +439,17 @@ export default {
         if (!text) return send(res, 400, { error: 'empty message' });
         // Keep the active swipe's stored text in sync — editing must not fork it.
         const swipes = m.swipes ? JSON.parse(m.swipes) : null;
-        if (swipes?.length) swipes[Math.min(m.swipe_idx || 0, swipes.length - 1)] = text;
+        if (swipes?.length) {
+            const i = Math.min(m.swipe_idx || 0, swipes.length - 1);
+            swipes[i] = typeof swipes[i] === 'string' ? text : { ...swipes[i], t: text };
+        }
         db.prepare('UPDATE messages SET text=?, swipes=? WHERE messages_id_pk=?')
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
         const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
+        // Canon rewrite: an edited line can sit inside an extraction run's
+        // window — retract what the old text produced and re-read it.
+        if (text !== m.text) reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
         // Save-and-regen: refresh the AI replies that followed, in their
         // original speaking order — regenChain answers via SSE.
         const regenSkipped = b.regen && genBusy.has(m.rooms_id_fk);
@@ -412,12 +478,20 @@ export default {
         const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
         const ni = Math.min(m.swipe_idx || 0, swipes.length - 1) + (Number(b.dir) < 0 ? -1 : 1);
         if (ni < 0) return send(res, 400, { error: 'already at the first swipe' });
-        const apply = text => {
-            if (text !== undefined) swipes.push(text);
+        const apply = (text, gen) => {
+            if (text !== undefined) {
+                v0Fold(m.rooms_id_fk, m.messages_id_pk, card.name, swipes, m.mem_ctx);
+                swipes.push({ t: text, s: foldSys(m.rooms_id_fk, gen?.sysIds), m: gen?.memIds || [], a: gen?.arcIds || [] });
+            }
             db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
-                .run(JSON.stringify(swipes), ni, swipes[ni], m.messages_id_pk);
+                .run(JSON.stringify(swipes), ni, swipeText(swipes[ni]), m.messages_id_pk);
             const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
             push(m.rooms_id_fk, { type: 'update', message: msg });
+            // Canon rewrite: the reply being replaced may already be
+            // extracted — retract the run that read it and re-read the
+            // window (a flip back to extracted text restores it instead).
+            if (swipeText(swipes[ni]) !== m.text)
+                reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
             send(res, 200, msg);
         };
         if (ni < swipes.length) return apply();
@@ -426,9 +500,10 @@ export default {
         push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
         let chain = false;
         try {
-            const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk);
+            const gen = { sysIds: [] };
+            const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk, undefined, true, gen);
             if (!text?.trim()) return send(res, 502, { error: 'empty AI response' });
-            apply(text);
+            apply(text, gen);
             chain = !!b.chain;
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
@@ -457,9 +532,10 @@ export default {
         if (!npc) return send(res, 404, { error: 'no AI member' });
         push(roomId, { type: 'typing', name: npc.name, ai: 1 });
         try {
-            const text = await generateReply(roomId, npc);
-            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)`)
-                .run(roomId, npc.id, text);
+            const rg = {};
+            const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
+            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
+                .run(roomId, npc.id, text, memCtx(rg));
             const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             push(roomId, { type: 'message', message: msg });
             send(res, 200, msg);

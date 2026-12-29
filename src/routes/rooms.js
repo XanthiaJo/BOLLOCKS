@@ -14,6 +14,7 @@ import { BG_DIR } from '../lib/files.js';
 import { purgeMsgImgs } from '../lib/vision.js';
 import { maybeTldr } from '../tldr.js';
 import { refreshStaleState } from '../lib/memstate.js';
+import { MEM_ACT_LEVELS, MEM_ACT_DEFAULT } from '../lib/mempass.js';
 
 export default {
     'POST /api/members': async (req, res, u) => {
@@ -241,6 +242,17 @@ export default {
                 return send(res, 403, { error: 'room can only follow your own profiles' });
             db.prepare('UPDATE rooms SET mem_profiles_id_fk=? WHERE rooms_id_pk=?').run(pid, rid);
         }
+        // The activity controls sit in the chat sidebar but write onto the
+        // followed profile — one place defines the pass's verbosity for
+        // every room sharing the preset.
+        const lvlCols = { actExtract: 'extract', actState: 'state', actSweep: 'sweep', actAudit: 'audit', actArc: 'arc' };
+        const set = [], args = [];
+        if (b.activity !== undefined) { set.push('mem_activity=?'); args.push(b.activity ? 1 : 0); }
+        for (const [k, pass] of Object.entries(lvlCols))
+            if (b[k] !== undefined) { set.push(`mem_act_${pass}=?`); args.push(MEM_ACT_LEVELS[pass].includes(b[k]) ? b[k] : MEM_ACT_DEFAULT[pass]); }
+        if (set.length)
+            db.prepare(`UPDATE mem_profiles SET ${set.join(',')} WHERE mem_profiles_id_pk=(SELECT mem_profiles_id_fk FROM rooms WHERE rooms_id_pk=?) AND users_id_fk=?`)
+                .run(...args, rid, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/room/chatsettings': async (req, res, u) => {
