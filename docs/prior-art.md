@@ -11,7 +11,7 @@ passes. Reviewed 2026-12-29: `getzep/graphiti` (Apache-2.0),
 
 | Their concept | Our nearest equivalent | Verdict |
 |---|---|---|
-| Graphiti bi-temporal edges (`valid_at`/`invalid_at` vs `created`/`expired`) | `created` + `superseded_by` (system-time only) | **Gap — adapt, don't copy** (below) |
+| Graphiti bi-temporal edges (`valid_at`/`invalid_at` vs `created`/`expired`) | `created`/`updated` + **`invalidated_at_msg`** (world-time, message-id axis) | **Shipped** — adapted (below) |
 | Graphiti dedupe: `duplicate_facts` vs `contradicted_facts` as separate axes | `dedupeNew` + `[supersede N]` tags | **Steal the rules** — we over-tombstone |
 | Graphiti "HARD RULES" for attribute values | `MEM_STATE_PROMPT` free-prose values | **Steal** — anti-slop clauses |
 | Graphiti "never generalize" extraction rule | "write the happening itself" | **Steal** — specificity clause |
@@ -54,11 +54,14 @@ Their edges carry `valid_at`/`invalid_at` (world-time) alongside
 — but our canon is strictly ordered anyway: **the world-time axis is
 message ids.** A memory could carry `invalid_at_msg` — "true until
 msg #N" — making "on the bed all day" a fact with a documented
-lifespan instead of a stale claim. Pairs with state-row provenance
-(`mem_runs` for state rows): the state pass gains a mechanism for
-"was true then, isn't now" that isn't inventing a bridging event.
-Design note only for now — pairs with the open state-provenance
-lever.
+lifespan instead of a stale claim. **Shipped** as
+`memories.invalidated_at_msg`: the `memories_inv_set` trigger stamps
+the newest room message id on every supersede/retract path and
+`memories_inv_clr` clears it on reactivation; `memory_search` renders
+it as "superseded at chat #N". Still open: prompt-side use ("was true
+until" framing for state rows), per-message-precise bounds for
+retraction (the trigger stamps room-max, not the triggering msg), and
+the state-provenance lever this pairs with.
 
 ### 3. Anti-slop HARD RULES for structured values (Graphiti `extract_attributes`)
 
