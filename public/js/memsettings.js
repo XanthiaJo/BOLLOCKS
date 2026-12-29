@@ -9,10 +9,17 @@ initHead($('pagehead'),{
   actions:[{id:'mpdel',label:'Delete',cls:'del',hidden:true,onclick:'delMP(selProf)'}],
   newBtn:{label:'+ New profile',onclick:'newMP()'},
 });
-let memProfiles=[];let defPrompt='';let defStatePrompt='';let defSweepPrompt='';let defClosePrompt='';let defArcMembersPrompt='';
+let memProfiles=[];let apiProfs=[];let defPrompt='';let defStatePrompt='';let defSweepPrompt='';let defClosePrompt='';let defArcMembersPrompt='';
+// The bracket note inside a call-budget hint tracks the picked
+// connection's ceiling — extraction budgets cap at its max_response.
+function updCeils(){
+  const c=apiProfs.find(p=>p.id===Number($('set_profile')?.value));
+  const txt=` (ceiling: ${c?.max_response||'unlimited'})`;
+  for(const id of ['ceil_genbudget','ceil_resplen']){const el=$(id);if(el)el.textContent=txt;}
+}
 async function load(){
   const [{profiles},mps]=await Promise.all([get('profiles'),get('memprofiles')]);
-  memProfiles=mps?.profiles||[];defPrompt=mps?.defaultPrompt||'';defStatePrompt=mps?.defaultStatePrompt||'';
+  apiProfs=profiles||[];memProfiles=mps?.profiles||[];defPrompt=mps?.defaultPrompt||'';defStatePrompt=mps?.defaultStatePrompt||'';
   defSweepPrompt=mps?.defaultSweepPrompt||'';defClosePrompt=mps?.defaultClosePrompt||'';defArcMembersPrompt=mps?.defaultArcMembersPrompt||'';
   // The built-in prompt sits inside its override box as placeholder text
   // (title carries the full text on hover) — blank still runs it.
@@ -27,6 +34,7 @@ async function load(){
   $('mpdel').hidden=!sp;
   $('profpanel').hidden=!(sp||selProf===-1);
   if(sp)fillProf(sp);else if(selProf===-1){fillProf(BLANK_PROF);$('edtitle').textContent='New profile';}
+  updCeils();
   if(!booted){booted=true;if(!selProf)newMP();} // landing on the page opens the new form
 }
 // Budgets accordion: running total of the enabled per-turn injection caps.
@@ -52,4 +60,5 @@ function updBudgetTotal(){
     a.textContent=Math.max(0,Math.round(peak-mem+mem/refresh));
   }
 }
+$('set_profile').addEventListener('change',updCeils);
 $('profpanel').addEventListener('input',updBudgetTotal);

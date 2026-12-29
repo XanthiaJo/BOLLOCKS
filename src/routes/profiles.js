@@ -3,6 +3,7 @@ import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { llmFetch } from '../lib/llm.js';
 import { validateSampling, storedSampling, saveProfileSampling, deleteProfileSampling } from '../lib/sampling.js';
+import { chatBudget, saveChatBudget, deleteChatBudget } from '../lib/chatbudget.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, MEM_PROMPT_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 import { MEM_ACT_LEVELS, MEM_ACT_DEFAULT } from '../lib/mempass.js';
 
@@ -159,7 +160,7 @@ export default {
 
     'GET /api/profiles': async (req, res, u) => {
         const profiles = db.prepare('SELECT api_profiles_id_pk AS id,name,api_url,model,active,strip_prefix,headers,context_size,max_response,extra_body,grp,(key!=\'\') has_key FROM api_profiles WHERE users_id_fk=? ORDER BY api_profiles_id_pk')
-            .all(u.users_id_pk).map(p => ({ ...p, sampling: storedSampling(u.users_id_pk, p.id) }));
+            .all(u.users_id_pk).map(p => ({ ...p, sampling: storedSampling(u.users_id_pk, p.id), chat: chatBudget(u.users_id_pk, p.id) }));
         send(res, 200, { profiles, groups: allGroups(u.users_id_pk) });
     },
     'POST /api/profiles': async (req, res, u) => {
@@ -183,12 +184,16 @@ export default {
             .run(u.users_id_pk, p.name + ' (copy)', p.api_url, p.model, p.key, p.strip_prefix, p.headers, p.context_size, p.max_response, p.extra_body, p.grp || '').lastInsertRowid;
         const sampling = storedSampling(u.users_id_pk, p.api_profiles_id_pk);
         if (Object.keys(sampling).length) saveProfileSampling(u.users_id_pk, id, sampling);
+        const chat = chatBudget(u.users_id_pk, p.api_profiles_id_pk);
+        if (Object.keys(chat).length) saveChatBudget(u.users_id_pk, id, chat);
         send(res, 200, { id });
     },
     'POST /api/profiles/update': async (req, res, u) => {
         const b = await readBody(req);
-        const sets = ['name=?', 'api_url=?', 'model=?'];
-        const args = [b.name, b.apiUrl, b.model];
+        const sets = [], args = [];
+        if (b.name !== undefined) { sets.push('name=?'); args.push(b.name); }
+        if (b.apiUrl !== undefined) { sets.push('api_url=?'); args.push(b.apiUrl); }
+        if (b.model !== undefined) { sets.push('model=?'); args.push(b.model); }
         if (b.headers !== undefined) { sets.push('headers=?'); args.push(b.headers || '{}'); }
         if (b.contextSize !== undefined) { sets.push('context_size=?'); args.push(Number(b.contextSize) || 0); }
         if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
@@ -198,14 +203,20 @@ export default {
             try { saveProfileSampling(u.users_id_pk, b.id || b.world_books_id_pk, b.sampling); }
             catch (e) { return send(res, 400, { error: String(e.message || e) }); }
         }
+        if (b.chat !== undefined) {
+            try { saveChatBudget(u.users_id_pk, b.id || b.world_books_id_pk, b.chat); }
+            catch (e) { return send(res, 400, { error: String(e.message || e) }); }
+        }
         if (b.grp !== undefined) {
             const grp = String(b.grp || '').trim();
             sets.push('grp=?'); args.push(grp);
             if (grp) { const g = connGroups(u.users_id_pk); if (!g.includes(grp)) setConnGroups(u.users_id_pk, [...g, grp]); }
         }
         if (b.key) { sets.push('key=?'); args.push(b.key); }
-        args.push(b.id || b.world_books_id_pk, u.users_id_pk);
-        db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);
+        if (sets.length) {
+            args.push(b.id || b.world_books_id_pk, u.users_id_pk);
+            db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);
+        }
         send(res, 200, { ok: true });
     },
     'POST /api/profiles/activate': async (req, res, u) => {
@@ -222,6 +233,7 @@ export default {
         db.prepare('UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk=?').run(id);
         deleteProfileSampling(u.users_id_pk, id);
+        deleteChatBudget(u.users_id_pk, id);
         db.prepare('DELETE FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').run(id, u.users_id_pk);
         send(res, 200, { ok: true });
     },

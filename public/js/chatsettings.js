@@ -1,9 +1,9 @@
-// --- Chat profiles page: presets a chat's behavior follows ---
+// --- Idle chat page: presets a room follows for spontaneous speech ---
 /* global selCProf, setSelCProf, fillCProf, BLANK_CPROF, newCP, delCP, selectCProf */
 let booted=false;
 const $=id=>document.getElementById(id);
 initHead($('pagehead'),{
-  title:'Chat profiles',
+  title:'Idle chat',
   nav:mpSettingsTabs(),
   select:{id:'profsel',onchange:'selectCProf(Number(this.value))'},
   actions:[{id:'cpdel',label:'Delete',cls:'del',hidden:true,onclick:'delCP(selCProf)'}],

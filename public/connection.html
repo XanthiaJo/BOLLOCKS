@@ -33,7 +33,13 @@
     </div>
     <div class="pgroup">
       <div class="pgt">Test</div>
-      <div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the fields above — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow"><button onclick="testConn()" class="nowrap">Test connection</button><span id="ed_testres" class="tres"></span></span></div>
+      <div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the Endpoint fields — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow mt8"><button onclick="testConn()" class="nowrap">Test connection</button><span id="ed_testres" class="tres"></span></span></div>
+    </div>
+    <div class="pgroup">
+      <div class="pgt">Token ceilings</div>
+      <span class="hint">The most any call through this connection may use — chat replies, memory passes, recaps: whatever a job's own budget asks, these cap it. Each job's budget sits on its own settings page.</span>
+      <div class="row"><span class="lbl">Context size (input)</span><span class="hint">Total prompt cap for this model — every call kind, not just replies. 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
+      <div class="row"><span class="lbl">Max response length (output)</span><span class="hint">Max tokens the model may write per call — the output cap for every call kind.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
     </div>
     <div class="pgroup">
       <div class="pgt">Functions</div>
@@ -41,23 +47,8 @@
       <div id="ed_tools" class="fcol fs90 mt4"></div>
     </div>
     <div class="pgroup">
-      <div class="pgt">Chat completion</div>
-      <span class="hint">Prompt and reply budgets for this model.</span>
-      <div class="row"><span class="lbl">Context size</span><span class="hint">Prompt token cap for this model — 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
-      <div class="row"><span class="lbl">Max response length</span><span class="hint">Max tokens the model may write per reply.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
-    </div>
-    <div class="pgroup">
-      <div class="pgt">Sampling</div>
-      <span class="hint">Reply-generation dials — blank fields use the provider default. Chat replies only; memory and vision calls keep their own fixed values.</span>
-      <div class="row"><span class="lbl">Temperature<span class="q" data-tip="How random each token pick is. 0 ≈ always the most likely token (flat, repetitive); ~0.8 is a good chat default; >1.5 gets chaotic. Providers clamp ranges differently.">?</span></span><span class="hint">Reply randomness — blank uses the app default of 0.8.</span><input id="ed_temp" type="number" min="0" step="0.05"></div>
-      <div class="row"><span class="lbl">Top P<span class="q" data-tip="Nucleus sampling: only the most likely tokens adding up to P probability are considered per step. 0.9 ≈ 'the likely 90%'. Lower = safer, more predictable wording.">?</span></span><span class="hint">Nucleus sampling cap from 0 to 1 — blank uses the provider default.</span><input id="ed_topp" type="number" min="0" max="1" step="0.01"></div>
-      <div class="row"><span class="lbl">Top K<span class="q" data-tip="Only the K most likely tokens are considered per step — 40 is common; 1 always picks the single most likely token. Many providers ignore this.">?</span></span><span class="hint">Limit replies to the top K tokens — blank uses the provider default.</span><input id="ed_topk" type="number" min="0" step="1"></div>
-      <div class="row"><span class="lbl">Min P<span class="q" data-tip="Drops tokens below this fraction of the TOP token's probability — a relative floor that adapts to confidence. Small values (0.02–0.1) trim the weird tail without flattening variety.">?</span></span><span class="hint">Minimum token probability from 0 to 1 — blank uses the provider default.</span><input id="ed_minp" type="number" min="0" max="1" step="0.01"></div>
-      <div class="row"><span class="lbl">Frequency penalty<span class="q" data-tip="Penalizes a token in proportion to how often it already appeared in this reply — fights word-level repetition while letting key terms repeat. Roughly -2..2 on OpenAI; 0.2–0.5 is a gentle nudge.">?</span></span><span class="hint">Penalize tokens by how often they already appeared — blank uses the provider default.</span><input id="ed_freq" type="number" step="0.05"></div>
-      <div class="row"><span class="lbl">Presence penalty<span class="q" data-tip="Penalizes any token that appeared AT ALL (flat, not proportional) — pushes toward new words and topics. Roughly -2..2 on OpenAI; higher values can derail into forced novelty.">?</span></span><span class="hint">Penalize tokens that appeared at all — blank uses the provider default.</span><input id="ed_pres" type="number" step="0.05"></div>
-      <div class="row"><span class="lbl">Repetition penalty<span class="q" data-tip="llama.cpp/kobold-style penalty dividing the score of any already-used token — >1 discourages reuse, 1 = off. Sent as-is; providers that don't support it ignore it (OpenAI uses frequency/presence instead).">?</span></span><span class="hint">Provider-specific repeat penalty — blank uses the provider default.</span><input id="ed_rep" type="number" min="0" step="0.05"></div>
-      <div class="row"><span class="lbl">Seed<span class="q" data-tip="Fixed integer → reproducible replies (same prompt ≈ same output, provider permitting). Blank or -1 = random each time.">?</span></span><span class="hint">Integer reply seed — blank or -1 means random/provider default.</span><input id="ed_seed" type="number" min="-1" step="1"></div>
-      <div class="row"><span class="lbl">Logit bias<span class="q" data-tip='JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.'>?</span></span><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="ed_logit" placeholder='{"50256":-100}' class="w320"></div>
+      <div class="pgt">Chat reply dials</div>
+      <span class="hint">Sampling dials (temperature, penalties, seed…) shape chat replies only — they live on the <a href="/chat.html" class="txm">Chat</a> settings page.</span>
     </div>
   </div>
 
