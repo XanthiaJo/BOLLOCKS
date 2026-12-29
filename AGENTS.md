@@ -23,6 +23,7 @@ in `docs/` — read the row matching your task, not everything:
 | What's planned / shipped | `docs/roadmap.md` |
 | Chat-behavior bugs — observed symptoms, levers tried, open hypotheses | `docs/iteration-chat.md` |
 | Memory prompt/firing/extraction behavior — same, for the memory system | `docs/iteration-memory.md` |
+| Borrowing ideas from external agent-memory systems (Graphiti/Mem0/Letta) | `docs/prior-art.md` |
 | Android shell | `docs/android.md` |
 | Old schema proposals (historical) | `docs/schema.md` |
 
