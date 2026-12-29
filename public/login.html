@@ -11,12 +11,25 @@
   --dim:#789; --err:#dd2e44;
   --accent:#2b3a5e;
 }
+/* Mirrors of the html[data-theme] overrides in layout.css — keep in sync. */
+html[data-theme="light"]{
+  --bg-deep:#d9dce1; --panel:#fbfbfd; --edge:#3a5f9e;
+  --input:#fff; --border:#b3b8c2; --text:#24272e;
+  --dim:#7a8496; --err:#b22a3a;
+  --accent:#3a5f9e;
+}
+html[data-theme="moss"]{
+  --bg-deep:#0c0c0b; --panel:#1a1b18; --edge:#916127;
+  --input:#121311; --border:#35372f; --text:#e7e8e3;
+  --dim:#9ea38f; --err:#d66351;
+  --accent:#916127;
+}
 body{margin:0;background:var(--bg-deep);color:var(--text);font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh}
 .box{width:300px;padding:28px;border:1px solid var(--edge);border-radius:8px;background:var(--panel)}
 h1{font-size:1.3em;font-weight:700;text-align:center;margin:0 0 18px}
 label{display:block;font-size:.78em;color:var(--dim);margin:10px 0 3px}
 input{width:100%;padding:10px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:6px;box-sizing:border-box}
-button{width:100%;padding:10px;background:var(--accent);border:none;color:var(--white);border-radius:6px;cursor:pointer;margin-top:16px}
+button{width:100%;padding:10px;background:var(--accent);border:1px solid var(--edge);color:var(--white);border-radius:6px;cursor:pointer;margin-top:16px}
 .err{color:var(--err);text-align:center;font-size:.85em;min-height:1.2em;margin-top:8px}
 </style>
 </head>
@@ -31,6 +44,9 @@ button{width:100%;padding:10px;background:var(--accent);border:none;color:var(--
   <div class="err" id="err"></div>
 </form>
 <script>
+const LOGIN_THEMES = ['light', 'moss']; // mirror of THEMES in js/layout.js
+if (localStorage.mp_theme && !LOGIN_THEMES.includes(localStorage.mp_theme)) delete localStorage.mp_theme;
+document.documentElement.dataset.theme = localStorage.mp_theme || '';
 async function go(e) {
     e.preventDefault();
     const r = await fetch('/api/login', {

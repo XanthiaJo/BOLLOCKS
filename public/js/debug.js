@@ -9,7 +9,7 @@ function togglePlog(id) {
     loadPlog();
 }
 async function loadPlog() {
-    if (chatTabCur !== 2) return;
+    if (chatTabCur !== LOG_TAB) return;
     const { logs } = await get(`promptlog?room=${room}&n=25`).catch(() => ({}));
     if (!Array.isArray(logs) || !logs.length) { $('plog').innerHTML = '<div class="hint">no LLM calls yet</div>'; return; }
     const cardName = id => roomMembers.find(m => m.cards_id_fk === id)?.card_name || (id ? `#${id}` : null);

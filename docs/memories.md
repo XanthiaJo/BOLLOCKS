@@ -152,7 +152,7 @@ flowchart TD
 | `/api/memories/delete` | POST | user + ownership | `{id}`. Delete if owner/member. |
 | `/api/memories/update` | POST | user + ownership | `{id, content?, type?, triggers?}`. |
 | `/api/memories/move` | POST | user + ownership | `{id, cardId}`. Move between card and shared. |
-| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). Also accepts `{activity, actExtract, actState, actSweep, actAudit, actArc}` — the Display tab's per-pass selects (right of the mem_* toggles), which write the followed profile's `mem_activity`/`mem_act_*` fields (validated per pass). |
+| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). Also accepts `{activity, actExtract, actState, actSweep, actAudit, actArc}` — the System tab's per-pass selects (right of the mem_* toggles), which write the followed profile's `mem_activity`/`mem_act_*` fields (validated per pass). |
 | `/api/lastmem?room=` | GET | user | Latest `origin='smart'` memory in room. |
 
 ## Known issues

@@ -35,7 +35,7 @@ async function renderMProf(r) {
     }
 }
 // The activity lines + per-pass levels ride beside their mem_* toggles in
-// the Display tab (they gate the same stypes) but write the followed preset
+// the System tab (they gate the same stypes) but write the followed preset
 // — room-wide, shared across rooms following it — via room/memsettings.
 // Owner-only: members can't read the profile's fields, so the emit column
 // stays hidden for them. memActP caches the profile because renderSysVis
