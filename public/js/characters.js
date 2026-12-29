@@ -24,6 +24,10 @@ initHead($('pagehead'),{
 });
 let me='',allCards=[];
 async function load(){
+  // ?id=<card> deep-link (chat avatar clicks) — consume once so later
+  // reloads keep the user's own pick instead of re-jumping to it.
+  const qid=new URLSearchParams(location.search).get('id');
+  if(qid){localStorage.mp_char=qid;history.replaceState(null,'',location.pathname)}
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
   me=who.handle;allCards=cards||[];
   // Always re-run edit() for the remembered card — on refresh the browser
