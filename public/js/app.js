@@ -13,7 +13,7 @@ let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
 const AS = '';
 const $ = id => document.getElementById(id);
 
-// Chat info — Members full-span on row 1, Options / Log / Debug on row 2,
+// Chat info — Members full-span on row 1, Options / Log / Display on row 2,
 // appended under the room list in the left sidebar.
 // initSidebar renders h3+div per section inside a toggle wrap; the control
 // markup lives here and is injected so ids ($('trigsel') etc.) resolve
@@ -24,7 +24,7 @@ initSidebar({
         [
             { label: 'Options', onclick: 'chatTab(1)' },
             { label: 'Log', onclick: 'chatTab(2)' },
-            { label: 'Debug', onclick: 'chatTab(3)' },
+            { label: 'Display', onclick: 'chatTab(3)' },
         ],
     ],
     sections: [
@@ -37,7 +37,7 @@ initSidebar({
         { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis' },
     ],
 });
-// Sys-line visibility — Debug-tab checkboxes hide whole system-message
+// Sys-line visibility — Display-tab checkboxes hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
 const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['mem', 'Memory activity'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];

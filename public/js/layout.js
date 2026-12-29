@@ -517,7 +517,7 @@ function initHead(root, { title = '', nav = [], tabs = [], select = null, action
 }
 
 /* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
-   Members / Options / Log / Debug panel: tab bars, then one wrapped section
+   Members / Options / Log / Display panel: tab bars, then one wrapped section
    per panel. (The room picker lives in the header card — see initHead.)
      tabs:     [{id?,label,onclick?,on?}]  kind bar — flat for one .tabs row,
                or [[{…},{…}],[{…}]] nested to stack a row per inner array
