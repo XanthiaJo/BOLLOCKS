@@ -58,7 +58,12 @@ describe('tool registry', () => {
         assert.equal(isToolDirect(conn), true);
         const defs = toolsFor(conn);
         assert.deepEqual(defs.map(d => d.function.name).sort(), ['get_time', 'use_tool', 'web_search']);
-        assert.ok(defs.find(d => d.function.name === 'get_time').function.parameters);
+        const gt = defs.find(d => d.function.name === 'get_time');
+        // Schemas ship, function-level prose stays out — but use_tool's
+        // own description remains (it's the index fallback).
+        assert.equal(gt.function.description, undefined);
+        assert.ok(gt.function.parameters);
+        assert.ok(defs.find(d => d.function.name === 'use_tool').function.description);
         // A bound-but-unflagged connection on the same owner stays catalog.
         assert.deepEqual(toolsFor({ users_id_fk: uid, api_profiles_id_pk: 9 }).map(d => d.function.name), ['use_tool']);
     });

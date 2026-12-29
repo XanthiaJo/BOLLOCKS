@@ -115,12 +115,18 @@ const USE_TOOL = {
 // into the single use_tool def (schemas via describe:true); a direct-mode
 // connection (users.settings.tool_direct) gets the real defs so the model
 // emits e.g. github({…}) in one hop — use_tool stays offered as the index
-// fallback. Empty → no tools offered.
+// fallback, and the shipped defs drop their function-level description:
+// the names and per-param docs carry the meaning, the prose is billable
+// noise on every request. Empty → no tools offered.
 export function toolsFor(conn) {
     const defs = toolDefsFor(conn);
     if (!defs.length) return [];
     if (isToolDirect(conn))
-        return [...defs.map(d => JSON.parse(JSON.stringify(d.def))), JSON.parse(JSON.stringify(USE_TOOL))];
+        return [...defs.map(d => {
+            const def = JSON.parse(JSON.stringify(d.def));
+            delete def.function.description;
+            return def;
+        }), JSON.parse(JSON.stringify(USE_TOOL))];
     return [JSON.parse(JSON.stringify(USE_TOOL))];
 }
 
