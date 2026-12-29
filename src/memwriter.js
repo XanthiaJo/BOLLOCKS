@@ -9,7 +9,7 @@ import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
-    MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
+    MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX, MEM_SUPERSEDE_SUFFIX,
     MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memGenBudget, memPrompt,
 } from './lib/memprompts.js';
 import { memNote, extractionConn, ownerConn } from './lib/mempass.js';
@@ -106,9 +106,7 @@ export async function maybeSummarize(roomId) {
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
           AND m.superseded_by_memories_id_fk IS NULL
         ORDER BY COALESCE(m.last_fired_messages_id_fk, m.memories_id_pk) DESC LIMIT 30`).all(roomId).reverse();
-    const supersedeSuffix = supersedable.length
-        ? ' If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.'
-        : '';
+    const supersedeSuffix = supersedable.length ? MEM_SUPERSEDE_SUFFIX : '';
     const memList = supersedable.length
         ? 'Current memories (numbered — a [supersede N] tag retires one):\n'
             + supersedable.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') + '\n\n'
