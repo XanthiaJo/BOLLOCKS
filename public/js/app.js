@@ -40,9 +40,10 @@ initSidebar({
 // Sys-line visibility — Display-tab checkboxes hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
-// 'mem' is the master for the mem_* subtypes: an unset mem_* inherits it,
-// an explicitly-set mem_* overrides it either way, and toggling a mem_*
-// on turns the master on too.
+// 'mem' is the master for the mem_* subtypes: while it is off every mem_*
+// line hides and its checkbox renders disabled but keeps its stored
+// position; while on, each mem_* governs its own pass's lines (unset =
+// shown). Toggling a mem_* on turns the master on too.
 const SYS_TYPES = [
     ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'],
     ['mem', 'Memory activity'],
@@ -50,14 +51,14 @@ const SYS_TYPES = [
     ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],
     ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
-const sysHidden = k => (sysShow[k] ?? (k.startsWith('mem_') ? sysShow.mem !== false : true)) === false;
+const sysHidden = k => (k.startsWith('mem_') && sysShow.mem === false) || sysShow[k] === false;
 function setSysMsg(k, on) {
     sysShow[k] = on;
     if (on && k.startsWith('mem_')) sysShow.mem = true; // a subtype on implies the master on
     localStorage.mp_sysshow = JSON.stringify(sysShow);
     // Re-evaluate every sys line through sysHidden — the mem master and its
-    // subtypes move each other (master off hides unset subs; a sub on
-    // implies master on).
+    // subtypes move each other (master off hides + disables the subs; a sub
+    // on implies master on).
     document.querySelectorAll('#msgs li[data-stype]').forEach(li => li.classList.toggle('syshide', sysHidden(li.dataset.stype)));
     renderSysVis();
 }
@@ -93,7 +94,7 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
 function renderSysVis() {
     $('sysvis').innerHTML = `<div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines</div>
-        ${SYS_TYPES.map(([k, lbl, cls]) => `<label class="cb${cls ? ` ${cls}` : ''}"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}`;
+        ${SYS_TYPES.map(([k, lbl, cls]) => `<label class="cb${cls ? ` ${cls}` : ''}"><input type="checkbox"${sysShow[k] === false ? '' : ' checked'}${k.startsWith('mem_') && sysShow.mem === false ? ' disabled' : ''} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}`;
 }
 renderSysVis();
 $('toks').innerHTML = '<small>generate to see</small>';

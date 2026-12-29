@@ -224,9 +224,10 @@ row would crowd the layout.
   (`'books'`/`'places'` — world page tab), `mp_conntab`
   (`'api'`/`'inj'` — connection page tab), `mp_sysshow` (JSON `{dice,tool,
   tldr,image,sys,mem,mem_extract,mem_state,mem_sweep,mem_arc}` — per-device
-  sys-line visibility toggles, chat sidebar Display tab; absent key = shown,
-  an absent `mem_*` inherits `mem`, and toggling a `mem_*` on sets `mem`
-  on too), `mp_seen` (per-device read
+  sys-line visibility toggles, chat sidebar Display tab; absent key = shown.
+  `mem` masters the `mem_*` pass toggles — off hides their lines and
+  disables the checkboxes (positions kept); a `mem_*` turned on sets `mem`
+  on), `mp_seen` (per-device read
   cursor for unread counts/badges).
 - Images/SSE can't send headers — `/api/avatar`, `/api/roombg`
   authenticate via the `mp_token` cookie; `EventSource` uses `?token=`.
