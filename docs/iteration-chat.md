@@ -27,6 +27,41 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12 — a card invented anatomy in its own reply (the "paw" incident)
+
+Sir Rackington — a caster-wheeled server rack — replied "lifts his paw
+off the laptop lid", reading as him thinking he's Buddy. He wasn't
+confused about identity: **the model invented the paw two replies
+earlier** (12:19:40, "shifts a paw… formal as a customs seal"),
+borrowing the rabbit's prop because "plant a paw" was the funnier
+staging for the laptop-embargo gag. Extraction then stored it as
+`[event]` fact and scene state — every later reply read the paw back
+as canon and kept it. The new `thinking` sys lines were the diagnostic
+gift: his reasoning shows him working *from* the stored state, not
+around it — this is what a stored-state-confabulation loop looks like
+from inside the generation.
+
+**Mechanism**: reply-side confabulation — a card asserting physical
+facts about itself that its sheet doesn't support. Nothing in the
+prompt grounds anatomy/props; the instructions block polices *voice*
+("ONLY <name>", don't speak for others) but not *bodies*. The memory
+side is logged in `docs/iteration-memory.md` (attribution clause
+shipped, #444); that entry covers the storage half of the loop.
+
+**Open:**
+- Whether the instructions block should carry a grounding line —
+  "describe only what <name> can actually do/have; another character's
+  props and anatomy are theirs" — or whether that's better enforced
+  downstream (state audit cross-checking claims against card sheets).
+- Correlation to watch: prop-borrowing may cluster in scenes with
+  heavy physical business (everyone acting on the same object — the
+  laptop here).
+- The incident validates `thinking` lines as a debugging surface: the
+  corrupted-state reasoning was visible without touching `prompt_logs`.
+
+
+---
+
 ## 2026-12 — history `search` is FTS5 now (follow-up to recall-sell)
 
 The recall-sell clause (#417) only pays off if the search itself finds
