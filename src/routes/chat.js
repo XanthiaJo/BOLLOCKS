@@ -10,6 +10,7 @@ import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats, memCtxJson } from '../generate.js';
 import { maybeSummarize, reextractForMessage } from '../memwriter.js';
+import { answerPermission, stopAgent } from '../lib/acp.js';
 import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
@@ -311,6 +312,16 @@ export default {
                     genBusy.delete(roomId);
                 }
                 return;
+            } else if (cmd[1] === 'allow' || cmd[1] === 'deny') {
+                // Answer a room agent's pending ACP permission request —
+                // the sys line it posted names what's being approved.
+                const label = answerPermission(roomId, cmd[1] === 'allow');
+                if (!label) return send(res, 400, { error: 'nothing is waiting for approval' });
+                text = `${who} → ${cmd[1]} → ${label}`;
+            } else if (cmd[1] === 'stop') {
+                // Cancel the room agents' in-flight turns (ACP session/cancel).
+                if (!stopAgent(roomId)) return send(res, 400, { error: 'no agent is working in this room' });
+                text = `${who} → stop`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
                 .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);

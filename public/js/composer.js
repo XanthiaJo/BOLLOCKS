@@ -33,6 +33,9 @@ const COMMANDS = [
     { cmd: '/sys', usage: '/sys <text>', hint: 'post a system line — narration the room’s AIs will read', owner: true, fill: '/sys ' },
     { cmd: '/tool', usage: '/tool <name> [<card>] <args|JSON>', hint: 'run a bound function — optionally as one of your AIs', fill: '/tool ' },
     { cmd: '/continue', usage: '/continue [<card>]', hint: 'nudge an AI to carry on — retry a dead reply or keep a cut one going', fill: '/continue' },
+    { cmd: '/allow', usage: '/allow', hint: 'approve what the room agent is asking to do', fill: '/allow' },
+    { cmd: '/deny', usage: '/deny', hint: 'refuse the room agent’s pending request', fill: '/deny' },
+    { cmd: '/stop', usage: '/stop', hint: 'cancel the room agent’s current turn', fill: '/stop' },
 ];
 let cmdMatches = [], cmdSel = 0;
 const cmdOpen = () => !$('cmdmenu').hidden;

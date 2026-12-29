@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS cards (
     alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
-    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk),
+    acp_command TEXT DEFAULT '', acp_cwd TEXT DEFAULT '', acp_perms TEXT DEFAULT 'ask'
 );
 CREATE TABLE IF NOT EXISTS messages (
     messages_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -463,57 +464,64 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-                // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // v0.11.0-beta.1-baseline-3, apiprofile-grp. The baseline re-runs them so
+                    // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-beta.1-baseline-2, card-nicknames. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
-    ['v0.11.0-beta.1-baseline-2', () => {
+    ['v0.11.0-beta.1-baseline-3', () => {
         const squashed = [
-            // v0.11.0-beta.1-baseline-3
+            // v0.11.0-beta.1-baseline-2
             () => {
                     const squashed = [
-                        // v0.11.0-beta.1-baseline-2
+                        // v0.11.0-beta.1-baseline-3
                         () => {
                                 const squashed = [
-                                    // apiprofile-extra-body
-                                    () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
-                                    // apiprofile-tools
-                                    () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                    // v0.11.0-beta.1-baseline-2
+                                    () => {
+                                            const squashed = [
+                                                // apiprofile-extra-body
+                                                () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
+                                                // apiprofile-tools
+                                                () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                            ];
+                                            for (const run of squashed) run();
+                                        },
+                                    // search-backends-port
+                                    () => {
+                                            if (!colsOf('api_profiles').includes('kind')) return;
+                                            const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+                                            for (const r of searchRows) {
+                                                const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+                                                let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+                                                const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+                                                list.push({ name: r.name, url: r.api_url, key: r.key });
+                                                s.search_backends = list;
+                                                db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+                                            }
+                                            if (searchRows.length) {
+                                                const ids = searchRows.map(r => r.api_profiles_id_pk);
+                                                const q = ids.map(() => '?').join(',');
+                                                db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+                                            }
+                                            db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+                                        }
                                 ];
                                 for (const run of squashed) run();
                             },
-                        // search-backends-port
-                        () => {
-                                if (!colsOf('api_profiles').includes('kind')) return;
-                                const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
-                                for (const r of searchRows) {
-                                    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
-                                    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-                                    const list = Array.isArray(s.search_backends) ? s.search_backends : [];
-                                    list.push({ name: r.name, url: r.api_url, key: r.key });
-                                    s.search_backends = list;
-                                    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
-                                }
-                                if (searchRows.length) {
-                                    const ids = searchRows.map(r => r.api_profiles_id_pk);
-                                    const q = ids.map(() => '?').join(',');
-                                    db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
-                                    db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
-                                    db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
-                                    db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
-                                    db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
-                                }
-                                db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
-                            }
+                        // apiprofile-grp
+                        () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
                     ];
                     for (const run of squashed) run();
                 },
-            // apiprofile-grp
-            () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
+            // card-nicknames
+            () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")
         ];
         for (const run of squashed) run();
     }],
-    ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
     ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
     ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
@@ -729,6 +737,16 @@ export const MIGRATIONS = [
     // prompt_logs' 500-row cap rolls past; swipe variants carry the same
     // pair as m/a keys in their payload.
     ['msg-mem-ctx', () => addCol('messages', 'mem_ctx', 'TEXT')],
+
+    // ACP agent cards: a card carrying an Agent Client Protocol spawn
+    // command is a live agent, not an LLM character — generation routes to
+    // a session with that subprocess instead of /chat/completions.
+    // acp_perms: 'ask' (in-chat /allow + /deny) or 'auto' (approve all).
+    ['card-acp', () => {
+        addCol('cards', 'acp_command', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_cwd', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_perms', "TEXT DEFAULT 'ask'");
+    }],
 ];
 
 export function migrateSchema() {

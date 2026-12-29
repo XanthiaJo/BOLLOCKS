@@ -218,6 +218,13 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
 
+**`test/acp.test.js` — ACP agent members (fake agent: `test/fake-acp-agent.js`)**
+
+- [x] A `named`-trigger mention spawns the card's `acp_command` and lands its reply as an AI message
+- [x] `session/update` tool calls post/update `Name → verb → title` sys lines (stype `tool`)
+- [x] Agent `fs/read_text_file` runs server-side confined to `acp_cwd`
+- [x] `session/request_permission` holds for `/allow` (grants) and `/deny` (refuses); `/allow` with nothing pending 400s; `/stop` sends `session/cancel`
+
 ## `test/pngcard.test.js` — card parser units
 
 - [x] `extractCardJson`: tEXt `chara`, zTXt (deflate) `chara`/`ccv3`; junk/missing/garbage chunks → `null`
