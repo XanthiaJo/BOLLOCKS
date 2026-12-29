@@ -243,6 +243,24 @@ stale, the call is what makes it current."
 - *Verdict pending* — watch `prompt_logs` for `reply-tool` rows on
   fetch-worthy moments post-deploy.
 
+**Follow-up — tools only fire when explicitly steered (2026-12-29):**
+14 days of live `prompt_logs` show 148 replies sent with tools on and
+only 24 `reply-tool` rounds after them (at most 16%; GLM-5 and
+GLM-5.3-flash) — the models answer from their own knowledge unless a
+human spells the request out. The shipped pointer opened with "When
+asked to do something outside your scope…", which frames a tool as
+something to reach for on request, and with the index lazy nothing in
+the prompt says what the model *can* do. **Shipped (PR #434):** the
+default (`TOOL_USE_DEFAULT`) is a policy now — tools are capabilities
+used on the model's own judgement, with the triggers for calling one
+(current, external, private or stored information; a request to find,
+check, search, verify, fetch, change or do something; an action talk
+cannot take), the guard against calling just because a tool exists,
+and the note that the function list is not in the prompt. The lines
+that already worked against narration and "I already know" stay.
+**Open:** the inline catalog stays rejected; moving `tool_use` late
+through the owner's `prompt_order` is still untried and needs no code.
+
 ## 2026-02 — AI fixation on a dead topic ("the jigsaw")
 
 **Observed:** on live, human pivoted to a new topic (shoulder pain);

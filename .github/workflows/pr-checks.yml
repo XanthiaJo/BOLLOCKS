@@ -7,6 +7,15 @@ on:
 permissions:
   contents: read
 
+# Every check pipes through tee to save its output for the commenter, and a
+# pipe reports its LAST command's status — the default `bash -e {0}` shell
+# has no pipefail, so a failing lint/style/test run still produced a green
+# check (a red test suite shipped as "pass" on #431). `shell: bash` is
+# `bash -eo pipefail`, so the step fails when the checked command does.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint:
     name: Lint

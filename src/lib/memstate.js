@@ -7,7 +7,7 @@
 import { db, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcNames } from './arcmatch.js';
-import { MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor, memPrompt } from './memprompts.js';
+import { MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor, memGenBudget, memPrompt } from './memprompts.js';
 import { memNote, extractionConn } from './mempass.js';
 
 // Scene-state subjects that can never stay true — a snapshot of "now" is
@@ -103,7 +103,7 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
             { role: 'system', content: memPrompt(mem, 'mem_state_prompt', MEM_STATE_PROMPT) },
             { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
         ],
-        temperature: 0.2, max_tokens: mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000),
+        temperature: 0.2, max_tokens: memGenBudget(mem),
     };
     try {
         const r = await llmCall(conn, reqBody, {

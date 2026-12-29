@@ -2,7 +2,7 @@
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { TOOLS } from '../lib/tooldefs.js';
-import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, PROC_DEFAULT } from '../lib/toolcfg.js';
+import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, TOOL_USE_DEFAULT, PROC_DEFAULT } from '../lib/toolcfg.js';
 import { customToolsFor } from '../lib/tools.js';
 import { imgPrefs, setImgPrefs, DESCRIBE } from '../lib/vision.js';
 
@@ -80,7 +80,8 @@ export default {
             maxHops: toolMaxHops(u.users_id_pk),
             // The built-in prompts the override boxes fall back to — the
             // editors show them as placeholder text inside the input.
-            procDefault: PROC_DEFAULT, imgDefault: DESCRIBE,
+            procDefault: PROC_DEFAULT, imgDefault: DESCRIBE, toolPromptDefault: TOOL_USE_DEFAULT,
+            toolSystemPrompt: toolSystemPrompt(u.users_id_pk),
             backends: {
                 searchConns,
                 // No env fallbacks — the user's saved list is the whole chain.
@@ -201,6 +202,14 @@ export default {
         for (const n of names) map[n] = [...(map[n] || []), pid];
         for (const k of Object.keys(map)) if (!map[k].length) delete map[k];
         setToolConns(u.users_id_pk, map);
+        send(res, 200, { ok: true });
+    },
+    // Per-user tool-use system prompt. Blank resets to the generated built-in.
+    'POST /api/tools/prompt': async (req, res, u) => {
+        const b = await readBody(req);
+        if (typeof b.prompt !== 'string') return send(res, 400, { error: 'prompt must be text' });
+        if (b.prompt.length > 12000) return send(res, 400, { error: 'prompt must be 12000 characters or fewer' });
+        setToolSystemPrompt(u.users_id_pk, b.prompt);
         send(res, 200, { ok: true });
     },
     // Reply-loop budget — {maxHops} is user-wide, 1..20 tool-result rounds.
