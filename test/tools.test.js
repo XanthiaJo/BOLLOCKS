@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog } from '../src/lib/tools.js';
 import { setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/toolcfg.js';
-import { db, createUser } from '../src/db.js';
+import { db, createUser, migrateSchema } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
 // builds — the gate reads users_id_fk + api_profiles_id_pk off it.
@@ -1080,6 +1080,11 @@ describe('memory_search', () => {
         runTool('memory_search', JSON.stringify(args), conn ?? boundConn(uid, 9, { memory_search: [9] }), room, cardId);
 
     before(() => {
+        // The raw-import handle gets the schema block only — server.js is
+        // what runs migrateSchema. memory_search selects a migrated column
+        // (invalidated_at_msg), so this suite migrates its own throwaway
+        // BOLLOCKS_DATA db like a booted server would.
+        migrateSchema();
         uid = createUser('memsrch', 'pw');
         room = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Memsrch room', ?)").run(uid).lastInsertRowid;
         cardA = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Rem')").run(uid).lastInsertRowid;

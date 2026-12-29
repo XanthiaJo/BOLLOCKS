@@ -282,7 +282,7 @@ export const TOOLS = {
             if (sD) { wh.push('m.created >= ?'); args.push(sD); }
             if (uD) { wh.push('m.created <= ?'); args.push(`${uD} 23:59:59`); }
             const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,
-                    m.superseded_by_memories_id_fk AS sup, a.title AS arc,
+                    m.superseded_by_memories_id_fk AS sup, m.invalidated_at_msg AS inv, a.title AS arc,
                     (SELECT GROUP_CONCAT(mt.word,', ') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers,
                     (SELECT GROUP_CONCAT(c.name,', ') FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=m.memories_id_pk) AS forCards
                 FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
@@ -332,7 +332,7 @@ export const TOOLS = {
                 if (m.arc) tag.push(`story: ${m.arc}`);
                 if (m.forCards) tag.push(`for: ${m.forCards}`);
                 if (m.triggers) tag.push(`triggers: ${m.triggers}`);
-                if (m.sup) tag.push(m.sup === m.id ? 'retired' : 'superseded');
+                if (m.sup) tag.push((m.sup === m.id ? 'retired' : 'superseded') + (m.inv ? ` at chat #${m.inv}` : ''));
                 if (m.chatmsg) tag.push(`chat #${m.chatmsg}`);
                 return `#${m.id} [${m.type}] ${stamp(m)}${m.content}${tag.length ? ` (${tag.join(' · ')})` : ''}`;
             };
