@@ -2,68 +2,79 @@
 const $=id=>document.getElementById(id);
 initHead($('pagehead'),{title:'Chat',nav:mpSettingsTabs(),select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
 
-let conns=[],rooms=[],books=[],bookLink={},memProfs=[],chatProfs=[],curConn=0;
-const TRIGGERS=[['manual','Manual only'],['all','Reply to every message'],['named','Only when named'],['roundrobin','Round-robin']];
-const opt=(v,l,c)=>`<option value="${v}"${String(v)===String(c)?' selected':''}>${esc(l)}</option>`;
+let conns=[],curConn=0;
 
 window.pickConn=id=>{curConn=id;renderConns();};
+
+const SROWS=[['s_temp','Temperature',0,'How random each token pick is. 0 ≈ always the most likely token (flat, repetitive); ~0.8 is a good chat default; >1.5 gets chaotic. Providers clamp ranges differently.','Reply randomness — blank uses the app default of 0.8.','step="0.05"'],
+['s_topp','Top P',0,'Nucleus sampling: only the most likely tokens adding up to P probability are considered per step. 0.9 ≈ \'the likely 90%\'. Lower = safer, more predictable wording.','Nucleus sampling cap from 0 to 1 — blank uses the provider default.','min="0" max="1" step="0.01"'],
+['s_topk','Top K',0,'Only the K most likely tokens are considered per step — 40 is common; 1 always picks the single most likely token. Many providers ignore this.','Limit replies to the top K tokens — blank uses the provider default.','min="0" step="1"'],
+['s_minp','Min P',0,'Drops tokens below this fraction of the TOP token\'s probability — a relative floor that adapts to confidence. Small values (0.02–0.1) trim the weird tail without flattening variety.','Minimum token probability from 0 to 1 — blank uses the provider default.','min="0" max="1" step="0.01"'],
+['s_freq','Frequency penalty',0,'Penalizes a token in proportion to how often it already appeared in this reply — fights word-level repetition while letting key terms repeat. Roughly -2..2 on OpenAI; 0.2–0.5 is a gentle nudge.','Penalize tokens by how often they already appeared — blank uses the provider default.','step="0.05"'],
+['s_pres','Presence penalty',0,'Penalizes any token that appeared AT ALL (flat, not proportional) — pushes toward new words and topics. Roughly -2..2 on OpenAI; higher values can derail into forced novelty.','Penalize tokens that appeared at all — blank uses the provider default.','step="0.05"'],
+['s_rep','Repetition penalty',0,'llama.cpp/kobold-style penalty dividing the score of any already-used token — >1 discourages reuse, 1 = off. Sent as-is; providers that don\'t support it ignore it (OpenAI uses frequency/presence instead).','Provider-specific repeat penalty — blank uses the provider default.','min="0" step="0.05"'],
+['s_seed','Seed',0,'Fixed integer → reproducible replies (same prompt ≈ same output, provider permitting). Blank or -1 = random each time.','Integer reply seed — blank or -1 means random/provider default.','min="-1" step="1"']];
 
 function renderConns(){
   fillSel('connsel',conns.map(p=>({id:p.id,name:p.name+(p.model?` · ${p.model}`:'')})),curConn,'— pick a connection —');
   const p=conns.find(x=>x.id===curConn);
-  $('connlist').innerHTML=!conns.length
-    ?'<span class="hint">No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.</span>'
-    :!p?'<span class="hint">Pick a connection in the bar above.</span>'
-    :`<div class="row"><span class="lbl" title="Prompt token cap for this model">Context size (input)</span><span class="hint">Total prompt cap — every call kind clamps to it. 0 = unlimited.</span><input type="number" id="cctx" min="0" step="512" value="${p.context_size||0}"></div>
-    <div class="row"><span class="lbl" title="Max tokens the model may write per reply">Max response length (output)</span><span class="hint">Output cap per call — every call kind, not just replies.</span><input type="number" id="cmax" min="128" step="128" value="${p.max_response||2048}"></div>`;
+  $('conntitle').textContent=p?p.name:'Connection';
+  if(!conns.length){$('connlist').innerHTML='<span class="hint">No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.</span>';return;}
+  if(!p){$('connlist').innerHTML='<span class="hint">Pick a connection in the bar above.</span>';return;}
+  const s=p.sampling||{};
+  $('connlist').innerHTML=`
+  <div class="pgroup">
+    <div class="pgt">Input/output tokens</div>
+    <span class="hint">Hard ceilings — every call through this connection clamps to these whatever a job's own budget asks. Same fields as the connection editor's Token ceilings group.</span>
+    <div class="row"><span class="lbl" title="Prompt token cap for this model">Context size (input)</span><span class="hint">Total prompt cap — every call kind clamps to it. 0 = unlimited.</span><input type="number" id="cctx" min="0" step="512" value="${p.context_size||0}"></div>
+    <div class="row"><span class="lbl" title="Max tokens the model may write per reply">Max response length (output)</span><span class="hint">Output cap per call — every call kind, not just replies.</span><input type="number" id="cmax" min="128" step="128" value="${p.max_response||2048}"></div>
+  </div>
+  <div class="pgroup">
+    <div class="pgt">Sampling</div>
+    <span class="hint">Reply-generation dials — blank fields use the provider default. Chat replies only; memory, tool and vision calls keep tuned fixed values (their output is parsed). Same fields as the connection editor's Sampling group.</span>
+    ${SROWS.map(([id,l,,tip,hint,attrs])=>`<div class="row"><span class="lbl">${l}<span class="q" data-tip="${tip}">?</span></span><span class="hint">${hint}</span><input id="${id}" type="number" ${attrs} value="${{s_temp:s.temperature,s_topp:s.top_p,s_topk:s.top_k,s_minp:s.min_p,s_freq:s.frequency_penalty,s_pres:s.presence_penalty,s_rep:s.repetition_penalty,s_seed:s.seed}[id]??''}"></div>`).join('')}
+    <div class="row"><span class="lbl">Logit bias<span class="q" data-tip='JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.'>?</span></span><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="s_logit" placeholder='{"50256":-100}' class="w320" value='${s.logit_bias?esc(JSON.stringify(s.logit_bias)):''}'></div>
+  </div>`;
 }
 
-function render(){
-  renderConns();
-  $('roomlist').innerHTML=rooms.length?rooms.map(r=>{
-    if(!r.is_owner) return `<div class="panel"><span class="hint"><b>${esc(r.name)}</b> — you don't own this room; its owner holds these settings.</span></div>`;
-    return `<div class="panel settings">
-      <div class="edhead" data-edlock data-save="roomSave_${r.id}" data-cancel="roomCancel_${r.id}"><h3>${esc(r.name)}</h3></div>
-      <div class="row"><span class="lbl" title="When the AI members answer">AI replies</span><span class="hint">Who speaks without being prompted — same control as the room's Options sidebar.</span><select id="rtrig_${r.id}">${TRIGGERS.map(([v,l])=>opt(v,l,r.ai_trigger)).join('')}</select></div>
-      <div class="row"><span class="lbl" title="Total prompt cap for this room — history trims to the smaller of this and the replying connection's context size">Max prompt tokens</span><span class="hint">Room-side prompt cap — the smaller of this and the replying connection's context size wins; oldest history drops when exceeded. 0 = unlimited.</span><input type="number" id="rctx_${r.id}" min="0" step="500" value="${r.max_context||0}"></div>
-      <div class="row"><span class="lbl" title="Newest N images kept in this chat">Keep chat images</span><span class="hint">Only the newest N images stay — older ones are deleted for good. 0 = keep all.</span><input type="number" id="rimg_${r.id}" min="0" step="5" value="${r.img_keep||0}"></div>
-      <div class="row"><span class="lbl" title="Lorebook this room follows">World</span><span class="hint">The lorebook whose entries inject on keyword hits.</span><select id="rworld_${r.id}"><option value="">— no world —</option>${books.map(b=>opt(b.id,b.name,bookLink[r.id])).join('')}</select></div>
-      <div class="row"><span class="lbl" title="Memory profile this room follows">Smart memory</span><span class="hint">The extraction/state/sweep preset — its budgets and activity levels live in the preset, shared by every room following it.</span><select id="rmem_${r.id}"><option value="">Disabled</option>${memProfs.map(p=>opt(p.id,p.name,r.mem_profiles_id_fk)).join('')}</select></div>
-      <div class="row"><span class="lbl" title="Idle-chat preset this room follows">Idle chat</span><span class="hint">The spontaneous-speech preset — linking one is what makes the room talk when quiet.</span><select id="rchat_${r.id}"><option value="">Disabled</option>${chatProfs.map(p=>opt(p.id,p.name,r.chat_profiles_id_fk)).join('')}</select></div>
-    </div>`;
-  }).join(''):'<div class="panel"><span class="hint">You are not in any chats.</span></div>';
-  for(const r of rooms) if(r.is_owner){
-    window['roomSave_'+r.id]=()=>window.saveRoom(r.id);
-    window['roomCancel_'+r.id]=()=>render();
+// Sampling field collection — same shape as the connection editor's
+// samplingBody, reading the s_-prefixed ids rendered above.
+function samplingBody(){
+  const fields=[['s_temp','temperature',0],['s_topp','top_p',0,1],['s_topk','top_k',0,null,true],['s_minp','min_p',0,1],['s_freq','frequency_penalty'],['s_pres','presence_penalty'],['s_rep','repetition_penalty',0],['s_seed','seed',-1,null,true]];
+  const out={};
+  for(const [id,key,min,max,integer] of fields){
+    const raw=$(id).value.trim();if(raw==='')continue;
+    const n=Number(raw);
+    if(!Number.isFinite(n)||(integer&&!Number.isInteger(n))||(min!=null&&n<min)||(max!=null&&n>max)){alert(`${key} must be ${integer?'an integer':'a number'}${min!=null?` >= ${min}`:''}${max!=null?` and <= ${max}`:''}`);return null}
+    out[key]=n;
   }
-  initEdHeads();
+  if(out.repetition_penalty!==undefined&&out.repetition_penalty<=0){alert('repetition_penalty must be > 0');return null}
+  const raw=$('s_logit').value.trim();
+  if(raw){
+    let bias;
+    try{bias=JSON.parse(raw)}catch{alert('Logit bias must be a JSON object');return null}
+    if(!bias||typeof bias!=='object'||Array.isArray(bias)){alert('Logit bias must be a JSON object');return null}
+    for(const [k,v] of Object.entries(bias))
+      if(!/^\d+$/.test(k)||typeof v!=='number'||!Number.isFinite(v)){alert('Logit bias must map token ids to numbers');return null}
+    out.logit_bias=bias;
+  }
+  return out;
 }
+
+function render(){renderConns();initEdHeads();}
 
 window.chatSaveConns=async()=>{
-  const r=await api('profiles/update',{id:curConn,contextSize:Math.max(0,Number($('cctx').value)||0),maxResponse:Math.max(128,Number($('cmax').value)||0)});
+  if(!conns.find(x=>x.id===curConn)){alert('Pick a connection first');return;}
+  const sampling=samplingBody();if(!sampling)return;
+  const r=await api('profiles/update',{id:curConn,contextSize:Math.max(0,Number($('cctx').value)||0),maxResponse:Math.max(128,Number($('cmax').value)||0),sampling});
   if(r?.error){alert(r.error);return;}
   mpFlashSaved?.();
   await load();
 };
 window.chatCancelConns=()=>renderConns();
 
-window.saveRoom=async id=>{
-  let r=await api('room/trigger',{room:id,mode:$('rtrig_'+id).value});
-  if(!r?.error) r=await api('room/settings',{room:id,maxContext:Math.max(0,Number($('rctx_'+id).value)||0),imgKeep:Math.max(0,Number($('rimg_'+id).value)||0)});
-  if(!r?.error) r=await api('world/link',{room:id,book:Number($('rworld_'+id).value)||null});
-  if(!r?.error) r=await api('room/memsettings',{room:id,memProfile:Number($('rmem_'+id).value)||0});
-  if(!r?.error) r=await api('room/chatsettings',{room:id,chatProfile:Number($('rchat_'+id).value)||0});
-  if(r?.error){alert(r.error);return;}
-  mpFlashSaved?.();
-  await load();
-};
-
 async function load(){
   conns=(await get('profiles'))?.profiles||[];
-  rooms=(await get('rooms'))?.rooms||[];
-  const w=await get('world/books');books=w?.books||[];bookLink=Object.fromEntries((w?.rooms||[]).map(r=>[r.id,r.world_books_id_fk]));
-  memProfs=((await get('memprofiles'))?.profiles||[]).map(p=>({id:p.mem_profiles_id_pk,name:p.name}));
-  chatProfs=((await get('chatprofiles'))?.profiles||[]).map(p=>({id:p.chat_profiles_id_pk,name:p.name}));
   render();
 }
 load();

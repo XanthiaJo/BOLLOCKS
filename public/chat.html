@@ -16,11 +16,10 @@
 <main>
   <div id="pagehead"></div>
   <div class="panel settings">
-    <div class="edhead" data-edlock data-save="chatSaveConns" data-cancel="chatCancelConns"><h3>Token ceilings</h3></div>
-    <span class="hint">The hard ceiling for every call a connection makes — replies, memory passes, recaps: whatever a page's own budget asks, these cap it (a room's "Max prompt tokens" additionally trims history). Same fields as each connection's editor — the Token ceilings group.</span>
+    <div class="edhead" data-edlock data-save="chatSaveConns" data-cancel="chatCancelConns"><h3 id="conntitle">Connection</h3></div>
+    <span class="hint">Chat-reply settings for the picked connection — the token ceilings every call through it clamps to, plus the reply-only sampling dials.</span>
     <div id="connlist"></div>
   </div>
-  <div id="roomlist"></div>
 </main>
 </div>
 <script src="js/layout.js"></script>
