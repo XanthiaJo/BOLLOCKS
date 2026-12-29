@@ -25,9 +25,9 @@ function renderConns(){
   $('connlist').innerHTML=`
   <div class="pgroup">
     <div class="pgt">Input/output tokens</div>
-    <span class="hint">Hard ceilings — every call through this connection clamps to these whatever a job's own budget asks. Same fields as the connection editor's Token ceilings group.</span>
-    <div class="row"><span class="lbl" title="Prompt token cap for this model">Context size (input)</span><span class="hint">Total prompt cap — every call kind clamps to it. 0 = unlimited.</span><input type="number" id="cctx" min="0" step="512" value="${p.context_size||0}"></div>
-    <div class="row"><span class="lbl" title="Max tokens the model may write per reply">Max response length (output)</span><span class="hint">Output cap per call — every call kind, not just replies.</span><input type="number" id="cmax" min="128" step="128" value="${p.max_response||2048}"></div>
+    <span class="hint">What a chat reply through this connection may ask for — blank fields ride the connection's Token ceilings.</span>
+    <div class="row"><span class="lbl" title="Prompt cap for chat replies">Max prompt tokens (input)</span><span class="hint">Reply prompt cap — the smallest of this, the room's Max prompt tokens and the connection ceiling wins. (ceiling: ${p.context_size||'unlimited'})</span><input type="number" id="cctx" min="0" step="512" value="${p.chat?.context??''}" placeholder="${p.context_size||'ceiling'}"></div>
+    <div class="row"><span class="lbl" title="Max tokens a reply may write">Max response length (output)</span><span class="hint">What a reply may write. (ceiling: ${p.max_response||'unlimited'})</span><input type="number" id="cmax" min="0" step="128" value="${p.chat?.response??''}" placeholder="${p.max_response||'ceiling'}"></div>
   </div>
   <div class="pgroup">
     <div class="pgt">Sampling</div>
@@ -66,7 +66,7 @@ function render(){renderConns();initEdHeads();}
 window.chatSaveConns=async()=>{
   if(!conns.find(x=>x.id===curConn)){alert('Pick a connection first');return;}
   const sampling=samplingBody();if(!sampling)return;
-  const r=await api('profiles/update',{id:curConn,contextSize:Math.max(0,Number($('cctx').value)||0),maxResponse:Math.max(128,Number($('cmax').value)||0),sampling});
+  const r=await api('profiles/update',{id:curConn,chat:{context:$('cctx').value,response:$('cmax').value},sampling});
   if(r?.error){alert(r.error);return;}
   mpFlashSaved?.();
   await load();

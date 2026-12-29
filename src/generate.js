@@ -6,6 +6,7 @@ import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
 import { push } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
+import { chatBudget } from './lib/chatbudget.js';
 import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT } from './lib/toolcfg.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
@@ -40,6 +41,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         : null;
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
+    // Chat-specific budgets for this connection (users.settings.conn_chat) —
+    // what a reply may ask for; the connection's Token ceilings still clamp
+    // the final request in llmFetch.
+    const chatB = chatBudget(conn.users_id_fk, conn.id);
 
     // A say with an image fires its describe eagerly but doesn't block —
     // the caption lands as its own sys line, so a reply triggered by that
@@ -403,7 +408,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
 
     // Context cap: drop oldest history lines until the prompt fits.
     const roomCtx = db.prepare('SELECT max_context FROM rooms WHERE rooms_id_pk=?').get(roomId)?.max_context || 0;
-    const caps = [roomCtx, conn.context_size || 0].filter(v => v > 0);
+    const caps = [roomCtx, conn.context_size || 0, chatB.context || 0].filter(v => v > 0);
     const maxCtx = caps.length ? Math.min(...caps) : 0;
     if (maxCtx > 0) {
         const overhead = Object.entries(parts).filter(([k]) => k !== 'Chat History')
@@ -474,7 +479,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // sweep, TLDR, and vision calls keep their own fixed temperatures.
         ...sampling,
         temperature: sampling.temperature ?? 0.8,
-        max_tokens: conn.max_response || 2048,
+        max_tokens: chatB.response || conn.max_response || 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
     // get the registry's defs; the loop executes the model's tool_calls, feeds the

@@ -259,7 +259,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Max AI chain', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
         { l: 'Quiet hours', pg: 'Idle chat', p: '/chatsettings.html', k: 'quiet from until night' },
         // Settings · Chat
-        { l: 'Token ceilings', pg: 'Chat', p: '/chat.html', k: 'context size max response input output cap envelope ceiling' },
+        { l: 'Input/output tokens', pg: 'Chat', p: '/chat.html', k: 'chat prompt reply budget context response ceiling' },
         // Settings · Tools
         { l: 'Reply loop tool hops', pg: 'Tools', p: '/tools.html', a: 'tool_hops', k: 'tool-call rounds recurse limit budget' },
         { l: 'Search backends', pg: 'Tools', p: '/tools.html', k: 'web search tavily brave searxng' },
