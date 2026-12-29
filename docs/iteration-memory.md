@@ -67,6 +67,13 @@ extraction-copying): reconciliation interpolation.
 whether corrections cluster at scene transitions (location changes are
 where contradictions surface).
 
+**Shipped:** the prompt clause (#450); a state pass that rewrites or
+retracts rows now fires the audit off-cadence — the middle lever, so a
+row like 3021 dies in the pass that wrote it instead of waiting for
+sweep cadence. Adds alone don't trigger (a new subject extends the set
+without contradicting it). State-row provenance and arcs-as-evidence
+stay open.
+
 ---
 
 ## 2026-12-29 — swiped variants kept their extracted memories as canon
@@ -309,8 +316,9 @@ meta-mention; the real event isn't in the store at all.
   (normalized) to a live same-room row is skipped outright and logged
   in the `mem` ops row. The trigger-overlap `dedupeNew` only covers
   `type='event'`, which is why the [event]/[fact] twins and the
-  [fact] triple (#2420/#2426/#2427) survived. A bullet carrying
-  [supersede] tags always stores — it is the replacement.
+  [fact] triple (#2420/#2426/#2427) survived. (A bullet once carried
+  [supersede] tags that always stored — the exception left with the
+  pure-ADD split: extraction no longer retires.)
 
 **Deliberately not done / open:**
 - *Near-duplicate content* — the new check is exact-normalized only;

@@ -8,7 +8,7 @@ import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
-import { generateReply, genStats } from '../generate.js';
+import { generateReply, genStats, memCtxJson } from '../generate.js';
 import { maybeSummarize, reextractForMessage } from '../memwriter.js';
 import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
@@ -49,11 +49,16 @@ function foldOrigSys(roomId, msgId, cardName) {
     return rows.length ? foldSys(roomId, rows.map(r => r.id)) : [];
 }
 // Convert a plain-string variant 0 to the payload form, absorbing the
-// original generation's sys rows. Object variants are already folded.
-function v0Fold(roomId, msgId, cardName, swipes) {
+// original generation's sys rows and its reply-context pin (mem_ctx —
+// the memory/arc ids the original prompt carried). Object variants are
+// already folded.
+function v0Fold(roomId, msgId, cardName, swipes, memCtx) {
     if (typeof swipes[0] !== 'string') return;
-    swipes[0] = { t: swipes[0], s: foldOrigSys(roomId, msgId, cardName) };
+    swipes[0] = { t: swipes[0], s: foldOrigSys(roomId, msgId, cardName), ...(memCtx ? JSON.parse(memCtx) : {}) };
 }
+// Stored per-message (mem_ctx column) and per-variant (m/a keys) — the
+// m/a pair names the memory/arc rows the generating prompt injected.
+const memCtx = memCtxJson;
 
 // Regenerate the run of AI replies after `afterId`, in original speaking
 // order — each reply regenerates against history ending just before
@@ -82,10 +87,10 @@ async function regenChain(roomId, afterId) {
             const gen = { sysIds: [] };
             const text = await generateReply(roomId, card, r.id, undefined, true, gen);
             if (text?.trim()) {
-                const m = db.prepare('SELECT swipes, text FROM messages WHERE messages_id_pk=?').get(r.id);
+                const m = db.prepare('SELECT swipes, text, mem_ctx FROM messages WHERE messages_id_pk=?').get(r.id);
                 const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
-                v0Fold(roomId, r.id, card.name, swipes);
-                swipes.push({ t: text, s: foldSys(roomId, gen.sysIds) });
+                v0Fold(roomId, r.id, card.name, swipes, m.mem_ctx);
+                swipes.push({ t: text, s: foldSys(roomId, gen.sysIds), m: gen.memIds || [], a: gen.arcIds || [] });
                 db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                     .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
                 push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
@@ -290,10 +295,11 @@ export default {
                 genBusy.add(roomId);
                 push(roomId, { type: 'typing', name: cont.name, ai: 1 });
                 try {
+                    const cg = {};
                     const ctext = await generateReply(roomId, cont, undefined,
-                        `(${who} asked you to carry on — continue where you left off, in character.)`);
-                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
-                        .run(roomId, cont.id, ctext);
+                        `(${who} asked you to carry on — continue where you left off, in character.)`, true, cg);
+                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
+                        .run(roomId, cont.id, ctext, memCtx(cg));
                     msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                     push(roomId, { type: 'message', message: msg });
                     send(res, 200, msg);
@@ -365,10 +371,11 @@ export default {
                     for (const card of picks) {
                         push(msg.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
                         try {
-                            const text = await generateReply(msg.rooms_id_fk, card);
+                            const rg = {};
+                            const text = await generateReply(msg.rooms_id_fk, card, undefined, undefined, true, rg);
                             if (!text?.trim()) continue;
-                            const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)`)
-                                .run(msg.rooms_id_fk, card.id, text);
+                            const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
+                                .run(msg.rooms_id_fk, card.id, text, memCtx(rg));
                             const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
                             push(msg.rooms_id_fk, { type: 'message', message: m2 });
                         } catch (e) { console.error('[gen]', e.message); }
@@ -462,8 +469,8 @@ export default {
         if (ni < 0) return send(res, 400, { error: 'already at the first swipe' });
         const apply = (text, gen) => {
             if (text !== undefined) {
-                v0Fold(m.rooms_id_fk, m.messages_id_pk, card.name, swipes);
-                swipes.push({ t: text, s: foldSys(m.rooms_id_fk, gen?.sysIds) });
+                v0Fold(m.rooms_id_fk, m.messages_id_pk, card.name, swipes, m.mem_ctx);
+                swipes.push({ t: text, s: foldSys(m.rooms_id_fk, gen?.sysIds), m: gen?.memIds || [], a: gen?.arcIds || [] });
             }
             db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                 .run(JSON.stringify(swipes), ni, swipeText(swipes[ni]), m.messages_id_pk);
@@ -514,9 +521,10 @@ export default {
         if (!npc) return send(res, 404, { error: 'no AI member' });
         push(roomId, { type: 'typing', name: npc.name, ai: 1 });
         try {
-            const text = await generateReply(roomId, npc);
-            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)`)
-                .run(roomId, npc.id, text);
+            const rg = {};
+            const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
+            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
+                .run(roomId, npc.id, text, memCtx(rg));
             const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
             push(roomId, { type: 'message', message: msg });
             send(res, 200, msg);

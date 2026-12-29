@@ -463,45 +463,56 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-        // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // apiprofile-extra-body, apiprofile-tools. The baseline re-runs them so
+                // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-beta.1-baseline-3, apiprofile-grp. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
     ['v0.11.0-beta.1-baseline-2', () => {
         const squashed = [
-            // apiprofile-extra-body
-            () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
-            // apiprofile-tools
-            () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+            // v0.11.0-beta.1-baseline-3
+            () => {
+                    const squashed = [
+                        // v0.11.0-beta.1-baseline-2
+                        () => {
+                                const squashed = [
+                                    // apiprofile-extra-body
+                                    () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
+                                    // apiprofile-tools
+                                    () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                ];
+                                for (const run of squashed) run();
+                            },
+                        // search-backends-port
+                        () => {
+                                if (!colsOf('api_profiles').includes('kind')) return;
+                                const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+                                for (const r of searchRows) {
+                                    const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+                                    let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+                                    const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+                                    list.push({ name: r.name, url: r.api_url, key: r.key });
+                                    s.search_backends = list;
+                                    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+                                }
+                                if (searchRows.length) {
+                                    const ids = searchRows.map(r => r.api_profiles_id_pk);
+                                    const q = ids.map(() => '?').join(',');
+                                    db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+                                    db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+                                    db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+                                    db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+                                    db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+                                }
+                                db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+                            }
+                    ];
+                    for (const run of squashed) run();
+                },
+            // apiprofile-grp
+            () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
         ];
         for (const run of squashed) run();
     }],
-    // api_profiles.kind is gone — 'search' rows were web_search backends.
-    // Port them into users.settings.search_backends, free the references,
-    // then drop the column. DBs that never had the column skip cleanly.
-    ['search-backends-port', () => {
-        if (!colsOf('api_profiles').includes('kind')) return;
-        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
-        for (const r of searchRows) {
-            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
-            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
-            list.push({ name: r.name, url: r.api_url, key: r.key });
-            s.search_backends = list;
-            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
-        }
-        if (searchRows.length) {
-            const ids = searchRows.map(r => r.api_profiles_id_pk);
-            const q = ids.map(() => '?').join(',');
-            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
-        }
-        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
-    }],
-    ['apiprofile-grp', () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")],
     ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
     ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
     ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
@@ -691,6 +702,33 @@ export const MIGRATIONS = [
         addCol('memories', 'mem_runs_id_fk', 'INTEGER');
         addCol('memories', 'retracted', 'INTEGER DEFAULT 0');
     }],
+
+    // memories.invalidated_at_msg: the story-position where a retired
+    // claim stopped being true (message-id axis — the world-time half of
+    // the pair, `updated` is the system-time half). Written by the
+    // memories_inv_set trigger on any supersede/retract — every write
+    // path covered without per-site plumbing.
+    ['mem-invalidated', () => {
+        addCol('memories', 'invalidated_at_msg', 'INTEGER');
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_inv_set AFTER UPDATE OF superseded_by_memories_id_fk ON memories
+            WHEN NEW.superseded_by_memories_id_fk IS NOT NULL BEGIN
+                UPDATE memories SET invalidated_at_msg = (SELECT MAX(m2.messages_id_pk) FROM messages m2
+                    JOIN room_memories rm ON rm.rooms_id_fk = m2.rooms_id_fk
+                    WHERE rm.memories_id_fk = NEW.memories_id_pk)
+                WHERE memories_id_pk = NEW.memories_id_pk;
+            END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_inv_clr AFTER UPDATE OF superseded_by_memories_id_fk ON memories
+            WHEN NEW.superseded_by_memories_id_fk IS NULL AND OLD.superseded_by_memories_id_fk IS NOT NULL BEGIN
+                UPDATE memories SET invalidated_at_msg = NULL WHERE memories_id_pk = NEW.memories_id_pk;
+            END`);
+    }],
+
+    // messages.mem_ctx: the reply-context pin — JSON {"m":[memory ids],
+    // "a":[arc ids]} naming every memory/arc row injected into that
+    // reply's prompt. "What did the model see" stays answerable after
+    // prompt_logs' 500-row cap rolls past; swipe variants carry the same
+    // pair as m/a keys in their payload.
+    ['msg-mem-ctx', () => addCol('messages', 'mem_ctx', 'TEXT')],
 ];
 
 export function migrateSchema() {
