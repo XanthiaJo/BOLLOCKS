@@ -13,7 +13,7 @@ plumbing bugs belong in neither.
 **When you ship a memory prompt/behavior lever, append an entry** —
 observed symptom, suspected mechanism, what shipped (PR #), what's
 still open. Deliberately rejected levers go in too: they're the
-anti-circling record. Date entries `YYYY-MM`; one entry per bug —
+anti-circling record. Date entries `YYYY-MM-DD`; one entry per bug —
 append follow-ups to the existing entry rather than starting a second
 one for the same symptom.
 
@@ -25,7 +25,7 @@ outcomes.
 
 ---
 
-## 2026-12 — arc folding correctness audit ("not convinced memories fold right")
+## 2026-12-26 — arc folding correctness audit ("not convinced memories fold right")
 
 **Observed:** live inspection found paragraph-length arc titles (a whole
 prose line stored as `room_arcs.title`), arc summaries that had drifted
@@ -75,7 +75,7 @@ decision —
 - *Open*: if folds still look wrong, watch `mem` rows for "nothing
   parseable"/empty-pool patterns before blaming the member picker.
 
-## 2026-12 — ambient memory misfires ("buddy/kira fire every reply")
+## 2026-12-26 — ambient memory misfires ("buddy/kira fire every reply")
 
 **Observed:** on live, every reply carried the same ~13-memory block —
 memories fired on speaker names in message prefixes and on lone ambient
@@ -281,3 +281,43 @@ hundreds of rows) flooded the tail and `count` was the only trim.
   rather than being scored in. If a filed-under-the-word memory keeps
   landing below weak content hits, fold the extras into the FTS row
   (index a denormalized triggers/arc column) instead of unioning.
+
+## 2026-12-29 — actor attribution frays in extraction (live evidence + prompt lever)
+
+The "Rackington thinks he's Buddy" blip wasn't identity confusion — the
+model followed corrupted state faithfully. Chain: the reply model
+invented the paw at 12:19:40 (a caster-wheeled server rack borrowing
+Buddy's rabbit anatomy for the laptop-embargo gag) → extraction stored
+it as `[event]` fact (#2999) → the scene pass wrote "Sir Rackington's
+paws planted on the lid" into live state → every later reply read the
+paw back as canon. One invented gesture became durable memory. The
+thinking lines (newly visible) show the model reasoning *from* the bad
+state, not around it.
+
+User reports a broader pattern: stored memories and arc beats drifting
+on *who did what* — subject swaps across multi-actor beats (holder vs
+held, offerer vs requester, paw-owner vs paw-borrower).
+
+**Root cause candidate**: neither `MEM_EXTRACT_PROMPT` nor
+`MEM_STATE_PROMPT` carries attribution guidance — "name the subject" is
+not "name the actor". Nothing anywhere tells the extractor that a
+subject's actions/props/anatomy can't transfer between characters.
+
+**Shipped:**
+- `MEM_EXTRACT_PROMPT` + `MEM_STATE_PROMPT` gained an explicit
+  attribution clause — subject = the character who acted, no
+  transferring actions/objects/anatomy between characters.
+
+**Open:**
+- Reply-side confabulation is the upstream source: a card inventing
+  anatomy/props in its own reply gets extracted as `[event]` with no
+  "the AI asserted this" qualifier — the state audit compares rows to
+  recent chat, but the chat itself contained the claim, so it can't
+  catch it. Cross-checking physical claims against card anatomy
+  (casters have no paws) would need the audit to read card
+  descriptions, which it doesn't.
+- Custom `mem_extraction_prompt`/`mem_state_prompt` overrides don't
+  inherit the clause — same caveat as the reported-event weighting.
+- If attribution keeps fraying at arc level: thread titles/beats get
+  written by the same pass — watch whether arc summaries pick up the
+  clause or need their own.
