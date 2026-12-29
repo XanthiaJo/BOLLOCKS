@@ -59,7 +59,7 @@ Every block is optional — an empty one drops out. A prompt_profile's
 | `memories` | live, unfolded memories **with** triggers | when a trigger word hits the recent scan window — "What happened here" (shared) + "Things \<card\> remembers" (card-scoped) |
 | `arcs` | `room_arcs` | open threads always (headline + beats timeline); closed arcs when a title word resurfaces in chat or a folded memory's trigger fires |
 | `scene` | `type='state'` memory rows | the scene snapshot when present, stamped with its age |
-| `tool_use` | connection's bound tools ∩ registry + custom tools | one-line pointer only — the index is served on demand |
+| `tool_use` | connection's bound tools ∩ registry + custom tools | policy + bound tool names; schemas served on demand |
 | `instructions` | built-in steering + card's `post_history_instructions` appended | always (card part when filled) |
 | history slice | `messages` | newest 30; `for_users` lines and (when `history` is bound) stale tool echoes excluded |
 | `time` | `include_time` profile flag | clock block below history |

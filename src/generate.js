@@ -305,15 +305,17 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         memories: memText,
         arcs: arcText,
         scene: sceneText,
-        // Enabled tools → a one-line pointer; the index stays out of the
-        // prompt and use_tool answers "what's available" on demand. The
-        // wording carries the whole sell — two observed refusals it pushes
-        // against: narrating the call instead of emitting it, and deciding
-        // "I already saw the answer in chat" so an explicit ask is optional.
+        // Enabled tools → the instruction plus the bound tool names. The
+        // list used to stay out of the prompt entirely (use_tool listed
+        // on demand) — but a model that can't see what exists won't spend
+        // a discovery hop on a soft hint: it answers in prose or claims
+        // it can't fetch. Names alone give the map — describe:true still
+        // serves schemas on demand. A custom prompt replaces the
+        // instruction only — the names and recall pointer describe this
+        // connection's bindings, which no stored text can.
         // No tools → null → the block drops out of the prompt.
-        // A custom prompt replaces the instruction only — the recall pointer
-        // names the tools bound to this connection, which no stored text can.
         tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || TOOL_USE_DEFAULT)
+            + `\n\nFunctions: ${toolCat.map(t => t.name).join(', ')}.`
             + (recallTools.length ? ` You hold more than this prompt shows — if you half-remember something or someone acts like you should know it, call ${recallTools.join(' or ')} before denying it or guessing.` : '')),
         instructions: REPLY_INSTRUCTIONS(card.name) +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),

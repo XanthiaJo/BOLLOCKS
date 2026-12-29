@@ -339,6 +339,23 @@ that already worked against narration and "I already know" stay.
 **Open:** the inline catalog stays rejected; moving `tool_use` late
 through the owner's `prompt_order` is still untried and needs no code.
 
+**Follow-up — policy shipped, still imperatives-only (2026-12-29, pm):**
+live `eea60d1` carries the #434 policy prompt yet the room still only
+fetches on imperatives ("take a look", "read it yourself") — soft hints
+("easier if you read the latest prs", "I've got open issues") got prose,
+and one card claimed "can't verify the log myself" while a github tool
+sat bound. Root cause isn't judgement but the hidden index: nothing in
+the prompt maps "PRs/issues" to a function name, and no model spends a
+`use_tool` discovery hop on a conversational aside. **Shipped (PR):**
+the full catalog stayed rejected, but the block now appends the bound
+tool *names* (`Functions: web_search, github, …`, ~15 tokens) — enough
+for the map without the description payload; `describe:true` still
+serves schemas on demand. `TOOL_USE_DEFAULT`'s tail reworded
+accordingly ("Your available functions are listed after this
+instruction"). **Open:** `prompt_order`-late remains untried;
+server-side enforcement (trigger nudge / corrective re-ask) stays the
+fallback if names still don't fire.
+
 ## 2026-12-26 — AI fixation on a dead topic ("the jigsaw")
 
 **Observed:** on live, human pivoted to a new topic (shoulder pain);
