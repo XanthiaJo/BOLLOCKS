@@ -133,6 +133,28 @@ describe('memories', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('supersede stamps invalidated_at_msg at the canon position, unlink clears it', async () => {
+        const room = (await s.post('rooms', { name: 'Inv room' })).json.id;
+        const seed = async content => (await s.post('memories', { room, content, type: 'event', triggers: 'x' })).json.id;
+        const mem = async id => (await s.get(`memories?card=-1&room=${room}`)).json.memories.find(m => m.id === id);
+
+        await s.post('say', { room, text: 'scene moves on' });
+        const lastMsg = (await s.get(`messages?room=${room}`)).json.messages.at(-1).id;
+        const older = await seed('Buddy napped on the bed.');
+        const newer = await seed('Buddy moved to the bowl.');
+
+        // Retired rows carry the story position where the claim died —
+        // the newest room message at supersede time.
+        await s.post('memories/link', { id: newer, target: older });
+        assert.equal((await mem(older)).invalidated_at_msg, lastMsg);
+        assert.equal((await mem(newer)).invalidated_at_msg, null);
+
+        // A superseded-then-detached row is live again — the bound clears.
+        await s.post('memories/unlink', { id: older });
+        assert.equal((await mem(older)).invalidated_at_msg, null);
+        await s.post('rooms/delete', { id: room });
+    });
+
     test('user-sorted rows are invisible to the dedupe sweep', async () => {
         const room = (await s.post('rooms', { name: 'Curated room' })).json.id;
         const seed = async content => {
