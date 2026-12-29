@@ -216,6 +216,11 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_refresh INTEGER DEFAULT 1,
     mem_activity INTEGER DEFAULT 0,
     mem_activity_detail INTEGER DEFAULT 0,
+    mem_act_extract TEXT DEFAULT 'summary',
+    mem_act_state TEXT DEFAULT 'summary',
+    mem_act_sweep TEXT DEFAULT 'summary',
+    mem_act_audit TEXT DEFAULT 'summary',
+    mem_act_arc TEXT DEFAULT 'off',
     extraction_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_canon_budget INTEGER DEFAULT 800,
     mem_max_arcs INTEGER DEFAULT 10,
@@ -325,7 +330,7 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     -- '<card> → <tool> → …'), anything else is 'sys'. The named prefixes
     -- precede the tool glob — each also matches '% → %'. memNote lines
     -- sub-classify by their leading word (extraction / scene state /
-    -- state audit / sweep / arc) so each pass toggles on its own;
+    -- state audit / sweep / arc — one stype per pass);
     -- unqualified 'memory →' lines stay 'mem'.
     CASE WHEN m.sys=2 THEN 'dice'
          WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
@@ -334,7 +339,7 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
             WHEN m.text LIKE 'memory →%' THEN CASE
                WHEN m.text LIKE 'memory → extraction%' THEN 'mem_extract'
                WHEN m.text LIKE 'memory → scene state%' THEN 'mem_state'
-               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_state'
+               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_audit'
                WHEN m.text LIKE 'memory → sweep%' THEN 'mem_sweep'
                WHEN m.text LIKE 'memory → arc%' THEN 'mem_arc'
                ELSE 'mem' END
@@ -428,29 +433,36 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-        // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // memprofile-sweep-cols, message-swipe-cols. The baseline re-runs them so
+            // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.10.0-baseline-2, prompt-log-warn. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
-    ['v0.10.0-baseline-2', () => {
+    ['v0.11.0-beta.1-baseline', () => {
         const squashed = [
-            // memprofile-sweep-cols
+            // v0.10.0-baseline-2
             () => {
-                    addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
-                    addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
-                    addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
-                    addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
-                    addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                    const squashed = [
+                        // memprofile-sweep-cols
+                        () => {
+                                addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+                                addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+                                addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+                                addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+                                addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                            },
+                        // message-swipe-cols
+                        () => {
+                                addCol('messages', 'swipes', 'TEXT');
+                                addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+                            }
+                    ];
+                    for (const run of squashed) run();
                 },
-            // message-swipe-cols
-            () => {
-                    addCol('messages', 'swipes', 'TEXT');
-                    addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
-                }
+            // prompt-log-warn
+            () => addCol('prompt_logs', 'warn', 'TEXT')
         ];
         for (const run of squashed) run();
     }],
-    ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
     ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
     ['apiprofile-tools', () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")],
     // api_profiles.kind is gone — 'search' rows were web_search backends.
@@ -634,6 +646,19 @@ export const MIGRATIONS = [
         db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
             DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
             INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+    }],
+    // Per-pass activity levels (#439): replaces the all-or-nothing
+    // mem_activity_detail flag — a profile that had detail on keeps it by
+    // landing every pass at its top level; the flag column stays (unused).
+    ['mem-act-levels', () => {
+        addCol('mem_profiles', 'mem_act_extract', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_state', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_sweep', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_audit', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_arc', "TEXT DEFAULT 'off'");
+        db.exec(`UPDATE mem_profiles SET mem_act_extract='detail', mem_act_state='detail',
+            mem_act_sweep='detail', mem_act_audit='detail', mem_act_arc='detail'
+            WHERE mem_activity_detail=1`);
     }],
 ];
 

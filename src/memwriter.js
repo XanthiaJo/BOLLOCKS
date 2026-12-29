@@ -261,8 +261,7 @@ export async function maybeSummarize(roomId) {
     // Scene-state snapshot rides the extraction connection and cadence —
     // every mem_state_every extraction runs it rewrites "what is true now".
     if (mem.mem_state) await maybeUpdateState(roomId, mem, conn);
-    if (mem.mem_activity && !mem.mem_activity_detail) { memNote(roomId, `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}`);
-    }
+    memNote(roomId, mem, 'extract', { summary: `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}` });
     // Optional LLM sweep on its own cadence — merges paraphrased duplicates
     // before the cap machinery below has to judge what's still over.
     if (mem.mem_sweep) await maybeLlmSweep(roomId, mem, conn);
@@ -357,10 +356,9 @@ export async function maybeSummarize(roomId) {
     // Signal completion only after the outcome row lands — clients refresh
     // the prompt log on 'done' and would otherwise race the final row.
     push(roomId, { type: 'mem', phase: 'done', count: added, notify: !!mem.mem_activity });
-    // Detail mode posts the ops text itself (post-pass, so caps/drops are
+    // Detail level posts the ops text itself (post-pass, so caps/drops are
     // included) instead of the count line above.
-    if (mem.mem_activity && mem.mem_activity_detail)
-        memNote(roomId, `extraction (${intervalMet ? 'interval' : 'context threshold'}): ${ops.length ? ops.join('; ') : 'nothing stored or moved'}`);
+    memNote(roomId, mem, 'extract', { detail: `extraction (${intervalMet ? 'interval' : 'context threshold'}): ${ops.length ? ops.join('; ') : 'nothing stored or moved'}` });
     // Consolidate every thread that closed this run — spans include this
     // batch's memories, so folding has to happen after all inserts.
     for (const id of closedArcs) consolidateArc(roomId, id).catch(e => console.error('[mem]', e.message));
@@ -457,7 +455,7 @@ export async function consolidateArc(roomId, arcId) {
         console.log(`[mem] arc ${arcId} close: ${text}`);
         logPrompt(roomId, null, 'mem', { arc: arcId, title: arc.title, candidates: cands.length }, text, null, warn);
         push(roomId, { type: 'mem', phase: 'done' });
-        if (mem.mem_activity && mem.mem_activity_detail) memNote(roomId, `arc ${arcId} "${arc.title}": ${text}`);
+        memNote(roomId, mem, 'arc', { detail: `arc ${arcId} "${arc.title}": ${text}` });
     };
     if (!cands.length) foldNote('no fold candidates in pool');
     if (cands.length) {

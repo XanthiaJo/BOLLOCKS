@@ -4,6 +4,7 @@ import { send, readBody } from '../lib/util.js';
 import { llmFetch } from '../lib/llm.js';
 import { validateSampling, storedSampling, saveProfileSampling, deleteProfileSampling } from '../lib/sampling.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, MEM_PROMPT_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
+import { MEM_ACT_LEVELS, MEM_ACT_DEFAULT } from '../lib/mempass.js';
 
 // mem_* column → request value; MEM_PROFILE_FIELDS order drives the
 // generated INSERT/UPDATE column lists so they can never drift apart.
@@ -16,7 +17,12 @@ const MEM_VALS = {
     mem_gen_budget: b => b.genBudget ?? 2000, mem_unlimited: b => b.unlimited ? 1 : 0,
     mem_unified: b => (b.unified ?? 1) ? 1 : 0, mem_triggers: b => (b.triggers ?? 1) ? 1 : 0,
     mem_autotune: b => b.autotune ? 1 : 0, mem_refresh: b => b.refresh ?? 1,
-    mem_activity: b => b.activity ? 1 : 0, mem_activity_detail: b => b.activityDetail ? 1 : 0,
+    mem_activity: b => b.activity ? 1 : 0,
+    mem_act_extract: b => actLvl('extract', b.actExtract, b.activityDetail),
+    mem_act_state: b => actLvl('state', b.actState, b.activityDetail),
+    mem_act_sweep: b => actLvl('sweep', b.actSweep, b.activityDetail),
+    mem_act_audit: b => actLvl('audit', b.actAudit, b.activityDetail),
+    mem_act_arc: b => actLvl('arc', b.actArc, b.activityDetail),
     extraction_api_profiles_id_fk: b => b.profileId || null,
     mem_canon_budget: b => b.canonBudget ?? 800, mem_max_arcs: b => b.maxArcs ?? 10,
     mem_arc_budget: b => b.arcBudget ?? 700, arc_api_profiles_id_fk: b => b.arcProfileId || null,
@@ -33,6 +39,10 @@ const MEM_VALS = {
     mem_prompt_append: b => JSON.stringify((Array.isArray(b.promptAppend) ? b.promptAppend : [])
         .filter(f => MEM_PROMPT_FIELDS.includes(f))),
 };
+// A per-pass activity level: an offered level wins; the legacy
+// activityDetail flag still forces the pass's top level; else its default.
+const actLvl = (pass, v, legacyDetail) =>
+    MEM_ACT_LEVELS[pass].includes(v) ? v : (legacyDetail ? MEM_ACT_LEVELS[pass].at(-1) : MEM_ACT_DEFAULT[pass]);
 const memArgs = b => MEM_PROFILE_FIELDS.map(f => MEM_VALS[f](b));
 
 // Connection groups live in users.settings.conn_groups — an ordered

@@ -130,8 +130,9 @@ Resulting shapes:
 - A **superseded/retired** memory never injects but stays searchable
   (marked), so an old version can't silently pass for current truth.
 - **`mem` activity lines** post pass outcomes into the room when the
-  profile's activity toggle is on — extraction/state/sweep notes, and
-  in detail mode the ops text incl. fold results.
+  profile's activity toggle is on — extraction/state/sweep/audit/arc
+  notes, each at the pass's own `mem_act_*` level (off → detail; state
+  also offers a `diffs` level listing only changed keys).
 
 Other recurring writes: `user_tldr` catch-up recaps post targeted
 `Catch-up for <handle>` lines on room open; `chatsweep` posts

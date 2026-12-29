@@ -560,11 +560,11 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
-    test('mem_activity_detail posts the ops text instead of counts', async () => {
+    test('extract detail level posts the ops text instead of counts', async () => {
         const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'ExtractD', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, actExtract: 'detail', profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'MemDetail room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
@@ -579,6 +579,76 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
+    test('legacy activityDetail flag still forces every pass to its top level', async () => {
+        const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'ExtractL', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtL', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'MemLegacy room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
+            const note = await until(async () =>
+                (await s.get(`room?id=${mroom}`)).json.messages.find(m => m.stype === 'mem_extract' && /extraction \(/.test(m.text)) || null,
+                'detailed mem sys line');
+            assert.match(note.text, /^memory → extraction \(interval\): stored memory/);
+        } finally { await ext.close(); }
+    });
+
+    test('a pass level of off mutes it while other passes still post', async () => {
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? '{"kettle":"on the stove"}'
+            : '- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'LvlOff', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'LvlOff', auto: true, every: 1, activity: true,
+                state: 1, stateEvery: 1, actExtract: 'off', actState: 'summary', profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'LvlOff room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'Wren put the kettle on.' });
+            const note = await until(async () =>
+                (await s.get(`messages?room=${mroom}`)).json.messages.find(m => m.stype === 'mem_state') || null,
+                'state sys line');
+            assert.match(note.text, /^memory → scene state refreshed \(1 entries\)/);
+            // The state note lands after extraction's note would have — its
+            // absence by now means the pass is genuinely muted, not slow.
+            const msgs = (await s.get(`messages?room=${mroom}`)).json.messages;
+            assert.ok(!msgs.some(m => m.stype === 'mem_extract'), 'extract level off must post nothing');
+        } finally { await ext.close(); }
+    });
+
+    test('state diffs level posts only the changed keys', async () => {
+        let stateCalls = 0;
+        const ext = await mockLLM(body => body.includes('keyed set')
+            ? (++stateCalls === 1
+                ? '{"Wren":"in the kitchen","blue tin":"on the counter","hearth fire":"burning"}'
+                : '{"Wren":"by the door","blue tin":"on the counter"}')
+            : '- [fact] Wren hums. (triggers: hum)');
+        try {
+            const profId = (await s.post('profiles', { name: 'LvlDiff', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'LvlDiff', auto: true, every: 1, activity: true,
+                state: 1, stateEvery: 1, actState: 'diffs', profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'LvlDiff room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            await s.post('say', { room: mroom, text: 'scene one' });
+            // Poll the messages route, not the room view — GET /api/room
+            // fires a forced state pass on a stale snapshot, which would
+            // race the pass under test.
+            const first = await until(async () =>
+                (await s.get(`messages?room=${mroom}`)).json.messages.find(m => m.stype === 'mem_state') || null,
+                'first diffs line');
+            // First snapshot is all adds.
+            assert.equal(first.text, 'memory → scene state: +Wren: in the kitchen; +blue tin: on the counter; +hearth fire: burning');
+            await s.post('say', { room: mroom, text: 'scene two' });
+            const second = await until(async () =>
+                (await s.get(`messages?room=${mroom}`)).json.messages.filter(m => m.stype === 'mem_state')[1] || null,
+                'second diffs line');
+            // Wren changed (~), the tin held, the fire dropped (-).
+            assert.equal(second.text, 'memory → scene state: ~Wren: by the door; -hearth fire');
+            const msgs = (await s.get(`messages?room=${mroom}`)).json.messages;
+            assert.ok(!msgs.some(m => /refreshed \(/.test(m.text)), 'summary form must not also post');
+        } finally { await ext.close(); }
+    });
+
     test('mem sys lines sub-classify by their leading word', async () => {
         const mroom = (await s.post('rooms', { name: 'MemStype room' })).json.id;
         const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
@@ -587,7 +657,7 @@ describe('generation (mock LLM)', () => {
         const lines = [
             ['memory → extraction ran (interval) — 2 new', 'mem_extract'],
             ['memory → scene state refreshed (3 entries)', 'mem_state'],
-            ['memory → state audit: 1 corrected, 0 retracted', 'mem_state'],
+            ['memory → state audit: 1 corrected, 0 retracted', 'mem_audit'],
             ['memory → sweep merged 2 group(s)', 'mem_sweep'],
             ['memory → arc 4 "the kettle": folded 2', 'mem_arc'],
             ['memory → something else entirely', 'mem'],
@@ -2043,14 +2113,22 @@ describe('generation (mock LLM)', () => {
             await srv.post('say', { room: mroom, text: 'scene one' });
             await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
             assert.ok(!stateBodies[0].includes('passed in silence')); // cadence passes never lapse
+            // The mock logs the request before the pass commits — wait for
+            // the live row or the rewind below misses it: refresh then
+            // reads stAt=0 (an epoch lapse) or finds fresh rows and skips.
+            await until(async () => (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .some(m => m.type === 'state' && !m.superseded_by_memories_id_fk) || null, 'first snapshot commit');
             // Rewind 3h: snapshot and the last message both stale — the chat
             // has been silent since.
             const old = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
             const db = new DatabaseSync(path.join(dir, 'app.db'), { timeout: 5000 });
             db.prepare('UPDATE memories SET created=?').run(old);
             db.prepare('UPDATE messages SET send_date=?').run(old);
+            // The resume message is inserted, not said — say fires a cadence
+            // pass that could commit before generate's stale read and
+            // suppress the refresh this test exists to check.
+            db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)').run(mroom, cardId, 'hello again');
             db.close();
-            await srv.post('say', { room: mroom, text: 'hello again' });
             assert.equal((await srv.post('generate', { room: mroom, card: cardId })).status, 200);
             const lapse = stateBodies.find(b => b.includes('passed in silence'));
             assert.ok(lapse, 'refresh pass should carry the lapse instruction');
@@ -2080,6 +2158,11 @@ describe('generation (mock LLM)', () => {
             await srv.post('members', { room: mroom, cardId });
             await srv.post('say', { room: mroom, text: 'scene one' });
             await until(() => stateBodies.length === 1 ? true : null, 'first snapshot');
+            // Same committed-row wait — the view-refresh must see pass 1's
+            // rows, not a mid-flight pass (stAt=0 lapses as an epoch drift,
+            // and the try-latch blocks a correct retry for 30min).
+            await until(async () => (await srv.get(`memories?card=0&room=${mroom}`)).json.memories
+                .some(m => m.type === 'state' && !m.superseded_by_memories_id_fk) || null, 'first snapshot commit');
             // Rewind 2h: snapshot and the last message both stale — nobody
             // speaks, the room just gets opened.
             const old = new Date(Date.now() - 2 * 36e5).toISOString().slice(0, 19).replace('T', ' ');
