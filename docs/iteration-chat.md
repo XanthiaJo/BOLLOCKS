@@ -27,6 +27,30 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12-29 — regen sys lines stranded at the tail (live: thinking after the reply)
+
+On a swipe-regen the thinking line posted AFTER the reply it belonged
+to. Mechanism: swipe variants store their text in place, but
+`generateReply` posts its sys lines (tool echoes, thinking) as fresh
+rows — which only ever land at the room's tail. First generation looks
+right (sys rows precede the reply naturally); every regen stranded its
+sys output after the reply's fixed slot.
+
+Shipped (#447): variants own their sys context — a regen pass's
+sys rows fold into the variant payload as `{t, s:[texts]}` and the rows
+delete; variant 0 folds the original pass's rows the same way on the
+first regen. The frontend replays the active variant's `s` lines as sys
+rows before the reply (same stype classes → same per-device toggles),
+and orphaned payloads die with their reply on delete. Bonus: folded
+tool echoes also leave `history` search + prompt-history instead of
+lingering as stale transcript.
+
+Open: a regen's `couldn't reply` lines still land as live tail rows —
+they're terminal events, not variant context; watch whether that reads
+as noise.
+
+---
+
 ## 2026-12-29 — a card invented anatomy in its own reply (the "paw" incident)
 
 Sir Rackington — a caster-wheeled server rack — replied "lifts his paw
@@ -58,7 +82,6 @@ shipped, #444); that entry covers the storage half of the loop.
   laptop here).
 - The incident validates `thinking` lines as a debugging surface: the
   corrupted-state reasoning was visible without touching `prompt_logs`.
-
 
 ---
 

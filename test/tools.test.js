@@ -430,11 +430,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.doesNotMatch(JSON.stringify(gens[0].messages), /→ web_search →/);
         // The tool did re-fire: a later hop carries a role:tool result…
         assert.ok(gens.some(g => g.messages.some(m => m.role === 'tool')));
-        // …and a fresh echo posted as its own sys line (appended at the
-        // tail — the reply's slot is mid-transcript; the old echo stays
-        // put as the first swipe's provenance).
-        const echoes = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.stype === 'tool');
-        assert.equal(echoes.length, 2);
+        // …and each pass's echo folded into its own variant's payload —
+        // sys lines travel with their variant now, never tail rows.
+        const a = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'ai');
+        const folded = JSON.parse(a.swipes).flatMap(v => v.s || []).filter(t => t.includes('→ web_search →'));
+        assert.equal(folded.length, 2);
+        assert.ok(!(await s.get(`room?id=${room}`)).json.messages.some(m => m.stype === 'tool'));
         await s.post('rooms/delete', { id: room });
     });
 });

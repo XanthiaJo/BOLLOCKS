@@ -198,7 +198,7 @@ describe('messages and SSE', () => {
 describe('message edit and swipes', () => {
     let room, card, llm, variant = 0;
     before(async () => {
-        llm = await mockLLM(() => `Variant ${++variant}`);
+        llm = await mockLLM(() => ({ content: `Variant ${++variant}`, reasoning: `thinking ${variant}` }));
         const pid = (await s.post('profiles', { name: 'Mock', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
         // Pin it active — earlier describes may have created a profile first.
         await s.post('profiles/activate', { id: pid });
@@ -250,6 +250,18 @@ describe('message edit and swipes', () => {
         assert.ok(!req.body.includes(original));
         assert.ok(JSON.parse(req.body).messages.at(-1).content.endsWith('Kira:'));
 
+        // The regen's sys lines fold into the new variant's payload — and
+        // the original pass's into variant 0 — so nothing is stranded at
+        // the tail after the reply they belong to.
+        const sw = JSON.parse(s2.json.swipes);
+        assert.equal(sw[0].t, original);
+        assert.match(sw[0].s?.[0] || '', /Kira → thinking →/);
+        assert.equal(sw[1].t, s2.json.text);
+        assert.match(sw[1].s?.[0] || '', /Kira → thinking →/);
+        assert.notEqual(sw[0].s[0], sw[1].s[0]);
+        const tail = (await s.get(`room?id=${room}`)).json.messages;
+        assert.ok(!tail.some(m => (m.text || '').startsWith('Kira → ')));
+
         // Back to the first variant — a lookup, not a generation.
         llm.requests.length = 0;
         const back = await s.post('messages/swipe', { id: mid, dir: -1 });
@@ -296,7 +308,7 @@ describe('message edit and swipes', () => {
         await s.post('messages/swipe', { id: gen.json.id, dir: 1 });
         const r = await s.post('messages/update', { id: gen.json.id, text: 'hand-tuned reply' });
         assert.equal(r.json.swipe_idx, 1);
-        assert.equal(JSON.parse(r.json.swipes)[1], 'hand-tuned reply');
+        assert.equal(JSON.parse(r.json.swipes)[1].t, 'hand-tuned reply');
         const stored = (await s.get(`room?id=${room}`)).json.messages.find(m => m.id === gen.json.id);
         assert.equal(stored.text, 'hand-tuned reply');
     });
