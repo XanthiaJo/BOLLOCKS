@@ -45,7 +45,7 @@ initSidebar({
 // position; while on, each mem_* governs its own pass's lines (unset =
 // shown). Toggling a mem_* on turns the master on too.
 const SYS_TYPES = [
-    ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'],
+    ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['thinking', 'AI thinking'],
     ['mem', 'Memory activity'],
     ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'scene state & audit', 'cbsub'],
     ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],

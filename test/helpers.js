@@ -140,7 +140,9 @@ export async function mockLLM(reply = 'Mock reply.') {
             if (ch.error) return res.end(JSON.stringify({ error: ch.error }));
             res.end(JSON.stringify({
                 choices: [{
-                    message: { role: 'assistant', content: ch.content || '', ...(ch.tool_calls ? { tool_calls: ch.tool_calls } : {}) },
+                    message: { role: 'assistant', content: ch.content || '',
+                        ...(ch.tool_calls ? { tool_calls: ch.tool_calls } : {}),
+                        ...(ch.reasoning ? { reasoning: ch.reasoning } : {}) },
                     finish_reason: ch.finish_reason || 'stop',
                 }],
                 usage: ch.usage || { prompt_tokens: 42, completion_tokens: 3 },
