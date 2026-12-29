@@ -28,12 +28,29 @@ async function renderMProf(r) {
         sel.innerHTML = '<option value="0">Disabled</option>' +
             (profiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
         sel.value = String(r?.mem_profiles_id_fk || 0);
+        renderMemAct(profiles?.find(p => p.mem_profiles_id_pk === r?.mem_profiles_id_fk));
     } else {
         sel.innerHTML = `<option>${esc(r?.mem_profile_name || 'Disabled')}</option>`;
+        renderMemAct(null);
     }
+}
+// The activity lines + per-pass levels live beside the profile link — they
+// write the followed preset (shared across rooms following it) via
+// room/memsettings. Owner-only: members can't read the profile's fields.
+function renderMemAct(p) {
+    const box = $('memact'); if (!box) return;
+    box.hidden = !(roomIsOwner && p);
+    if (box.hidden) return;
+    $('memact_on').checked = !!p.mem_activity;
+    for (const pass of ['extract', 'state', 'sweep', 'audit', 'arc'])
+        $(`ma_${pass}`).value = p[`mem_act_${pass}`] || (pass === 'arc' ? 'off' : 'summary');
 }
 async function setMProf(v) {
     await api('room/memsettings', { room, memProfile: Number(v) || 0 });
+    renderMProf({ mem_profiles_id_fk: Number(v) || 0 });
+}
+async function setMemAct(field, val) {
+    await api('room/memsettings', { room, [field]: val });
 }
 async function renderCProf(r) {
     const sel = $('cprofsel'); if (!sel) return;

@@ -73,6 +73,16 @@ $('optbox').innerHTML = `
     <select id="worldsel" onchange="setWorld(this.value)" class="wfull"></select>
     <div class="cap">Smart memory</div>
     <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select>
+    <div id="memact" hidden>
+        <label class="cb"><input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)" title="Post memory → lines when passes run, and flash the indicator"> Activity lines + indicator</label>
+        <div class="lvls">
+            <label class="lvl" title="Extraction pass — what it stored or refused">extract <select id="ma_extract" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select></label>
+            <label class="lvl" title="Scene-state refresh — changes only lists added/changed/dropped keys">state <select id="ma_state" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select></label>
+            <label class="lvl" title="LLM sweep — duplicate merges">sweep <select id="ma_sweep" onchange="setMemAct('actSweep',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>
+            <label class="lvl" title="State audit — corrections and retractions">audit <select id="ma_audit" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select></label>
+            <label class="lvl" title="Thread close-out folds">folds <select id="ma_arc" onchange="setMemAct('actArc',this.value)"><option value="off">off</option><option value="detail">outcomes</option></select></label>
+        </div>
+    </div>
     <div class="cap">Chat profile</div>
     <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
     <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded">Max prompt tokens (0 = unlimited)</div>
