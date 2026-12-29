@@ -75,6 +75,8 @@ collapsed in a `<details>` block so open work stays visible.
   builds the `/tool` line and sends through `say` *(2026-12-26)*
 - [x] **Multi-select copy** — `☑ Select` mode, tap rows, `Copy` writes
   `Name: text` lines in chat order *(2026-12-26)*
+- [x] **Multi-memory extraction** — a pass stores up to one memory per two
+  excerpt messages, each filed under its own adjacent arc line *(2026-12-29)*
 
 </details>
 

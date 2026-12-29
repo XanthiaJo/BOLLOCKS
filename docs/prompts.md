@@ -66,8 +66,11 @@ the card or the active API profile.
 ## Memory extraction — `maybeSummarize()` in `src/memwriter.js`
 
 Fires after messages land, every `mem_every` extractions (or when the
-context threshold hits). Writes **one** smart memory per pass plus arc
-tags. Runs on the profile's **extraction connection**
+context threshold hits). Writes **up to one smart memory per two excerpt
+messages** per pass (a full 30-message window caps at 15) plus arc tags,
+which don't count against that ceiling. The ceiling rides the prompt as a
+closing instruction, so a custom `mem_extraction_prompt` gets it too. Runs
+on the profile's **extraction connection**
 (`extraction_api_profiles_id_fk`).
 
 The system prompt is the profile's `mem_extraction_prompt` when set;
@@ -77,7 +80,7 @@ otherwise the built-in below plus the suffixes that apply:
 You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
 System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
-Output exactly ONE bullet point — the single most important lasting memory from this excerpt. "- " prefix, one line, starting with exactly one type tag — pick the most specific that fits:
+Output up to the extraction limit supplied after this prompt — one memory per bullet, each on its own line. Prioritise the most important distinct lasting memories; never pad the count or split one event into several bullets. Each line starts with exactly one type tag — pick the most specific that fits:
 - [event] — something that HAPPENED and is DONE: a self-contained action or beat, closed the moment it occurs. "Karima opened the fridge" is an event — nothing stays pending afterward.
 - [relationship] — how characters FEEL about each other or a thing. "Ellie adores teasing SirRackington" is a relationship.
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
@@ -102,11 +105,11 @@ the profile tracks threads (`mem_max_arcs > 0`), followed by a
 `Currently open threads: …` list when any exist:
 
 ```text
-Threads: after the memory bullet, ALWAYS check the excerpt for a pending situation — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. The ONE-bullet limit applies to memories only; arc lines are additional output written after it:
+Threads: check the excerpt for pending situations — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. Arc lines are additional output and do not count against the memory limit. When a memory bullet narrates a thread beat, put that thread's arc line immediately after that memory bullet, before the next memory bullet:
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
-A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST among the arc lines — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
+A thread is NOT a memory — memories record what happened; threads name what is still open. Reuse an open thread's title EXACTLY to advance or close it; never open a second thread for a situation already tracked. If a numbered memory describes an earlier step of a situation still developing in this excerpt, open or advance its thread rather than logging another isolated [event]. When the memory bullet narrates a beat of a thread, put that thread's arc line FIRST among the arc lines — the memory files under the thread named there. Ordinary topic talk is NOT a thread — a thread holds an outstanding question or obligation ("who took the fudge?" stays open until a culprit is named; "Buddy stole the fudge" is a done [event]). Meta talk is never a thread — chatter about the chat system, prompts, or the memory system itself is not a storyline. A bit building toward a payoff counts too — someone inching an object toward a desk's edge across several messages is ONE thread, not three events. Ongoing work counts too — a project, repair, plan, or obligation that resurfaces periodically is one long-running thread, even when quiet for stretches; a fresh mention is an [arc] advance on the existing title, never a lone [event] or a second thread. Transient conditions — injuries, sanctions, pending fixes, suspicions — belong to threads, never [fact]: arcs close; facts linger as stale truth.
 Example input: "Karima: my boots have vanished and I need them for the outing.\nSirRackington: Buddy has been guarding the boot rack all morning."
 Example output:
 - [event] Karima discovered her boots are missing.
