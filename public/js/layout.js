@@ -625,7 +625,7 @@ function initEdHeads(root = document) {
         });
         if (h.hasAttribute('data-edlock')) {
             let setEditing;
-            const editBtn = mk('Edit', 'act', () => setEditing(true));
+            const editBtn = mk('Edit', 'act ededit', () => setEditing(true));
             setEditing = on => {
                 editBtn.hidden = on;
                 canBtn.hidden = !on;

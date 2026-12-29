@@ -26,7 +26,10 @@ let me='',allCards=[];
 async function load(){
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
   me=who.handle;allCards=cards||[];
-  if(!selCardId()){const c=allCards.find(x=>x.id===Number(localStorage.mp_char));if(c)edit(c);else localStorage.mp_char=0}
+  // Always re-run edit() for the remembered card — on refresh the browser
+  // may restore ed_id/charsel while every other field stays empty, which
+  // used to satisfy selCardId() and skip the repopulation entirely.
+  {const c=allCards.find(x=>x.id===Number(localStorage.mp_char||selCardId()));if(c)edit(c);else localStorage.mp_char=0}
   fillSel('charsel',allCards.map(c=>({id:c.id,name:c.name+(c.is_persona?' ★':'')})),selCardId(),'— pick a character —');
   syncCharBar(allCards.find(c=>c.id===selCardId()));
 }
@@ -123,10 +126,14 @@ function edit(c){
   if(mine){$('ed_creator').value=c.creator||'';$('ed_profile').value=c.api_profiles_id_fk||'';}
   initGuided();
   document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
-  // Mode toggles stay live on read-only views — switching views is safe.
-  if(!mine)['p_guided','p_raw','m_rows','m_raw'].forEach(i=>$(i).disabled=false);
   $('charsel').value=c.id;syncCharBar(c);
-  mpOpenEditor('inline')}
+  mpOpenEditor('inline');
+  // edlock view: own cards open locked behind [Edit]; foreign cards are
+  // view-only — no Edit affordance, fields never unlock. Mode toggles
+  // stay live on view — they switch presentation, they don't edit.
+  edSetEditing($('editor'),false);
+  const eb=$('editor').querySelector('.edbtns .ededit');if(eb)eb.hidden=!mine;
+  ['p_guided','p_raw','m_rows','m_raw'].forEach(i=>{$(i).disabled=false;$(i).removeAttribute('data-edlock')});}
 let cropImg=null,cropX=0,cropY=0,cropSize=0,cropScale=1;
 function pickAvatar(inp){
   const f=inp.files[0];inp.value='';if(!f)return;
@@ -164,7 +171,7 @@ function cropConfirm(){
 }
 function clearEd(){$('refs').hidden=true;$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator','ed_acp','ed_acpcwd'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_acpperms').value='ask';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;localStorage.mp_char=0;syncCharBar(null);initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
-function newCard(){edRO=false;clearEd();$('wizard').hidden=true;document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
+function newCard(){edRO=false;clearEd();$('wizard').hidden=true;document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>{el.disabled=false;el.removeAttribute('data-edlock')});mpOpenEditor('inline');edSetEditing($('editor'),true)}
 
 async function saveCard(){
   const id=$('ed_id').value;
