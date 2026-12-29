@@ -16,6 +16,11 @@ the whole default instead (mem profiles: `mem_prompt_append` field list;
 tool result processing: `proc_append`; image captions:
 `img_prompt_append`).
 
+Quoted regions wrapped in `<!-- prompt:… -->` markers are generated —
+`node scripts/gen-prompts-doc.mjs` refreshes them from the shipped
+constants (`--check` mode runs in the test suite). Edit the constant,
+then regen; never hand-edit inside the markers.
+
 ## Chat replies — `generateReply()` in `src/generate.js`
 
 The reply system prompt isn't one template — it's assembled from named
@@ -27,7 +32,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 | Block key | Content |
 |---|---|
 | `main` | The card's **System prompt** field, or `You are <name>.` when blank |
-| `tool_use` | `You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. The function list is not in this prompt. Call the use_tool function with no name to list every available function and its parameters, then call it with {name, arguments} to run one. Emit the actual function call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.` — the tool-use policy, shown when the picked connection has tools enabled; the tool index itself is fetched lazily through `use_tool` |
+| `tool_use` | The tool-use policy (quoted below), shown when the picked connection has tools enabled; the tool index itself is fetched lazily through `use_tool` |
 | `description` | `Description:` + card description |
 | `personality` | `Personality:` + card personality |
 | `scenario` | `Scenario:` + card scenario |
@@ -50,19 +55,20 @@ per user (Tools → *tool system prompt*; `POST /api/tools/prompt`, at most
 or `history` is bound to the connection) names the bound tools, so it still
 rides after a custom prompt.
 
+<!-- prompt:TOOL_USE_DEFAULT -->
+```text
+You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. The function list is not in this prompt. Call the use_tool function with no name to list every available function and its parameters, then call it with {name, arguments} to run one. Emit the actual function call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.
+```
+<!-- /prompt -->
+
 Default instructions text (with the card's post-history instructions
 appended when set):
 
+<!-- prompt:REPLY_INSTRUCTIONS -->
 ```text
-You are <name> and ONLY <name> — an NPC in a shared roleplay. The other
-characters listed are separate people speaking for themselves; do NOT
-speak for them or imitate them. Note who each message is addressed to —
-'you' usually means the previous addressee, not <name>; when a line is
-meant for someone else a bystander's comment fits better than a personal
-reaction. The human player leads the conversation — follow their latest
-line; when they change the subject go with them instead of pulling the
-chat back to an earlier thread. Write ONLY <name>'s next message.
+You are <name> and ONLY <name> — an NPC in a shared roleplay. The other characters listed are separate people speaking for themselves; do NOT speak for them or imitate them. Note who each message is addressed to — 'you' usually means the previous addressee, not <name>; when a line is meant for someone else a bystander's comment fits better than a personal reaction. The human player leads the conversation — follow their latest line; when they change the subject go with them instead of pulling the chat back to an earlier thread. Write ONLY <name>'s next message.
 ```
+<!-- /prompt -->
 
 **Overrides:** card fields (system prompt, post-history instructions,
 description/personality/scenario/mes_example), the active Injection
@@ -84,6 +90,7 @@ on the profile's **extraction connection**
 The system prompt is the profile's `mem_extraction_prompt` when set;
 otherwise the built-in below plus the suffixes that apply:
 
+<!-- prompt:MEM_EXTRACT_PROMPT -->
 ```text
 You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
@@ -100,6 +107,7 @@ Example input: "Blake: the Venice API review pile is killing me\nCreamms: I'll t
 Example output:
 - [event] Creamms offered to take half of Blake's review pile tomorrow. (triggers: creamms, review pile, blake)
 ```
+<!-- /prompt -->
 
 **Trigger keywords are mandatory** — an untriggered memory would inject as
 canon on every prompt, which smart memories are never allowed to do. The
@@ -112,6 +120,7 @@ instruction simply gets its keyless output refused.
 the profile tracks threads (`mem_max_arcs > 0`), followed by a
 `Currently open threads: …` list when any exist:
 
+<!-- prompt:MEM_ARCS_SUFFIX -->
 ```text
 Threads: check the excerpt for pending situations — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. Arc lines are additional output and do not count against the memory limit. When a memory bullet narrates a thread beat, put that thread's arc line immediately after that memory bullet, before the next memory bullet:
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
@@ -123,14 +132,17 @@ Example output:
 - [event] Karima discovered her boots are missing.
 - [arc-open] The missing boots — Karima needs them for the outing; Buddy is guarding the rack
 ```
+<!-- /prompt -->
 
 **Supersede suffix** — appended to the built-in prompt when the room has
 live smart memories eligible for retirement (they're listed numbered in
 the user message as `Current memories (numbered…)`):
 
+<!-- prompt:MEM_SUPERSEDE_SUFFIX -->
 ```text
 If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.
 ```
+<!-- /prompt -->
 
 A custom `mem_extraction_prompt` replaces the **whole** system prompt —
 the suffixes above only attach to the built-in (unless the field is
@@ -150,20 +162,46 @@ inverted to per-member rows). Runs on the **extraction connection**.
 
 Override via the profile's `mem_state_prompt`:
 
+<!-- prompt:MEM_STATE_PROMPT -->
 ```text
 You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Attribute strictly — a subject's state is what is true of THAT subject: positions, possessions and anatomy never transfer between characters. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
-Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.
+Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. The previous set is context, not evidence — a row the chat contradicts must be corrected or dropped, not carried. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.
 ```
+<!-- /prompt -->
 
 **Lapse preamble** (`MEM_STATE_LAPSE`) — prepended to the **user**
 message (so custom `mem_state_prompt`s still get it) when the pass runs
 after ≥45 min of silence; `<gap>` is a human duration like "2 hours":
 
+<!-- prompt:MEM_STATE_LAPSE -->
 ```text
 About <gap> passed in silence after this conversation — the snapshot predates that gap, but people do not stay frozen in place. Advance subjects to where they plausibly ended up over that time: someone waiting by a door may have come back inside, settled on the bed, or drifted off; unfinished activities may have finished or been set down; a boiling kettle is off. Only change what the elapsed time would reasonably change — no new events, visitors, or drama — and carry untouched whatever would plausibly still be true.
 ```
+<!-- /prompt -->
 
 ---
+## Scene-state audit — `maybeStateAudit()` in `src/lib/memsweep.js`
+
+Fires on the LLM-sweep cadence (`mem_sweep_every`) when `mem_state` and
+`mem_sweep` are both on — re-verifies each live `state` row against the
+last 60 chat lines (a wider window than the state pass's own excerpt;
+drift is what it hunts). The chat wins: `[fix]` supersedes the row with
+the corrected value, `[retract]` tombstones it; unknown subjects are
+ignored — the audit repairs, it never creates. Runs on the **sweep
+connection**, falling back to extraction. No override field — the prompt
+is fixed:
+
+<!-- prompt:MEM_STATE_AUDIT_PROMPT -->
+```text
+You audit scene-state rows from a roleplay chat against what the chat actually says. Below is the current state set (subject — state), then the recent chat.
+For each row:
+- Contradicted by the chat → "- [fix] <subject> — <what the chat says is true>", using the row's exact subject.
+- The chat shows it ended for good — someone left for good, a condition resolved, an object destroyed → "- [retract] <subject>".
+- A self-expiring claim — a countdown ("15 minutes left"), an object just picked up still "in hand" scenes later, an activity mid-motion → retract it if the chat has since moved on without reaffirming it. These expire by nature; they don't need a contradiction.
+- Otherwise stay silent about it. An unmentioned row stays — silence is not a contradiction; when unsure, keep it.
+Output only fix/retract lines, one per row. If every row holds, reply exactly "- none".
+```
+<!-- /prompt -->
 
 ## Memory sweep — `maybeLlmSweep()` in `src/lib/memsweep.js`
 
@@ -176,6 +214,7 @@ Override via the profile's `mem_sweep_prompt` — replaces the **whole**
 system prompt, including the arc suffix (so a custom sweep prompt drops
 retrospective thread proposals) — or appends after it when flagged.
 
+<!-- prompt:MEM_SWEEP_PROMPT -->
 ```text
 You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
 Find entries that say the SAME thing — one event retold, one fact restated, one feeling rephrased — even in different words. For each duplicate group, write ONE merge line:
@@ -183,16 +222,19 @@ Find entries that say the SAME thing — one event retold, one fact restated, on
 Each [supersede] tag retires that numbered row — your line replaces all of them at once. Keep the most complete phrasing, name the subject in a full sentence, and always add trigger keywords in parentheses so the merged memory can resurface.
 Merge ONLY true duplicates — different facts or events about the same people, places, or objects are not duplicates and stay separate. When in doubt, leave both. If nothing duplicates, reply exactly "- none".
 ```
+<!-- /prompt -->
 
 **Arc suffix** (`MEM_SWEEP_ARCS_SUFFIX`) — appended when the room tracks
 threads (`mem_max_arcs > 0`); member numbers cite the listed memories:
 
+<!-- prompt:MEM_SWEEP_ARCS_SUFFIX -->
 ```text
 Finally — story threads. When several numbered events are clearly beats of ONE situation (an errand, a dispute, a scheme unfolding across messages), name it with its member numbers:
 - [arc-open 3, 7] Title — what is still pending   (only when the situation remains unresolved)
 - [arc-done 3, 7] Title — how it settled          (when the situation completed)
-A sequence that merely shares a subject is not a thread — do not name one.
+A sequence that merely shares a subject is not a thread — do not name one. But a recurring situation IS one long thread: events about the same project, errand or obligation raised weeks apart are beats of it — later mentions go under the existing thread, not a fresh [arc-open].
 ```
+<!-- /prompt -->
 
 ---
 
@@ -208,18 +250,22 @@ renaming the record to what the thread actually became (beats drift;
 titles otherwise stay put — a missing line keeps the old title);
 override via `mem_close_prompt`:
 
+<!-- prompt:MEM_CLOSE_PROMPT -->
 ```text
 You are the chronicler of a roleplay story. Given a story thread and the chat excerpt it played out in, write a ONE to TWO sentence past-tense summary of what happened and how it ended. Factual and compact — names and outcomes, no flourish. End with a final line "Title: <name>" — keep the thread's current title if it still fits, else name what it actually covered in up to eight words.
 ```
+<!-- /prompt -->
 
 **2. Member selection** (`MEM_ARC_MEMBERS_PROMPT`) — names which
 candidate memories narrate beats of the thread; only those fold under
 it. Override via `mem_arc_members_prompt`:
 
+<!-- prompt:MEM_ARC_MEMBERS_PROMPT -->
 ```text
 You file stored memories under the story thread they belong to. Given a closed thread (a finished storyline of the roleplay) and a numbered list of candidate memories extracted while it was open, reply ONLY with the numbers of the memories that narrate beats of THIS thread, in the form "Members: 2, 5, 9" — or "Members: none".
 A memory belongs only if it recounts this specific situation — sharing characters, objects, or merely happening at the same time does not count. When in doubt, leave it out.
 ```
+<!-- /prompt -->
 
 ## Catch-up recap — `maybeTldr()` in `src/tldr.js`
 
@@ -236,16 +282,17 @@ the subscription's `min_msgs` (default 6) post nothing. The answer posts
 as a `Catch-up for <handle> — …` system line (sys=1).
 
 `{handle}` is the user's handle, `{ask}` comes from the `len` preset —
-`brief` "one sentence", `short` "two or three sentences", `detailed` "a
-compact paragraph", `bullets` "a short list of bullet points", all at
+<!-- prompt-inline:TLDR_LEN -->``brief` "one sentence", `short` "two or three sentences", `detailed` "a compact paragraph", `bullets` "at most five bullet points, merging related happenings rather than one per line —"`<!-- /prompt-inline -->, all at
 temperature 0.3. The output cap is the
 subscription's own `max_tokens` setting — 0 sends no `max_tokens` at all
 (uncapped), which suits local models that pad; a `length` truncation
 retries once at double the cap:
 
+<!-- prompt:TLDR_PROMPT -->
 ```text
 You write catch-up recaps for a group roleplay chat. From the lines {handle} missed, write {ask} telling them what happened — who did and said what, in order. Preserve time qualifiers — when a line says something happened yesterday or last week, keep that. Address them by name once, plain and compact, no preamble.
 ```
+<!-- /prompt -->
 
 The user message is the missed lines as `name: text`, one per line — image attachments append ` [image: <caption>]` like the memory excerpts do.
 
@@ -268,9 +315,30 @@ ignore "last week"-style qualifiers in chat (the intent clause describes
 the depicted state — what a jigsaw shows done or missing — never claims
 the work continues).
 
+<!-- prompt:DESCRIBE -->
 ```text
-Describe this image for a roleplay scene — its intent first: what the sender means to show. Say who or what is in it, the setting, mood, notable details. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
+Describe this image for a roleplay scene — its intent first: what the sender means to show. Lead with the main subject — the person, creature or thing the picture is about — what it looks like and what it is doing. Give the setting, mood and background a brief clause at most, only where it matters to the subject. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.
 ```
+<!-- /prompt -->
+
+---
+
+## Tool-result processing — `processResult()` in `src/lib/tools.js`
+
+Fires per tool call when the tool has a processor configured — a cheap
+model distills the raw result before the calling AI sees it (a failure
+falls back to the raw output). Per-tool config: `proc_profile_id` picks
+the processor connection (required — unset means no processing, and it
+must be owned by the calling connection's owner), `proc_prompt`
+overrides the default below, `proc_append` rides it after instead of
+replacing. Custom tools carry the same fields in their `config` JSON;
+built-ins live in `users.settings.tool_cfg` (Tools → per-tool rows):
+
+<!-- prompt:PROC_DEFAULT -->
+```text
+Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.
+```
+<!-- /prompt -->
 
 ---
 

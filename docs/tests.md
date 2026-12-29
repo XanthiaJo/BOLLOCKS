@@ -18,6 +18,10 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in the `:root` block
 - [x] Every rule inside a `/* ===== <page>.html ===== */` section either contains a page-unique name or carries that page's `.pg-*` scope prefix — page selectors can't leak app-wide
 
+## `test/promptsdoc.test.js` — prompt-doc drift guard (static)
+
+- [x] `docs/prompts.md`'s `<!-- prompt:… -->` regions regenerate byte-identical from the shipped constants (`scripts/gen-prompts-doc.mjs --check`) — a prompt edit without a regen fails
+
 ## `test/upgrade.test.js` — schema migrations (functional)
 
 - [x] Fresh DB boots, populates every link table via the real API, reboots cleanly

@@ -11,6 +11,18 @@ import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT } from './lib/toolcfg.j
 // Latest prompt composition per room — exposed for the chat sidebar.
 export const genStats = {};
 
+// The fixed post-history instruction every reply prompt ends on — the
+// card's post_history_instructions field appends after it when set.
+export const REPLY_INSTRUCTIONS = name =>
+    `You are ${name} and ONLY ${name} — an NPC in a shared roleplay. ` +
+    `The other characters listed are separate people speaking for themselves; ` +
+    `do NOT speak for them or imitate them. ` +
+    `Note who each message is addressed to — 'you' usually means the previous addressee, not ${name}; ` +
+    `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
+    `The human player leads the conversation — follow their latest line; ` +
+    `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
+    `Write ONLY ${name}'s next message.`;
+
 /**
  * Server-side generation — the server owns the prompt AND the API call.
  * Prompt = card description (system) + recent messages (context). The API
@@ -300,14 +312,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // names the tools bound to this connection, which no stored text can.
         tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || TOOL_USE_DEFAULT)
             + (recallTools.length ? ` You hold more than this prompt shows — if you half-remember something or someone acts like you should know it, call ${recallTools.join(' or ')} before denying it or guessing.` : '')),
-        instructions: `You are ${card.name} and ONLY ${card.name} — an NPC in a shared roleplay. ` +
-            `The other characters listed are separate people speaking for themselves; ` +
-            `do NOT speak for them or imitate them. ` +
-            `Note who each message is addressed to — 'you' usually means the previous addressee, not ${card.name}; ` +
-            `when a line is meant for someone else a bystander's comment fits better than a personal reaction. ` +
-            `The human player leads the conversation — follow their latest line; ` +
-            `when they change the subject go with them instead of pulling the chat back to an earlier thread. ` +
-            `Write ONLY ${card.name}'s next message.` +
+        instructions: REPLY_INSTRUCTIONS(card.name) +
             (card.post_history_instructions ? ` ${card.post_history_instructions}` : ''),
     };
     // The card owner's active injection profile decides section order —

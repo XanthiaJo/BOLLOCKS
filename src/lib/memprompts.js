@@ -34,6 +34,11 @@ Example output:
 - [event] Karima discovered her boots are missing.
 - [arc-open] The missing boots — Karima needs them for the outing; Buddy is guarding the rack`;
 
+// Supersede addendum for the built-in extraction prompt, appended when the
+// room holds live smart memories the pass may retire — they're listed
+// numbered in the user message, and the tag cites the number.
+export const MEM_SUPERSEDE_SUFFIX = ' If the memory you write restates, updates, or gives a newer version of ANY numbered memory — even in different words — you MUST write it as "- [supersede N] …" where N is its number: the old version is retired and keeping both is never allowed. Paraphrased retellings of an ongoing event supersede its last telling.';
+
 // Periodic LLM dedupe pass — unlike the scripted trigger-overlap sweep it
 // can see through paraphrases. The model reviews the room's live memories
 // and retires true duplicates by emitting merge lines: each [supersede N]
