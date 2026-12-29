@@ -3,6 +3,7 @@
 // background pass — it runs after messages land, never inside a reply,
 // except refreshStaleState (gap recovery before a reply reads a stale
 // scene).
+import { createHash } from 'node:crypto';
 import { db, MSG_SQL } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
@@ -77,10 +78,30 @@ export async function maybeSummarize(roomId) {
         return;
     }
     lastSkip.delete(roomId);
+    await extractRange(room, mem, conn, room.mem_last_messages_id_fk, lastId, {
+        advance: true,
+        note: intervalMet ? 'interval' : 'context threshold',
+    });
+}
+
+// Hash over the exact excerpt rows a pass read — recomputed on
+// swipe/edit/delete to detect canon drift inside a run's window. The id
+// is in the hash so a same-text delete+repost still mismatches.
+const windowHash = rows => createHash('sha256')
+    .update(rows.map(m => `${m.messages_id_pk}\t${m.image_desc || ''}\t${m.text}`).join('\n'))
+    .digest('hex').slice(0, 16);
+
+// The extraction body: reads (loId, hiId] — watermark-derived for
+// scheduled passes, a recorded run's bounds for canon rewrites.
+// `advance` moves the room's extraction watermark + count (scheduled
+// passes only — a re-read must not consume cadence). Returns true when
+// the pass reached the model and completed.
+async function extractRange(room, mem, conn, loId, hiId, { advance = false, note = 'extraction' } = {}) {
+    const roomId = room.rooms_id_pk ?? room.id;
     const excerpt = db.prepare(
-        MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND m.sys!=1 ORDER BY m.messages_id_pk LIMIT 30')
-        .all(roomId, room.mem_last_messages_id_fk);
-    if (!excerpt.length) return;
+        MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND m.messages_id_pk<=? AND m.sys!=1 ORDER BY m.messages_id_pk LIMIT 30')
+        .all(roomId, loId, hiId);
+    if (!excerpt.length) return false;
     if (mem.mem_activity) push(roomId, { type: 'mem', phase: 'start' });
     // Grounding: the cards in the room are the authoritative current state,
     // so extraction can record NEW states instead of re-asserting stale chat.
@@ -126,9 +147,17 @@ export async function maybeSummarize(roomId) {
     };
     const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
     const text = r.text;
-    if (!text) return;
+    if (!text) return false;
+    // Run provenance — recorded before inserts so every stored memory
+    // carries it. The run's hi is the excerpt's own last id (the LIMIT 30
+    // can stop short of hiId): it covers exactly what the model saw, and
+    // the hash is over those rows, so a mid-pass swipe still mismatches.
+    const runHi = excerpt.at(-1).messages_id_pk;
+    const runHash = windowHash(excerpt);
+    const runId = db.prepare('INSERT INTO mem_runs (rooms_id_fk,lo_messages_id_fk,hi_messages_id_fk,texts_hash) VALUES (?,?,?,?)')
+        .run(roomId, loId, runHi, runHash).lastInsertRowid;
     let added = 0;
-    const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk) VALUES (?,?, 'smart',?)");
+    const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk,mem_runs_id_fk) VALUES (?,?, 'smart',?,?)");
     const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
     const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
     const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
@@ -196,9 +225,9 @@ export async function maybeSummarize(roomId) {
             if (!title || (mem.mem_max_arcs ?? 10) <= 0) continue;
             const ex = findArcFuzzy(title);
             let arcId = null;
-            if (arc === 'arc-close') { if (ex) { closeArc.run(lastId, summary, arcBeatShift(ex.id, summary), ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
-            else if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), lastId, ex.id); arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
-            else { arcId = insArc.run(roomId, title, summary, lastId).lastInsertRowid; ops.push(`opened arc ${arcId} "${title}"`); }
+            if (arc === 'arc-close') { if (ex) { closeArc.run(hiId, summary, arcBeatShift(ex.id, summary), ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
+            else if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), hiId, ex.id); arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
+            else { arcId = insArc.run(roomId, title, summary, hiId).lastInsertRowid; ops.push(`opened arc ${arcId} "${title}"`); }
             if (arcId && pendingMemoryId) {
                 db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, pendingMemoryId);
                 ops.push(`memory ${pendingMemoryId} filed under arc ${arcId}`);
@@ -225,7 +254,7 @@ export async function maybeSummarize(roomId) {
                 ops.push(`skipped a duplicate of a live memory "${fact.slice(0, 60)}${fact.length > 60 ? '…' : ''}"`);
                 continue;
             }
-            const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
+            const mid = ins.run(fact, type, roomOwner, runId).lastInsertRowid;
             for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
             linkRoom.run(roomId, mid); added++;
             liveContents.add(normContent(fact));
@@ -254,12 +283,13 @@ export async function maybeSummarize(roomId) {
         }
     }
     // Only advance the watermark once extraction actually ran — a failed
-    // call retries on the next message instead of silently skipping.
-    db.prepare('UPDATE rooms SET mem_last_messages_id_fk=?, mem_extract_count=mem_extract_count+1 WHERE rooms_id_pk=?').run(lastId, roomId);
+    // call retries on the next message instead of silently skipping. A
+    // canon re-read never advances: the watermark already owns that span.
+    if (advance) db.prepare('UPDATE rooms SET mem_last_messages_id_fk=?, mem_extract_count=mem_extract_count+1 WHERE rooms_id_pk=?').run(hiId, roomId);
     // Scene-state snapshot rides the extraction connection and cadence —
     // every mem_state_every extraction runs it rewrites "what is true now".
     if (mem.mem_state) await maybeUpdateState(roomId, mem, conn);
-    memNote(roomId, mem, 'extract', { summary: `extraction ran (${intervalMet ? 'interval' : 'context threshold'})${added ? ` — ${added} new` : ''}` });
+    memNote(roomId, mem, 'extract', { summary: `extraction ran (${note})${added ? ` — ${added} new` : ''}` });
     // Optional LLM sweep on its own cadence — merges paraphrased duplicates
     // before the cap machinery below has to judge what's still over.
     if (mem.mem_sweep) await maybeLlmSweep(roomId, mem, conn);
@@ -356,7 +386,7 @@ export async function maybeSummarize(roomId) {
     push(roomId, { type: 'mem', phase: 'done', count: added, notify: !!mem.mem_activity });
     // Detail level posts the ops text itself (post-pass, so caps/drops are
     // included) instead of the count line above.
-    memNote(roomId, mem, 'extract', { detail: `extraction (${intervalMet ? 'interval' : 'context threshold'}): ${ops.length ? ops.join('; ') : 'nothing stored or moved'}` });
+    memNote(roomId, mem, 'extract', { detail: `extraction (${note}): ${ops.length ? ops.join('; ') : 'nothing stored or moved'}` });
     // Consolidate every thread that closed this run — spans include this
     // batch's memories, so folding has to happen after all inserts.
     for (const id of closedArcs) consolidateArc(roomId, id).catch(e => console.error('[mem]', e.message));
@@ -368,8 +398,66 @@ export async function maybeSummarize(roomId) {
         const b = mem.mem_budget || 800;
         if (used > b && b < 8000) db.prepare('UPDATE mem_profiles SET mem_budget=? WHERE mem_profiles_id_pk=?').run(Math.ceil(used), mem.mem_profiles_id_pk);
     }
+    // Canon moved mid-pass (a swipe/edit landed between the excerpt read
+    // and now): this run was distilled from stale text — hand it straight
+    // to the rewrite path rather than trusting its fresh memories.
+    const now = windowHash(db.prepare(
+        MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND m.messages_id_pk<=? AND m.sys!=1 ORDER BY m.messages_id_pk LIMIT 30')
+        .all(roomId, loId, runHi));
+    if (now !== runHash) reextractForMessage(roomId, runHi).catch(e => console.error('[mem-regen]', e.message));
+    return true;
 }
 
+// Retract/reactivate a run's smart memories. Retraction rides the existing
+// tombstone convention (self-supersede) so every live-memory filter drops
+// them without a new predicate; the `retracted` flag is bookkeeping — it
+// marks which rows THIS mechanism killed so a flip-back restores exactly
+// them and lifecycle tombstones (cap/dormancy, flag clear) never revive.
+const retractRun = (runId) => db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, retracted=1, updated=datetime('now')
+    WHERE mem_runs_id_fk=? AND superseded_by_memories_id_fk IS NULL`).run(runId).changes;
+const reactivateRun = (runId) => db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=NULL, retracted=0, updated=datetime('now')
+    WHERE mem_runs_id_fk=? AND retracted=1`).run(runId).changes;
+
+/**
+ * Canon rewrite: a message's displayed text changed (swipe, flip, edit) —
+ * any extraction run whose window contains it was distilled from text
+ * that is no longer the room's canon. Hash the window's current texts
+ * against every containing run (they share bounds — later runs are
+ * re-reads of the same span): a match reactivates that run's memories,
+ * so flipping back to a previously-extracted variant restores exactly
+ * what it produced with no LLM call; no match retracts every containing
+ * run and re-reads the window against current texts. When the room can
+ * no longer extract (profile gone, read-only, no usable connection) the
+ * stale run stays live — stale coverage beats none.
+ */
+export async function reextractForMessage(roomId, msgId) {
+    const runs = db.prepare(`SELECT * FROM mem_runs WHERE rooms_id_fk=? AND lo_messages_id_fk<? AND hi_messages_id_fk>=?
+        ORDER BY mem_runs_id_pk`).all(roomId, msgId, msgId);
+    if (!runs.length) return;
+    const { lo_messages_id_fk: lo, hi_messages_id_fk: hi } = runs[0];
+    const cur = windowHash(db.prepare(
+        MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND m.messages_id_pk<=? AND m.sys!=1 ORDER BY m.messages_id_pk LIMIT 30')
+        .all(roomId, lo, hi));
+    const match = runs.find(r => r.texts_hash === cur);
+    const room = db.prepare('SELECT *, rooms_id_pk AS id FROM rooms WHERE rooms_id_pk=?').get(roomId);
+    const mem = room?.mem_profiles_id_fk ? memProfileFor(room) : null;
+    const conn = mem && !mem.mem_readonly ? extractionConn(room, mem) : null;
+    if (match) {
+        const back = reactivateRun(match.mem_runs_id_pk);
+        for (const r of runs.filter(x => x !== match)) retractRun(r.mem_runs_id_pk);
+        if (back) memNote(roomId, mem, 'extract', { summary: `regen restored ${back} memor${back === 1 ? 'y' : 'ies'}` });
+        if (mem?.mem_state && conn) await maybeUpdateState(roomId, mem, conn, true);
+        return;
+    }
+    if (!conn) return; // can't re-read — leave the stale run live
+    let retracted = 0;
+    for (const r of runs) retracted += retractRun(r.mem_runs_id_pk);
+    const ok = await extractRange(room, mem, conn, lo, hi, { note: 'regen re-read' });
+    // The LLM failing mid-rewrite must not leave a coverage hole — bring
+    // the last run's set back rather than drop what it captured.
+    if (!ok && retracted) reactivateRun(runs.at(-1).mem_runs_id_pk);
+    else if (mem.mem_state) await maybeUpdateState(roomId, mem, conn, true);
+}
 // Arc consolidation: when a thread closes, distill its message span into
 // the arc's summary — the chapter headline — and fold the smart memories
 // extracted during the span under it. Folded memories stop injecting on

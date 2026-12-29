@@ -9,7 +9,7 @@ import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats } from '../generate.js';
-import { maybeSummarize } from '../memwriter.js';
+import { maybeSummarize, reextractForMessage } from '../memwriter.js';
 import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
@@ -89,6 +89,9 @@ async function regenChain(roomId, afterId) {
                 db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                     .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
                 push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+                // Canon rewrite, awaited: the next speaker in the chain must
+                // generate against memories distilled from the new text.
+                await reextractForMessage(roomId, r.id).catch(e => console.error('[mem-regen]', e.message));
             }
         } catch (e) { console.error('[regen]', e.message); }
         finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
@@ -426,6 +429,9 @@ export default {
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
         const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
+        // Canon rewrite: an edited line can sit inside an extraction run's
+        // window — retract what the old text produced and re-read it.
+        if (text !== m.text) reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
         // Save-and-regen: refresh the AI replies that followed, in their
         // original speaking order — regenChain answers via SSE.
         const regenSkipped = b.regen && genBusy.has(m.rooms_id_fk);
@@ -463,6 +469,11 @@ export default {
                 .run(JSON.stringify(swipes), ni, swipeText(swipes[ni]), m.messages_id_pk);
             const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
             push(m.rooms_id_fk, { type: 'update', message: msg });
+            // Canon rewrite: the reply being replaced may already be
+            // extracted — retract the run that read it and re-read the
+            // window (a flip back to extracted text restores it instead).
+            if (swipeText(swipes[ni]) !== m.text)
+                reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
             send(res, 200, msg);
         };
         if (ni < swipes.length) return apply();

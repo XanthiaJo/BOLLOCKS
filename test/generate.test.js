@@ -2236,6 +2236,73 @@ describe('generation (mock LLM)', () => {
             await s.post('cards/delete', { id: vesper });
         }
     });
+
+    test('swipe/edit rewrite canon: the old variant\'s extraction retracts and the window re-reads', async () => {
+        // One mock serves both the reply connection and the extraction
+        // profile — extraction calls carry the 'Recent chat:' excerpt,
+        // replies don't. The bullet echoes which variant it read so
+        // retract/restore is observable by memory id.
+        let variant = 0;
+        const llm = await mockLLM(body => {
+            if (body.includes('Recent chat:'))
+                return `- [event] chat saw variant ${body.match(/Variant (\d+)/)?.[1] || '0'}. (triggers: variant)`;
+            return { content: `Variant ${++variant}`, reasoning: `t${variant}` };
+        });
+        try {
+            const profId = (await s.post('profiles', { name: 'Canon', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+            await s.post('profiles/activate', { id: profId });
+            const mp = (await s.post('memprofiles', { name: 'Canon', auto: true, every: 1, activity: true, profileId: profId })).json.id;
+            const mroom = (await s.post('rooms', { name: 'Canon room' })).json.id;
+            await s.post('room/memsettings', { room: mroom, memProfile: mp });
+            const kira = (await s.post('cards', { name: 'Kira', description: 'Kira.' })).json.id;
+            await s.post('members', { room: mroom, cardId: kira });
+            const mems = async () => (await s.get(`memories?card=0&room=${mroom}`)).json.memories
+                .filter(m => m.origin === 'smart' && /variant/.test(m.content));
+            const live = async txt => (await mems()).find(m => m.content.includes(txt) && !m.superseded_by_memories_id_fk);
+            const extCalls = () => llm.requests.filter(r => r.body.includes('Recent chat:')).length;
+
+            // Pass 1 extracts the say; pass 2 the reply — wait between so
+            // the runs don't overlap windows.
+            const said = await s.post('say', { room: mroom, text: 'hello' });
+            const v0 = await until(async () => await live('variant 0') || null, 'variant-0 memory');
+            const gen = await s.post('generate', { room: mroom, card: kira }); // 'Variant 1'
+            const mid = gen.json.id;
+            const v1 = await until(async () => await live('variant 1') || null, 'variant-1 memory');
+
+            // Swipe past the end → 'Variant 2': the run that read Variant 1
+            // retracts (self-supersede + retracted flag) and the window
+            // re-reads — a fresh extraction call and a new memory row.
+            const callsBefore = extCalls();
+            assert.equal((await s.post('messages/swipe', { id: mid, dir: 1 })).status, 200);
+            const v2 = await until(async () => await live('variant 2') || null, 'variant-2 memory');
+            const dead = (await mems()).find(m => m.id === v1.id);
+            assert.equal(dead.superseded_by_memories_id_fk, dead.id, 'old variant\'s memory should tombstone');
+            assert.equal(dead.retracted, 1);
+            assert.ok(extCalls() > callsBefore, 'a re-read should have fired');
+
+            // Flip back → the window's text matches the original run
+            // again: its memories restore verbatim (same ids) and no
+            // extraction call fires — a lookup, not a re-read.
+            const callsAtFlip = extCalls();
+            assert.equal((await s.post('messages/swipe', { id: mid, dir: -1 })).status, 200);
+            await until(async () => !(await mems()).find(m => m.id === v1.id).superseded_by_memories_id_fk || null,
+                'variant-1 memory restored');
+            assert.equal((await mems()).find(m => m.id === v1.id).retracted, 0);
+            assert.equal((await mems()).find(m => m.id === v2.id).retracted, 1);
+            assert.equal(extCalls(), callsAtFlip, 'flip-back restores instead of re-reading');
+
+            // Editing a message inside an extracted window rewrites it too —
+            // the old run's memory is out of live canon and a fresh row
+            // takes its place. (v0's row may already be auto-superseded by
+            // a retelling rather than flagged retracted — dead either way.)
+            await s.post('messages/update', { id: said.json.id, text: 'hey there' });
+            await until(async () => await live('variant 0').then(m => m && m.id !== v0.id ? m : null) || null,
+                're-read after edit');
+            assert.ok((await mems()).find(m => m.id === v0.id).superseded_by_memories_id_fk);
+            await s.post('rooms/delete', { id: mroom });
+            await s.post('cards/delete', { id: kira });
+        } finally { await llm.close(); }
+    });
 });
 
 describe('spontaneous chat sweep (#231)', () => {

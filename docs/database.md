@@ -129,8 +129,17 @@ erDiagram
         int superseded_by_memories_id_fk FK "null = live"
         int last_fired_messages_id_fk "fired watermark"
         int user_sorted "hand-arranged"
+        int mem_runs_id_fk FK "extraction pass that wrote it"
+        int retracted "regen-withdrawn flag (self-supersede does the hiding)"
         string updated "last semantic write (not firing)"
         int owner_users_id_fk FK "creator; smart = room owner"
+    }
+    MEM_RUNS {
+        int mem_runs_id_pk PK
+        int rooms_id_fk FK
+        int lo_messages_id_fk "window start (exclusive)"
+        int hi_messages_id_fk "window end"
+        string texts_hash "sha of the read texts — canon-drift check"
     }
     MEMORY_TRIGGERS {
         int memories_id_fk PK,FK
@@ -171,6 +180,7 @@ erDiagram
     ROOM_ARCS }o--o| MESSAGES : anchors
     ROOM_ARCS ||--o{ MEMORIES : "consolidates"
     MEMORIES }o--o| MEMORIES : supersedes
+    MEM_RUNS ||--o{ MEMORIES : "extracted by"
 ```
 
 ### Lore
@@ -248,7 +258,8 @@ erDiagram
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `img_keep` per-room chat-image retention count (0 = keep everything; files past it unlink and `messages.image` clears so the row degrades to plain text — purge runs on each new attach and when the cap drops), `tool_msgs` (legacy — posting gate removed, kept for schema compat), `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
 - **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text`, `supersedes_messages_id_fk` edit chain, `swipes` JSON + `swipe_idx` ST-style alternative replies; `text` is always the active variant; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept); `image` is a `data/msgimg/<roomId>/` relative path (`<roomId>/<file>`; `msgimg/_/` holds orphaned strays — `msgimgPath` resolves it, confined) for a chat attachment and `image_desc` its cached caption — written once by the uploader's vision profile on first need, then shared by every text model and the memory-writer; `for_users_id_fk` targets a sys line at one user — NULL broadcasts, a value restricts room view/paging/SSE/unread to that user and drops the line from generation history). `MSG_SQL` also derives `stype` — the sys subtype the chat page's per-type visibility toggles read: `dice` (sys=2), `tldr` (`Catch-up for%`), `image` (`image →%`), `mem_*` (`memory →%` — mem_activity notices, sub-classed by leading word: extraction → `mem_extract`, scene state → `mem_state`, state audit → `mem_audit`, sweep → `mem_sweep`, arc → `mem_arc`, anything else `mem`), `tool` (`<word> →%`), else `sys`
-- **memories** — facts shared via junctions, not room/card columns: `type` (fact/event/relationship/preference), `origin` (`user` manual vs `smart` extracted); no `memory_triggers` rows = canon (always injected). Lifecycle columns: `state_key` (scene-state slot, replaced values supersede), `superseded_by_memories_id_fk` (replacement chain — NULL = live; self-reference = retired), `last_fired_*` (dormancy watermarks), `user_sorted` (drag-arranged rows exempt from dedupe)
+- **memories** — facts shared via junctions, not room/card columns: `type` (fact/event/relationship/preference), `origin` (`user` manual vs `smart` extracted); no `memory_triggers` rows = canon (always injected). Lifecycle columns: `state_key` (scene-state slot, replaced values supersede), `superseded_by_memories_id_fk` (replacement chain — NULL = live; self-reference = retired), `last_fired_*` (dormancy watermarks), `user_sorted` (drag-arranged rows exempt from dedupe), `mem_runs_id_fk` → the extraction pass that wrote it + `retracted` (bookkeeping for regen-withdrawn rows — the hiding itself is self-supersede, so a flip-back restore never revives lifecycle tombstones)
+- **mem_runs** — extraction-pass provenance: the `(lo, hi]` message window a pass read + `texts_hash` of those texts. Swipe/flip/edit canon changes rehash containing windows — match reactivates, mismatch retracts + re-reads
 - **room_memories** — junction: which memories a room can inject
 - **memory_cards** — junction: narrows a memory to one character (unlinked = room-shared)
 - **memory_triggers** — one row per trigger keyword; keyword-gates injection
