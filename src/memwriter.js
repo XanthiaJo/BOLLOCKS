@@ -497,7 +497,7 @@ export async function consolidateArc(roomId, arcId) {
                 { role: 'system', content: memPrompt(mem, 'mem_close_prompt', MEM_CLOSE_PROMPT) },
                 { role: 'user', content: `Thread: ${arc.title}${arc.summary ? '\nNotes: ' + arc.summary : ''}\n\nExcerpt:\n${text}` },
             ],
-            temperature: 0.3, max_tokens: 300,
+            temperature: 0.3, max_tokens: memGenBudget(mem),
         };
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-summary' });
         if (r.text) {
@@ -542,7 +542,7 @@ export async function consolidateArc(roomId, arcId) {
                 { role: 'system', content: memPrompt(mem, 'mem_arc_members_prompt', MEM_ARC_MEMBERS_PROMPT) },
                 { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
             ],
-            temperature: 0.2, max_tokens: 100,
+            temperature: 0.2, max_tokens: memGenBudget(mem),
         };
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-members' });
         // "Members: none" is the prompted zero-pick — a clean fold-0, not

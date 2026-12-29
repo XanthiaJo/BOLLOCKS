@@ -511,7 +511,11 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   row listing what it did — stored/filed/refused/retired — since the
   `extract` row's raw model text alone doesn't say what landed. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
-  owner-owned as usual — no profile configured = consolidation off.
+  owner-owned as usual — no profile configured = consolidation off — and
+  both spend the profile's generation budget like every other
+  memory-pipeline call (a reasoning model's thinking used to eat the
+  fixed 300/100 caps before the answer landed, which read as empty or
+  unparseable folds).
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
   (the Stories Reopen button via `arcs/update`, or an `[arc]` tag on a
   closed thread) resets `opened_messages_id_fk` to the latest message and
