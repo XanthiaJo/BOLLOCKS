@@ -27,6 +27,46 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2026-12-29 — the tool-use fight: catalog dance, one fatal blank hop, abandon-on-retry
+
+Live in room2 (msgs 7558-7567): Karima had to push Rackington twice
+("You coulda looked at the actual code", "Tool. Go") before he reached
+for a tool at all. When he finally did — `use_tool` for the `github`
+def, then a `memory_search` — the very next hop returned an empty
+completion → `couldn't reply — it returned nothing`, and the operation
+died orphaned. `/continue` then made him *apologize and re-narrate* —
+the pending `github` call never happened.
+
+Three compounding mechanisms, not one:
+
+- **The catalog dance is itself the fumble surface.** `tools` carried
+  only `use_tool`, so every real call cost a `describe:true` schema hop
+  plus an envelope-wrap hop — and the API `tools` field is exactly what
+  tool-calling fine-tunes key on. Small models (z-ai/glm-5.3-flash)
+  pay double: more hops to drift on, weaker call format.
+- **One blank hop was fatal.** The reply loop had no empty-retry —
+  llmCall's memory passes retry once but replies didn't. A flaky
+  endpoint empties mid-loop and the gathered results orphan.
+- **The retry nudge didn't name the dropped call.** "continue where
+  you left off" + a couldn't-reply line reads as "rewrite your last
+  message" to the model — the echoes were in history but unmarked.
+
+Shipped (#470): per-connection **direct call style**
+(`users.settings.tool_direct`, Connection → Functions → Call style)
+ships the real defs (name + schema, prose stripped) so calls fire in
+one hop; the loop re-asks once on a no-calls/no-content response
+(warn `empty — retrying`); a mid-loop empty posts `…mid tool-call`,
+and `/continue` spots the in-flight `<card> → <tool> →` echoes newer
+than the card's last real message and steers: "your last attempt was
+cut off mid function-call — resume it…".
+
+Open: whether direct mode alone stops the "Tool. Go" pushing or the
+Functions policy also needs a nudge for reluctant models; whether
+one retry is enough for genuinely flaky endpoints (watch for
+`empty — retrying` + `empty` pairs in prompt_logs).
+
+---
+
 ## 2026-12-29 — regen sys lines stranded at the tail (live: thinking after the reply)
 
 On a swipe-regen the thinking line posted AFTER the reply it belonged
