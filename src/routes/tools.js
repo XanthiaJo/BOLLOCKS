@@ -2,7 +2,7 @@
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { TOOLS } from '../lib/tooldefs.js';
-import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, TOOL_USE_DEFAULT, PROC_DEFAULT } from '../lib/toolcfg.js';
+import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, toolDirect, setToolDirect, TOOL_USE_DEFAULT, PROC_DEFAULT } from '../lib/toolcfg.js';
 import { customToolsFor } from '../lib/tools.js';
 import { imgPrefs, setImgPrefs, DESCRIBE } from '../lib/vision.js';
 
@@ -78,6 +78,9 @@ export default {
                 .map(t => ({ ...t, conns: Array.isArray(conns[t.name]) ? conns[t.name] : [] })),
             img: imgPrefs(u.users_id_pk),
             maxHops: toolMaxHops(u.users_id_pk),
+            // Connections flagged for direct call style — real function
+            // defs in the request instead of the use_tool catalog.
+            direct: toolDirect(u.users_id_pk),
             // The built-in prompts the override boxes fall back to — the
             // editors show them as placeholder text inside the input.
             procDefault: PROC_DEFAULT, imgDefault: DESCRIBE, toolPromptDefault: TOOL_USE_DEFAULT,
@@ -202,6 +205,11 @@ export default {
         for (const n of names) map[n] = [...(map[n] || []), pid];
         for (const k of Object.keys(map)) if (!map[k].length) delete map[k];
         setToolConns(u.users_id_pk, map);
+        // Call style rides the same save — {direct:true} flags the
+        // connection for real defs in the request; absent/false unflags.
+        const dl = toolDirect(u.users_id_pk).filter(id => id !== pid);
+        if (b.direct) dl.push(pid);
+        setToolDirect(u.users_id_pk, dl);
         send(res, 200, { ok: true });
     },
     // Per-user tool-use system prompt. Blank resets to the generated built-in.

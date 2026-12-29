@@ -45,6 +45,8 @@
       <div class="pgt">Functions</div>
       <span class="hint">Tools this connection may call — the same gate as the Tools page's "Usable by" list, seen from the other side. Schemas, backends and per-tool processing live on the <a href="/tools.html" class="txm">Tools</a> page.</span>
       <div id="ed_tools" class="fcol fs90 mt4"></div>
+      <div class="row"><span class="lbl">Call style</span><span class="hint">Catalog: one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). Direct: the real function defs ride the request — the model calls by name in one hop; better for models trained on native tool calls.</span>
+        <select id="ed_toolstyle"><option value="catalog">Catalog — use_tool envelope</option><option value="direct">Direct — real function defs</option></select></div>
     </div>
     <div class="pgroup">
       <div class="pgt">Chat reply dials</div>

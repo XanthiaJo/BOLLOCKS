@@ -7,7 +7,7 @@ import { push } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
 import { chatBudget } from './lib/chatbudget.js';
-import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT } from './lib/toolcfg.js';
+import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT, TOOL_USE_DIRECT, isToolDirect } from './lib/toolcfg.js';
 import { acpReply } from './lib/acp.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
@@ -338,7 +338,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // instruction only — the names and recall pointer describe this
         // connection's bindings, which no stored text can.
         // No tools → null → the block drops out of the prompt.
-        tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || TOOL_USE_DEFAULT)
+        tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || (isToolDirect(conn) ? TOOL_USE_DIRECT : TOOL_USE_DEFAULT))
             + `\n\nFunctions: ${toolCat.map(t => t.name).join(', ')}.`
             + (recallTools.length ? ` You hold more than this prompt shows — if you half-remember something or someone acts like you should know it, call ${recallTools.join(' or ')} before denying it or guessing.` : '')),
         instructions: REPLY_INSTRUCTIONS(card.name) +
@@ -511,6 +511,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
     let wrappedUp = false;
+    // Flaky endpoints answer empty sometimes — especially mid tool-loop,
+    // where one blank hop orphaned a whole operation. One re-ask per
+    // generation, then the failure posts as usual.
+    let retriedEmpty = false;
     let data, text = '', thinking = '';
     // A dead generation must still say *something* in the room — typing
     // on then silence reads as a hang. The ' → ' in the line lands it in
@@ -542,6 +546,11 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         const calls = msg?.tool_calls || [];
         if (!calls.length || wrappedUp) {
             text = (msg?.content || '').trim();
+            if (!text && !retriedEmpty) {
+                retriedEmpty = true;
+                logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty — retrying');
+                continue;
+            }
             // Reasoning text, when the provider returns it — OpenRouter
             // `reasoning`, DeepSeek/GLM `reasoning_content`, Anthropic-ish
             // `thinking`, or a reasoning_details parts list.
@@ -587,7 +596,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     }
     if (!text) {
         logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty');
-        failLine('it returned nothing');
+        // A mid-loop death names itself so the room (and /continue's
+        // resume hint) can tell it from a plain empty reply.
+        failLine(toolLog.length ? 'it returned nothing mid tool-call' : 'it returned nothing');
         throw new Error('empty AI response');
     }
     if (toolLog.length) {

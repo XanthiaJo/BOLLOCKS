@@ -290,6 +290,16 @@ export default {
                 if (cont.owner_users_id_fk !== u.users_id_pk)
                     return send(res, 403, { error: `only ${cont.name}'s owner can nudge them` });
                 if (genBusy.has(roomId)) return send(res, 409, { error: 'generation in progress' });
+                // Retry after a mid-loop death: tool echoes ('<card> →
+                // <tool> → …') newer than the card's last real message mean
+                // an operation was in flight when the reply died — the
+                // echoes already ride history, so the nudge just names
+                // them instead of letting the model apologize and move on.
+                const lastReal = db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=? AND cards_id_fk=? AND sys=0')
+                    .get(roomId, cont.id)?.m || 0;
+                const midTool = db.prepare('SELECT text FROM messages WHERE rooms_id_fk=? AND sys=1 AND messages_id_pk>? ORDER BY messages_id_pk DESC LIMIT 30')
+                    .all(roomId, lastReal)
+                    .some(m => m.text.startsWith(`${cont.name} → `) && /^.+ → \S+ → /.test(m.text));
                 const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
                     .run(roomId, `${who} → continue ${cont.name}`);
                 push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mark.lastInsertRowid) });
@@ -298,7 +308,7 @@ export default {
                 try {
                     const cg = {};
                     const ctext = await generateReply(roomId, cont, undefined,
-                        `(${who} asked you to carry on — continue where you left off, in character.)`, true, cg);
+                        `(${who} asked you to carry on — continue where you left off, in character.${midTool ? ' Your last attempt was cut off mid function-call — resume it, or answer with what it already gave you.' : ''})`, true, cg);
                     const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
                         .run(roomId, cont.id, ctext, memCtx(cg));
                     msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
