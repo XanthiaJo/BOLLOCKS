@@ -61,7 +61,11 @@ function samplingBody(){
   return out;
 }
 
-function render(){renderConns();initEdHeads();}
+function render(){
+  renderConns();initEdHeads();
+  // Fields render after the edlock wired — re-assert view mode.
+  edSetEditing(document.querySelector('.panel.settings'),false);
+}
 
 window.chatSaveConns=async()=>{
   if(!conns.find(x=>x.id===curConn)){alert('Pick a connection first');return;}
