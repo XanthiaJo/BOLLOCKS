@@ -230,6 +230,7 @@ small{color:var(--dim)}
 .cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
+label.cb.cbsub{margin-left:16px}
 label.cb input{margin:0;cursor:pointer}
 /* Checkboxes render as toggle switches app-wide. */
 input[type=checkbox]{appearance:none;-webkit-appearance:none;width:34px;height:18px;border-radius:9px;background:var(--input);border:1px solid var(--border);position:relative;cursor:pointer;margin:0;padding:0;flex:none;transition:background .15s,border-color .15s;vertical-align:middle}

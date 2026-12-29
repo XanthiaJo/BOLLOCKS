@@ -6,8 +6,11 @@ import { db, MSG_SQL } from '../db.js';
 import { push } from './sse.js';
 
 // mem_activity notices also land as sys=1 lines in the room — mechanical
-// meta (excluded from extraction), classed 'mem' for the per-device
-// sys-line toggles, same shape as tool echoes.
+// meta (excluded from extraction), same shape as tool echoes. The leading
+// word of text (and of detail, which replaces it) is the stype classifier
+// for the per-device sys-line toggles — MSG_SQL maps extraction →
+// mem_extract, scene state/state audit → mem_state, sweep → mem_sweep,
+// arc → mem_arc; a line starting with anything else classes plain 'mem'.
 export const memNote = (roomId, text, mem = null, detail = null) => {
     const line = detail && mem?.mem_activity_detail ? detail : text;
     console.log(`[mem] activity: ${line} (room ${roomId})`);

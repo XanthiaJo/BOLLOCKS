@@ -40,13 +40,23 @@ initSidebar({
 // Sys-line visibility — Display-tab checkboxes hide whole system-message
 // categories in this browser only (mp_sysshow; absent key = shown). msgEl
 // tags each sys li data-stype; hidden categories get .syshide (display:none).
-const SYS_TYPES = [['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'], ['mem', 'Memory activity'], ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
+// 'mem' is the master for the mem_* subtypes: an unset mem_* inherits it,
+// an explicitly-set mem_* overrides it either way.
+const SYS_TYPES = [
+    ['dice', 'Dice rolls & rulings'], ['tool', 'Tool echoes'],
+    ['mem', 'Memory activity'],
+    ['mem_extract', 'extraction', 'cbsub'], ['mem_state', 'scene state & audit', 'cbsub'],
+    ['mem_sweep', 'sweep', 'cbsub'], ['mem_arc', 'arcs', 'cbsub'],
+    ['tldr', 'Catch-up recaps'], ['image', 'Image captions'], ['sys', 'Other system lines']];
 const sysShow = JSON.parse(localStorage.mp_sysshow || '{}');
-const sysHidden = k => sysShow[k] === false;
+const sysHidden = k => (sysShow[k] ?? (k.startsWith('mem_') ? sysShow.mem !== false : true)) === false;
 function setSysMsg(k, on) {
     sysShow[k] = on;
     localStorage.mp_sysshow = JSON.stringify(sysShow);
-    document.querySelectorAll(`#msgs li[data-stype="${k}"]`).forEach(li => li.classList.toggle('syshide', !on));
+    // Toggling the 'mem' master re-evaluates every mem_* line too — an
+    // explicitly-set subtype keeps its own setting (sysHidden inherits).
+    const sel = k === 'mem' ? '#msgs li[data-stype^="mem"]' : `#msgs li[data-stype="${k}"]`;
+    document.querySelectorAll(sel).forEach(li => li.classList.toggle('syshide', sysHidden(li.dataset.stype)));
 }
 $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" class="wfull">
     <option value="manual">Manual only</option>
@@ -79,7 +89,7 @@ $('optbox').innerHTML = `
     <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>
     <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
 $('sysvis').innerHTML = `<div class="cap" title="Per-device — hides those lines in this browser only; they're still posted for everyone">Show system lines</div>
-    ${SYS_TYPES.map(([k, lbl]) => `<label class="cb"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}`;
+    ${SYS_TYPES.map(([k, lbl, cls]) => `<label class="cb${cls ? ` ${cls}` : ''}"><input type="checkbox"${sysHidden(k) ? '' : ' checked'} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>`).join('')}`;
 $('toks').innerHTML = '<small>generate to see</small>';
 
 // Tab switching toggles the wrap divs; the pick persists per device.

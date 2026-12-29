@@ -93,7 +93,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `rooms.img_keep` retention: attaching an image past the cap — or lowering the cap — unlinks the oldest files and clears `messages.image` so those rows degrade to plain text (the `image →` caption sys line already preserved the content); over-cap client picks are canvas-shrunk to fit before upload
 - [x] `GET /api/imgsettings` returns the fixed caps + `hasWorker` to any member; `POST` 404s (the Images page is gone — policy is constants, the caption prompt is per-user `img_prompt` on the Tools page)
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
-- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, memory notes → `mem`, recaps → `tldr` — the per-device chat-page toggles key off it
+- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, memory notes → `mem` + the `mem_*` per-pass subtypes (extraction/state/audit/sweep/arc by leading word), recaps → `tldr` — the per-device chat-page toggles key off it
 
 **`test/world.test.js` — lorebook**
 
@@ -142,7 +142,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), up to one memory per two excerpt messages per run (the ceiling rides the prompt; bullets past it are cut), trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
 - [x] Multi-memory arc filing: in one pass each memory files under the arc line immediately following it — never an earlier bullet's thread — and a trailing memory with no adjacent arc line stays top-level
 - [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings); `sys=1` echoes don't advance the extraction interval either
-- [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (stype `mem`)
+- [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (sub-classed `mem_*` stypes)
 - [x] `promptAppend` (`mem_prompt_append`) rides a custom prompt after the built-in default; unflagged text still replaces it outright
 - [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
