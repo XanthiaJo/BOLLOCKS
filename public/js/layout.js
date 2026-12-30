@@ -483,12 +483,10 @@ function mpFlashSaved(msg = 'Saved') {
    #smart_mprof / #smart_mprof_hint; the room owner picks from their own
    profiles, everyone else just sees the followed name. */
 function renderMprofPicker(rm, memProfiles) {
-        const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
-    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
-    // Non-owners can't see the owner's profile list — show the followed name only.
-    const followedName = followed?.name || rm?.mem_profile_name || null;
+    // Non-owners can't see the owner's profile list — they get just the followed name.
+    const { followed, followedName, html } = mprofOpts({ isOwner: rm?.is_owner, memProfileId: rm?.mem_profiles_id_fk, memProfileName: rm?.mem_profile_name, memProfiles });
     const sel = document.getElementById('smart_mprof');
-    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${esc(followedName || 'Disabled')}</option>`;
+    sel.innerHTML = html;
     sel.value = String(rm?.mem_profiles_id_fk ?? 0);
     document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
         ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
@@ -501,6 +499,59 @@ function renderMprofPicker(rm, memProfiles) {
 // (memories.js / stories.js both declare them).
 /* global ROOM, load */
 window.pickMProf = v => api('room/memsettings', { room: ROOM, memProfile: Number(v) || 0 }).then(() => load());
+
+// The memory-profile picker's options, shared by the sidebar (#mprofsel)
+// and the Memories/Stories pickers (#smart_mprof): an owner sees Disabled +
+// their profile list; everyone else sees just the followed name.
+window.mprofOpts = ({ isOwner, memProfileId, memProfileName, memProfiles }) => {
+    const followed = memProfileId && (memProfiles || []).find(x => x.mem_profiles_id_pk === memProfileId) || null;
+    const followedName = followed?.name || memProfileName || null;
+    return {
+        followed, followedName,
+        html: isOwner
+            ? `<option value="0">Disabled</option>` + (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('')
+            : `<option>${esc(followedName || 'Disabled')}</option>`,
+    };
+};
+
+/* Profile-editor machinery shared by the preset pages (memory/chat):
+   sel is the picked profile id — 0 = none, -1 = the unsaved "new" draft.
+   sel()/setSel() are the page's own state pair so its globals keep working;
+   `load` is the page's reload fn, resolved at call time like everything else. */
+window.profileEditor = ({ sel, setSel, apiBase, pk, list, blank, fill, collect, delConfirm }) => ({
+    select(id) { setSel(id); load(); },
+    new() { setSel(-1); load(); },
+    cancel() {
+        const p = sel() > 0 && list().find(x => x[pk] === sel());
+        if (p) { fill(p); return; }
+        fill(blank); $('edtitle').textContent = 'New profile';
+    },
+    async save() {
+        if (sel() === -1) {
+            const { id: _id, ...body } = collect();
+            const r = await api(apiBase, body);
+            setSel(r?.id || 0); mpFlashSaved(); load(); return;
+        }
+        if (!sel()) return;
+        await api(apiBase + '/update', collect()); mpFlashSaved(); load();
+    },
+    async del(id) {
+        if (id <= 0) { setSel(0); load(); return; }
+        if (confirm(delConfirm)) { if (sel() === id) setSel(0); await api(apiBase + '/delete', { id }); load(); }
+    },
+});
+
+/* The settings-page load() tail: refill the picker, drop a stale
+   selection, open the editor panel on the picked profile or the -1 draft. */
+window.syncProfileSel = ({ rows, pk, sel, setSel, delBtn, blank, fill }) => {
+    fillSel('profsel', rows.map(p => ({ id: p[pk], name: p.name })), sel > 0 ? sel : 0, '— pick a profile —');
+    if (sel > 0 && !rows.some(x => x[pk] === sel)) setSel(0);
+    const sp = sel > 0 && rows.find(x => x[pk] === sel) || null;
+    $(delBtn).hidden = !sp;
+    $('profpanel').hidden = !(sp || sel === -1);
+    if (sp) fill(sp); else if (sel === -1) { fill(blank); $('edtitle').textContent = 'New profile'; }
+    return sp;
+};
 
 /* Sidebar picker row — the single place this markup is built. All settings
    pages render .rprof rows through here so shape changes happen once.

@@ -1,5 +1,5 @@
 // --- Memory profiles page: presets a chat's memory-writer follows ---
-/* global selProf, setSelProf, fillProf, BLANK_PROF, newMP, delMP, selectProf */
+/* global selProf, setSelProf, fillProf, BLANK_PROF, newMP */
 let booted=false;
 initHead($('pagehead'),{
   title:'Memory profiles',
@@ -26,12 +26,7 @@ async function load(){
   for(const [id,def] of Object.entries(defs)){const ta=$(id);if(ta&&def){ta.placeholder=def;ta.title=def;}}
   $('set_profile').innerHTML=connOpts(profiles,{none:'— none (extraction off) —',noneVal:'0'});
   $('set_sweepprofile').innerHTML=connOpts(profiles,{none:'— same as extraction —',noneVal:'0'});
-  fillSel('profsel',(memProfiles||[]).map(p=>({id:p.mem_profiles_id_pk,name:p.name})),selProf>0?selProf:0,'— pick a profile —');
-  if(selProf>0&&!memProfiles.some(x=>x.mem_profiles_id_pk===selProf))setSelProf(0); // stale saved id
-  const sp=selProf>0&&memProfiles.find(x=>x.mem_profiles_id_pk===selProf)||null;
-  $('mpdel').hidden=!sp;
-  $('profpanel').hidden=!(sp||selProf===-1);
-  if(sp)fillProf(sp);else if(selProf===-1){fillProf(BLANK_PROF);$('edtitle').textContent='New profile';}
+  syncProfileSel({rows:memProfiles||[],pk:'mem_profiles_id_pk',sel:selProf,setSel:setSelProf,delBtn:'mpdel',blank:BLANK_PROF,fill:fillProf});
   updCeils();
   if(!booted){booted=true;if(!selProf)newMP();} // landing on the page opens the new form
 }
