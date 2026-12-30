@@ -51,12 +51,16 @@ public class MainActivity extends Activity {
     private static final String KEY_URLS = "server_urls"; // newline-joined recents, most-recent-first
     static final String KEY_TOKEN = "badge_token"; // badge.js mirrors its session for the job
     static final String KEY_SEEN = "badge_seen";   // and the per-device mp_seen read-map
+    static final String KEY_LAST = "badge_last";   // last poll's unread map — the job diffs against it
+    static final String KEY_FG = "app_fg";         // job skips its alert while the app is on screen
     private static final int MAX_RECENTS = 5;
     private static final int REQ_FILE = 1;
     private static final int REQ_PERMS = 2;
     private static final int REQ_NOTIFY = 3;
     private static final String CHAN_UNREAD = "unread";
+    private static final String CHAN_ALERT = "chat";
     private static final int NOTIF_UNREAD = 1;
+    private static final int NOTIF_ALERT = 2;
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -297,6 +301,28 @@ public class MainActivity extends Activity {
         nm.notify(NOTIF_UNREAD, notif);
     }
 
+    // A real heads-up (channel default: sound) fired by BadgeJobService
+    // when the unread count grows between polls — "messages landed".
+    // No setNumber: some launchers sum numbers across notifications and
+    // the silent carrier already owns the count.
+    static void postAlert(Context ctx, String text) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            return; // a JobService can't ask — the next foreground setBadge will
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(
+                CHAN_ALERT, "New messages", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.notify(NOTIF_ALERT, new Notification.Builder(ctx, CHAN_ALERT)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("BOLLOCKS")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(ctx, 1,
+                        new Intent(ctx, MainActivity.class),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .build());
+    }
+
     private class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -383,6 +409,21 @@ public class MainActivity extends Activity {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
                 postBadge(this, n);
         }
+    }
+
+    // While the app is on screen the user watches messages land live —
+    // the job still recounts but skips its "new messages" alert.
+    @Override
+    protected void onResume() {
+        super.onResume();
+        prefs().edit().putBoolean(KEY_FG, true).apply();
+        getSystemService(NotificationManager.class).cancel(NOTIF_ALERT); // seen them now
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        prefs().edit().putBoolean(KEY_FG, false).apply();
     }
 
     @Override

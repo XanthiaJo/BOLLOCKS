@@ -8,12 +8,18 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 
 /**
  * Background badge refresh — the site's badge.js only polls while the
@@ -24,6 +30,12 @@ import java.nio.charset.StandardCharsets;
  * JobService can't reach WebView localStorage. The count is "did the
  * idle rooms chatter since I last looked", not real-time — and the
  * notification updates even while the app is dead.
+ *
+ * Two notification paths: the silent carrier always mirrors the count
+ * (that's what launchers badge from), and when a room's count has grown
+ * since the previous poll a real alert fires on the "chat" channel —
+ * skipped while the app is foreground (you're watching them land) and
+ * on the very first poll (baseline, not news).
  */
 public class BadgeJobService extends JobService {
 
@@ -57,23 +69,85 @@ public class BadgeJobService extends JobService {
         String token = p.getString(MainActivity.KEY_TOKEN, "");
         if (url == null || token.isEmpty()) return; // never connected / logged out
 
-        HttpURLConnection c = (HttpURLConnection) new URL(url + "/api/rooms/unread").openConnection();
-        c.setRequestMethod("POST");
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Authorization", "Bearer " + token);
-        c.setConnectTimeout(10000);
-        c.setReadTimeout(10000);
-        c.setDoOutput(true);
-        byte[] body = ("{\"seen\":" + p.getString(MainActivity.KEY_SEEN, "{}") + "}").getBytes(StandardCharsets.UTF_8);
-        try (OutputStream os = c.getOutputStream()) { os.write(body); }
-        if (c.getResponseCode() != 200) return;
-
-        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-        try (java.io.InputStream in = c.getInputStream()) {
-            byte[] chunk = new byte[4096];
-            for (int n; (n = in.read(chunk)) > 0; ) buf.write(chunk, 0, n);
-        }
-        int total = new JSONObject(buf.toString(StandardCharsets.UTF_8)).optInt("total", 0);
+        String resp = http(url + "/api/rooms/unread", "POST", token,
+                "{\"seen\":" + p.getString(MainActivity.KEY_SEEN, "{}") + "}");
+        if (resp == null) return;
+        JSONObject unread = new JSONObject(resp);
+        int total = unread.optInt("total", 0);
         MainActivity.postBadge(this, total);
+
+        // Diff against the previous poll — growth means messages landed
+        // while the app was closed. Store first so a later failure still
+        // re-baselines rather than re-alerting the same batch forever.
+        JSONObject rooms = unread.optJSONObject("rooms");
+        String lastJson = p.getString(MainActivity.KEY_LAST, null);
+        p.edit().putString(MainActivity.KEY_LAST, rooms != null ? rooms.toString() : "{}").apply();
+        if (rooms == null || lastJson == null || p.getBoolean(MainActivity.KEY_FG, false)) return;
+
+        JSONObject last = new JSONObject(lastJson);
+        List<String> grew = new ArrayList<>();
+        int fresh = 0;
+        for (Iterator<String> it = rooms.keys(); it.hasNext();) {
+            String id = it.next();
+            int delta = rooms.optInt(id) - last.optInt(id);
+            if (delta > 0) { fresh += delta; grew.add(id); }
+        }
+        if (fresh == 0) return; // counts only shrank — user read elsewhere
+
+        MainActivity.postAlert(this, alertText(url, token, fresh, grew));
+    }
+
+    // "3 new messages in Tavern" / "7 new messages in Tavern, Dungeon".
+    // Room names cost one extra GET — fall back to bare counts if it fails.
+    private String alertText(String url, String token, int fresh, List<String> grew) {
+        String text = fresh + " new message" + (fresh == 1 ? "" : "s");
+        JSONObject names = roomNames(url, token);
+        if (names != null) {
+            List<String> where = new ArrayList<>();
+            for (String id : grew) where.add(names.optString(id, "a room"));
+            text += " in " + String.join(", ", where);
+        } else if (grew.size() > 1) {
+            text += " in " + grew.size() + " rooms";
+        }
+        return text;
+    }
+
+    private JSONObject roomNames(String url, String token) {
+        try {
+            String resp = http(url + "/api/rooms", "GET", token, null);
+            if (resp == null) return null;
+            JSONArray rs = new JSONObject(resp).optJSONArray("rooms");
+            if (rs == null) return null;
+            JSONObject names = new JSONObject();
+            for (int i = 0; i < rs.length(); i++) {
+                JSONObject r = rs.optJSONObject(i);
+                if (r != null) names.put(String.valueOf(r.optInt("id")), r.optString("name"));
+            }
+            return names;
+        } catch (Exception e) { return null; }
+    }
+
+    private static String http(String url, String method, String token, String body) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod(method);
+            c.setRequestProperty("Authorization", "Bearer " + token);
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            if (body != null) {
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setDoOutput(true);
+                try (OutputStream os = c.getOutputStream()) {
+                    os.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] chunk = new byte[4096];
+                for (int n; (n = in.read(chunk)) > 0; ) buf.write(chunk, 0, n);
+            }
+            return buf.toString(StandardCharsets.UTF_8);
+        } catch (Exception e) { return null; }
     }
 }
