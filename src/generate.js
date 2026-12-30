@@ -1,4 +1,4 @@
-import { db, activeProfile, MSG_SQL } from './db.js';
+import { db, activeProfile, MSG_SQL, PUBLIC_MSGS, LIVE_MEMS, TRIG_SQL, HAS_TRIG, CARD_VISIBLE, MEM_SHARED } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
@@ -83,7 +83,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // so this clause only adds coverage when history isn't bound.)
     const echoPat = String(card.name).replace(/[\\%_]/g, c => '\\' + c) + ' → %';
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? `AND m.messages_id_pk<?
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND ${PUBLIC_MSGS('m.')} ${beforeId ? `AND m.messages_id_pk<?
             AND NOT (IFNULL(m.sys,0)>0 AND m.text LIKE ? ESCAPE '\\' AND m.messages_id_pk >
                 COALESCE((SELECT MAX(p.messages_id_pk) FROM messages p
                     WHERE p.rooms_id_fk=m.rooms_id_fk AND p.messages_id_pk<?
@@ -96,7 +96,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             AND m.text NOT LIKE 'memory →%'
             AND EXISTS (SELECT 1 FROM messages n WHERE n.rooms_id_fk=m.rooms_id_fk
                 AND n.messages_id_pk>m.messages_id_pk
-                AND n.for_users_id_fk IS NULL
+                AND ${PUBLIC_MSGS('n.')}
                 AND n.sys=0 AND n.cards_id_fk IS NOT NULL)
         )` : ''}
         ORDER BY m.messages_id_pk  DESC LIMIT 30`
@@ -194,10 +194,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             if ((used += tok(r.content)) <= max) keep.add(r.id);
         return rows.filter(r => keep.has(r.id)); // display stays chronological
     };
-    const TRIG_SQL = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers`;
-    const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
-    const NO_TRIG = `NOT ${HAS_TRIG}`;
-    const LIVE = `m.superseded_by_memories_id_fk IS NULL`; // retracted rows never inject
+    const NO_TRIG = `NOT ${HAS_TRIG('m.')}`; // retracted rows never inject: LIVE_MEMS
     // Recency grace: the newest mem_recent triggered memories inject even
     // when nothing in the last 10 lines names them — "what just happened"
     // is always in reach. Each ages out of the window as fresher rows land;
@@ -206,15 +203,15 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const recentIds = new Set(
         (mem?.mem_recent ?? 0) > 0
             ? db.prepare(`SELECT m.memories_id_pk AS id FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG} AND ${LIVE}
+                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG('m.')} AND ${LIVE_MEMS('m.')}
                 ORDER BY m.memories_id_pk DESC LIMIT ?`).all(roomId, mem.mem_recent).map(r => r.id)
             : []);
     // Event bullets carry their created stamp — an event is a past truth,
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
-    const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG} AND ${LIVE} AND NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk) ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
+    const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL('m.')} AS triggers FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG('m.')} AND ${LIVE_MEMS('m.')} AND ${MEM_SHARED('m.')} ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
     const roomMems = pick(roomMemsSel, budget, 0);
-    const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG} AND ${LIVE} ORDER BY m.memories_id_pk DESC`)
+    const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL('m.')} AS triggers FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG('m.')} AND ${LIVE_MEMS('m.')} ORDER BY m.memories_id_pk DESC`)
         .all(roomId, card.id).reverse().filter(active);
     const mems = pick(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
 
@@ -222,8 +219,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // every generation, bypassing the refresh counter, capped by their own
     // budget. Shared canon + this card's canon both apply.
     const canonRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${LIVE} AND ${NO_TRIG} AND (NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
-            OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))
+        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${LIVE_MEMS('m.')} AND ${NO_TRIG} AND ${CARD_VISIBLE('m.')}
         ORDER BY m.memories_id_pk`).all(roomId, card.id), mem?.mem_canon_budget ?? 800);
     const canonText = canonRows.length ? 'Canon:\n' + canonRows.map(m => `- ${stamp(m)}${m.content}`).join('\n') : null;
 
@@ -240,9 +236,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // the detail pulls its chapter back up, and any matching details ride
     // under the headline as indented sub-lines.
     const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'at', 'to', 'for', 'my', 'his', 'her', 'our']);
-    const folded = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created, m.room_arcs_id_fk AS arcId,${TRIG_SQL}
+    const folded = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created, m.room_arcs_id_fk AS arcId,${TRIG_SQL('m.')} AS triggers
         FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NOT NULL AND ${LIVE}`).all(roomId);
+        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NOT NULL AND ${LIVE_MEMS('m.')}`).all(roomId);
     const hitKids = folded.filter(active).reduce((m, c) => ((m[c.arcId] ||= []).push(c), m), {});
     const pastArcs = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title, summary FROM room_arcs
         WHERE rooms_id_fk=? AND status!='open' AND summary!='' ORDER BY updated DESC`).all(roomId)
@@ -264,7 +260,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // snapshot predates the new epoch — refresh it before reading it.
     await refreshStaleState(roomId);
     const sceneRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE} ORDER BY m.memories_id_pk`).all(roomId),
+        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE_MEMS('m.')} ORDER BY m.memories_id_pk`).all(roomId),
         mem?.mem_state_budget ?? 400);
     const newestAt = sceneRows.map(r => r.created).sort().at(-1) || '';
     const stAt = Date.parse(newestAt.replace(' ', 'T') + 'Z');

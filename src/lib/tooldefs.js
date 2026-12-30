@@ -2,7 +2,7 @@
 // run(args, conn, roomId, cardId) impl. Everything here is invoked by the
 // dispatcher in tools.js via runTool; the search/GitHub/fetch runners are
 // private to this file.
-import { db, MSG_SQL } from '../db.js';
+import { db, MSG_SQL, PUBLIC_MSGS, CARD_VISIBLE } from '../db.js';
 import { searchBackends } from './toolcfg.js';
 import { ftsClause, wordHit } from './enforms.js';
 import { validHttpUrl } from './util.js';
@@ -203,7 +203,7 @@ export const TOOLS = {
         run: async ({ days, since, until, before, after, search, count } = {}, conn, roomId) => {
             if (!roomId) return 'Error: no room context';
             const n = Math.max(Number(count) || 0, 0);
-            const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
+            const wh = ['m.rooms_id_fk=?', PUBLIC_MSGS('m.')], args = [roomId];
             const { d, sD, uD, err, parts } = parseWindow({ days, since, until });
             if (err) return err;
             if (d) { wh.push("m.send_date >= datetime('now', ?)"); args.push(`-${d} days`); }
@@ -282,8 +282,7 @@ export const TOOLS = {
             if (err) return err;
             if (!q && !d && !sD && !uD) return 'Error: give a query or a date window — what are you trying to recall?';
             const wh = [`rm.rooms_id_fk=?`,
-                `(NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
-                 OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))`];
+                CARD_VISIBLE('m.')];
             const args = [roomId, cardId || 0];
             if (d) { wh.push("m.created >= datetime('now', ?)"); args.push(`-${d} days`); }
             if (sD) { wh.push('m.created >= ?'); args.push(sD); }

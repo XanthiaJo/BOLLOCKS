@@ -4,7 +4,7 @@
 // recovery pass for stale snapshots (generate.js calls it before a reply
 // reads state older than STATE_STALE_MS).
 
-import { db, MSG_SQL } from '../db.js';
+import { db, LIVE_MEMS, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcNames } from './arcmatch.js';
 import { MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor, memPrompt } from './memprompts.js';
@@ -45,6 +45,13 @@ const STATE_ON_RE = /\b(?:seats?|seating|supports?|carries|carrying|cradles?|bea
 // per window per room so a failing pass can't retry every generation.
 const STATE_STALE_MS = 30 * 60e3;
 // Silence shorter than this isn't a "time skip" — nobody needs to have moved.
+// The live smart state set for a room — the subject-keyed snapshot rows a
+// state pass diffs against. Superseded rows are settled history.
+export const liveStateRows = roomId => db.prepare(`SELECT m.memories_id_pk AS id, m.state_key, m.content FROM memories m
+    JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
+    WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
+    AND ${LIVE_MEMS('m.')} ORDER BY m.memories_id_pk`).all(roomId);
+
 const STATE_LAPSE_MS = 45 * 60e3;
 const fmtDur = ms => {
     const h = Math.round(ms / 36e5);
@@ -58,7 +65,7 @@ export async function refreshStaleState(roomId, viewed = false) {
     const lastMsg = db.prepare('SELECT send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1').get(roomId);
     const lastAt = db.prepare(`SELECT MAX(m.created) c FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.superseded_by_memories_id_fk IS NULL`).get(roomId)?.c;
+        WHERE rm.rooms_id_fk=? AND m.type='state' AND ${LIVE_MEMS('m.')}`).get(roomId)?.c;
     if (!lastMsg?.send_date) return;
     const stAt = lastAt ? Date.parse(lastAt.replace(' ', 'T') + 'Z') : 0;
     const msgAt = Date.parse(lastMsg.send_date.replace(' ', 'T') + 'Z');
@@ -90,10 +97,7 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
     if (!excerpt.length) return;
     // The live set, keyed by subject — shown to the model so unchanged
     // subjects keep their exact keys (a renamed key diffs as retract+insert).
-    const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.state_key, m.content FROM memories m
-        JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
-        AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk`).all(roomId);
+    const rows = liveStateRows(roomId);
     const prev = rows.length ? 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n') + '\n\n' : '';
     // Long silence → the snapshot froze mid-scene; let the pass drift
     // positions to where they'd plausibly settle over the gap.

@@ -4,7 +4,7 @@
 // except refreshStaleState (gap recovery before a reply reads a stale
 // scene).
 import { createHash } from 'node:crypto';
-import { db, MSG_SQL } from './db.js';
+import { db, MSG_SQL, HAS_TRIG, LIVE_MEMS } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
@@ -129,7 +129,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const known = db.prepare(`SELECT m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
-          AND m.superseded_by_memories_id_fk IS NULL
+          AND ${LIVE_MEMS('m.')}
         ORDER BY COALESCE(m.last_fired_messages_id_fk, m.memories_id_pk) DESC LIMIT 30`).all(roomId).reverse();
     const memList = known.length
         ? 'Current memories (context — do not re-write what is already known):\n'
@@ -199,7 +199,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // otherwise.
     const liveContents = new Set(db.prepare(`SELECT m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.superseded_by_memories_id_fk IS NULL`).all(roomId)
+        WHERE rm.rooms_id_fk=? AND ${LIVE_MEMS('m.')}`).all(roomId)
         .map(r => normContent(r.content)));
     for (const line of text.split('\n')) {
         let fact = line.replace(/^\s*[-*•]\s*/, '').trim();
@@ -285,7 +285,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const totalCap = mem.mem_max || 0;
     const counts = db.prepare(`SELECT m.type AS t, COUNT(*) AS c FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL
+        WHERE rm.rooms_id_fk=? AND m.origin='smart' AND ${LIVE_MEMS('m.')}
           AND m.room_arcs_id_fk IS NULL GROUP BY m.type`).all(roomId);
     if ((totalCap > 0 && counts.filter(x => x.t !== 'state').reduce((a, x) => a + x.c, 0) > totalCap)
         || counts.some(({ t, c }) => (mem['mem_max_' + t] || 0) > 0 && c > mem['mem_max_' + t])) {
@@ -300,23 +300,23 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     for (const [type, col] of [['fact','mem_max_fact'],['event','mem_max_event'],['relationship','mem_max_relationship'],['preference','mem_max_preference']]) {
         const cap = mem[col] || 0;
         if (cap <= 0) continue;
-        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type=? AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
+        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type=? AND ${LIVE_MEMS('')} AND memories_id_pk IN
             (SELECT m.memories_id_pk FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type=? AND m.superseded_by_memories_id_fk IS NULL AND m.room_arcs_id_fk IS NULL
+             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type=? AND ${LIVE_MEMS('m.')} AND m.room_arcs_id_fk IS NULL
              AND m.memories_id_pk NOT IN
                 (SELECT m2.memories_id_pk FROM memories m2 JOIN room_memories rm2 ON rm2.memories_id_fk=m2.memories_id_pk
-                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type=? AND m2.superseded_by_memories_id_fk IS NULL AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
+                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type=? AND ${LIVE_MEMS('m2.')} AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
             .run(type, roomId, type, roomId, type, cap).changes;
         if (retired) ops.push(`retired ${retired} ${type} over cap`);
     }
     // Global cap (mem_max) as a safety net across all types.
     if (totalCap > 0) {
-        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type!='state' AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
+        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type!='state' AND ${LIVE_MEMS('')} AND memories_id_pk IN
             (SELECT m.memories_id_pk FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.superseded_by_memories_id_fk IS NULL AND m.room_arcs_id_fk IS NULL
+             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND ${LIVE_MEMS('m.')} AND m.room_arcs_id_fk IS NULL
              AND m.memories_id_pk NOT IN
                 (SELECT m2.memories_id_pk FROM memories m2 JOIN room_memories rm2 ON rm2.memories_id_fk=m2.memories_id_pk
-                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type!='state' AND m2.superseded_by_memories_id_fk IS NULL AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
+                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type!='state' AND ${LIVE_MEMS('m2.')} AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
             .run(roomId, roomId, totalCap).changes;
         if (retired) ops.push(`retired ${retired} over global cap`);
     }
@@ -331,8 +331,8 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
             .get(roomId, pruneMsgs);
         if (wm) {
             const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now')
-                WHERE origin='smart' AND superseded_by_memories_id_fk IS NULL AND room_arcs_id_fk IS NULL AND type!='state'
-                  AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=memories.memories_id_pk)
+                WHERE origin='smart' AND ${LIVE_MEMS('')} AND room_arcs_id_fk IS NULL AND type!='state'
+                  AND ${HAS_TRIG('memories.')}
                   AND memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
                   AND created < ?
                   AND (last_fired_messages_id_fk IS NULL OR last_fired_messages_id_fk < ?)`)
@@ -376,7 +376,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // memories aren't dropped purely for exceeding the current budget.
     // (Budgets live on the memory profile now — rooms only carry the FK.)
     if (mem.mem_autotune && mem.mem_profiles_id_pk) {
-        const used = db.prepare(`SELECT COALESCE(SUM(LENGTH(m.content)/4.0),0) AS s FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL`).get(roomId)?.s || 0;
+        const used = db.prepare(`SELECT COALESCE(SUM(LENGTH(m.content)/4.0),0) AS s FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND ${LIVE_MEMS('m.')}`).get(roomId)?.s || 0;
         const b = mem.mem_budget ?? 800;
         if (b > 0 && used > b && b < 8000) db.prepare('UPDATE mem_profiles SET mem_budget=? WHERE mem_profiles_id_pk=?').run(Math.ceil(used), mem.mem_profiles_id_pk);
     }
@@ -396,7 +396,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
 // marks which rows THIS mechanism killed so a flip-back restores exactly
 // them and lifecycle tombstones (cap/dormancy, flag clear) never revive.
 const retractRun = (runId) => db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, retracted=1, updated=datetime('now')
-    WHERE mem_runs_id_fk=? AND superseded_by_memories_id_fk IS NULL`).run(runId).changes;
+    WHERE mem_runs_id_fk=? AND ${LIVE_MEMS('')}`).run(runId).changes;
 const reactivateRun = (runId) => db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=NULL, retracted=0, updated=datetime('now')
     WHERE mem_runs_id_fk=? AND retracted=1`).run(runId).changes;
 
@@ -506,10 +506,10 @@ export async function consolidateArc(roomId, arcId) {
     // top-level, while a wrong one misfiles it under this headline.
     const cands = db.prepare(`SELECT m.memories_id_pk AS id, m.content FROM memories m
         WHERE m.origin='smart' AND m.room_arcs_id_fk IS NULL
-          AND m.superseded_by_memories_id_fk IS NULL AND m.created >= ?
+          AND ${LIVE_MEMS('m.')} AND m.created >= ?
           AND m.created <= COALESCE(datetime(?, '+1 day'), '9999')
           AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
-          AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
+          AND ${HAS_TRIG('m.')}
         ORDER BY m.memories_id_pk DESC LIMIT 100`).all(spanStart, closeDate, roomId);
     // Fold outcomes land in the prompt log (kind 'mem') so the Log tab
     // can answer "did anything fold" without server-console access. The

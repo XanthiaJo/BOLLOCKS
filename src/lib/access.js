@@ -32,3 +32,6 @@ export const isAdmin = u =>
 export const worldEntryOk = (id, u) => !!u && (!db.prepare('SELECT 1 FROM book_entries WHERE world_entries_id_fk=?').get(id) ||
     !!db.prepare(`SELECT 1 FROM book_entries be JOIN world_books wb ON wb.world_books_id_pk=be.world_books_id_fk
         WHERE be.world_entries_id_fk=? AND wb.owner_users_id_fk=?`).get(id, u.users_id_pk));
+// The api_profiles row belongs to u — gate for bindings and tool writes.
+export const ownsProfile = (uid, pid) =>
+    !!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, uid);

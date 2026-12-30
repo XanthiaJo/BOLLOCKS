@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, activeProfile } from '../db.js';
+import { db, activeProfile, AI_MEMBERS, aiMembers, personaCard, profileConn } from '../db.js';
 import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push, pushMsg, msgById, aiTyping, sayAs } from '../lib/sse.js';
@@ -79,9 +79,7 @@ async function regenChain(roomId, afterId) {
         run.push(r);
     }
     for (const r of run) {
-        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
-            JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
-            WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(roomId, r.cid);
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS} AND c.cards_id_pk=?`).get(roomId, r.cid);
         if (!card) continue; // member left since — leave the reply be
         aiTyping(roomId, card.name);
         try {
@@ -188,7 +186,7 @@ export default {
         // the monitor's voice. Every other say path needs a seated card.
         const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
         if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
-        const cardId = b.cardId ?? db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.cards_id_pk ?? null;
+        const cardId = b.cardId ?? personaCard(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by
         // memory extraction as authoritative outcomes. The command line
@@ -233,10 +231,8 @@ export default {
                 if (tcard) {
                     rest0 = rest0.slice(tcard.name.length + 1);
                     who0 = tcard.name === who ? who : `${who} (as ${tcard.name})`;
-                    const pr = tcard.api_profiles_id_fk &&
-                        db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
-                    if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
-                    conn = { ...pr, apiUrl: pr.api_url };
+                    conn = profileConn(tcard.api_profiles_id_fk, u.users_id_pk);
+                    if (!conn) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
                 } else conn = activeProfile(u.users_id_pk);
                 const def = tname === 'use_tool' ? null : toolDefsFor(conn).find(d => d.name === tname);
                 if (tname !== 'use_tool' && !def) return send(res, 400, { error: `unknown or unbound tool: ${tname} — bind it to ${tcard ? tcard.name + "'s" : 'your active'} connection on the Tools page` });
@@ -277,9 +273,7 @@ export default {
                 // speak (a couldn't-reply line counts), else the last AI
                 // message's speaker. A marker line posts first so the
                 // model reads the nudge in its history, like tool echoes.
-                const aisql = `SELECT c.*, c.cards_id_pk AS id FROM room_members rm
-                    JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
-                    WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
+                const aisql = `SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS}`;
                 let cont;
                 if (cmd[2]?.trim()) {
                     cont = db.prepare(`${aisql} AND c.name=?`).get(roomId, cmd[2].trim());
@@ -367,8 +361,7 @@ export default {
         // the chain to finish so it sees all the replies.
         const roomRow = db.prepare('SELECT ai_trigger FROM rooms WHERE rooms_id_pk=?').get(msg.rooms_id_fk);
         if (roomRow?.ai_trigger && roomRow.ai_trigger !== 'manual' && !genBusy.has(msg.rooms_id_fk)) {
-            const ais = db.prepare(`SELECT c.*, c.cards_id_pk AS id, rm.talkativeness FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
-                WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 ORDER BY rm.cards_id_fk`).all(msg.rooms_id_fk);
+            const ais = aiMembers(msg.rooms_id_fk, 'c.*, c.cards_id_pk AS id, rm.talkativeness', 'ORDER BY rm.cards_id_fk');
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
@@ -420,7 +413,7 @@ export default {
         const roomId = b.room || 1;
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const name = (b.cardId && db.prepare('SELECT name FROM cards WHERE cards_id_pk=?').get(b.cardId)?.name)
-            || db.prepare('SELECT name FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.name
+            || personaCard(u.users_id_pk, 'name')?.name
             || u.handle;
         push(roomId, { type: 'typing', name, human: 1, user: u.users_id_pk });
         send(res, 200, { ok: true });

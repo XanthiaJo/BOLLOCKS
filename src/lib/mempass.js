@@ -2,7 +2,7 @@
 // activity note (a `memory →` sys line, leveled per pass by the profile's
 // mem_act_* columns) and the extraction-connection resolver.
 
-import { db } from '../db.js';
+import { db, profileConn } from '../db.js';
 import { sysSay } from './sse.js';
 import { memGenBudget } from './memprompts.js';
 
@@ -45,10 +45,7 @@ export const memNote = (roomId, mem, pass, texts) => {
 // A profile row becomes a callable conn only when the room's owner owns
 // it — borrowed profiles are ignored, never used. Shared by every pass:
 // extraction, sweep, state audit, arc consolidation all gate this way.
-export function ownerConn(profileId, ownerId) {
-    const p = profileId && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(profileId);
-    return (p?.api_url && p.users_id_fk === ownerId) ? { ...p, apiUrl: p.api_url } : null;
-}
+export const ownerConn = profileConn;
 
 // Extraction passes use only the profile the room owner configured — no
 // fallback. Unset, missing, or owned by someone else: unusable.

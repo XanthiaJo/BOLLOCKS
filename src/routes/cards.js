@@ -1,7 +1,7 @@
 // Character card routes: CRUD, ST import, avatar upload/serve.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, DATA_DIR } from '../db.js';
+import { db, DATA_DIR, LIVE_MEMS, TRIG_SQL } from '../db.js';
 import { send, readBody, bodyId, qparams, csvList } from '../lib/util.js';
 import { extractCardJson, normalizeCard } from '../lib/pngcard.js';
 import { CARDS_DIR } from '../lib/files.js';
@@ -112,14 +112,14 @@ export default {
             JOIN room_members m ON m.rooms_id_fk=r.rooms_id_pk
             WHERE m.cards_id_fk=? AND r.rooms_id_pk IN ${inRooms}`).all(id);
 
-        const TRIGS = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
+        const TRIGS = TRIG_SQL('m.');
         const memories = db.prepare(`SELECT m.memories_id_pk id, m.type, m.origin, m.state_key, m.content,
                 r.rooms_id_pk room_id, r.name room, mc.cards_id_fk scoped, ${TRIGS} triggers
             FROM memories m
             JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
             JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk
             LEFT JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk
-            WHERE rm.rooms_id_fk IN ${inRooms} AND m.superseded_by_memories_id_fk IS NULL`)
+            WHERE rm.rooms_id_fk IN ${inRooms} AND ${LIVE_MEMS('m.')}`)
             .all()
             .filter(m => m.scoped === id || hits(m.content) || hits(m.state_key) ||
                 (m.triggers || '').split(',').some(hitsKey));

@@ -351,6 +351,41 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
+// Canonical WHERE fragments — the arg is the caller's table prefix
+// ('m.', 'n.', '' for a bare column). for_users_id_fk targets a sys
+// line at one user (catch-up recaps): other members must never see it
+// in views, streams, history or search — VISIBLE_MSGS is the per-viewer
+// view, PUBLIC_MSGS the shared (generation) view.
+export const VISIBLE_MSGS = a => `(${a}for_users_id_fk IS NULL OR ${a}for_users_id_fk=?)`;
+export const PUBLIC_MSGS = a => `${a}for_users_id_fk IS NULL`;
+// A live memory was never superseded — retracted/tombstoned rows must
+// not inject, search as current, or be edited into. Trigger words live
+// in memory_triggers; CARD_VISIBLE is "room-shared or scoped to ? (card)".
+export const LIVE_MEMS = a => `${a}superseded_by_memories_id_fk IS NULL`;
+export const TRIG_SQL = a => `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=${a}memories_id_pk)`;
+export const HAS_TRIG = a => `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=${a}memories_id_pk)`;
+export const MEM_SHARED = a => `NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=${a}memories_id_pk)`;
+export const CARD_VISIBLE = a => `(${MEM_SHARED(a)}
+    OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=${a}memories_id_pk AND mc.cards_id_fk=?))`;
+
+// Non-persona room members — the cards that can speak. Binds roomId.
+export const AI_MEMBERS = `FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+    WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
+export const aiMembers = (roomId, cols = 'c.*, c.cards_id_pk AS id, rm.talkativeness', extra = '') =>
+    db.prepare(`SELECT ${cols} ${AI_MEMBERS} ${extra}`).all(roomId);
+
+/** The user's persona card — null until one exists. */
+export const personaCard = (uid, cols = 'cards_id_pk') =>
+    db.prepare(`SELECT ${cols} FROM cards WHERE owner_users_id_fk=? AND is_persona=1`).get(uid);
+
+/** A pinned profile becomes a callable conn ({...p, apiUrl}) — null
+ *  unless it exists, has a url, and (when uid given) belongs to uid.
+ *  Borrowed profiles are ignored, never used. */
+export const profileConn = (pid, uid) => {
+    const p = pid && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(pid);
+    return (p?.api_url && (uid === undefined || p.users_id_fk === uid)) ? { ...p, apiUrl: p.api_url } : null;
+};
+
 export const userForToken = t =>
     t && db.prepare('SELECT u.*, u.users_id_pk AS id FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
 
@@ -782,7 +817,7 @@ export function seed() {
     db.prepare('UPDATE rooms SET owner_users_id_fk=(SELECT users_id_pk FROM users ORDER BY users_id_pk LIMIT 1) WHERE owner_users_id_fk IS NULL').run();
     // Only auto-join the test users on a fresh install (no humans anywhere).
     const memberFor = (uid, handle) => {
-        let pc = db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(uid)?.cards_id_pk;
+        let pc = personaCard(uid)?.cards_id_pk;
         if (!pc) {
             pc = db.prepare('INSERT INTO cards (owner_users_id_fk,name,is_persona) VALUES (?,?,1)').run(uid, handle).lastInsertRowid;
             seedAvatar(pc, handle);

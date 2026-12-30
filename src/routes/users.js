@@ -1,12 +1,12 @@
 // Account profile + user admin routes.
-import { db, hash, verify } from '../db.js';
+import { db, hash, verify, personaCard } from '../db.js';
 import { send, readBody, bodyId } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 import { deleteUserCascade } from '../lib/cascade.js';
 
 export default {
     'GET /api/me': async (req, res, u) => {
-        const persona = db.prepare('SELECT cards_id_pk AS id,name FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk);
+        const persona = personaCard(u.users_id_pk, 'cards_id_pk AS id,name');
         send(res, 200, { id: u.users_id_pk, handle: u.handle, email: u.email || '', persona: persona || null, admin: isAdmin(u) });
     },
     'POST /api/me/update': async (req, res, u) => {

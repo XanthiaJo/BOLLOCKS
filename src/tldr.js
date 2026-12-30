@@ -3,7 +3,7 @@
 // whole room sees it. The per-room row in user_tldr carries the
 // connection, the length preset, and the watermark that keeps repeat
 // visits incremental instead of re-summarizing the same span.
-import { db, MSG_SQL } from './db.js';
+import { db, MSG_SQL, personaCard, profileConn } from './db.js';
 import { llmCall } from './lib/llm.js';
 import { pushMsg } from './lib/sse.js';
 import { excerptText } from './lib/mempass.js';
@@ -26,14 +26,14 @@ export async function maybeTldr(userId, roomId) {
     // Owner-owned connections only, like every other pass — unset or
     // foreign means the feature is off, not a fault.
     const prof = row.api_profiles_id_fk
-        ? db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(row.api_profiles_id_fk)
+        ? profileConn(row.api_profiles_id_fk, userId)
         : null;
-    if (!prof?.api_url || prof.users_id_fk !== userId) return;
+    if (!prof) return;
     const u = db.prepare('SELECT handle FROM users WHERE users_id_pk=?').get(userId);
     // "Since they last spoke" = the persona card's last line; the
     // watermark floors at the last recap so a second visit without new
     // messages does nothing.
-    const persona = db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(userId);
+    const persona = personaCard(userId);
     const lastSpoke = persona
         ? db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=? AND cards_id_fk=?').get(roomId, persona.cards_id_pk).m || 0
         : 0;
@@ -60,7 +60,7 @@ export async function maybeTldr(userId, roomId) {
         temperature: 0.3,
         ...(row.max_tokens > 0 ? { max_tokens: row.max_tokens } : {}),
     };
-    const r = await llmCall({ ...prof, apiUrl: prof.api_url }, reqBody, { roomId, kind: 'tldr' });
+    const r = await llmCall(prof, reqBody, { roomId, kind: 'tldr' });
     if (!r.text) return;
     // User-targeted: the recap is only visible to the subscriber —
     // for_users_id_fk hides it from other members' views, streams and

@@ -4,11 +4,12 @@
 // Both take the caller's extraction conn as fallback when the profile's
 // sweep API profile is unset.
 
-import { db, MSG_SQL } from '../db.js';
+import { db, MSG_SQL, LIVE_MEMS } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcTitleSplit, arcVariant, arcBeatShift } from './arcmatch.js';
 import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memPrompt } from './memprompts.js';
 import { memNote, sweepGate, sweepConn, chatReq, excerptText, stripTriggers, memStore } from './mempass.js';
+import { liveStateRows } from './memstate.js';
 
 // LLM dedupe sweep: every mem_sweep_every extraction runs, the model
 // reviews the room's live memories and merges true duplicates — the
@@ -25,7 +26,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
     const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.type, m.content, m.created FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
-          AND m.superseded_by_memories_id_fk IS NULL AND m.user_sorted IS NOT 1
+          AND ${LIVE_MEMS('m.')} AND m.user_sorted IS NOT 1
         ORDER BY m.memories_id_pk LIMIT 100`).all(roomId);
     if (rows.length < 2) return;
     const arcsOn = (mem.mem_max_arcs ?? 10) > 0;
@@ -147,10 +148,7 @@ export async function maybeStateAudit(roomId, mem, fallbackConn, force = false) 
     if (!sweepGate(mem, room, force)) return;
     const conn = sweepConn(mem, room, fallbackConn);
     if (!conn) return;
-    const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.state_key, m.content FROM memories m
-        JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
-        AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk`).all(roomId);
+    const rows = liveStateRows(roomId);
     if (!rows.length) return;
     const excerpt = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.sys!=1 ORDER BY m.messages_id_pk DESC LIMIT 60')
         .all(roomId).reverse();

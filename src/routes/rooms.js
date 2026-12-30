@@ -2,7 +2,7 @@
 // memory profile, background image, and the room view itself.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, MSG_SQL } from '../db.js';
+import { db, VISIBLE_MSGS, personaCard, MSG_SQL } from '../db.js';
 
 // Messages come back one page at a time — enough to fill a tall chat
 // window without shipping a room's whole history on every load.
@@ -22,7 +22,7 @@ export default {
         const rid = b.room || b.id || 1;
         if (b.userId) {
             if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
-            const pc = db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(b.userId)?.cards_id_pk;
+            const pc = personaCard(b.userId)?.cards_id_pk;
             if (!pc) return send(res, 400, { error: 'user has no persona card' });
             db.prepare('INSERT OR IGNORE INTO room_members (rooms_id_fk,cards_id_fk) VALUES (?,?)').run(rid, pc);
             return send(res, 200, { ok: true });
@@ -48,7 +48,7 @@ export default {
         }
         if (b.cardId) db.prepare('DELETE FROM room_members WHERE rooms_id_fk=? AND cards_id_fk=?').run(b.room || 1, b.cardId);
         else if (b.userId) {
-            const pc = db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(b.userId)?.cards_id_pk;
+            const pc = personaCard(b.userId)?.cards_id_pk;
             if (pc) db.prepare('DELETE FROM room_members WHERE rooms_id_fk=? AND cards_id_fk=?').run(b.room || 1, pc);
         }
         send(res, 200, { ok: true });
@@ -78,7 +78,7 @@ export default {
             JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=?`).all(u.users_id_pk).map(r => r.id);
         const myCards = db.prepare('SELECT cards_id_pk AS id FROM cards WHERE owner_users_id_fk=?').all(u.users_id_pk).map(c => c.id);
         const notMine = myCards.length ? ` AND (m.cards_id_fk IS NULL OR m.cards_id_fk NOT IN (${myCards.map(() => '?').join(',')}))` : '';
-        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?)${notMine}`);
+        const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ? AND ${VISIBLE_MSGS('m.')}${notMine}`);
         const rooms = {};
         let total = 0;
         for (const id of myRooms) {
@@ -92,7 +92,7 @@ export default {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
         const id = db.prepare(`INSERT INTO rooms (name,mem_profiles_id_fk,owner_users_id_fk) VALUES (?,(SELECT mem_profiles_id_pk FROM mem_profiles ORDER BY mem_profiles_id_pk LIMIT 1),?)`).run(b.name, u.users_id_pk).lastInsertRowid;
-        const pc0 = db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.cards_id_pk;
+        const pc0 = personaCard(u.users_id_pk)?.cards_id_pk;
         if (pc0) db.prepare('INSERT OR IGNORE INTO room_members (rooms_id_fk,cards_id_fk) VALUES (?,?)').run(id, pc0);
         send(res, 200, { id, name: b.name });
     },
@@ -125,9 +125,9 @@ export default {
         refreshStaleState(roomId, true).catch(e => console.error('[mem]', e.message));
         // for_users_id_fk targets a sys line at one user (catch-ups) —
         // everyone else never sees it, here or in SSE.
-        const msgs = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, u.users_id_pk, MSG_PAGE).reverse();
+        const msgs = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND ${VISIBLE_MSGS('m.')} ORDER BY m.messages_id_pk DESC LIMIT ?`).all(roomId, u.users_id_pk, MSG_PAGE).reverse();
         const hasMore = msgs.length
-            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, msgs[0].messages_id_pk, u.users_id_pk)
+            ? !!db.prepare(`SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND ${VISIBLE_MSGS('')}`).get(roomId, msgs[0].messages_id_pk, u.users_id_pk)
             : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
@@ -153,21 +153,21 @@ export default {
         const around = Number(q.get('around'));
         if (around) {
             const back = Math.max(1, Math.ceil(n * 0.7)), fwd = n - back;
-            const older = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<=? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, around, u.users_id_pk, back).reverse();
-            const newer = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk LIMIT ?').all(roomId, around, u.users_id_pk, fwd);
+            const older = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk<=? AND ${VISIBLE_MSGS('m.')} ORDER BY m.messages_id_pk DESC LIMIT ?`).all(roomId, around, u.users_id_pk, back).reverse();
+            const newer = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND ${VISIBLE_MSGS('m.')} ORDER BY m.messages_id_pk LIMIT ?`).all(roomId, around, u.users_id_pk, fwd);
             const messages = [...older, ...newer];
             const hasMore = older.length
-                ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, older[0].messages_id_pk, u.users_id_pk)
+                ? !!db.prepare(`SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND ${VISIBLE_MSGS('')}`).get(roomId, older[0].messages_id_pk, u.users_id_pk)
                 : false;
             const hasNewer = messages.length
-                ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, messages[messages.length - 1].messages_id_pk, u.users_id_pk)
+                ? !!db.prepare(`SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk>? AND ${VISIBLE_MSGS('')}`).get(roomId, messages[messages.length - 1].messages_id_pk, u.users_id_pk)
                 : false;
             return send(res, 200, { messages, hasMore, hasNewer });
         }
         const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
-        const rows = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, before, u.users_id_pk, n).reverse();
+        const rows = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND ${VISIBLE_MSGS('m.')} ORDER BY m.messages_id_pk DESC LIMIT ?`).all(roomId, before, u.users_id_pk, n).reverse();
         const hasMore = rows.length
-            ? !!db.prepare('SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND (for_users_id_fk IS NULL OR for_users_id_fk=?)').get(roomId, rows[0].messages_id_pk, u.users_id_pk)
+            ? !!db.prepare(`SELECT 1 FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND ${VISIBLE_MSGS('')}`).get(roomId, rows[0].messages_id_pk, u.users_id_pk)
             : false;
         send(res, 200, { messages: rows, hasMore });
     },
@@ -181,7 +181,7 @@ export default {
         const text = (q.get('q') || '').trim().toLowerCase();
         if (text.length < 2) return send(res, 200, { hits: [] });
         const n = Math.min(Math.max(Number(q.get('n') || 30), 1), 50);
-        const hits = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND instr(lower(m.text),?)>0 AND (m.for_users_id_fk IS NULL OR m.for_users_id_fk=?) ORDER BY m.messages_id_pk DESC LIMIT ?').all(roomId, text, u.users_id_pk, n);
+        const hits = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND instr(lower(m.text),?)>0 AND ${VISIBLE_MSGS('m.')} ORDER BY m.messages_id_pk DESC LIMIT ?`).all(roomId, text, u.users_id_pk, n);
         send(res, 200, { hits });
     },
     'POST /api/room/trigger': async (req, res, u) => {

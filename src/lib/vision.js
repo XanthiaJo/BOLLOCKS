@@ -5,7 +5,7 @@
 // reply.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, userSettings, setUserSetting } from '../db.js';
+import { db, userSettings, setUserSetting, profileConn } from '../db.js';
 import { msgimgPath } from './files.js';
 import { llmCall } from './llm.js';
 import { pushMsg } from './sse.js';
@@ -61,11 +61,7 @@ export function setImgPrefs(uid, worker, prompt, append) {
 }
 
 // The uploader's bound vision connection (Tools → Chat images).
-export const visionProfile = userId => {
-    const id = imgPrefs(userId).worker;
-    const p = id && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(id, userId);
-    return p?.api_url ? { ...p, apiUrl: p.api_url } : null;
-};
+export const visionProfile = userId => profileConn(imgPrefs(userId).worker, userId);
 
 
 // Ensure a caption exists for a message carrying an image. Returns the
