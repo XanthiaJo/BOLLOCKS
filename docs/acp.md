@@ -50,11 +50,15 @@ hasn't seen yet, as the room's `Name: text` transcript format, with a
 one-time orientation preamble on the first turn. Turns are serialized per
 session — a say mid-task queues as the next prompt.
 
-The server is the ACP *client*: it answers the agent's
-`fs/read_text_file`/`fs/write_text_file` (confined to the working
-directory) and `terminal/*` calls itself, so the agent acts on whatever
-host BOLLOCKS runs on — a laptop, a VPS, the Android server app, or
-Termux on a tablet.
+The server is the ACP *client*. For a **local** card (`acp_cwd` exists
+here) it answers the agent's `fs/read_text_file`/`fs/write_text_file`
+(confined to the working directory) and `terminal/*` calls itself, so
+the agent acts on the host BOLLOCKS runs on — a laptop, a VPS, the
+Android server app, or Termux on a tablet. For a **remote** card
+(`acp_cwd` doesn't exist locally — e.g. an `nc`/`ssh` command reaching
+another machine) neither capability is advertised, so the agent falls
+back to its own filesystem and shell tools: BOLLOCKS is then just the
+text pipe and the agent's work all happens on its own host.
 
 A wedged turn can't mute the card forever: `session/prompt` runs under a
 two-stage watchdog (`BOLLOCKS_ACP_TURN_TIMEOUT_MS`, default 15 minutes).

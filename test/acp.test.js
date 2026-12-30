@@ -11,13 +11,15 @@ import { boot, tmp, until } from './helpers.js';
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-acp-agent.js');
 
-let s, room, card, workdir;
+let s, room, card, workdir, capsLog;
 const msgs = async () => (await s.get(`room?id=${room}`)).json.messages;
 const findMsg = (pred) => until(async () => (await msgs()).find(pred), 'room message');
+const lastCaps = () => JSON.parse(fs.readFileSync(capsLog, 'utf8').trim().split('\n').at(-1));
 before(async () => {
     workdir = tmp('acpwork');
+    capsLog = path.join(tmp('caps'), 'caps.log');
     fs.writeFileSync(path.join(workdir, 'hello.txt'), 'hello from the workspace');
-    s = await boot(tmp('data'), { BOLLOCKS_ACP_TURN_TIMEOUT_MS: '3000', BOLLOCKS_ACP_CANCEL_GRACE_MS: '500' });
+    s = await boot(tmp('data'), { BOLLOCKS_ACP_TURN_TIMEOUT_MS: '3000', BOLLOCKS_ACP_CANCEL_GRACE_MS: '500', FAKE_CAPS_LOG: capsLog });
     await s.login('admin');
     room = (await s.post('rooms', { name: 'Agent room' })).json.id;
     card = (await s.post('cards', {
@@ -40,6 +42,8 @@ describe('acp agent cards', () => {
         const tool = await findMsg(x => x.stype === 'tool' && /Devin → think → ponder the request/.test(x.text));
         assert.ok(tool);
         await findMsg(x => x.stype === 'tool' && /ponder the request → completed/.test(x.text));
+        // A local acp_cwd means we serve fs + terminal client-side.
+        assert.deepEqual(lastCaps(), { fs: { readTextFile: true, writeTextFile: true }, terminal: true });
     });
 
     test('a remote-style command spawns even when acp_cwd is not local', async () => {
@@ -54,6 +58,9 @@ describe('acp agent cards', () => {
         await s.post('say', { room, text: 'Hey Remote, say hi' });
         const m = await findMsg(x => x.kind === 'ai' && x.name === 'Remote');
         assert.equal(m.text, 'Fake agent reply.');
+        // Not-local acp_cwd → no fs/terminal advertised: the agent keeps
+        // its own tools on its own host, BOLLOCKS is only the text pipe.
+        assert.deepEqual(lastCaps(), { fs: { readTextFile: false, writeTextFile: false }, terminal: false });
         await s.post('members/remove', { room, cardId: remote });
         await s.post('cards/delete', { id: remote });
     });

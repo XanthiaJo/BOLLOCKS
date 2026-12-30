@@ -20,8 +20,13 @@ process.stdin.on('data', d => {
 });
 function onMsg(m) {
     const sid = m.params?.sessionId;
-    if (m.method === 'initialize')
+    if (m.method === 'initialize') {
+        // Record offered client capabilities (one JSON line per init) so
+        // tests can assert local vs remote cards get different sets.
+        if (process.env.FAKE_CAPS_LOG)
+            import('node:fs').then(fs => fs.appendFileSync(process.env.FAKE_CAPS_LOG, JSON.stringify(m.params?.clientCapabilities || {}) + '\n'));
         return send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake-acp', version: '0' } } });
+    }
     if (m.method === 'session/new')
         return send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'fake-1' } });
     // session/cancel (a notification) settles a 'hang'-wedged prompt with a

@@ -222,7 +222,8 @@ async function spawnSession(roomId, card) {
     // (nc/ssh to an agent host) acp_cwd names the AGENT's dir, which may
     // not exist in this container at all. Fall back to the server's cwd;
     // session/new still hands the agent s.cwd.
-    const spawnCwd = fs.existsSync(s.cwd) ? s.cwd : process.cwd();
+    const local = s.local = fs.existsSync(s.cwd);
+    const spawnCwd = local ? s.cwd : process.cwd();
     s.proc = spawn('sh', ['-c', card.acp_command], { cwd: spawnCwd, stdio: ['pipe', 'pipe', 'inherit'] });
     s.proc.on('error', e => { s.dead = true; postSys(roomId, `${card.name} → couldn't start → ${e.message}`); });
     s.proc.on('exit', () => {
@@ -243,10 +244,18 @@ async function spawnSession(roomId, card) {
             if (line.trim()) onLine(s, line);
         }
     });
+    // A remote card's work happens on ITS host: when acp_cwd isn't a
+    // local dir we don't advertise fs/terminal, so the agent uses its own
+    // tools and BOLLOCKS is only the text pipe. Serving them anyway would
+    // silently act on the wrong filesystem (and a remote cwd also made
+    // terminal/create spawn ENOENT — the 'shell unavailable' misread).
+    const clientCapabilities = local
+        ? { fs: { readTextFile: true, writeTextFile: true }, terminal: true }
+        : { fs: { readTextFile: false, writeTextFile: false }, terminal: false };
     const init = await request(s, 'initialize', {
         protocolVersion: 1,
         clientInfo: { name: 'bollocks', version: VERSION },
-        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+        clientCapabilities,
     });
     const made = await request(s, 'session/new', { cwd: s.cwd, mcpServers: [] });
     s.sessionId = made.sessionId;
