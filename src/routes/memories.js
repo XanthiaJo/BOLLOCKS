@@ -26,6 +26,7 @@ function chainHead(m) {
 }
 
 // Fetch an arc + 404/member gate — heads the write routes.
+// cols must include rooms_id_fk — the gate reads it.
 const memberArc = (res, b, u, cols = 'rooms_id_fk') => {
     const arc = db.prepare(`SELECT ${cols} FROM room_arcs WHERE room_arcs_id_pk=?`).get(b.id);
     if (!arc) { send(res, 404, { error: 'no arc' }); return null; }

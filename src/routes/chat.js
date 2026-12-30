@@ -103,6 +103,7 @@ async function regenChain(roomId, afterId) {
 }
 
 // Fetch a message + 404/member gate — heads the write-into-a-message routes.
+// cols must include rooms_id_fk — the gate reads it.
 const memberMsg = (res, id, u, cols = '*') => {
     const m = db.prepare(`SELECT ${cols} FROM messages WHERE messages_id_pk=?`).get(id);
     if (!m) { send(res, 404, { error: 'no message' }); return null; }
