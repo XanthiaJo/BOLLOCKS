@@ -78,9 +78,13 @@ other artifacts.
 | Errors | Main-frame load failure → back to the address screen with the error |
 | Back button | `webView.goBack()` first, then system back |
 | App update | The site's update popover passes `?apk=<versionName>` to `GET /api/update`; when the release beats it and ships a client APK, an *Update this app* button calls `BOLLOCKS.updateApk(url)` → `ApkUpdate.install` downloads to `filesDir/updates/` → `ApkFileProvider` → install intent (first run detours through the unknown-sources settings toggle) |
+| Unread badge | `badge.js` calls `BOLLOCKS.setBadge(n)` — `navigator.setAppBadge` doesn't exist in a WebView, so the count rides on a silent IMPORTANCE_LOW notification with `setNumber`; launchers mirror active notifications onto the icon (asks `POST_NOTIFICATIONS` once, on the first nonzero count) |
 
 ## Limitations
 
+- **The badge only refreshes while the app is open** — there's no
+  background worker polling `/api/rooms/unread`, so a killed app's icon
+  keeps its last count (still truthful — read state is per-device).
 - **No Web Speech API in Android WebView** — the TTS button
   (`speechSynthesis`) will be silent inside the APK. Dictation
   (`MediaRecorder` → `/api/stt`) *does* work once the mic permission grants.

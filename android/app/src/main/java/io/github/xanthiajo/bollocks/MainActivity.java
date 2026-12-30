@@ -2,12 +2,17 @@ package io.github.xanthiajo.bollocks;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -46,10 +51,15 @@ public class MainActivity extends Activity {
     private static final int MAX_RECENTS = 5;
     private static final int REQ_FILE = 1;
     private static final int REQ_PERMS = 2;
+    private static final int REQ_NOTIFY = 3;
+    private static final String CHAN_UNREAD = "unread";
+    private static final int NOTIF_UNREAD = 1;
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPerm;
+    private int pendingBadge = -1;
+    private boolean notifyAsked; // ask once — the page polls setBadge every minute
 
     private SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
     private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
@@ -221,11 +231,49 @@ public class MainActivity extends Activity {
 
             @android.webkit.JavascriptInterface
             public void updateApk(String url) { ApkUpdate.install(MainActivity.this, url); }
+
+            // badge.js calls this with the unread total — Android has no
+            // icon-badge API (navigator.setAppBadge is a WebView no-op), so
+            // the count rides on a silent notification; launchers mirror
+            // active notifications onto the icon.
+            @android.webkit.JavascriptInterface
+            public void setBadge(double n) { runOnUiThread(() -> postBadge((int) n)); }
         }, "BOLLOCKS");
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
         web.loadUrl(url);
+    }
+
+    // n>0 posts/updates the carrier notification (badge count on supporting
+    // launchers — Pixel, Samsung); n<=0 cancels it. The count only refreshes
+    // while the page lives, but it stays truthful: read state is per-device.
+    private void postBadge(int n) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (n <= 0) { nm.cancel(NOTIF_UNREAD); return; } // cancelling needs no permission
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (!notifyAsked) {
+                notifyAsked = true;
+                pendingBadge = n;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+            }
+            return;
+        }
+        nm.createNotificationChannel(new NotificationChannel(
+                CHAN_UNREAD, "Unread messages", NotificationManager.IMPORTANCE_LOW));
+        Notification notif = new Notification.Builder(this, CHAN_UNREAD)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("BOLLOCKS")
+                .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
+                .setNumber(n)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setContentIntent(PendingIntent.getActivity(this, 0,
+                        new Intent(this, MainActivity.class),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .build();
+        nm.notify(NOTIF_UNREAD, notif);
     }
 
     private class Client extends WebViewClient {
@@ -307,6 +355,12 @@ public class MainActivity extends Activity {
             // resources just produce no frames, which is acceptable.
             pendingPerm.grant(pendingPerm.getResources());
             pendingPerm = null;
+        }
+        if (req == REQ_NOTIFY && pendingBadge >= 0) {
+            int n = pendingBadge;
+            pendingBadge = -1;
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                postBadge(n);
         }
     }
 

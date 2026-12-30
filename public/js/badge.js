@@ -47,6 +47,9 @@ async function mpBadgeRefresh() {
         try {
             if (d.total > 0) await navigator.setAppBadge?.(d.total);
             else await navigator.clearAppBadge?.();
+            // The Android shell: setAppBadge doesn't exist in a WebView — the
+            // bridge posts a carrier notification for the launcher badge.
+            window.BOLLOCKS?.setBadge?.(d.total || 0);
         } catch { /* badge permission/platform — cosmetic, ignore */ }
         mpPaintUnread();
     } catch { /* offline — keep last state */ }
