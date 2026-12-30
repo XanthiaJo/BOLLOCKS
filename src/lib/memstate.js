@@ -7,8 +7,8 @@
 import { db, MSG_SQL } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcNames } from './arcmatch.js';
-import { MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor, memGenBudget, memPrompt } from './memprompts.js';
-import { memNote, extractionConn } from './mempass.js';
+import { MEM_STATE_PROMPT, MEM_STATE_LAPSE, memProfileFor, memPrompt } from './memprompts.js';
+import { memNote, extractionConn, chatReq, excerptText, memStore } from './mempass.js';
 import { maybeStateAudit } from './memsweep.js';
 
 // Scene-state subjects that can never stay true — a snapshot of "now" is
@@ -98,14 +98,10 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
     // Long silence → the snapshot froze mid-scene; let the pass drift
     // positions to where they'd plausibly settle over the gap.
     const lapse = lapseMs >= STATE_LAPSE_MS ? MEM_STATE_LAPSE(fmtDur(lapseMs)) : '';
-    const reqBody = {
-        model: conn.model || 'local',
-        messages: [
-            { role: 'system', content: memPrompt(mem, 'mem_state_prompt', MEM_STATE_PROMPT) },
-            { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
-        ],
-        temperature: 0.2, max_tokens: memGenBudget(mem),
-    };
+    const reqBody = chatReq(conn, mem, [
+        { role: 'system', content: memPrompt(mem, 'mem_state_prompt', MEM_STATE_PROMPT) },
+        { role: 'user', content: prev + lapse + 'Recent chat:\n' + excerptText(excerpt) },
+    ], 0.2);
     try {
         const r = await llmCall(conn, reqBody, {
             roomId, kind: 'state',
@@ -185,9 +181,8 @@ export async function maybeUpdateState(roomId, mem, conn, force = false, lapseMs
                 });
                 return cands.length === 1 ? cands[0] : undefined;
             };
-            const ins = db.prepare("INSERT INTO memories (content,type,origin,state_key,owner_users_id_fk) VALUES (?, 'state', 'smart', ?, ?)");
+            const { ins, linkRoom } = memStore("INSERT INTO memories (content,type,origin,state_key,owner_users_id_fk) VALUES (?, 'state', 'smart', ?, ?)");
             const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
-            const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
             const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
             // diff feeds the 'diffs' activity level: +added ~changed -dropped.
             for (const [subject, val] of entries) {

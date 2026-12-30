@@ -6,6 +6,7 @@
 import { db, MSG_SQL } from './db.js';
 import { llmCall } from './lib/llm.js';
 import { pushMsg } from './lib/sse.js';
+import { excerptText } from './lib/mempass.js';
 
 // len picks the prose shape only — the token budget is the user's own
 // per-room setting (user_tldr.max_tokens, 0 = no cap sent).
@@ -54,7 +55,7 @@ export async function maybeTldr(userId, roomId) {
         model: prof.model || 'local',
         messages: [
             { role: 'system', content: TLDR_PROMPT(u.handle, ask) },
-            { role: 'user', content: span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
+            { role: 'user', content: excerptText(span) },
         ],
         temperature: 0.3,
         ...(row.max_tokens > 0 ? { max_tokens: row.max_tokens } : {}),

@@ -11,9 +11,9 @@ import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
-    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memGenBudget, memPrompt,
+    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
 } from './lib/memprompts.js';
-import { memNote, extractionConn, ownerConn } from './lib/mempass.js';
+import { memNote, extractionConn, ownerConn, chatReq, excerptText, stripTriggers, memStore } from './lib/mempass.js';
 import { maybeUpdateState } from './lib/memstate.js';
 import { maybeLlmSweep, maybeStateAudit } from './lib/memsweep.js';
 
@@ -140,14 +140,10 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const memoryLimit = Math.ceil(excerpt.length / 2);
     const extractionPrompt = memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix)
         + `\n\nOutput no more than ${memoryLimit} memory bullet${memoryLimit === 1 ? '' : 's'} for this extraction. Use fewer when the excerpt contains fewer distinct lasting memories; never pad the count. Keep each memory on its own line. When a memory belongs to a thread, put its matching [arc-open], [arc], or [arc-close] line immediately after that memory, before the next memory bullet.`;
-    const reqBody = {
-        model: conn.model || 'local',
-        messages: [
-            { role: 'system', content: extractionPrompt },
-            { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
-        ],
-        temperature: 0.3, max_tokens: memGenBudget(mem),
-    };
+    const reqBody = chatReq(conn, mem, [
+        { role: 'system', content: extractionPrompt },
+        { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerptText(excerpt) },
+    ], 0.3);
     const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
     const text = r.text;
     if (!text) return false;
@@ -160,10 +156,9 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const runId = db.prepare('INSERT INTO mem_runs (rooms_id_fk,lo_messages_id_fk,hi_messages_id_fk,texts_hash) VALUES (?,?,?,?)')
         .run(roomId, loId, runHi, runHash).lastInsertRowid;
     let added = 0;
-    const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk,mem_runs_id_fk) VALUES (?,?, 'smart',?,?)");
+    const { ins, trigs, linkRoom } = memStore("INSERT INTO memories (content,type,origin,owner_users_id_fk,mem_runs_id_fk) VALUES (?,?, 'smart',?,?)");
     const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
-    const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
-    const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
+
     const findArc = db.prepare("SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND status='open' AND LOWER(title)=LOWER(?)");
     // Dropped arcs match too — a long-running thread (a project resurfacing
     // after quiet weeks) may have fallen off the open-arc cap unfinished;
@@ -236,13 +231,8 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
             } else if (arcId) preArcId = arcId;
             continue;
         }
-        let triggers = '';
-        // "(triggers: a, b)" anywhere in the line; else a bare trailing "(a, b)".
-        const tr = fact.match(/\(\s*triggers?\s*:\s*([^)]*)\)/i) || fact.match(/\(([^)]*)\)\s*$/);
-        if (tr) {
-            triggers = tr[1].split(',').map(s => s.trim().replace(/^triggers?\s*:/i, '').toLowerCase()).filter(Boolean).join(',');
-            fact = (fact.slice(0, tr.index) + fact.slice(tr.index + tr[0].length)).trim();
-        }
+        let triggers;
+        ({ fact, triggers } = stripTriggers(fact));
         if (fact.length > 10 && added < memoryLimit) {
             if (!triggers) {
                 // No trigger keys = canon (injected on every prompt) —
@@ -256,7 +246,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
                 continue;
             }
             const mid = ins.run(fact, type, roomOwner, runId).lastInsertRowid;
-            for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
+            trigs(mid, triggers);
             linkRoom.run(roomId, mid); added++;
             liveContents.add(normContent(fact));
             if (preArcId) {
@@ -491,16 +481,12 @@ export async function consolidateArc(roomId, arcId) {
         .all(roomId, openId, closeId);
     if (span.length) {
         // Long spans: head (setup) + tail (resolution) matter most.
-        let text = span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n');
+        let text = excerptText(span);
         if (text.length > 8000) text = text.slice(0, 3000) + '\n[…]\n' + text.slice(-5000);
-        const reqBody = {
-            model: conn.model || 'local',
-            messages: [
-                { role: 'system', content: memPrompt(mem, 'mem_close_prompt', MEM_CLOSE_PROMPT) },
-                { role: 'user', content: `Thread: ${arc.title}${arc.summary ? '\nNotes: ' + arc.summary : ''}\n\nExcerpt:\n${text}` },
-            ],
-            temperature: 0.3, max_tokens: memGenBudget(mem),
-        };
+        const reqBody = chatReq(conn, mem, [
+            { role: 'system', content: memPrompt(mem, 'mem_close_prompt', MEM_CLOSE_PROMPT) },
+            { role: 'user', content: `Thread: ${arc.title}${arc.summary ? '\nNotes: ' + arc.summary : ''}\n\nExcerpt:\n${text}` },
+        ], 0.3);
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-summary' });
         if (r.text) {
             // A title drifts as beats accrue — the chronicler closes with
@@ -538,14 +524,10 @@ export async function consolidateArc(roomId, arcId) {
     if (!cands.length) foldNote('no fold candidates in pool');
     if (cands.length) {
         const notes = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId)?.summary || arc.summary;
-        const reqBody = {
-            model: conn.model || 'local',
-            messages: [
-                { role: 'system', content: memPrompt(mem, 'mem_arc_members_prompt', MEM_ARC_MEMBERS_PROMPT) },
-                { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
-            ],
-            temperature: 0.2, max_tokens: memGenBudget(mem),
-        };
+        const reqBody = chatReq(conn, mem, [
+            { role: 'system', content: memPrompt(mem, 'mem_arc_members_prompt', MEM_ARC_MEMBERS_PROMPT) },
+            { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
+        ], 0.2);
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-members' });
         // "Members: none" is the prompted zero-pick — a clean fold-0, not
         // an unparseable reply (which the digit regex would mislabel it as).
