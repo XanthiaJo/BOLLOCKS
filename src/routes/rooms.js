@@ -7,8 +7,8 @@ import { db, MSG_SQL } from '../db.js';
 // Messages come back one page at a time — enough to fill a tall chat
 // window without shipping a room's whole history on every load.
 const MSG_PAGE = 100;
-import { send, readBody } from '../lib/util.js';
-import { roomOwnerOnly, roomMember, roomViewer, isAdmin } from '../lib/access.js';
+import { send, readBody, qparams, qnum } from '../lib/util.js';
+import { roomOwnerOnly, roomMember, roomViewer, isAdmin, ownRoom } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
 import { purgeMsgImgs } from '../lib/vision.js';
@@ -98,20 +98,20 @@ export default {
     },
     'POST /api/rooms/update': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
-        if (!roomOwnerOnly(id, u)) return send(res, 403, { error: 'room owner only' });
+        const id = ownRoom(res, b, u);
+        if (id === null) return;
         if (b.name) db.prepare('UPDATE rooms SET name=? WHERE rooms_id_pk=?').run(b.name, id);
         send(res, 200, { ok: true });
     },
     'POST /api/rooms/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
-        if (!roomOwnerOnly(id, u)) return send(res, 403, { error: 'room owner only' });
+        const id = ownRoom(res, b, u);
+        if (id === null) return;
         deleteRoomCascade(id);
         send(res, 200, { ok: true });
     },
     'GET /api/room': async (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('id') || 1);
+        const roomId = qnum(req,'id',1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         // Return the newest PAGE messages, not the whole log — loading a
         // room is constant-cost; scroll-up fetches older pages via
@@ -143,7 +143,7 @@ export default {
     // Older history pages — the chat window shows MSG_PAGE at a time;
     // scrolling to the top fetches the previous page via ?before=<oldest id>.
     'GET /api/messages': (req, res, u) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const roomId = Number(q.get('room'));
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const n = Math.min(Math.max(Number(q.get('n') || MSG_PAGE), 1), 200);
@@ -175,7 +175,7 @@ export default {
     // text hits in the visible view (same for_users_id_fk filter); matches
     // sys lines too but not swipe variants (swipes JSON isn't searched).
     'GET /api/messages/search': (req, res, u) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const roomId = Number(q.get('room'));
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const text = (q.get('q') || '').trim().toLowerCase();
@@ -186,13 +186,13 @@ export default {
     },
     'POST /api/room/trigger': async (req, res, u) => {
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         db.prepare('UPDATE rooms SET ai_trigger=? WHERE rooms_id_pk=?').run(b.mode || 'manual', b.room || 1);
         send(res, 200, { ok: true });
     },
     'GET /api/roombg': (req, res) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         const r = db.prepare('SELECT bg FROM rooms WHERE rooms_id_pk=?').get(id);
         const file = r?.bg && path.join(BG_DIR, r.bg);
         if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'no background' });
@@ -201,8 +201,8 @@ export default {
     },
     'POST /api/room/background': async (req, res, u) => {
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         if (!b.png_b64) return send(res, 400, { error: 'png_b64 required' });
         const file = `${b.room || 1}.png`;
         fs.writeFileSync(path.join(BG_DIR, file), Buffer.from(b.png_b64, 'base64'));
@@ -211,8 +211,8 @@ export default {
     },
     'POST /api/room/background/remove': async (req, res, u) => {
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         const r = db.prepare('SELECT bg FROM rooms WHERE rooms_id_pk=?').get(b.room || 1);
         if (r?.bg && fs.existsSync(path.join(BG_DIR, r.bg))) fs.unlinkSync(path.join(BG_DIR, r.bg));
         db.prepare("UPDATE rooms SET bg='' WHERE rooms_id_pk=?").run(b.room || 1);
@@ -220,8 +220,8 @@ export default {
     },
     'POST /api/room/settings': async (req, res, u) => {
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         db.prepare('UPDATE rooms SET max_context=COALESCE(?,max_context), img_keep=COALESCE(?,img_keep) WHERE rooms_id_pk=?')
             .run(b.maxContext === undefined ? null : b.maxContext,
                 b.imgKeep === undefined ? null : Math.max(0, Number(b.imgKeep) || 0), rid);
@@ -233,8 +233,8 @@ export default {
         // Per-chat memory *settings* are gone — rooms follow a memory profile.
         // The only per-room aspect left is which profile the room follows.
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         if (b.memProfile !== undefined) {
             const pid = Number(b.memProfile) || null;
             // Rooms may only follow profiles owned by the room owner.
@@ -259,8 +259,8 @@ export default {
         // Which chat profile the room follows — the link is the on/off
         // switch for spontaneous speech (and future chat behavior).
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         if (b.chatProfile !== undefined) {
             const pid = Number(b.chatProfile) || null;
             // Rooms may only follow profiles owned by the room owner.

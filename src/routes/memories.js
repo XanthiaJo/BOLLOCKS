@@ -8,7 +8,7 @@ function setTriggers(id, str) {
     for (const w of (str || '').split(',')) { const word = w.trim().toLowerCase(); if (word) ins.run(id, word); }
 }
 import { db } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, qparams, qnum } from '../lib/util.js';
 import { roomMember, memoryShared } from '../lib/access.js';
 import { consolidateArc } from '../memwriter.js';
 import { dedupeRoom } from '../lib/memdedupe.js';
@@ -28,12 +28,12 @@ function chainHead(m) {
 
 export default {
     'GET /api/lastmem': async (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room')) || 1;
+        const roomId = Number(qparams(req).get('room')) || 1;
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         send(res, 200, db.prepare("SELECT m.content text FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk DESC LIMIT 1").get(roomId) || null);
     },
     'GET /api/memories': async (req, res, u) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const card = Number(q.get('card') ?? -1);
         const room = Number(q.get('room') || 0);
         if (!roomMember(room, u)) return send(res, 403, { error: 'not a room member' });
@@ -175,7 +175,7 @@ export default {
     // Story arcs: room-scoped open threads, user-managed via these routes
     // and AI-managed via [arc*] extraction tags.
     'GET /api/arcs': async (req, res, u) => {
-        const room = Number(new URL(req.url, 'http://x').searchParams.get('room') || 0);
+        const room = qnum(req,'room',0);
         if (!roomMember(room, u)) return send(res, 403, { error: 'not a room member' });
         const arcs = db.prepare(`SELECT room_arcs_id_pk AS id, title, summary, beats, status, origin, created, updated,
             opened_messages_id_fk AS openedId, closed_messages_id_fk AS closedId

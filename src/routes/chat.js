@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, MSG_SQL, activeProfile } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
@@ -106,12 +106,12 @@ async function regenChain(roomId, afterId) {
 
 export default {
     'GET /api/genstats': async (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
+        const roomId = qnum(req,'room',1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         send(res, 200, { stats: genStats[roomId] || null });
     },
     'GET /api/promptlog': async (req, res, u) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const roomId = Number(q.get('room') || 1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
@@ -119,7 +119,7 @@ export default {
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
     'GET /api/stream': (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
+        const roomId = qnum(req,'room',1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
@@ -165,7 +165,7 @@ export default {
     },
     // Serve a message's image — room members only.
     'GET /api/msgimg': (req, res, u) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
         const file = m?.image && msgimgPath(m.image);
         if (!m || !file || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
@@ -425,10 +425,10 @@ export default {
     },
     'POST /api/messages/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT rooms_id_fk, image FROM messages WHERE messages_id_pk=?').get(b.id || b.world_books_id_pk);
+        const m = db.prepare('SELECT rooms_id_fk, image FROM messages WHERE messages_id_pk=?').get(bodyId(b));
         if (!m) return send(res, 404, { error: 'no message' });
         if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         const rows = b.after
             ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
             : [{ messages_id_pk: id, image: m.image }];

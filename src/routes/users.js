@@ -1,6 +1,6 @@
 // Account profile + user admin routes.
 import { db, hash, verify } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, bodyId } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 import { deleteUserCascade } from '../lib/cascade.js';
 
@@ -48,7 +48,7 @@ export default {
     'POST /api/admin/users/update': async (req, res, u) => {
         const b = await readBody(req);
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         if (!db.prepare('SELECT 1 FROM users WHERE users_id_pk=?').get(id)) return send(res, 404, { error: 'no such user' });
         if (b.handle !== undefined) {
             const h = String(b.handle).trim();
@@ -73,7 +73,7 @@ export default {
     'POST /api/admin/users/password': async (req, res, u) => {
         const b = await readBody(req);
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         if (!b.password) return send(res, 400, { error: 'password required' });
         if (!db.prepare('SELECT 1 FROM users WHERE users_id_pk=?').get(id)) return send(res, 404, { error: 'no such user' });
         const { salt, hash: h } = hash(b.password);
@@ -86,7 +86,7 @@ export default {
         if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
         const target = b.handle
             ? db.prepare('SELECT users_id_pk AS id FROM users WHERE handle=? COLLATE NOCASE').get(b.handle)?.id
-            : (b.id || b.world_books_id_pk);
+            : (bodyId(b));
         if (!target || target === u.users_id_pk) return send(res, 400, { error: 'no such user' });
         deleteUserCascade(target);
         send(res, 200, { ok: true });

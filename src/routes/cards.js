@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, DATA_DIR } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, bodyId, qparams } from '../lib/util.js';
 import { extractCardJson, normalizeCard } from '../lib/pngcard.js';
 import { CARDS_DIR } from '../lib/files.js';
 import { deleteCardCascade } from '../lib/cascade.js';
@@ -10,7 +10,7 @@ import { deleteCardCascade } from '../lib/cascade.js';
 export default {
     'POST /api/cards/avatar': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         const card = db.prepare('SELECT owner_users_id_fk FROM cards WHERE cards_id_pk=?').get(id);
         if (!card || card.owner_users_id_fk !== u.users_id_pk) return send(res, 403, { error: 'not your card' });
         const file = `cards/${id}.png`;
@@ -81,7 +81,7 @@ export default {
     // matching is normalized (case + non-alphanumerics stripped) so
     // 'SirRackington' finds 'Sir Rackington' content and 'Rackington' keys.
     'GET /api/cards/refs': async (req, res, u) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         // Same visibility rule as GET /api/cards — own, shared-room, or a
         // shared-room member's persona.
         const card = db.prepare(`SELECT name FROM cards c WHERE c.cards_id_pk=? AND (
@@ -143,7 +143,7 @@ export default {
     },
     // Card avatar image.
     'GET /api/avatar': (req, res) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         const c = db.prepare('SELECT avatar,name FROM cards WHERE cards_id_pk=?').get(id);
         const file = c?.avatar && path.join(DATA_DIR, c.avatar);
         // private (cookie-authed content — browser cache only) + moderate
@@ -164,7 +164,7 @@ export default {
         const b = await readBody(req);
         // profileId tri-state: undefined = keep current pin, null = unpin,
         // number = pin. (COALESCE can't express this — NULL is a real value.)
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         const pin = b.profileId !== undefined ? b.profileId
             : db.prepare('SELECT api_profiles_id_fk AS p FROM cards WHERE cards_id_pk=?').get(id)?.p ?? null;
         db.prepare(`UPDATE cards SET name=COALESCE(?,name), description=COALESCE(?,description),
@@ -186,7 +186,7 @@ export default {
     },
     'POST /api/cards/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         if (db.prepare('SELECT 1 FROM cards WHERE cards_id_pk=? AND owner_users_id_fk=?').get(id, u.users_id_pk))
             deleteCardCascade(id);
         send(res, 200, { ok: true });
