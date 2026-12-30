@@ -17,6 +17,35 @@ window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+window.$ = id => document.getElementById(id); // pages used to re-declare this per file — two relied on load order
+window.fileToB64 = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+// Form readers: a blank field means "use the default" — a typed 0 is a
+// real value (min clamps it where the field declares one). id or element.
+window.numIn = (id, def, min) => {
+    const v = (typeof id === 'string' ? $(id) : id)?.value;
+    if (v === '' || v == null) return def;
+    const n = Number(v);
+    return min !== undefined ? Math.max(min, n) : n;
+};
+// <option> list for an api-profiles select — none-label row first, sel
+// marks the current pick, search-backend conns filtered unless noSearch:false.
+window.connOpts = (profiles, { none = '— none —', noneVal = '', sel = 0, noSearch = true } = {}) =>
+    `<option value="${noneVal}">${esc(none)}</option>` +
+    (profiles || []).filter(p => !noSearch || p.kind !== 'search')
+        .map(p => `<option value="${p.id}"${p.id === sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+// Lock a .panel.settings into view mode and hide Edit until an item is
+// picked — call after the panel's fields render (they re-wire the heads).
+window.edLockView = hasItem => {
+    initEdHeads();
+    edSetEditing(document.querySelector('.panel.settings'), false);
+    const b = [...document.querySelectorAll('.edhead .edbtns button')].find(b => b.textContent === 'Edit');
+    if (b) b.hidden = !hasItem;
+};
+// An append flag is meaningless while its prompt box is blank (blank runs
+// the built-in) — pairs of [textareaId, checkboxId] disable until text lands.
+window.syncAppendBoxes = pairs => {
+    for (const [ta, cb] of pairs) { const t = $(ta), c = $(cb); if (t && c) c.disabled = !t.value.trim(); }
+};
 
 /* Theme — per-device via localStorage.mp_theme ('' = default dark).
    A theme is a html[data-theme="name"]{--token:…} override block in
@@ -467,6 +496,11 @@ function renderMprofPicker(rm, memProfiles) {
         : (followedName ? `This chat follows "${followedName}". ` : 'Smart memories are off. ') + 'Only the room owner can change the memory profile.';
     sel.disabled = !rm?.is_owner;
 }
+
+// The picker's onchange — ROOM and load are the host page's globals
+// (memories.js / stories.js both declare them).
+/* global ROOM, load */
+window.pickMProf = v => api('room/memsettings', { room: ROOM, memProfile: Number(v) || 0 }).then(() => load());
 
 /* Sidebar picker row — the single place this markup is built. All settings
    pages render .rprof rows through here so shape changes happen once.

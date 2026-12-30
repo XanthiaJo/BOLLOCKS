@@ -1,4 +1,3 @@
-const $=id=>document.getElementById(id);
 
 // Two profile kinds share this page: 'api' = connection profiles (endpoint,
 // model, key), 'inj' = injection profiles (prompt assembly). The tab swaps
@@ -255,7 +254,7 @@ async function saveProf(){
     mpFlashSaved();load();return;
   }
   const id=$('ed_id').value;
-  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:headersJson($('ed_headers').value),extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:$('ed_maxr').value===''?2048:Math.max(0,Number($('ed_maxr').value)||0),
+  const b={name:$('ed_name').value.trim(),apiUrl:$('ed_url').value.trim(),model:$('ed_model').value.trim(),key:$('ed_key').value.trim(),headers:headersJson($('ed_headers').value),extraBody:$('ed_xbody').value.trim(),contextSize:Number($('ed_ctx').value)||0,maxResponse:numIn('ed_maxr',2048,0),
     grp:$('ed_grp').value.trim()};
   if(b.extraBody){try{JSON.parse(b.extraBody)}catch{return alert('Extra body must be JSON')}}
   if(b.headers===null)return alert('Headers must be JSON or "name: value" lines');

@@ -39,6 +39,13 @@ export default [
         api: "readonly",
         get: "readonly",
         esc: "readonly",
+        $: "readonly",
+        numIn: "readonly",
+        connOpts: "readonly",
+        fileToB64: "readonly",
+        edLockView: "readonly",
+        syncAppendBoxes: "readonly",
+        pickMProf: "readonly",
         THEMES: "readonly",
         setTheme: "readonly",
         mpFlashSaved: "readonly",
@@ -90,7 +97,6 @@ export default [
     languageOptions: {
       globals: {
         // Declared in app.js — shared state + helpers.
-        $: "readonly",
         esc: "readonly",
         api: "readonly",
         get: "readonly",

@@ -1,7 +1,6 @@
 // --- Idle chat page: presets a room follows for spontaneous speech ---
 /* global selCProf, setSelCProf, fillCProf, BLANK_CPROF, newCP, delCP, selectCProf */
 let booted=false;
-const $=id=>document.getElementById(id);
 initHead($('pagehead'),{
   title:'Idle chat',
   nav:mpSettingsTabs(),

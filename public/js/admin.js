@@ -1,4 +1,3 @@
-const $=id=>document.getElementById(id);
 let me={},users=[],editId=0;
 initHead($('pagehead'),{
   title:'User management',

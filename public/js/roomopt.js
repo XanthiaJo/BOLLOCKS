@@ -74,7 +74,7 @@ async function setCProf(v) {
 }
 async function uploadBg(inp) {
     const f = inp.files?.[0]; if (!f) return;
-    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+    const b64 = await fileToB64(f);
     await api('room/background', { room, png_b64: b64 });
     loadRoom();
 }
