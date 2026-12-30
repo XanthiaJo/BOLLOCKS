@@ -57,11 +57,15 @@ host BOLLOCKS runs on — a laptop, a VPS, the Android server app, or
 Termux on a tablet.
 
 A wedged turn can't mute the card forever: `session/prompt` runs under a
-watchdog (`BOLLOCKS_ACP_TURN_TIMEOUT_MS`, default 15 minutes) that kills
-the subprocess, posts a `Name → turn timed out — restarting agent` sys
-line, and drops the session so the next trigger spawns fresh. It's an
-absolute per-turn cap — streamed updates don't reset it — so agents with
-legitimately long tasks may want the env raised.
+two-stage watchdog (`BOLLOCKS_ACP_TURN_TIMEOUT_MS`, default 15 minutes).
+Stage one posts `Name → turn timed out — cancelling the turn` and sends
+`session/cancel` — a turn that's merely stuck on a lost wakeup can still
+abort and keep its session (and context) alive. Only a turn that ignores
+the cancel for the grace window (`BOLLOCKS_ACP_CANCEL_GRACE_MS`, default
+15s) gets the subprocess killed and the session dropped, so the next
+trigger spawns fresh. It's an absolute per-turn cap — streamed updates
+don't reset it — so agents with legitimately long tasks may want the env
+raised.
 
 ## Limits
 

@@ -24,7 +24,17 @@ function onMsg(m) {
         return send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake-acp', version: '0' } } });
     if (m.method === 'session/new')
         return send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'fake-1' } });
-    if (m.method === 'session/cancel') return;
+    // session/cancel (a notification) settles a 'hang'-wedged prompt with a
+    // cancelled stopReason — the graceful watchdog path. 'stall' prompts
+    // are never stored, so they ignore the cancel and force the kill path.
+    if (m.method === 'session/cancel') {
+        for (const [k, p] of [...pending]) {
+            if (!k.startsWith('hang:')) continue;
+            pending.delete(k);
+            send({ jsonrpc: '2.0', id: p.id, result: { stopReason: 'cancelled' } });
+        }
+        return;
+    }
     if (m.method === 'session/prompt') {
         const text = (m.params.prompt || []).map(c => c.text || '').join('\n');
         // Trigger words are matched on the LAST transcript line only — a
@@ -42,7 +52,10 @@ function onMsg(m) {
         }
         // 'hang' simulates a wedged agent turn — tool updates go out, the
         // session/prompt result never does (the #481 live failure shape).
-        if (/hang/i.test(lastLine)) return;
+        // A session/cancel can still unstick it. 'stall' is worse — it
+        // ignores even the cancel, so only killing the process recovers.
+        if (/stall/i.test(lastLine)) return;
+        if (/hang/i.test(lastLine)) { pending.set(`hang:${m.id}`, { sid, id: m.id }); return; }
         if (/readfile/i.test(lastLine)) {
             pending.set('fs-req', { sid, id: m.id });
             return send({ jsonrpc: '2.0', id: 'fs-req', method: 'fs/read_text_file', params: { sessionId: sid, path: 'hello.txt' } });

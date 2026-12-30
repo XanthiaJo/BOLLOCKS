@@ -30,6 +30,10 @@ const TERM_OUT_CAP = 1 << 20;
 // turn piles up behind it and the card goes mute (#481). Generous default:
 // long agent tasks are legit, a silent dead one is not.
 const TURN_TIMEOUT_MS = Number(process.env.BOLLOCKS_ACP_TURN_TIMEOUT_MS) || 15 * 60 * 1000;
+// On timeout we ask for a graceful session/cancel first — a turn parked on a
+// lost wakeup can still abort cleanly and keep its context. Only a turn that
+// ignores the cancel gets the subprocess killed.
+const CANCEL_GRACE_MS = Number(process.env.BOLLOCKS_ACP_CANCEL_GRACE_MS) || 15 * 1000;
 
 const postSys = (roomId, text) => {
     const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
@@ -292,28 +296,39 @@ export async function acpReply(roomId, card, beforeId) {
             const lines = rows.map(m => `${m.name}: ${m.text}${m.image ? ' [image]' : ''}`);
             const intro = s.greeted ? '' :
                 `[This is the BOLLOCKS group chat "${db.prepare('SELECT name FROM rooms WHERE rooms_id_pk=?').get(roomId)?.name || roomId}" — you are ${card.name}. ` +
-                `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}.]\n\n`;
+                `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
+                `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
             s.greeted = true;
             text = intro + (lines.join('\n') || `(Say hello — you're ${card.name}.)`);
         }
         s.replyBuf = ''; s.thoughtBuf = ''; s.tools.clear();
-        // Turn watchdog — on timeout the proc is killed; the exit handler
-        // drops the session and rejects the pending prompt with exitReason,
-        // so the next trigger spawns fresh instead of queueing behind a
-        // corpse. The sys line is posted here because trigger-path errors
-        // only hit the server log, not the room.
+        // Turn watchdog, two stages: on timeout a session/cancel first — a
+        // wedged turn that still has a live scheduler aborts gracefully and
+        // keeps the session (and its context) alive. A turn that ignores the
+        // cancel gets SIGKILL after the grace window; the exit handler drops
+        // the session and rejects the pending prompt with exitReason, so the
+        // next trigger spawns fresh instead of queueing behind a corpse. The
+        // sys lines are posted here because trigger-path errors only hit the
+        // server log, not the room.
+        const span = TURN_TIMEOUT_MS >= 60000 ? `${Math.round(TURN_TIMEOUT_MS / 60000)}m` : `${Math.round(TURN_TIMEOUT_MS / 1000)}s`;
+        let killTimer = null;
         const watchdog = setTimeout(() => {
-            const span = TURN_TIMEOUT_MS >= 60000 ? `${Math.round(TURN_TIMEOUT_MS / 60000)}m` : `${Math.round(TURN_TIMEOUT_MS / 1000)}s`;
-            s.exitReason = `turn timed out after ${span} — restarting agent`;
-            postSys(roomId, `${card.name} → ${s.exitReason}`);
-            s.proc.kill('SIGKILL');
+            postSys(roomId, `${card.name} → turn timed out after ${span} — cancelling the turn`);
+            notify(s, 'session/cancel', { sessionId: s.sessionId });
+            killTimer = setTimeout(() => {
+                if (s.dead || !s.pending.size) return;
+                const grace = CANCEL_GRACE_MS >= 1000 ? `${Math.round(CANCEL_GRACE_MS / 1000)}s` : `${CANCEL_GRACE_MS}ms`;
+                s.exitReason = `didn't answer the cancel after ${grace} — restarting agent`;
+                postSys(roomId, `${card.name} → ${s.exitReason}`);
+                s.proc.kill('SIGKILL');
+            }, CANCEL_GRACE_MS);
         }, TURN_TIMEOUT_MS);
         let result;
         try {
             result = await request(s, 'session/prompt', {
                 sessionId: s.sessionId, prompt: [{ type: 'text', text }],
             });
-        } finally { clearTimeout(watchdog); }
+        } finally { clearTimeout(watchdog); clearTimeout(killTimer); }
         const reply = s.replyBuf.trim();
         if (s.thoughtBuf.trim())
             postSys(roomId, `${card.name} → thought → ${s.thoughtBuf.trim().slice(0, 800)}`);
