@@ -498,7 +498,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // sweep, TLDR, and vision calls keep their own fixed temperatures.
         ...sampling,
         temperature: sampling.temperature ?? 0.8,
-        max_tokens: chatB.response || conn.max_response || 2048,
+        // ??, not || — a stored 0 is "no cap" on both levels (chat budget
+        // and connection ceiling); applyCeilings drops it from the wire.
+        max_tokens: chatB.response ?? conn.max_response ?? 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
     // get the registry's defs; the loop executes the model's tool_calls, feeds the
