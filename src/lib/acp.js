@@ -103,8 +103,12 @@ const handleTerm = (s, id, method, p) => {
             const cmdline = argv.length
                 ? `${p?.command} ${argv.map(a => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}`
                 : String(p?.command);
+            // Same fallback as spawnSession: for remote agents acp_cwd is the
+            // AGENT's dir and may not exist here — a missing cwd makes spawn
+            // fail ENOENT and the agent misreads it as "sh is missing" (#481).
+            const termCwd = p?.cwd ? path.resolve(s.cwd, String(p.cwd)) : s.cwd;
             const proc = spawn('sh', ['-c', cmdline], {
-                cwd: p?.cwd ? path.resolve(s.cwd, String(p.cwd)) : s.cwd, env,
+                cwd: fs.existsSync(termCwd) ? termCwd : process.cwd(), env,
             });
             const t = { proc, out: '', cap: Number(p?.outputByteLimit) || TERM_OUT_CAP, truncated: false, exit: null };
             const eat = d => {
