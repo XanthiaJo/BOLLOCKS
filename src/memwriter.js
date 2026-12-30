@@ -39,6 +39,8 @@ const skip = (roomId, reason, detail = reason, quiet = false) => {
     logPrompt(roomId, null, 'mem-skip', { skipped: detail }, `extraction skipped — ${detail}`, null, quiet ? null : reason);
 };
 
+// Fire-and-forget — message posts kick the writer without awaiting it.
+export const kickSummarize = roomId => maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
 export async function maybeSummarize(roomId) {
     const room = db.prepare('SELECT *, rooms_id_pk AS id FROM rooms WHERE rooms_id_pk=?').get(roomId);
     // Smart memories run when the room follows a memory profile — the picker

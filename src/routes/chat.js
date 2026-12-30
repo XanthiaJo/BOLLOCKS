@@ -5,11 +5,11 @@ import crypto from 'node:crypto';
 import { db, activeProfile } from '../db.js';
 import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
-import { streams, push, pushMsg, msgById } from '../lib/sse.js';
+import { streams, push, pushMsg, msgById, aiTyping, sayAs } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats, memCtxJson } from '../generate.js';
-import { maybeSummarize, reextractForMessage } from '../memwriter.js';
+import { kickSummarize, reextractForMessage } from '../memwriter.js';
 import { answerPermission, stopAgent } from '../lib/acp.js';
 import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
@@ -83,7 +83,7 @@ async function regenChain(roomId, afterId) {
             JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
             WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(roomId, r.cid);
         if (!card) continue; // member left since — leave the reply be
-        push(roomId, { type: 'typing', name: card.name, ai: 1 });
+        aiTyping(roomId, card.name);
         try {
             const gen = { sysIds: [] };
             const text = await generateReply(roomId, card, r.id, undefined, true, gen);
@@ -100,7 +100,7 @@ async function regenChain(roomId, afterId) {
                 await reextractForMessage(roomId, r.id).catch(e => console.error('[mem-regen]', e.message));
             }
         } catch (e) { console.error('[regen]', e.message); }
-        finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+        finally { aiTyping(roomId, card.name, true); }
     }
 }
 
@@ -304,21 +304,18 @@ export default {
                     .run(roomId, `${who} → continue ${cont.name}`);
                 pushMsg(roomId, mark.lastInsertRowid);
                 genBusy.add(roomId);
-                push(roomId, { type: 'typing', name: cont.name, ai: 1 });
+                aiTyping(roomId, cont.name);
                 try {
                     const cg = {};
                     const ctext = await generateReply(roomId, cont, undefined,
                         `(${who} asked you to carry on — continue where you left off, in character.${midTool ? ' Your last attempt was cut off mid function-call — resume it, or answer with what it already gave you.' : ''})`, true, cg);
-                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
-                        .run(roomId, cont.id, ctext, memCtx(cg));
-                    msg = msgById(r2.lastInsertRowid);
-                    push(roomId, { type: 'message', message: msg });
+                    msg = sayAs(roomId, cont.id, ctext, memCtx(cg));
                     send(res, 200, msg);
-                    maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
+                    kickSummarize(roomId);
                 } catch (err) {
                     send(res, 500, { error: String(err?.message || err) });
                 } finally {
-                    push(roomId, { type: 'typing', name: cont.name, off: 1 });
+                    aiTyping(roomId, cont.name, true);
                     genBusy.delete(roomId);
                 }
                 return;
@@ -390,25 +387,22 @@ export default {
             (async () => {
                 try {
                     for (const card of picks) {
-                        push(msg.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+                        aiTyping(msg.rooms_id_fk, card.name);
                         try {
                             const rg = {};
                             const text = await generateReply(msg.rooms_id_fk, card, undefined, undefined, true, rg);
                             if (!text?.trim()) continue;
-                            const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
-                                .run(msg.rooms_id_fk, card.id, text, memCtx(rg));
-                            const m2 = msgById(r2.lastInsertRowid);
-                            push(msg.rooms_id_fk, { type: 'message', message: m2 });
+                            sayAs(msg.rooms_id_fk, card.id, text, memCtx(rg));
                         } catch (e) { console.error('[gen]', e.message); }
-                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+                        finally { aiTyping(msg.rooms_id_fk, card.name, true); }
                     }
                 } finally {
                     genBusy.delete(msg.rooms_id_fk);
-                    maybeSummarize(msg.rooms_id_fk).catch(e => console.error('[mem]', e.message));
+                    kickSummarize(msg.rooms_id_fk);
                 }
             })();
         } else {
-            maybeSummarize(msg.rooms_id_fk).catch(e => console.error('[mem]', e.message));
+            kickSummarize(msg.rooms_id_fk);
         }
     },
     'POST /api/typing': async (req, res, u) => {
@@ -507,7 +501,7 @@ export default {
         if (ni < swipes.length) return apply();
         if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
         genBusy.add(m.rooms_id_fk);
-        push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+        aiTyping(m.rooms_id_fk, card.name);
         let chain = false;
         try {
             const gen = { sysIds: [] };
@@ -518,7 +512,7 @@ export default {
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 });
+            aiTyping(m.rooms_id_fk, card.name, true);
             genBusy.delete(m.rooms_id_fk);
         }
         // chain:true — the swipe prompt's "regen everything after" — refreshes
@@ -540,20 +534,17 @@ export default {
         const npc = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
             WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 ${b.card ? 'AND c.cards_id_pk=?' : ''} ORDER BY rm.cards_id_fk`).all(roomId, ...(b.card ? [b.card] : []))[0];
         if (!npc) return send(res, 404, { error: 'no AI member' });
-        push(roomId, { type: 'typing', name: npc.name, ai: 1 });
+        aiTyping(roomId, npc.name);
         try {
             const rg = {};
             const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
-            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
-                .run(roomId, npc.id, text, memCtx(rg));
-            const msg = msgById(r.lastInsertRowid);
-            push(roomId, { type: 'message', message: msg });
+            const msg = sayAs(roomId, npc.id, text, memCtx(rg));
             send(res, 200, msg);
-            maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
+            kickSummarize(roomId);
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(roomId, { type: 'typing', name: npc.name, off: 1, ai: 1 });
+            aiTyping(roomId, npc.name, true);
         }
     },
 };

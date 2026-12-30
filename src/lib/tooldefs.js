@@ -75,6 +75,27 @@ const webSearchBackends = conn => searchConns(conn);
 
 const FETCH_MAX_OUT = 3500;
 const ghApi = () => process.env.BOLLOCKS_GITHUB_API || 'https://api.github.com';
+
+// days/since/until — the window knobs history and memory_search share, so a
+// malformed date errors identically for both. `parts` is the echo fragment
+// for the result head ("last 7d", "since 2025-01-01").
+const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
+const parseWindow = ({ days, since, until } = {}) => {
+    const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+    const sD = isoDate(since), uD = isoDate(until);
+    const err = (since && !sD) || (until && !uD)
+        ? `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.` : null;
+    return { d, sD, uD, err, parts: [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean) };
+};
+// Lowercased search words; ftsIds ANDs them (porter-stemmed, irregular-form
+// groups via ftsClause) with an OR pass only when strict finds nothing.
+const ftsTerms = q => q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
+const ftsIds = (table, terms, limit) => {
+    if (!terms.length) return [];
+    const fts = db.prepare(`SELECT rowid AS id FROM ${table} WHERE ${table} MATCH ? ORDER BY bm25(${table}) LIMIT ?`);
+    const ids = fts.all(ftsClause(terms, ' '), limit).map(r => r.id);
+    return ids.length || terms.length < 2 ? ids : fts.all(ftsClause(terms, ' OR '), limit).map(r => r.id);
+};
 // web_fetch's readability pass — drop script/style entirely, tags to
 // spaces, collapse the whitespace soup into lines.
 const htmlToText = h => h
@@ -182,11 +203,9 @@ export const TOOLS = {
             if (!roomId) return 'Error: no room context';
             const n = Math.max(Number(count) || 0, 0);
             const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
-            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+            const { d, sD, uD, err, parts } = parseWindow({ days, since, until });
+            if (err) return err;
             if (d) { wh.push("m.send_date >= datetime('now', ?)"); args.push(`-${d} days`); }
-            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
-            const sD = iso(since), uD = iso(until);
-            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
             if (sD) { wh.push('m.send_date >= ?'); args.push(sD); }
             if (uD) { wh.push('m.send_date <= ?'); args.push(`${uD} 23:59:59`); }
             if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
@@ -199,15 +218,7 @@ export const TOOLS = {
                 // (partial words, punctuation runs). ftsClause expands
                 // each term to its irregular-forms group ("fell" also
                 // asks for "fall"/"fallen") — stemming alone can't.
-                const terms = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
-                let ids = [];
-                if (terms.length) {
-                    const fts = db.prepare(`SELECT rowid AS id FROM messages_fts
-                        WHERE messages_fts MATCH ? ORDER BY bm25(messages_fts) LIMIT 500`);
-                    ids = fts.all(ftsClause(terms, ' ')).map(r => r.id);
-                    if (!ids.length && terms.length > 1)
-                        ids = fts.all(ftsClause(terms, ' OR ')).map(r => r.id);
-                }
+                const ids = ftsIds('messages_fts', ftsTerms(q), 500);
                 if (ids.length) {
                     wh.push(`m.messages_id_pk IN (${ids.map(() => '?').join(',')})`);
                     args.push(...ids);
@@ -223,17 +234,14 @@ export const TOOLS = {
             }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
                 .all(...args, n || -1).reverse();
-            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(' ');
+            const window = parts.join(' ');
             if (!rows.length)
                 return `No messages${q ? ` containing "${q}"` : ''}${window ? ` ${window}` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
             // The query rides on top of the results — the room's sys line
             // is "<card> → history → <out>", so humans see what was
             // asked for ("pizza", before #104 — 12 messages:), not just
             // an unexplained transcript dump.
-            const spec = [q && `"${q}"`,
-                          d && `last ${d}d`,
-                          sD && `since ${sD}`,
-                          uD && `until ${uD}`,
+            const spec = [q && `"${q}"`, ...parts,
                           Number(before) && `before #${Number(before)}`,
                           Number(after) && `after #${Number(after)}`,
                           Number(count) && `n=${n}`].filter(Boolean).join(', ');
@@ -269,10 +277,8 @@ export const TOOLS = {
             if (!roomId) return 'Error: no room context';
             const q = String(query || '').trim();
             const n = Math.max(Number(count) || 0, 0);
-            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
-            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
-            const sD = iso(since), uD = iso(until);
-            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
+            const { d, sD, uD, err, parts } = parseWindow({ days, since, until });
+            if (err) return err;
             if (!q && !d && !sD && !uD) return 'Error: give a query or a date window — what are you trying to recall?';
             const wh = [`rm.rooms_id_fk=?`,
                 `(NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
@@ -299,17 +305,10 @@ export const TOOLS = {
             // tail. Trigger words and arc titles aren't in the index —
             // rows matching only there join as extras after ranked hits.
             // A date-window-only call lists the window newest-first.
-            const terms = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
+            const terms = ftsTerms(q);
             const wordHit = (hay, w) =>
                 new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
-            let rank = new Map();
-            if (q && terms.length) {
-                const fts = db.prepare(`SELECT rowid AS id FROM memories_fts
-                    WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT 300`);
-                let ids = fts.all(ftsClause(terms, ' ')).map(r => r.id);
-                if (!ids.length && terms.length > 1) ids = fts.all(ftsClause(terms, ' OR ')).map(r => r.id);
-                rank = new Map(ids.map((id, i) => [id, i]));
-            }
+            const rank = new Map(ftsIds('memories_fts', q ? terms : [], 300).map((id, i) => [id, i]));
             const scored = q
                 ? rows.filter(m => rank.has(m.id)
                         || terms.some(w => wordHit(`${m.triggers || ''} ${m.arc || ''}`.toLowerCase(), w)))
@@ -318,7 +317,7 @@ export const TOOLS = {
                 : rows.map(m => ({ m })).sort((a, b) => b.m.id - a.m.id);
             const hits = scored.slice(0, n || 50);
             if (!q) hits.reverse(); // window browse reads oldest → newest
-            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(', ');
+            const window = parts.join(', ');
             if (!hits.length) return `No memories${q ? ` matching "${q}"` : ''}${window ? ` ${window}` : ''} in this chat.`;
             // Anchor each hit to the transcript: the newest message at or
             // before `created` sits inside the extraction window, so

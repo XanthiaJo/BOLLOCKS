@@ -7,6 +7,26 @@ export const streams = new Map(); // rooms_id_fk -> Set<res> (res.mpUserId = own
 export const msgById = id => db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(id);
 // Insert → MSG_SQL re-fetch → fan-out, the tail of every message post.
 export const pushMsg = (roomId, id, type = 'message') => push(roomId, { type, message: msgById(id) });
+// Typing indicator for an AI card — on/off. (The ai flag is what stops a
+// lingering indicator when the tab reloads mid-generation.)
+export const aiTyping = (roomId, name, off) => push(roomId, { type: 'typing', name, ai: 1, ...(off ? { off: 1 } : {}) });
+// A system line: card-less, sys-flagged — tool echoes, thinking lines,
+// couldn't-reply notices. `gen.sysIds` marks a pass's own sys rows so
+// swipe variants can replay them.
+export const sysSay = (roomId, text, gen) => {
+    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)').run(roomId, text);
+    gen?.sysIds?.push(r.lastInsertRowid);
+    pushMsg(roomId, r.lastInsertRowid);
+    return r.lastInsertRowid;
+};
+// A card speaks: insert its reply, fan out, hand back the canonical msg.
+export const sayAs = (roomId, cardId, text, memCtx) => {
+    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
+        .run(roomId, cardId, text, memCtx ?? null);
+    const msg = msgById(r.lastInsertRowid);
+    push(roomId, { type: 'message', message: msg });
+    return msg;
+};
 export const push = (roomId, evt) => {
     // A message carrying for_users_id_fk is user-targeted (catch-up
     // recaps) — only that user's streams get it, everyone else's skip.

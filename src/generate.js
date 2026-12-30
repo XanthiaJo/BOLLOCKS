@@ -3,7 +3,7 @@ import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
-import { pushMsg } from './lib/sse.js';
+import { sysSay } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
 import { chatBudget } from './lib/chatbudget.js';
@@ -522,10 +522,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // on then silence reads as a hang. The ' → ' in the line lands it in
     // the 'tool' stype bucket, same toggle family as the tool echoes.
     const failLine = (reason) => { try {
-        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-            .run(roomId, `${card.name} → couldn't reply — ${reason}`);
-        gen?.sysIds?.push(r.lastInsertRowid);
-        pushMsg(roomId, r.lastInsertRowid);
+        sysSay(roomId, `${card.name} → couldn't reply — ${reason}`, gen);
     } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
@@ -589,10 +586,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             // real tool name is inside its arguments.
             let tname = c.function?.name;
             if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-                .run(roomId, `${card.name} → ${tname} → ${out}`);
-            gen?.sysIds?.push(r.lastInsertRowid);
-            pushMsg(roomId, r.lastInsertRowid);
+            sysSay(roomId, `${card.name} → ${tname} → ${out}`, gen);
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }
@@ -633,10 +627,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // 'thinking' — the chat page's sys toggles hide it per-device).
     const thoughts = [thinking, ...leaks].filter(Boolean).join('\n\n').slice(0, 2000);
     if (thoughts) {
-        const tr = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-            .run(roomId, `${card.name} → thinking → ${thoughts}`);
-        gen?.sysIds?.push(tr.lastInsertRowid);
-        pushMsg(roomId, tr.lastInsertRowid);
+        sysSay(roomId, `${card.name} → thinking → ${thoughts}`, gen);
     }
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.

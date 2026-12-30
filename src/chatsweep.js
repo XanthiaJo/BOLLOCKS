@@ -11,8 +11,8 @@
 // a normal message.
 import { db, MSG_SQL } from './db.js';
 import { generateReply, memCtxJson } from './generate.js';
-import { push, pushMsg } from './lib/sse.js';
-import { maybeSummarize } from './memwriter.js';
+import { aiTyping, sayAs } from './lib/sse.js';
+import { kickSummarize } from './memwriter.js';
 import { genBusy } from './routes/chat.js';
 
 // A single nudge makes every unprompted line sound alike, and a bare
@@ -45,16 +45,14 @@ const at = sendDate => Date.parse((sendDate || '').replace(' ', 'T') + 'Z');
 const wait = rm => rm.chat_after * 1000 + Math.random() * rm.chat_jitter * 1000;
 
 async function fire(roomId, card, nudge) {
-    push(roomId, { type: 'typing', name: card.name, ai: 1 });
+    aiTyping(roomId, card.name);
     try {
         const rg = {};
         const text = await generateReply(roomId, card, undefined, nudge, false, rg);
         if (!text?.trim()) return;
-        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
-            .run(roomId, card.id, text, memCtxJson(rg));
-        pushMsg(roomId, r.lastInsertRowid);
+        sayAs(roomId, card.id, text, memCtxJson(rg));
     } catch (e) { console.error('[chatsweep]', e.message); }
-    finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+    finally { aiTyping(roomId, card.name, true); }
 }
 
 export function chatSweepTick(now = Date.now()) {
@@ -91,7 +89,7 @@ export function chatSweepTick(now = Date.now()) {
         genBusy.add(rm.id);
         fire(rm.id, card, spontaneousNudge(last)).finally(() => {
             genBusy.delete(rm.id);
-            maybeSummarize(rm.id).catch(e => console.error('[mem]', e.message));
+            kickSummarize(rm.id);
         });
     }
 }
