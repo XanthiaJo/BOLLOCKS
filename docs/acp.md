@@ -37,7 +37,8 @@ too, and so does the NPC ▸ generate button.
 - Plans → a `Name → plan → …` line; thinking → one `Name → thought → …`
   line per turn.
 - Permission prompts → `Name → permission → <title> — reply /allow or
-  /deny`, updated in place with the answer.
+  /deny`, updated in place with the answer. Concurrent prompts queue —
+  `/allow`/`/deny` answer the oldest waiting one first.
 
 `/stop` sends `session/cancel` to the room's agents.
 
@@ -55,12 +56,22 @@ directory) and `terminal/*` calls itself, so the agent acts on whatever
 host BOLLOCKS runs on — a laptop, a VPS, the Android server app, or
 Termux on a tablet.
 
+A wedged turn can't mute the card forever: `session/prompt` runs under a
+watchdog (`BOLLOCKS_ACP_TURN_TIMEOUT_MS`, default 15 minutes) that kills
+the subprocess, posts a `Name → turn timed out — restarting agent` sys
+line, and drops the session so the next trigger spawns fresh. It's an
+absolute per-turn cap — streamed updates don't reset it — so agents with
+legitimately long tasks may want the env raised.
+
 ## Limits
 
 - **No regen rewind** — the room can't truncate the agent's own context;
   a swipe/regen re-asks ("answer again differently") instead of replaying
   history.
-- **Sessions are in-memory** — a server restart ends them; the agent
-  starts a fresh session on the next prompt (`session/load` isn't used).
+- **Sessions are in-memory** — a server restart (or the watchdog killing
+  a wedged turn) ends them; the agent starts a fresh session on the next
+  prompt (`session/load` isn't used). A respawned session re-sees the
+  recent room lines but loses whatever context the agent held
+  internally.
 - **No streaming text yet** — reply chunks accumulate into the final
   message; live progress shows through the tool-call and plan sys lines.

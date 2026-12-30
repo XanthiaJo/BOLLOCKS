@@ -27,15 +27,23 @@ function onMsg(m) {
     if (m.method === 'session/cancel') return;
     if (m.method === 'session/prompt') {
         const text = (m.params.prompt || []).map(c => c.text || '').join('\n');
+        // Trigger words are matched on the LAST transcript line only — a
+        // respawned session replays the whole room history, and whole-text
+        // matching re-triggers on an old 'hang'/'needs approval'/'readfile'
+        // line nobody answers (the #481 watchdog test hits exactly this).
+        const lastLine = text.trim().split('\n').pop();
         update(sid, { sessionUpdate: 'tool_call', toolCallId: 'tc1', title: 'ponder the request', kind: 'think', status: 'in_progress' });
         update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 'tc1', status: 'completed' });
-        if (/needs approval/i.test(text)) {
+        if (/needs approval/i.test(lastLine)) {
             pending.set('perm-req', { sid, id: m.id });
             return send({ jsonrpc: '2.0', id: 'perm-req', method: 'session/request_permission',
                 params: { sessionId: sid, toolCall: { toolCallId: 'tc2', title: 'delete everything' },
                     options: [{ optionId: 'o-allow', name: 'Allow once', kind: 'allow_once' }, { optionId: 'o-deny', name: 'Reject', kind: 'reject_once' }] } });
         }
-        if (/readfile/i.test(text)) {
+        // 'hang' simulates a wedged agent turn — tool updates go out, the
+        // session/prompt result never does (the #481 live failure shape).
+        if (/hang/i.test(lastLine)) return;
+        if (/readfile/i.test(lastLine)) {
             pending.set('fs-req', { sid, id: m.id });
             return send({ jsonrpc: '2.0', id: 'fs-req', method: 'fs/read_text_file', params: { sessionId: sid, path: 'hello.txt' } });
         }

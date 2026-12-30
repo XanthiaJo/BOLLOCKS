@@ -17,7 +17,7 @@ const findMsg = (pred) => until(async () => (await msgs()).find(pred), 'room mes
 before(async () => {
     workdir = tmp('acpwork');
     fs.writeFileSync(path.join(workdir, 'hello.txt'), 'hello from the workspace');
-    s = await boot(tmp('data'));
+    s = await boot(tmp('data'), { BOLLOCKS_ACP_TURN_TIMEOUT_MS: '3000' });
     await s.login('admin');
     room = (await s.post('rooms', { name: 'Agent room' })).json.id;
     card = (await s.post('cards', {
@@ -84,6 +84,27 @@ describe('acp agent cards', () => {
         const r = await s.post('say', { room, text: '/allow' });
         assert.equal(r.status, 400);
         assert.match(r.json.error, /nothing is waiting/);
+    });
+
+    test('a hung turn times out, reports, and the next trigger respawns (#481)', async () => {
+        // 'hang' makes the fake emit tool updates but never answer the
+        // prompt — the watchdog must kill it rather than queue forever.
+        await s.post('say', { room, text: 'Devin, hang on this one' });
+        await findMsg(x => x.kind === 'sys' && /turn timed out after 3s — restarting agent/.test(x.text));
+        // Self-heal: the dead session was dropped, so the next mention
+        // spawns a fresh agent and gets a normal reply — count them so we
+        // wait for a NEW reply, not the stale one from the first test.
+        const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin' && x.text === 'Fake agent reply.').length;
+        const before = await replies();
+        // The timeout sys line posts before the killed turn's genBusy flag
+        // clears, so a mention right then can be skipped as busy — nudge
+        // until one lands.
+        await until(async () => {
+            if ((await replies()) > before) return true;
+            await s.post('say', { room, text: 'Devin, still there?' });
+            await new Promise(r => setTimeout(r, 300));
+            return false;
+        }, 'respawned agent reply');
     });
 
     test('/stop cancels the in-flight turn', async () => {
