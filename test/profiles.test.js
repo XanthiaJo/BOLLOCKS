@@ -45,6 +45,22 @@ describe('api and memory profiles', () => {
         assert.equal((await s.post('profiles/delete', { id: dup.json.id })).status, 200);
     });
 
+    test('max_response 0 persists — the no-cap ceiling survives save and reload', async () => {
+        const p = (await s.post('profiles', { name: 'Ceils', apiUrl: 'http://x/v1', model: 'm' })).json.id;
+        assert.equal((await s.get('profiles')).json.profiles.find(q => q.id === p).max_response, 2048);
+        // 0 means "no ceiling" (llmFetch's clamp only fires above it) — it
+        // must survive a save and a reload, not be rewritten to the default.
+        await s.post('profiles/update', { id: p, maxResponse: 0 });
+        assert.equal((await s.get('profiles')).json.profiles.find(q => q.id === p).max_response, 0);
+        await s.post('profiles/update', { id: p, maxResponse: 4096 });
+        assert.equal((await s.get('profiles')).json.profiles.find(q => q.id === p).max_response, 4096);
+        await s.post('profiles/update', { id: p, maxResponse: -5 });
+        assert.equal((await s.get('profiles')).json.profiles.find(q => q.id === p).max_response, 0);
+        await s.post('profiles/update', { id: p, maxResponse: '' });
+        assert.equal((await s.get('profiles')).json.profiles.find(q => q.id === p).max_response, 2048);
+        await s.post('profiles/delete', { id: p });
+    });
+
     test('/api/models proxies the connection; failures surface as 502', async () => {
         const r = await s.post('models', { apiUrl: `${llm.url}/v1` });
         assert.equal(r.status, 200);
