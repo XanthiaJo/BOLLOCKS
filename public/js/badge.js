@@ -50,6 +50,9 @@ async function mpBadgeRefresh() {
             // The Android shell: setAppBadge doesn't exist in a WebView — the
             // bridge posts a carrier notification for the launcher badge.
             window.BOLLOCKS?.setBadge?.(d.total || 0);
+            // …and mirrors the session + read map so the shell's background
+            // job can keep refreshing the badge while the page is dead.
+            window.BOLLOCKS?.syncSession?.(localStorage.mp_token || '', JSON.stringify(mpSeen));
         } catch { /* badge permission/platform — cosmetic, ignore */ }
         mpPaintUnread();
     } catch { /* offline — keep last state */ }

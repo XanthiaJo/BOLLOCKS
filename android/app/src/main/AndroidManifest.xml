@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The unread-count launcher badge rides on a silent notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Its background poll persists across reboots via JobScheduler. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
@@ -31,6 +33,13 @@
 
         <!-- Serves filesDir/updates/ to the package installer (hand-rolled
              — androidx's FileProvider would drag in the whole androidx tree). -->
+        <!-- Periodic /api/rooms/unread poll so the launcher badge moves
+             while the app is closed (JobScheduler, ~15min cadence). -->
+        <service
+            android:name=".BadgeJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
         <provider
             android:name=".ApkFileProvider"
             android:authorities="${applicationId}.apkfiles"

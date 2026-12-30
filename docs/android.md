@@ -82,9 +82,11 @@ other artifacts.
 
 ## Limitations
 
-- **The badge only refreshes while the app is open** — there's no
-  background worker polling `/api/rooms/unread`, so a killed app's icon
-  keeps its last count (still truthful — read state is per-device).
+- **Badge granularity is ~15 minutes** — the background poll rides a
+  JobScheduler job (the platform's minimum period; doze can stretch it),
+  so the icon answers "did the idle rooms chatter" not "a message just
+  landed". The job replays the token + seen map `badge.js` mirrors into
+  prefs via `BOLLOCKS.syncSession`; a cleared/expired token no-ops it.
 - **No Web Speech API in Android WebView** — the TTS button
   (`speechSynthesis`) will be silent inside the APK. Dictation
   (`MediaRecorder` → `/api/stt`) *does* work once the mic permission grants.

@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -45,9 +46,11 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
 
-    private static final String PREFS = "bollocks";
-    private static final String KEY_URL = "server_url";
+    static final String PREFS = "bollocks";
+    static final String KEY_URL = "server_url";
     private static final String KEY_URLS = "server_urls"; // newline-joined recents, most-recent-first
+    static final String KEY_TOKEN = "badge_token"; // badge.js mirrors its session for the job
+    static final String KEY_SEEN = "badge_seen";   // and the per-device mp_seen read-map
     private static final int MAX_RECENTS = 5;
     private static final int REQ_FILE = 1;
     private static final int REQ_PERMS = 2;
@@ -198,6 +201,9 @@ public class MainActivity extends Activity {
     // --- WebView ---
 
     private void showWeb(String url) {
+        // Idempotent — replaces the pending job; covers both a fresh
+        // connect() and a saved-server cold start.
+        BadgeJobService.schedule(this);
         FrameLayout root = new FrameLayout(this);
 
         web = new WebView(this);
@@ -237,7 +243,14 @@ public class MainActivity extends Activity {
             // the count rides on a silent notification; launchers mirror
             // active notifications onto the icon.
             @android.webkit.JavascriptInterface
-            public void setBadge(double n) { runOnUiThread(() -> postBadge((int) n)); }
+            public void setBadge(double n) { runOnUiThread(() -> postBadge(MainActivity.this, (int) n)); }
+
+            // badge.js mirrors the session token + mp_seen map so the
+            // background job can ask /api/rooms/unread while the page is dead.
+            @android.webkit.JavascriptInterface
+            public void syncSession(String token, String seenJson) {
+                prefs().edit().putString(KEY_TOKEN, token).putString(KEY_SEEN, seenJson).apply();
+            }
         }, "BOLLOCKS");
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
@@ -246,31 +259,39 @@ public class MainActivity extends Activity {
     }
 
     // n>0 posts/updates the carrier notification (badge count on supporting
-    // launchers — Pixel, Samsung); n<=0 cancels it. The count only refreshes
-    // while the page lives, but it stays truthful: read state is per-device.
-    private void postBadge(int n) {
-        NotificationManager nm = getSystemService(NotificationManager.class);
+    // launchers — Pixel, Samsung); n<=0 cancels it. Static so the background
+    // BadgeJobService posts the same way while the activity is dead.
+    static void postBadge(Context ctx, int n) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (n <= 0) { nm.cancel(NOTIF_UNREAD); return; } // cancelling needs no permission
         if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            if (!notifyAsked) {
-                notifyAsked = true;
-                pendingBadge = n;
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
-            }
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (ctx instanceof MainActivity) ((MainActivity) ctx).askNotify(n);
             return;
         }
+        postBadgeNotif(ctx, nm, n);
+    }
+
+    private void askNotify(int n) {
+        if (!notifyAsked) {
+            notifyAsked = true;
+            pendingBadge = n;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+        }
+    }
+
+    private static void postBadgeNotif(Context ctx, NotificationManager nm, int n) {
         nm.createNotificationChannel(new NotificationChannel(
                 CHAN_UNREAD, "Unread messages", NotificationManager.IMPORTANCE_LOW));
-        Notification notif = new Notification.Builder(this, CHAN_UNREAD)
+        Notification notif = new Notification.Builder(ctx, CHAN_UNREAD)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("BOLLOCKS")
                 .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
                 .setNumber(n)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setContentIntent(PendingIntent.getActivity(this, 0,
-                        new Intent(this, MainActivity.class),
+                .setContentIntent(PendingIntent.getActivity(ctx, 0,
+                        new Intent(ctx, MainActivity.class),
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
                 .build();
         nm.notify(NOTIF_UNREAD, notif);
@@ -360,7 +381,7 @@ public class MainActivity extends Activity {
             int n = pendingBadge;
             pendingBadge = -1;
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-                postBadge(n);
+                postBadge(this, n);
         }
     }
 
