@@ -5,7 +5,7 @@
 // visits incremental instead of re-summarizing the same span.
 import { db, MSG_SQL } from './db.js';
 import { llmCall } from './lib/llm.js';
-import { push } from './lib/sse.js';
+import { pushMsg } from './lib/sse.js';
 
 // len picks the prose shape only — the token budget is the user's own
 // per-room setting (user_tldr.max_tokens, 0 = no cap sent).
@@ -67,5 +67,5 @@ export async function maybeTldr(userId, roomId) {
     const mid = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,for_users_id_fk) VALUES (?,NULL,?,1,?)')
         .run(roomId, `Catch-up for ${u.handle} — ${r.text}`, userId).lastInsertRowid;
     db.prepare('UPDATE user_tldr SET last_tldr_messages_id_fk=? WHERE users_id_fk=? AND rooms_id_fk=?').run(span.at(-1).messages_id_pk, userId, roomId);
-    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mid) });
+    pushMsg(roomId, mid);
 }

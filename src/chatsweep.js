@@ -11,7 +11,7 @@
 // a normal message.
 import { db, MSG_SQL } from './db.js';
 import { generateReply, memCtxJson } from './generate.js';
-import { push } from './lib/sse.js';
+import { push, pushMsg } from './lib/sse.js';
 import { maybeSummarize } from './memwriter.js';
 import { genBusy } from './routes/chat.js';
 
@@ -52,7 +52,7 @@ async function fire(roomId, card, nudge) {
         if (!text?.trim()) return;
         const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
             .run(roomId, card.id, text, memCtxJson(rg));
-        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+        pushMsg(roomId, r.lastInsertRowid);
     } catch (e) { console.error('[chatsweep]', e.message); }
     finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
 }

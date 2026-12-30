@@ -2,10 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, MSG_SQL, activeProfile } from '../db.js';
+import { db, activeProfile } from '../db.js';
 import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
-import { streams, push } from '../lib/sse.js';
+import { streams, push, pushMsg, msgById } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
 import { generateReply, genStats, memCtxJson } from '../generate.js';
@@ -94,7 +94,7 @@ async function regenChain(roomId, afterId) {
                 swipes.push({ t: text, s: foldSys(roomId, gen.sysIds), m: gen.memIds || [], a: gen.arcIds || [] });
                 db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                     .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
-                push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+                pushMsg(roomId, r.id, 'update');
                 // Canon rewrite, awaited: the next speaker in the chain must
                 // generate against memories distilled from the new text.
                 await reextractForMessage(roomId, r.id).catch(e => console.error('[mem-regen]', e.message));
@@ -302,7 +302,7 @@ export default {
                     .some(m => m.text.startsWith(`${cont.name} → `) && /^.+ → \S+ → /.test(m.text));
                 const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
                     .run(roomId, `${who} → continue ${cont.name}`);
-                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mark.lastInsertRowid) });
+                pushMsg(roomId, mark.lastInsertRowid);
                 genBusy.add(roomId);
                 push(roomId, { type: 'typing', name: cont.name, ai: 1 });
                 try {
@@ -311,7 +311,7 @@ export default {
                         `(${who} asked you to carry on — continue where you left off, in character.${midTool ? ' Your last attempt was cut off mid function-call — resume it, or answer with what it already gave you.' : ''})`, true, cg);
                     const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
                         .run(roomId, cont.id, ctext, memCtx(cg));
-                    msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
+                    msg = msgById(r2.lastInsertRowid);
                     push(roomId, { type: 'message', message: msg });
                     send(res, 200, msg);
                     maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
@@ -335,7 +335,7 @@ export default {
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
             const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
                 .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
-            msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            msg = msgById(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
             // Image attachment: '<roomId>/<file>' as the upload route
@@ -347,7 +347,7 @@ export default {
                 && imgPath && rel.startsWith(`${roomId}/`) && fs.existsSync(imgPath) ? rel : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
-            msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            msg = msgById(r.lastInsertRowid);
             // Retention bites on attach (rooms.img_keep), then caption it
             // — posts its own grey sys line when the worker answers;
             // fire-and-forget so say doesn't block on the call.
@@ -397,7 +397,7 @@ export default {
                             if (!text?.trim()) continue;
                             const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
                                 .run(msg.rooms_id_fk, card.id, text, memCtx(rg));
-                            const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
+                            const m2 = msgById(r2.lastInsertRowid);
                             push(msg.rooms_id_fk, { type: 'message', message: m2 });
                         } catch (e) { console.error('[gen]', e.message); }
                         finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
@@ -455,7 +455,7 @@ export default {
         }
         db.prepare('UPDATE messages SET text=?, swipes=? WHERE messages_id_pk=?')
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
-        const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
+        const msg = msgById(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
         // Canon rewrite: an edited line can sit inside an extraction run's
         // window — retract what the old text produced and re-read it.
@@ -495,7 +495,7 @@ export default {
             }
             db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                 .run(JSON.stringify(swipes), ni, swipeText(swipes[ni]), m.messages_id_pk);
-            const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
+            const msg = msgById(m.messages_id_pk);
             push(m.rooms_id_fk, { type: 'update', message: msg });
             // Canon rewrite: the reply being replaced may already be
             // extracted — retract the run that read it and re-read the
@@ -546,7 +546,7 @@ export default {
             const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)`)
                 .run(roomId, npc.id, text, memCtx(rg));
-            const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            const msg = msgById(r.lastInsertRowid);
             push(roomId, { type: 'message', message: msg });
             send(res, 200, msg);
             maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));

@@ -2,8 +2,8 @@
 // activity note (a `memory →` sys line, leveled per pass by the profile's
 // mem_act_* columns) and the extraction-connection resolver.
 
-import { db, MSG_SQL } from '../db.js';
-import { push } from './sse.js';
+import { db } from '../db.js';
+import { pushMsg } from './sse.js';
 
 // Per-pass verbosity ladders for the activity lines (#439). Each pass
 // climbs off → … → detail; 'off' mutes that pass entirely (failures too).
@@ -39,7 +39,7 @@ export const memNote = (roomId, mem, pass, texts) => {
     console.log(`[mem] activity: ${line} (room ${roomId})`);
     const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
         .run(roomId, `memory → ${line}`);
-    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+    pushMsg(roomId, r.lastInsertRowid);
 };
 
 
