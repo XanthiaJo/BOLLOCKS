@@ -216,7 +216,7 @@ async function spawnSession(roomId, card) {
         nextId: 1, pending: new Map(), buf: '',
         replyBuf: '', thoughtBuf: '', lastMsgId: 0, greeted: false,
         permReqs: new Map(), tools: new Map(), terms: new Map(), termSeq: 0,
-        queue: Promise.resolve(), dead: false, exitReason: null,
+        queue: Promise.resolve(), dead: false, exitReason: null, turnActive: false,
     };
     // The spawn dir only needs to exist HERE — for a remote command
     // (nc/ssh to an agent host) acp_cwd names the AGENT's dir, which may
@@ -266,10 +266,31 @@ async function spawnSession(roomId, card) {
 
 const spawning = new Map(); // key -> in-flight spawnSession promise
 
+// Zombie transport: an nc/ssh whose remote died can linger with stdin
+// held open, so a running proc doesn't prove the pipe works. A spec-legal
+// unknown method gets -32601 back from anything alive — any reply at all
+// is liveness; silence within PROBE_MS means the pipe is dead.
+const PROBE_MS = Number(process.env.BOLLOCKS_ACP_PROBE_MS) || 5000;
+const probe = s => new Promise(resolve => {
+    const done = ok => { clearTimeout(timer); s.pending.delete(id); resolve(ok); };
+    const timer = setTimeout(() => done(false), PROBE_MS);
+    const id = s.nextId++;
+    s.pending.set(id, { resolve: () => done(true), reject: () => done(true) });
+    write(s, { jsonrpc: '2.0', id, method: 'bollocks/probe' });
+});
+
 async function ensure(roomId, card) {
     const key = `${roomId}:${card.cards_id_pk ?? card.id}`;
     const s = sessions.get(key);
-    if (s && !s.dead) { s.card = card; return s; } // fresh card fields each turn
+    if (s && !s.dead) {
+        s.card = card; // fresh card fields each turn
+        // Only probe an idle session — an agent that can't interleave
+        // requests mid-turn would fail the probe while healthy, and a
+        // wedged in-flight turn is already the watchdog's job.
+        if (!s.turnActive && !(await probe(s)))
+            s.proc.kill('SIGKILL'); // zombie — the exit handler drops the session
+        if (!s.dead) return s;
+    }
     if (spawning.has(key)) return spawning.get(key);
     const p = spawnSession(roomId, card)
         .catch(e => { postSys(roomId, `${card.name} → couldn't start → ${e.message}`); throw e; })
@@ -337,11 +358,12 @@ export async function acpReply(roomId, card, beforeId) {
             }, CANCEL_GRACE_MS);
         }, TURN_TIMEOUT_MS);
         let result;
+        s.turnActive = true;
         try {
             result = await request(s, 'session/prompt', {
                 sessionId: s.sessionId, prompt: [{ type: 'text', text }],
             });
-        } finally { clearTimeout(watchdog); clearTimeout(killTimer); }
+        } finally { s.turnActive = false; clearTimeout(watchdog); clearTimeout(killTimer); }
         const reply = s.replyBuf.trim();
         if (s.thoughtBuf.trim())
             postSys(roomId, `${card.name} → thought → ${s.thoughtBuf.trim().slice(0, 800)}`);

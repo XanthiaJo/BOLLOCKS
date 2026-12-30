@@ -19,7 +19,7 @@ before(async () => {
     workdir = tmp('acpwork');
     capsLog = path.join(tmp('caps'), 'caps.log');
     fs.writeFileSync(path.join(workdir, 'hello.txt'), 'hello from the workspace');
-    s = await boot(tmp('data'), { BOLLOCKS_ACP_TURN_TIMEOUT_MS: '3000', BOLLOCKS_ACP_CANCEL_GRACE_MS: '500', FAKE_CAPS_LOG: capsLog });
+    s = await boot(tmp('data'), { BOLLOCKS_ACP_TURN_TIMEOUT_MS: '3000', BOLLOCKS_ACP_CANCEL_GRACE_MS: '500', BOLLOCKS_ACP_PROBE_MS: '500', FAKE_CAPS_LOG: capsLog });
     await s.login('admin');
     room = (await s.post('rooms', { name: 'Agent room' })).json.id;
     card = (await s.post('cards', {
@@ -129,6 +129,19 @@ describe('acp agent cards', () => {
             await new Promise(r => setTimeout(r, 300));
             return false;
         }, 'respawned agent reply');
+    });
+
+    test('a dead transport is probed on trigger and the session respawns (#481)', async () => {
+        const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin').length;
+        const n0 = await replies();
+        // 'zombie' makes the fake reply, then go fully silent — an idle
+        // session whose transport died underneath it (nc lingering with
+        // stdin open, the live failure shape).
+        await s.post('say', { room, text: 'Devin, go zombie' });
+        await until(async () => (await replies()) > n0, 'zombie reply');
+        // The next trigger's probe gets silence → kill → respawn → reply.
+        await s.post('say', { room, text: 'Devin, you there?' });
+        await until(async () => (await replies()) > n0 + 1, 'fresh reply after zombie kill');
     });
 
     test('/stop cancels the in-flight turn', async () => {

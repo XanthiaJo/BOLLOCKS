@@ -18,7 +18,12 @@ process.stdin.on('data', d => {
         if (l.trim()) onMsg(JSON.parse(l));
     }
 });
+// 'zombie' in a prompt makes the fake go fully silent — the dead-transport
+// case (#481 live: nc alive, remote dead). Nothing is answered after that,
+// not even the spec-mandated -32601, so the client's probe times out.
+let zombie = false;
 function onMsg(m) {
+    if (zombie) return;
     const sid = m.params?.sessionId;
     if (m.method === 'initialize') {
         // Record offered client capabilities (one JSON line per init) so
@@ -60,6 +65,9 @@ function onMsg(m) {
         // A session/cancel can still unstick it. 'stall' is worse — it
         // ignores even the cancel, so only killing the process recovers.
         if (/stall/i.test(lastLine)) return;
+        // 'zombie' replies normally, THEN goes silent — the idle-dead case
+        // (#481 live: remote died between turns, nc lingered on).
+        if (/zombie/i.test(lastLine)) { const r = finish(sid, m.id, 'Fake agent reply.'); zombie = true; return r; }
         if (/hang/i.test(lastLine)) { pending.set(`hang:${m.id}`, { sid, id: m.id }); return; }
         if (/readfile/i.test(lastLine)) {
             pending.set('fs-req', { sid, id: m.id });
@@ -78,4 +86,8 @@ function onMsg(m) {
         if (m.id === 'fs-req')
             return finish(p.sid, p.id, `Read: ${m.result?.content || m.error?.message || 'ERROR'}`);
     }
+    // Spec: unknown request methods must get -32601. This is also what
+    // answers the client's bollocks/probe liveness check.
+    if (m.method && m.id !== undefined)
+        send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `unknown method ${m.method}` } });
 }

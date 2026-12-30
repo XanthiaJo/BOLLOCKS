@@ -69,7 +69,14 @@ the cancel for the grace window (`BOLLOCKS_ACP_CANCEL_GRACE_MS`, default
 15s) gets the subprocess killed and the session dropped, so the next
 trigger spawns fresh. It's an absolute per-turn cap — streamed updates
 don't reset it — so agents with legitimately long tasks may want the env
-raised.
+raised. A separate dead-transport case (an `nc`/`ssh` whose remote died
+while stdin stays open leaves a zombie session behind) is checked lazily:
+on each trigger an **idle** session gets a spec-legal `bollocks/probe`
+request — any reply, even `-32601`, proves liveness; silence within
+`BOLLOCKS_ACP_PROBE_MS` (default 5s) means the pipe is dead, so the
+session is killed and respawned for that say. In-flight turns are never
+probed (the watchdog owns them) so a long healthy turn can't be
+probe-killed by a queued say.
 
 ## Limits
 
