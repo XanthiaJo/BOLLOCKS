@@ -265,8 +265,10 @@ the audit decides per row: `[fix]` supersedes it with the chat's truth,
 `[retract]` tombstones a row the chat ended. Unmentioned rows stay —
 silence isn't a contradiction. The audit call spends the same
 **generation budget** as every other memory-pipeline call (the profile's
-*Generation budget* setting, `-1` only when the profile opts into
-unlimited) — there is no separate cap.
+*Generation budget* setting, the `0` "no limit" sentinel when the
+profile opts into unlimited — `applyCeilings` never sends a non-positive
+`max_tokens`; the connection's `max_response` ceiling still applies) —
+there is no separate cap.
 Or drag one live card onto another
 on the Memories page — `POST /api/memories/link` merges the two chains
 with the newest-`created` head staying live. The inverse works too:

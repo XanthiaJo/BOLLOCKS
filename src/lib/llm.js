@@ -26,6 +26,11 @@ const msgTok = m => typeof m.content === 'string' ? tok(m.content)
 
 function applyCeilings(conn, body) {
     const out = { ...body };
+    // A non-positive max_tokens is the caller's "no cap" opt-in (mem_unlimited
+    // sends -1). Only Ollama speaks that dialect — OpenAI-style endpoints 400
+    // on a negative — so it never leaves this function: the field is omitted
+    // (provider decides the cap) unless the connection ceiling supplies it.
+    if (out.max_tokens !== undefined && out.max_tokens <= 0) delete out.max_tokens;
     if (conn.max_response > 0) out.max_tokens = Math.min(out.max_tokens ?? Infinity, conn.max_response);
     const cap = conn.context_size || 0;
     if (!cap) return out;
@@ -88,7 +93,7 @@ export async function llmCall(conn, reqBody, { roomId, cardId = null, kind, chec
         // still can't pass the connection ceiling, but the be-brief note can
         // rescue a call whose own smaller budget was the binding one.
         const body2 = { ...reqBody, messages: [...reqBody.messages, { role: 'user', content: retryNote }],
-            ...(r.finish === 'length' && reqBody.max_tokens ? { max_tokens: reqBody.max_tokens * 2 } : {}) };
+            ...(r.finish === 'length' && reqBody.max_tokens > 0 ? { max_tokens: reqBody.max_tokens * 2 } : {}) };
         const r2 = await attempt(body2);
         const w2 = warnOf(r2);
         logPrompt(roomId, cardId, kind, applyCeilings(conn, body2), r2.text, r2.usage, w2);

@@ -172,6 +172,18 @@ describe('api and memory profiles', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('memprofile zero caps persist — 0 is "unlimited/off", not blank', async () => {
+        const mp = (await s.post('memprofiles', { name: 'ZeroMem' })).json.id;
+        assert.equal((await s.post('memprofiles/update', { id: mp, max: 0, maxFact: 0, maxArcs: 0, genBudget: 0, unlimited: 1 })).status, 200);
+        const prof = (await s.get('memprofiles')).json.profiles.find(p => p.mem_profiles_id_pk === mp);
+        assert.equal(prof.mem_max, 0);
+        assert.equal(prof.mem_max_fact, 0);
+        assert.equal(prof.mem_max_arcs, 0);
+        assert.equal(prof.mem_gen_budget, 0);
+        assert.equal(prof.mem_unlimited, 1);
+        await s.post('memprofiles/delete', { id: mp });
+    });
+
     test('chatprofile CRUD and room assignment', async () => {
         const cp = (await s.post('chatprofiles', { name: 'Chatty', after: 120, jitter: 30, maxChain: 4 })).json.id;
         const prof = (await s.get('chatprofiles')).json.profiles.find(p => p.chat_profiles_id_pk === cp);

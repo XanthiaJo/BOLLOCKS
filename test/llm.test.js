@@ -35,6 +35,18 @@ describe('connection token ceilings', () => {
         assert.equal(r.max_tokens, 40);
     });
 
+    test('a non-positive max_tokens never reaches the wire — the ceiling supplies the cap', async () => {
+        const r = await sent({ model: 'm', messages: [{ role: 'user', content: 'hi' }], max_tokens: -1 });
+        assert.equal(r.max_tokens, 100); // conn.max_response still caps "unlimited" callers
+    });
+
+    test('a non-positive max_tokens with a 0 ceiling omits the field entirely', async () => {
+        const prev = conn; conn = { ...conn, max_response: 0 };
+        const r = await sent({ model: 'm', messages: [{ role: 'user', content: 'hi' }], max_tokens: -1 });
+        assert.equal(r.max_tokens, undefined); // provider decides — OpenAI-style APIs 400 on -1
+        conn = prev;
+    });
+
     test('0 ceilings leave the request alone', async () => {
         const prev = conn; conn = { ...conn, context_size: 0, max_response: 0 };
         const r = await sent({ model: 'm', messages: [{ role: 'user', content: 'hi' }], max_tokens: 500 });
