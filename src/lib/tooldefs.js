@@ -4,7 +4,8 @@
 // private to this file.
 import { db, MSG_SQL } from '../db.js';
 import { searchBackends } from './toolcfg.js';
-import { ftsClause } from './enforms.js';
+import { ftsClause, wordHit } from './enforms.js';
+import { validHttpUrl } from './util.js';
 
 const MAX_RESULTS = 5;
 
@@ -306,8 +307,6 @@ export const TOOLS = {
             // rows matching only there join as extras after ranked hits.
             // A date-window-only call lists the window newest-first.
             const terms = ftsTerms(q);
-            const wordHit = (hay, w) =>
-                new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
             const rank = new Map(ftsIds('memories_fts', q ? terms : [], 300).map((id, i) => [id, i]));
             const scored = q
                 ? rows.filter(m => rank.has(m.id)
@@ -354,9 +353,9 @@ export const TOOLS = {
             },
         },
         run: async ({ url = '' } = {}) => {
-            let u;
-            try { u = new URL(String(url).trim()); } catch { return 'Error: bad url'; }
-            if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Error: http(s) urls only';
+            const { u, err } = validHttpUrl(url);
+            if (err === 'bad url') return 'Error: bad url';
+            if (err) return 'Error: http(s) urls only';
             try {
                 const resp = await fetch(u, {
                     headers: { 'User-Agent': 'BOLLOCKS/1.0 (+github.com/XanthiaJo/BOLLOCKS)' },

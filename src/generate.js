@@ -3,6 +3,7 @@ import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
+import { wordHit } from './lib/enforms.js';
 import { sysSay } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
@@ -139,9 +140,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // hits like "king" in "making" don't fire, "kings" does. World entries
     // scan the full haystack (history + card fields); memory triggers scan
     // message content only (chatText) — see below.
-    const wordHit = (hay, w) =>
-        new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
-    // Keyword-triggered world entries: constant entries always in; keyed
+        // Keyword-triggered world entries: constant entries always in; keyed
     // entries fire when a key appears in recent chat or the card's fields.
     let cardNicks = [];
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }

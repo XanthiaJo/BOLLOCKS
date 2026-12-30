@@ -8,6 +8,7 @@
 // error/empty. An entry's spec selects the generic JSON runner; without
 // one the entry is a SearXNG base url (formats:[json] in settings.yml).
 import { db } from '../db.js';
+import { validHttpUrl } from './util.js';
 import { llmCall } from './llm.js';
 import { TOOLS } from './tooldefs.js';
 import { toolConns, paramOverrides, withParamOverride, toolCfg, PROC_DEFAULT, isToolDirect } from './toolcfg.js';
@@ -31,10 +32,9 @@ async function runHttpTool(row, args) {
     try { cfg = JSON.parse(row.config || '{}'); } catch { /* validated on save */ }
     const method = String(cfg.method || 'GET').toUpperCase();
     if (!HTTP_METHODS.includes(method)) throw new Error(`bad method: ${cfg.method}`);
-    let u;
-    try { u = new URL(renderTpl(String(cfg.url || ''), args, true)); }
-    catch { throw new Error('bad url'); }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('url must be http(s)');
+    const { u, err } = validHttpUrl(renderTpl(String(cfg.url || ''), args, true));
+    if (err === 'bad url') throw new Error('bad url');
+    if (err) throw new Error('url must be http(s)');
     const canBody = method !== 'GET' && method !== 'DELETE';
     let body = null;
     if (canBody) {

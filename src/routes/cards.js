@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, DATA_DIR } from '../db.js';
-import { send, readBody, bodyId, qparams } from '../lib/util.js';
+import { send, readBody, bodyId, qparams, csvList } from '../lib/util.js';
 import { extractCardJson, normalizeCard } from '../lib/pngcard.js';
 import { CARDS_DIR } from '../lib/files.js';
 import { deleteCardCascade } from '../lib/cascade.js';
@@ -38,7 +38,7 @@ export default {
     'POST /api/cards': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
-        const list = v => JSON.stringify(typeof v === 'string' ? v.split(',').map(t => t.trim()).filter(Boolean) : (v || []));
+        const list = v => JSON.stringify(csvList(v));
         const id = db.prepare(`INSERT INTO cards (owner_users_id_fk,name,description,personality,scenario,first_message,
             mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk,
             acp_command,acp_cwd,acp_perms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -176,8 +176,8 @@ export default {
             WHERE cards_id_pk=? AND owner_users_id_fk=?`)
             .run(b.name ?? null, b.description ?? null, b.personality ?? null, b.scenario ?? null, b.first_message ?? null, b.mes_example ?? null,
                 b.system_prompt ?? null, b.post_history_instructions ?? null,
-                b.tags !== undefined ? JSON.stringify(typeof b.tags === 'string' ? b.tags.split(',').map(t => t.trim()).filter(Boolean) : b.tags) : null,
-                b.nicknames !== undefined ? JSON.stringify(typeof b.nicknames === 'string' ? b.nicknames.split(',').map(t => t.trim()).filter(Boolean) : b.nicknames) : null,
+                b.tags !== undefined ? JSON.stringify(csvList(b.tags)) : null,
+                b.nicknames !== undefined ? JSON.stringify(csvList(b.nicknames)) : null,
                 b.creator ?? null, pin,
                 b.acp_command ?? null, b.acp_cwd ?? null,
                 b.acp_perms && ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : null,

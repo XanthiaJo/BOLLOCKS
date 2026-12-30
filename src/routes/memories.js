@@ -26,6 +26,14 @@ function chainHead(m) {
     return cur;
 }
 
+// Fetch an arc + 404/member gate — heads the write routes.
+const memberArc = (res, b, u, cols = 'rooms_id_fk') => {
+    const arc = db.prepare(`SELECT ${cols} FROM room_arcs WHERE room_arcs_id_pk=?`).get(b.id);
+    if (!arc) { send(res, 404, { error: 'no arc' }); return null; }
+    if (!roomMember(arc.rooms_id_fk, u)) { send(res, 403, { error: 'not a room member' }); return null; }
+    return arc;
+};
+
 export default {
     'GET /api/lastmem': async (req, res, u) => {
         const roomId = Number(qparams(req).get('room')) || 1;
@@ -200,9 +208,8 @@ export default {
     },
     'POST /api/arcs/update': async (req, res, u) => {
         const b = await readBody(req);
-        const arc = db.prepare('SELECT rooms_id_fk, status FROM room_arcs WHERE room_arcs_id_pk=?').get(b.id);
-        if (!arc) return send(res, 404, { error: 'no arc' });
-        if (!roomMember(arc.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const arc = memberArc(res, b, u, 'rooms_id_fk, status');
+        if (!arc) return;
         const status = ['open', 'resolved', 'dropped'].includes(b.status) ? b.status : null;
         // Reopening re-anchors the span: opened resets to the latest
         // message and the stale close clears, so a second consolidation
@@ -224,9 +231,8 @@ export default {
     },
     'POST /api/arcs/resolve': async (req, res, u) => {
         const b = await readBody(req);
-        const arc = db.prepare('SELECT rooms_id_fk, status FROM room_arcs WHERE room_arcs_id_pk=?').get(b.id);
-        if (!arc) return send(res, 404, { error: 'no arc' });
-        if (!roomMember(arc.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const arc = memberArc(res, b, u, 'rooms_id_fk, status');
+        if (!arc) return;
         db.prepare(`UPDATE room_arcs SET status='resolved', updated=datetime('now'),
             closed_messages_id_fk=(SELECT MAX(messages_id_pk) FROM messages WHERE rooms_id_fk=?) WHERE room_arcs_id_pk=?`)
             .run(arc.rooms_id_fk, b.id);
@@ -236,9 +242,8 @@ export default {
     },
     'POST /api/arcs/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const arc = db.prepare('SELECT rooms_id_fk FROM room_arcs WHERE room_arcs_id_pk=?').get(b.id);
-        if (!arc) return send(res, 404, { error: 'no arc' });
-        if (!roomMember(arc.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const arc = memberArc(res, b, u);
+        if (!arc) return;
         db.prepare('DELETE FROM room_arcs WHERE room_arcs_id_pk=?').run(b.id);
         send(res, 200, { ok: true });
     },

@@ -1,6 +1,6 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, validHttpUrl } from '../lib/util.js';
 import { TOOLS } from '../lib/tooldefs.js';
 import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, toolDirect, setToolDirect, TOOL_USE_DEFAULT, PROC_DEFAULT } from '../lib/toolcfg.js';
 import { customToolsFor } from '../lib/tools.js';
@@ -35,9 +35,9 @@ function toolSpec(b, uid) {
     if (!METHODS.includes(method)) return `method must be one of ${METHODS.join('/')}`;
     // Templates make the url unparseable — blank {{…}} holes, then validate.
     const urlProbe = String(b.url || '').replace(/\{\{[^}]*\}\}/g, 'x');
-    let u;
-    try { u = new URL(urlProbe); } catch { return 'url must be a valid http(s) URL'; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'url must be http(s)';
+    const { err } = validHttpUrl(urlProbe);
+    if (err === 'bad url') return 'url must be a valid http(s) URL';
+    if (err) return 'url must be http(s)';
     let headers = {};
     if (b.headers && typeof b.headers === 'object')
         for (const [k, v] of Object.entries(b.headers)) headers[k] = String(v);
@@ -260,9 +260,9 @@ export default {
         // The url is a template for spec-backed backends ({{query}} etc.)
         // — validate the *shape*, not literal parseability of a template.
         const url = String(b.apiUrl || b.url || '').trim();
-        let U;
-        try { U = new URL(url.replace(/\{\{\w+\}\}/g, 'x')); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
-        if (U.protocol !== 'http:' && U.protocol !== 'https:') return send(res, 400, { error: 'apiUrl must be http(s)' });
+        const { u: U, err: uerr } = validHttpUrl(url.replace(/\{\{\w+\}\}/g, 'x'));
+        if (uerr === 'bad url') return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' });
+        if (uerr) return send(res, 400, { error: 'apiUrl must be http(s)' });
         // spec opts the entry out of host-sniffing into the generic JSON
         // runner — see lib/tools.js jsonBackend. results path is the one
         // required key; every field must be a plain string.

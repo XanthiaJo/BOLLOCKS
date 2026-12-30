@@ -104,6 +104,14 @@ async function regenChain(roomId, afterId) {
     }
 }
 
+// Fetch a message + 404/member gate — heads the write-into-a-message routes.
+const memberMsg = (res, id, u, cols = '*') => {
+    const m = db.prepare(`SELECT ${cols} FROM messages WHERE messages_id_pk=?`).get(id);
+    if (!m) { send(res, 404, { error: 'no message' }); return null; }
+    if (!roomMember(m.rooms_id_fk, u)) { send(res, 403, { error: 'not a room member' }); return null; }
+    return m;
+};
+
 export default {
     'GET /api/genstats': async (req, res, u) => {
         const roomId = qnum(req,'room',1);
@@ -419,9 +427,8 @@ export default {
     },
     'POST /api/messages/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT rooms_id_fk, image FROM messages WHERE messages_id_pk=?').get(bodyId(b));
-        if (!m) return send(res, 404, { error: 'no message' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const m = memberMsg(res, bodyId(b), u, 'rooms_id_fk, image');
+        if (!m) return;
         const id = bodyId(b);
         const rows = b.after
             ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
@@ -435,9 +442,8 @@ export default {
     },
     'POST /api/messages/update': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
-        if (!m) return send(res, 404, { error: 'no message' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const m = memberMsg(res, b.id, u);
+        if (!m) return;
         if (m.sys || !m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
         const text = String(b.text ?? '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
@@ -472,9 +478,8 @@ export default {
     // everything after it) stays out of the prompt.
     'POST /api/messages/swipe': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
-        if (!m) return send(res, 404, { error: 'no message' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const m = memberMsg(res, b.id, u);
+        if (!m) return;
         const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
             JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
             WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(m.rooms_id_fk, m.cards_id_fk);

@@ -1,7 +1,14 @@
 // Lorebook routes: books, entries, ST import, room linking.
 import { db } from '../db.js';
-import { send, readBody, bodyId, qnum } from '../lib/util.js';
+import { send, readBody, bodyId, qnum, csvList } from '../lib/util.js';
 import { ownRoom, worldEntryOk } from '../lib/access.js';
+
+// Re-link an entry's primary/secondary trigger words.
+const setEntryKeys = (id, keys, secondary) => {
+    const ik = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
+    for (const w of keys) ik.run(id, w, 'primary');
+    for (const w of secondary) ik.run(id, w, 'secondary');
+};
 
 export default {
     'GET /api/world/books': async (req, res, u) => {
@@ -97,15 +104,10 @@ export default {
         const b = await readBody(req);
         if (b.book && db.prepare('SELECT owner_users_id_fk AS o FROM world_books WHERE world_books_id_pk=?').get(b.book)?.o !== u.users_id_pk)
             return send(res, 403, { error: 'not your book' });
-        const keys = typeof b.keys === 'string'
-            ? b.keys.split(',').map(k => k.trim()).filter(Boolean) : (b.keys || []);
-        const secondary = typeof b.keysecondary === 'string'
-            ? b.keysecondary.split(',').map(k => k.trim()).filter(Boolean) : (b.keysecondary || []);
+        const keys = csvList(b.keys), secondary = csvList(b.keysecondary);
         const id = db.prepare('INSERT INTO world_entries (comment,content,constant,enabled,ord,place) VALUES (?,?,?,?,?,?)')
             .run(b.comment || '', b.content || '', b.constant ? 1 : 0, b.enabled === false ? 0 : 1, b.ord || 0, b.place ? 1 : 0).lastInsertRowid;
-        const ik2 = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
-        for (const w of keys) ik2.run(id, w, 'primary');
-        for (const w of secondary) ik2.run(id, w, 'secondary');
+        setEntryKeys(id, keys, secondary);
         if (b.book) db.prepare('INSERT OR IGNORE INTO book_entries (world_books_id_fk,world_entries_id_fk) VALUES (?,?)').run(b.book, id);
         send(res, 200, { id });
     },
@@ -119,15 +121,11 @@ export default {
             db.prepare('DELETE FROM book_entries WHERE world_entries_id_fk=?').run(id);
             db.prepare('INSERT OR IGNORE INTO book_entries (world_books_id_fk,world_entries_id_fk) VALUES (?,?)').run(b.book, id);
         }
-        const keys = typeof b.keys === 'string'
-            ? b.keys.split(',').map(k => k.trim()).filter(Boolean) : b.keys;
-        const secondary = typeof b.keysecondary === 'string'
-            ? b.keysecondary.split(',').map(k => k.trim()).filter(Boolean) : b.keysecondary;
+        const keys = b.keys === undefined ? undefined : csvList(b.keys);
+        const secondary = b.keysecondary === undefined ? undefined : csvList(b.keysecondary);
         if (keys || secondary) {
             db.prepare('DELETE FROM world_entry_keys WHERE world_entries_id_fk=?').run(id);
-            const ik = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
-            for (const w of (keys || [])) ik.run(id, w, 'primary');
-            for (const w of (secondary || [])) ik.run(id, w, 'secondary');
+            setEntryKeys(id, keys || [], secondary || []);
         }
         db.prepare(`UPDATE world_entries SET
             comment=COALESCE(?,comment), content=COALESCE(?,content),
