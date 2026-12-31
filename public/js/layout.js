@@ -1235,7 +1235,7 @@ window.collapsePanel = (panel, key, defOpen = true) => {
         };
         const eb = mk('Edit', 'sec', () => { open = true; localStorage[key] = '1'; apply(); accEdit(true); });
         const sb = mk('Save', 'act', () => headBtn('Save')?.click());
-        const xb = mk('✕', 'sec', () => headBtn('Cancel')?.click());
+        const xb = mk('✕', 'del', () => headBtn('Cancel')?.click());
         // 'new' drafts: nothing in the banner — the edhead Save is enough.
         const idEl = panel.closest('[data-dirty]')?.querySelector('input[type="hidden"][id$="_id"]');
         const isDraft = () => panel.closest('[data-dirty]')?.dataset.draft === '1' || (idEl && !idEl.value);
