@@ -464,16 +464,12 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .acc-h.open .arrow{transform:rotate(90deg)}
 /* per-banner Edit/Save/✕ — drives the edhead's global edlock locally */
 .acc-h .accedit{display:flex;gap:6px;align-items:center;margin-left:auto}
-/* text-tinted chips — .sec/var(--btn) reads disabled on the --accent
-   banner; a mid-strength text tint stays clearly clickable in every
-   theme without the full-solid glare */
-.acc-h .accedit button{display:inline-flex;align-items:center;justify-content:center;height:20px;line-height:1;padding:0 10px;font-size:.82em;font-weight:400;background:color-mix(in srgb,var(--text),transparent 78%);border-color:color-mix(in srgb,var(--text),transparent 55%);color:var(--text)}
+/* uniform chips — neutral text tint on the --accent banner; colored
+   pairs (green/red) clashed at this scale */
+.acc-h .accedit button{display:inline-flex;align-items:center;justify-content:center;height:20px;line-height:1;padding:0 10px;font-size:.82em;font-weight:400;background:color-mix(in srgb,var(--text),transparent 82%);border-color:color-mix(in srgb,var(--text),transparent 60%);color:var(--text)}
+.acc-h .accedit button:hover{background:color-mix(in srgb,var(--text),transparent 68%)}
 /* the ✕ glyph is a fallback-font symbol — a fixed square keeps it centered */
 .acc-h .accedit button.del{width:22px;padding:0}
-.acc-h .accedit button:hover{background:color-mix(in srgb,var(--text),transparent 65%)}
-/* Save/✕ as a matched pair — green commit / red discard */
-.acc-h .accedit button.act{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 30%);color:var(--white)}
-.acc-h .accedit button.del{background:color-mix(in srgb,var(--danger),transparent 72%);border-color:color-mix(in srgb,var(--danger),transparent 40%);color:var(--white)}
 .acc-b{padding:8px 10px;display:none}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
