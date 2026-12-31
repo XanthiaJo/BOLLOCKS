@@ -1657,11 +1657,12 @@ describe('generation (mock LLM)', () => {
 
     test('state audit spends the profile generation budget, not a fixed cap', async () => {
         // The audit used to cap at 800 tokens whatever the profile said. It
-        // now sends the same budget as every other memory call: the
-        // profile's generation budget — or -1 only when the profile opts
-        // into unlimited (OpenAI-style endpoints reject a negative cap, so
-        // it must never go out by default).
-        for (const [profile, want] of [[{}, 2000], [{ genBudget: 650 }, 650], [{ unlimited: true }, -1]]) {
+        // now spends the same budget as every other memory call: the
+        // profile's generation budget — or, when the profile opts into
+        // unlimited, the connection ceiling (a non-positive max_tokens is
+        // the caller's "no cap" opt-in: it never reaches the wire, since
+        // OpenAI-style endpoints reject it — the field is omitted).
+        for (const [profile, want] of [[{}, 2000], [{ genBudget: 650 }, 650], [{ unlimited: true }, 2048]]) {
             const ext = await mockLLM(body => {
                 if (body.includes('audit scene-state')) return '- none';
                 if (body.includes('keyed set')) return '{"blue tin":"on the counter"}';

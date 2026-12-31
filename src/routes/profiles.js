@@ -196,7 +196,7 @@ export default {
         if (b.model !== undefined) { sets.push('model=?'); args.push(b.model); }
         if (b.headers !== undefined) { sets.push('headers=?'); args.push(b.headers || '{}'); }
         if (b.contextSize !== undefined) { sets.push('context_size=?'); args.push(Number(b.contextSize) || 0); }
-        if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
+        if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(b.maxResponse === '' || b.maxResponse === null || !Number.isFinite(+b.maxResponse) ? 2048 : Math.max(0, +b.maxResponse)); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
         if (b.sampling !== undefined) {

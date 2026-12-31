@@ -126,11 +126,13 @@ export function memPrompt(mem, field, def) {
 }
 
 // The max_tokens every memory-pipeline call sends: the profile's
-// generation budget (response length as the fallback), or -1 — Ollama's
-// "no limit" — when the profile opts into unlimited. -1 only ever goes out
-// as that opt-in: OpenAI-style endpoints reject a negative max_tokens.
+// generation budget (response length as the fallback), or 0 — the "no
+// limit" opt-in — when mem_unlimited is set. The 0 is a sentinel, not a
+// wire value: applyCeilings drops a non-positive max_tokens before send
+// (OpenAI-style endpoints reject it), so the connection's own
+// max_response stays the only cap the call can hit.
 export function memGenBudget(mem) {
-    return mem.mem_unlimited ? -1 : (mem.mem_gen_budget || mem.mem_response_length || 2000);
+    return mem.mem_unlimited ? 0 : (mem.mem_gen_budget || mem.mem_response_length || 2000);
 }
 
 // Named system-prompt sections in cache-optimal order (stable content first —

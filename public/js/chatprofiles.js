@@ -15,7 +15,7 @@ function fillCProf(p){
 }
 function selectCProf(id){setSelCProf(id);load()}
 function cancelCProf(){if(selCProf>0){const p=chatProfiles.find(x=>x.chat_profiles_id_pk===selCProf);if(p)fillCProf(p);return}fillCProf(BLANK_CPROF);$('edtitle').textContent='New profile'}
-function collectCProf(){return {id:selCProf,name:$('pf_name').value.trim()||'Profile',after:dur('set_after')||300,jitter:dur('set_jitter'),maxChain:Number($('set_maxchain').value)||3}}
+function collectCProf(){return {id:selCProf,name:$('pf_name').value.trim()||'Profile',after:$('set_after_n').value===''?300:Math.max(1,dur('set_after')),jitter:dur('set_jitter'),maxChain:$('set_maxchain').value===''?3:Math.max(1,Number($('set_maxchain').value))}}
 async function saveCProf(){
   if(selCProf===-1){const {id:_id,...body}=collectCProf();const r=await api('chatprofiles',body);setSelCProf(r?.id||0);mpFlashSaved();load();return;}
   if(!selCProf)return;await api('chatprofiles/update',collectCProf());mpFlashSaved();load()}

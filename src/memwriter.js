@@ -385,8 +385,8 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // (Budgets live on the memory profile now — rooms only carry the FK.)
     if (mem.mem_autotune && mem.mem_profiles_id_pk) {
         const used = db.prepare(`SELECT COALESCE(SUM(LENGTH(m.content)/4.0),0) AS s FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL`).get(roomId)?.s || 0;
-        const b = mem.mem_budget || 800;
-        if (used > b && b < 8000) db.prepare('UPDATE mem_profiles SET mem_budget=? WHERE mem_profiles_id_pk=?').run(Math.ceil(used), mem.mem_profiles_id_pk);
+        const b = mem.mem_budget ?? 800;
+        if (b > 0 && used > b && b < 8000) db.prepare('UPDATE mem_profiles SET mem_budget=? WHERE mem_profiles_id_pk=?').run(Math.ceil(used), mem.mem_profiles_id_pk);
     }
     // Canon moved mid-pass (a swipe/edit landed between the excerpt read
     // and now): this run was distilled from stale text — hand it straight
