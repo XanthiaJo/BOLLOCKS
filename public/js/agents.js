@@ -1,102 +1,47 @@
-// Agents page (#500) — the whole surface for acp_command cards. An agent
-// is not a character: its persona fields (name/description/personality)
-// are just how the room sees it, and the agent fields are its spawn line,
-// workspace and permission mode. Layout mirrors characters.html — head
-// select + single editor panel; "— pick an agent —" is a blank draft.
-let agents = [], me = '';
-
-initHead($('pagehead'), {
+// Agents page (#500) — acp_command cards via the shared editor-page
+// skeleton (initEditorPage in layout.js): head select, panel anatomy,
+// pick state, view/edit lifecycle and Save/Cancel/Delete are all
+// template-owned — this file only declares what differs.
+initEditorPage({
+    key: 'agent',
     title: 'Agents',
-    select: { id: 'agentsel', onchange: 'pickAgent(Number(this.value))' },
-    actions: [
-        { id: 'agentdel', label: 'Delete', cls: 'del', hidden: true, onclick: 'delAgent()' }],
-    newBtn: { label: '+ New agent', onclick: 'newAgent()' },
+    placeholder: '— pick an agent —',
+    newLabel: '+ New agent',
+    draftTitle: 'New agent',
+    groups: [
+        { title: 'Basics', hint: 'How the room sees it.', fields: [
+            { id: 'avatar', label: 'Picture', hint: 'Its face in chat.', type: 'avatar' },
+            { id: 'name', label: 'Name', hint: 'Its transcript handle ("Name: text") and trigger name.' },
+            { id: 'desc', label: 'Description', hint: 'Shown in member lists and card views.', type: 'textarea' },
+            { id: 'personality', label: 'Personality', type: 'textarea' },
+        ]},
+        { title: 'Connection', hint: 'How the server reaches the agent\'s process.', fields: [
+            { id: 'cmd', label: 'Command', hint: 'Spawned through sh -c on the server — devin acp, ssh tablet devin acp, nc host 7777.', ph: 'devin acp' },
+            { id: 'cwd', label: 'Working directory', hint: 'The agent\'s workspace on ITS host — remote commands only need it to exist there.', ph: '/work' },
+            { id: 'perms', label: 'Permissions', hint: 'When the agent asks to run or write something.', type: 'select', options: [
+                { v: 'ask', label: 'Ask in chat — /allow or /deny' },
+                { v: 'auto', label: 'Auto-approve everything', sel: true },
+            ]},
+        ]},
+    ],
+    load: async () => (await get('agents')).agents || [],
+    me: async () => (await get('me')).handle,
+    labelOf: a => a.name,
+    titleOf: a => a.name,
+    values: a => ({
+        name: a.name, desc: a.description || '', personality: a.personality || '',
+        cmd: a.acp_command || '', cwd: a.acp_cwd || '', perms: a.acp_perms === 'ask' ? 'ask' : 'auto',
+        avatar: a.avatar ? `/api/avatar?id=${a.id}&t=${Date.now()}` : '',
+    }),
+    validate: v => (v.name?.trim() && v.cmd?.trim()) ? null : 'name and command are required',
+    save: (id, v) => {
+        const body = {
+            name: v.name.trim(), description: v.desc.trim(), personality: v.personality.trim(),
+            acp_command: v.cmd.trim(), acp_cwd: v.cwd.trim(), acp_perms: v.perms,
+        };
+        return id ? api('cards/update', { id, ...body }) : api('cards', body);
+    },
+    delConfirm: a => `Delete agent ${a.name}? Its character card goes too.`,
+    canDelete: (a, me) => a.owner === me,
+    del: a => api('cards/delete', { id: a.id }),
 });
-
-const selId = () => Number($('ed_id').value) || 0;
-const selAgent = () => agents.find(a => a.id === selId());
-
-async function load() {
-    // ?id=<card> deep-link — consume once so later reloads keep the pick.
-    const qid = new URLSearchParams(location.search).get('id');
-    if (qid) { localStorage.mp_agent = qid; history.replaceState(null, '', location.pathname); }
-    const [{ agents: ag }, who] = await Promise.all([get('agents'), get('me')]);
-    me = who.handle; agents = ag || [];
-    const want = Number(localStorage.mp_agent) || selId();
-    fillSel('agentsel', agents.map(a => ({ id: a.id, name: a.name })), want, '— pick an agent —');
-    const a = agents.find(x => x.id === want);
-    a ? edit(a) : clearEd();
-    $('agentdel').hidden = !(a && a.owner === me);
-}
-
-function pickAgent(id) {
-    localStorage.mp_agent = id;
-    const a = agents.find(x => x.id === id);
-    a ? edit(a) : clearEd();
-}
-
-function edit(a) {
-    $('ed_id').value = a.id;
-    $('edtitle').textContent = a.name;
-    $('ed_avrow').hidden = false;
-    $('ed_av').src = a.avatar ? `/api/avatar?id=${a.id}&t=${Date.now()}` : '';
-    $('ed_name').value = a.name;
-    $('ed_desc').value = a.description || '';
-    $('ed_personality').value = a.personality || '';
-    $('ed_cmd').value = a.acp_command || '';
-    $('ed_cwd').value = a.acp_cwd || '';
-    $('ed_perms').value = a.acp_perms === 'ask' ? 'ask' : 'auto';
-    $('editor').hidden = false;
-    edSetEditing($('editor'), false);   // picked agent opens as a locked view
-    clearDirty();
-}
-
-// Nothing picked → the editor itself is the blank new-agent draft.
-function clearEd() {
-    $('ed_id').value = '';
-    $('edtitle').textContent = 'New agent';
-    $('ed_avrow').hidden = true;
-    $('ed_av').src = '';
-    $('ed_name').value = '';
-    $('ed_desc').value = '';
-    $('ed_personality').value = '';
-    $('ed_cmd').value = '';
-    $('ed_cwd').value = '';
-    $('ed_perms').value = 'auto';
-    $('editor').hidden = false;
-    edSetEditing($('editor'), true);    // a draft opens already editing
-    $('agentdel').hidden = true;
-    clearDirty();
-}
-
-// Cancel convention: editing → reset fields to the loaded agent;
-// draft → discard back to empty.
-function cancelEd() { const a = selAgent(); a ? edit(a) : clearEd(); }
-
-const newAgent = () => { localStorage.mp_agent = 0; clearEd(); $('ed_name').focus(); };
-
-async function saveAgent() {
-    const id = selId();
-    const body = {
-        name: $('ed_name').value.trim(), description: $('ed_desc').value.trim(),
-        personality: $('ed_personality').value.trim(), acp_command: $('ed_cmd').value.trim(),
-        acp_cwd: $('ed_cwd').value.trim(), acp_perms: $('ed_perms').value,
-    };
-    if (!body.name || !body.acp_command) return alert('name and command are required');
-    const r = id ? await api('cards/update', { id, ...body })
-        : await api('cards', body);
-    if (r.error) return alert(r.error);
-    localStorage.mp_agent = id || r.id;
-    load();
-}
-
-async function delAgent() {
-    const a = selAgent(); if (!a) return;
-    if (!confirm(`Delete agent ${a.name}? Its character card goes too.`)) return;
-    const r = await api('cards/delete', { id: a.id });
-    if (r.error) return alert(r.error);
-    localStorage.mp_agent = 0;
-    load();
-}
-
-load();

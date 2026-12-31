@@ -15,28 +15,6 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div id="editor" class="panel settings">
-    <div class="edhead" data-edlock data-save="saveAgent" data-cancel="cancelEd"><h3 id="edtitle">New agent</h3></div>
-    <input type="hidden" id="ed_id">
-    <div class="pgroup">
-      <div class="pgt">Basics</div>
-      <span class="hint">How the room sees it.</span>
-      <div class="row" id="ed_avrow" hidden><span class="lbl">Picture</span><span class="hint">Its face in chat.</span><img id="ed_av" class="aimg w60" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')"></div>
-      <div class="row"><span class="lbl">Name</span><span class="hint">Its transcript handle ("Name: text") and trigger name.</span><input id="ed_name"></div>
-      <div class="lbl mt10">Description</div>
-      <span class="hint">Shown in member lists and card views.</span>
-      <textarea id="ed_desc" class="ta-m"></textarea>
-      <div class="lbl mt10">Personality</div>
-      <textarea id="ed_personality" class="ta-m"></textarea>
-    </div>
-    <div class="pgroup">
-      <div class="pgt">Connection</div>
-      <span class="hint">How the server reaches the agent's process.</span>
-      <div class="row"><span class="lbl">Command</span><span class="hint">Spawned through <code>sh -c</code> on the server — <code>devin acp</code>, <code>ssh tablet devin acp</code>, <code>nc host 7777</code>.</span><input id="ed_cmd" placeholder="devin acp"></div>
-      <div class="row"><span class="lbl">Working directory</span><span class="hint">The agent's workspace on ITS host — remote commands only need it to exist there.</span><input id="ed_cwd" placeholder="/work"></div>
-      <div class="row"><span class="lbl">Permissions</span><span class="hint">When the agent asks to run or write something.</span><select id="ed_perms" class="w220"><option value="ask">Ask in chat — /allow or /deny</option><option value="auto" selected>Auto-approve everything</option></select></div>
-    </div>
-  </div>
 </main>
 </div>
 <script src="js/layout.js"></script>
