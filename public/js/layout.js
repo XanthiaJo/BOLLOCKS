@@ -682,10 +682,11 @@ function initEdHeads(root = document) {
             }
         });
         if (h.hasAttribute('data-edlock')) {
+            // No head Edit — every accordion banner carries its own
+            // (.accedit). The head only holds Save/Cancel, which appear
+            // while editing (a 'new' draft, or after any banner Edit).
             let setEditing;
-            const editBtn = mk('Edit', 'act ededit', () => setEditing(true));
             setEditing = on => {
-                editBtn.hidden = on;
                 canBtn.hidden = !on;
                 savBtn.hidden = !on;
                 // Locked fields carry data-edlock so repeated locks and
@@ -1213,7 +1214,7 @@ window.collapsePanel = (panel, key, defOpen = true) => {
         const xb = mk('✕', 'sec', () => headBtn('Cancel')?.click());
         const sync = on => { eb.hidden = on; sb.hidden = xb.hidden = !on; };
         edh.addEventListener('editing', e => sync(e.detail.on));
-        sync(edh.querySelector('.edbtns .ededit')?.hidden === true);
+        sync(!edh.parentElement.classList.contains('edview'));
         h.insertBefore(mini, arrow);
     }
 };
