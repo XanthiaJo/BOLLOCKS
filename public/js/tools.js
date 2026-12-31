@@ -192,6 +192,7 @@ function renderEditor(){
   clearDirty();
   if(curTab==='settings'){renderSettingsEd();return}
   const t=selTool(),isNew=selKey==='new';
+  $('toolpanel').dataset.draft=isNew?'1':'0';
   $('tool_del').hidden=!(t&&!t.builtin);
   if(!t&&!isNew){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
@@ -230,6 +231,7 @@ function renderEditor(){
 // single Save. (Each was formerly a pseudo-entry in the tool picker.)
 function renderSettingsEd(){
   $('tool_del').hidden=true;
+  $('toolpanel').dataset.draft='0';
   $('toolpanel').hidden=false;
   $('tedtitle').textContent='Tool settings';
   $('tedit').innerHTML=

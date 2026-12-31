@@ -685,10 +685,11 @@ function initEdHeads(root = document) {
             // No head Edit — every accordion banner carries its own
             // (.accedit). The head only holds Save/Cancel, which appear
             // while editing (a 'new' draft, or after any banner Edit).
-            let setEditing;
+            let setEditing, rnBtn;
             setEditing = on => {
                 canBtn.hidden = !on;
                 savBtn.hidden = !on;
+                if (rnBtn) rnBtn.hidden = on;
                 // Locked fields carry data-edlock so repeated locks and
                 // re-rendered fields stay correct; fields the page itself
                 // disabled (.ph vestiges) are never flagged, never unlocked.
@@ -700,6 +701,17 @@ function initEdHeads(root = document) {
                 h.dispatchEvent(new CustomEvent('editing', { detail: { on } }));
             };
             h.__edSetEditing = setEditing;
+            // Saved items get a Rename right after the title — unlocks +
+            // focuses the edname input. Sibling of the h3 (its textContent
+            // gets rewritten on every pick) — hidden while editing.
+            const ne = h.querySelector('.edname'), h3 = h.querySelector('h3');
+            if (ne && h3) {
+                rnBtn = document.createElement('button');
+                rnBtn.textContent = 'Rename'; rnBtn.className = 'sec';
+                rnBtn.onclick = () => { setEditing(true); setTimeout(() => ne.focus(), 0); };
+                const rb = document.createElement('span'); rb.className = 'edbtns rn'; rb.appendChild(rnBtn);
+                h.insertBefore(rb, ne);
+            }
             setEditing(false);
         }
         h.appendChild(bar);
@@ -1212,7 +1224,10 @@ window.collapsePanel = (panel, key, defOpen = true) => {
         const eb = mk('Edit', 'sec', () => edh.__edSetEditing(true));
         const sb = mk('Save', 'act', () => headBtn('Save')?.click());
         const xb = mk('✕', 'sec', () => headBtn('Cancel')?.click());
-        const sync = on => { eb.hidden = on; sb.hidden = xb.hidden = !on; };
+        // 'new' drafts: nothing in the banner — the edhead Save is enough.
+        const idEl = panel.closest('[data-dirty]')?.querySelector('input[type="hidden"][id$="_id"]');
+        const isDraft = () => panel.closest('[data-dirty]')?.dataset.draft === '1' || (idEl && !idEl.value);
+        const sync = on => { eb.hidden = on; sb.hidden = xb.hidden = !on || !!isDraft(); };
         edh.addEventListener('editing', e => sync(e.detail.on));
         sync(!edh.parentElement.classList.contains('edview'));
         h.insertBefore(mini, arrow);
