@@ -653,23 +653,24 @@ describe('generation (mock LLM)', () => {
     });
 
     test('mem sys lines sub-classify by their leading word', async () => {
+        // The classifier lives at write time now (#491) — memStype maps
+        // the line's leading word; MSG_SQL just surfaces the column.
+        const { memStype } = await import('../src/lib/mempass.js');
+        for (const [line, stype] of [
+            ['extraction ran (interval) — 2 new', 'mem_extract'],
+            ['scene state refreshed (3 entries)', 'mem_state'],
+            ['state audit: 1 corrected, 0 retracted', 'mem_audit'],
+            ['sweep merged 2 group(s)', 'mem_sweep'],
+            ['arc 4 "the kettle": folded 2', 'mem_arc'],
+            ['something else entirely', 'mem'],
+        ]) assert.equal(memStype(line), stype, line);
         const mroom = (await s.post('rooms', { name: 'MemStype room' })).json.id;
         const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
         ldb.exec('PRAGMA busy_timeout=5000');
-        const ins = ldb.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)');
-        const lines = [
-            ['memory → extraction ran (interval) — 2 new', 'mem_extract'],
-            ['memory → scene state refreshed (3 entries)', 'mem_state'],
-            ['memory → state audit: 1 corrected, 0 retracted', 'mem_audit'],
-            ['memory → sweep merged 2 group(s)', 'mem_sweep'],
-            ['memory → arc 4 "the kettle": folded 2', 'mem_arc'],
-            ['memory → something else entirely', 'mem'],
-        ];
-        for (const [text] of lines) ins.run(mroom, text);
+        ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,'memory → sweep merged 2 group(s)',1,'mem_sweep')").run(mroom);
         ldb.close();
         const msgs = (await s.get(`room?id=${mroom}`)).json.messages;
-        for (const [text, stype] of lines)
-            assert.equal(msgs.find(m => m.text === text)?.stype, stype, text);
+        assert.equal(msgs.find(m => /sweep merged/.test(m.text))?.stype, 'mem_sweep');
     });
 
     test('promptAppend rides a custom prompt after the built-in instead of replacing it', async () => {

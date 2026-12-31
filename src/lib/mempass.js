@@ -22,15 +22,19 @@ export const memActLevel = (mem, pass) =>
     MEM_ACT_LEVELS[pass]?.includes(mem?.[`mem_act_${pass}`]) ? mem[`mem_act_${pass}`] : MEM_ACT_DEFAULT[pass];
 
 // mem_activity notices also land as sys=1 lines in the room — mechanical
-// meta (excluded from extraction), same shape as tool echoes. The leading
-// word of the posted line is the stype classifier for the per-device
-// sys-line toggles — MSG_SQL maps extraction → mem_extract, scene
-// state/state audit → mem_state, sweep → mem_sweep, arc → mem_arc; a line
-// starting with anything else classes plain 'mem'.
+// meta (excluded from extraction), same shape as tool echoes. The posted
+// line's leading word is its mem_* stype (the per-device sys toggles) —
+// the same prefixes the old MSG_SQL CASE matched: extraction →
+// mem_extract, scene state → mem_state, state audit → mem_audit, sweep →
+// mem_sweep, arc → mem_arc; anything else stays plain 'mem'.
 //
 // texts — a plain string posts at any non-off level (failure lines); an
 // object maps level name → line text and only the configured level posts
 // (a level with no entry stays silent).
+const MEM_STYPE = [['extraction', 'mem_extract'], ['scene state', 'mem_state'],
+    ['state audit', 'mem_audit'], ['sweep', 'mem_sweep'], ['arc', 'mem_arc']];
+export const memStype = line => MEM_STYPE.find(([p]) => line.startsWith(p))?.[1] || 'mem';
+
 export const memNote = (roomId, mem, pass, texts) => {
     if (!mem?.mem_activity) return;
     const lvl = memActLevel(mem, pass);
@@ -38,7 +42,7 @@ export const memNote = (roomId, mem, pass, texts) => {
     const line = typeof texts === 'string' ? texts : texts[lvl];
     if (!line) return;
     console.log(`[mem] activity: ${line} (room ${roomId})`);
-    sysSay(roomId, `memory → ${line}`);
+    sysSay(roomId, `memory → ${line}`, null, memStype(line));
 };
 
 

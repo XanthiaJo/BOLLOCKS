@@ -98,7 +98,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `rooms.img_keep` retention: attaching an image past the cap — or lowering the cap — unlinks the oldest files and clears `messages.image` so those rows degrade to plain text (the `image →` caption sys line already preserved the content); over-cap client picks are canvas-shrunk to fit before upload
 - [x] `GET /api/imgsettings` returns the fixed caps + `hasWorker` to any member; `POST` 404s (the Images page is gone — policy is constants, the caption prompt is per-user `img_prompt` on the Tools page)
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
-- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, memory notes → `mem` + the `mem_*` per-pass subtypes (extraction/state/audit/sweep/arc by leading word), recaps → `tldr` — the per-device chat-page toggles key off it
+- [x] `messages.stype` is the stored sys subtype (#491): rolls → `dice`, tool echoes → `tool`, memory notes → `mem` + the `mem_*` per-pass subtypes (memStype maps the leading word — extraction/state/audit/sweep/arc), recaps → `tldr` — the per-device chat-page toggles key off it
 
 **`test/world.test.js` — lorebook**
 
