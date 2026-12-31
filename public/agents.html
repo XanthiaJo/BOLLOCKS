@@ -20,12 +20,14 @@
     <input type="hidden" id="ed_id">
     <div class="frow mb6" id="ed_avrow" hidden>
       <img id="ed_av" class="aimg w140" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')">
-      <div><div class="cap mt0">Picture &amp; character fields</div>
-      <a class="sec btn-a" id="ed_charlink" href="/characters.html">Open in Characters</a></div>
     </div>
     <h4>Basics</h4>
     <label class="cap">Name <small>— its transcript handle ("Name: text") and trigger name</small></label>
     <input id="ed_name">
+    <label class="cap">Description <small>— shown in member lists and card views</small></label>
+    <textarea class="ta-xl" id="ed_desc"></textarea>
+    <label class="cap">Personality</label>
+    <textarea class="ta-xl" id="ed_personality"></textarea>
     <h4>Agent</h4>
     <label class="cap">Command <small>— spawned through <code>sh -c</code> on the server: <code>devin acp</code>, <code>ssh tablet devin acp</code>, <code>nc host 7777</code></small></label>
     <input id="ed_cmd" placeholder="devin acp">
@@ -36,7 +38,6 @@
       <option value="ask">Ask in chat — /allow or /deny</option>
       <option value="auto" selected>Auto-approve everything</option>
     </select>
-    <div id="ed_desc_wrap" hidden><div class="cap mt6">Description</div><div class="m mb6" id="ed_desc"></div></div>
   </div>
   <div id="live" class="panel" hidden>
     <h3>Sessions &amp; rooms</h3>

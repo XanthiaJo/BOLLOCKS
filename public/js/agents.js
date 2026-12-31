@@ -1,10 +1,9 @@
-// Agents page (#500) — the process view for acp_command cards. Character
-// fields (persona, prompts, world bindings) do nothing for an agent, so
-// they stay on the Characters page; this surface carries what an agent
-// actually is: its spawn line, its workspace, its permission mode, and
-// its live sessions (wake/stop, pending permissions, last activity).
-// Layout mirrors characters.html — head select + single editor panel;
-// the "— pick an agent —" placeholder shows the editor blank (a draft).
+// Agents page (#500) — the whole surface for acp_command cards. An agent
+// is not a character: its persona fields (name/description/personality)
+// are just how the room sees it, and the agent fields are its spawn line,
+// workspace, permission mode and live sessions (wake/stop, pending
+// permissions, last activity). Layout mirrors characters.html — head
+// select + single editor panel; "— pick an agent —" is a blank draft.
 let agents = [], me = '';
 
 initHead($('pagehead'), {
@@ -64,13 +63,12 @@ function edit(a) {
     $('edtitle').textContent = a.name;
     $('ed_avrow').hidden = false;
     $('ed_av').src = a.avatar ? `/api/avatar?id=${a.id}&t=${Date.now()}` : '';
-    $('ed_charlink').href = `/characters.html?id=${a.id}`;
     $('ed_name').value = a.name;
+    $('ed_desc').value = a.description || '';
+    $('ed_personality').value = a.personality || '';
     $('ed_cmd').value = a.acp_command || '';
     $('ed_cwd').value = a.acp_cwd || '';
     $('ed_perms').value = a.acp_perms === 'ask' ? 'ask' : 'auto';
-    $('ed_desc_wrap').hidden = !a.description;
-    $('ed_desc').textContent = a.description || '';
     $('lv_sessions').innerHTML = a.sessions.length ? a.sessions.map(s => sessRow(a, s)).join('') : '<span class="hint">no sessions</span>';
     $('lv_rooms').innerHTML = roomChips(a);
     $('live').hidden = false;
@@ -85,10 +83,11 @@ function clearEd() {
     $('ed_avrow').hidden = true;
     $('ed_av').src = '';
     $('ed_name').value = '';
+    $('ed_desc').value = '';
+    $('ed_personality').value = '';
     $('ed_cmd').value = '';
     $('ed_cwd').value = '';
     $('ed_perms').value = 'auto';
-    $('ed_desc_wrap').hidden = true;
     $('live').hidden = true;
     $('editor').hidden = false;
     $('agentdel').hidden = true;
@@ -104,12 +103,13 @@ const newAgent = () => { localStorage.mp_agent = 0; clearEd(); $('ed_name').focu
 async function saveAgent() {
     const id = selId();
     const body = {
-        name: $('ed_name').value.trim(), acp_command: $('ed_cmd').value.trim(),
+        name: $('ed_name').value.trim(), description: $('ed_desc').value.trim(),
+        personality: $('ed_personality').value.trim(), acp_command: $('ed_cmd').value.trim(),
         acp_cwd: $('ed_cwd').value.trim(), acp_perms: $('ed_perms').value,
     };
     if (!body.name || !body.acp_command) return alert('name and command are required');
     const r = id ? await api('cards/update', { id, ...body })
-        : await api('cards', { ...body, description: '' });
+        : await api('cards', body);
     if (r.error) return alert(r.error);
     localStorage.mp_agent = id || r.id;
     load();
