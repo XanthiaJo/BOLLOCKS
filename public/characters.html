@@ -79,15 +79,7 @@
     <label class="cap">Post-history instructions</label>
     <textarea class="ta-l" id="ed_phi"></textarea>
     <h4>Agent <small>— ACP (optional)</small></h4>
-    <label class="cap">Agent command <small>— set this and the card is a live agent spawned by the server, not an LLM character: <code>devin acp</code>, <code>ssh tablet devin acp</code>, any stdio ACP agent</small></label>
-    <input id="ed_acp" placeholder="devin acp">
-    <label class="cap">Working directory <small>— where the agent's files and commands run; default is the server's own cwd</small></label>
-    <input id="ed_acpcwd" placeholder="/home/you/repos/project">
-    <label class="cap">Permissions <small>— when the agent asks to run or write something</small></label>
-    <select id="ed_acpperms" class="wfull">
-      <option value="ask" disabled>Ask in chat — /allow or /deny (temporarily disabled — known bug #481)</option>
-      <option value="auto">Auto-approve everything</option>
-    </select>
+    <div class="hint">Agent cards are managed on the <a href="/agents.html">Agents</a> page — command, working directory, permissions, sessions.</div>
   </div>
   <div id="wizard" class="panel" data-dirty hidden>
     <div class="edhead"><h3 id="wztitle">New character</h3><span class="edbtns"><button class="sec" onclick="wzCancel()">Cancel</button></span></div>
