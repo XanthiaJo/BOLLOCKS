@@ -761,7 +761,7 @@ initEdHeads();
        key:'agent', title:'Agents', placeholder:'— pick an agent —',
        newLabel:'+ New agent', draftTitle:'New agent',
        groups:[{ title:'Basics', hint:'…', fields:[
-         {id:'name', label:'Name', hint:'…'},                       // .row text input
+         {id:'name', label:'Name', hint:'…'},                       // label-over-input
          {id:'n',    label:'Count', type:'number', min, max},       // .row number
          {id:'per',  label:'Perms', type:'select', options:[{v,label,sel}]},
          {id:'on',   label:'On',    type:'check'},                  // .row.cbrow
@@ -794,10 +794,13 @@ window.initEditorPage = cfg => {
         const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
         switch (f.type || 'text') {
             case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid(f)}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
-            case 'select': return `<div class="row">${lbl}${hint}<select id="${fid(f)}" class="w220">${(f.options || []).map(o => `<option value="${esc(o.v)}"${o.sel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`;
+            // content fields stack label-over-control (the memsettings
+            // standalone-field shape); small controls stay .row columns.
+            case 'select': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid(f)}" class="wfull">${(f.options || []).map(o => `<option value="${esc(o.v)}"${o.sel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
             case 'check': return `<label class="row cbrow">${lbl}${hint}<input type="checkbox" id="${fid(f)}"></label>`;
             case 'avatar': return `<div class="row" id="${fid(f)}_row" hidden>${lbl}${hint}<img id="${fid(f)}" class="aimg w60" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')"></div>`;
-            default: return `<div class="row">${lbl}${hint}<input${f.type === 'number' ? ' type="number"' : ''} id="${fid(f)}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}></div>`;
+            case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid(f)}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></div>`;
+            default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}" class="wfull"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>`;
         }
     };
 
