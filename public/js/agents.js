@@ -1,8 +1,7 @@
 // Agents page (#500) — the whole surface for acp_command cards. An agent
 // is not a character: its persona fields (name/description/personality)
 // are just how the room sees it, and the agent fields are its spawn line,
-// workspace, permission mode and live sessions (wake/stop, pending
-// permissions, last activity). Layout mirrors characters.html — head
+// workspace and permission mode. Layout mirrors characters.html — head
 // select + single editor panel; "— pick an agent —" is a blank draft.
 let agents = [], me = '';
 
@@ -13,28 +12,6 @@ initHead($('pagehead'), {
         { id: 'agentdel', label: 'Delete', cls: 'del', hidden: true, onclick: 'delAgent()' }],
     newBtn: { label: '+ New agent', onclick: 'newAgent()' },
 });
-
-const ago = t => !t ? 'never' :
-    (d => d < 90 ? `${d}s ago` : d < 5400 ? `${Math.round(d / 60)}m ago` : d < 129600 ? `${Math.round(d / 3600)}h ago` : `${Math.round(d / 86400)}d ago`)
-    (Math.max(0, (Date.now() - t) / 1000 | 0));
-
-const sessState = s => s.dead ? `<span class="hint">dead${s.exitReason ? ` — ${esc(s.exitReason)}` : ''}</span>`
-    : s.turnActive ? '<span class="badge">turn running</span>' : 'idle';
-
-const sessRow = (a, s) =>
-    `<div class="grow-line"><span class="sp">${esc(roomName(a, s.roomId))}</span>` +
-    `<span>${sessState(s)} · active ${ago(s.lastActivity)}` +
-    `${s.permsPending ? ` · <b>${s.permsPending} permission${s.permsPending > 1 ? 's' : ''} waiting</b>` : ''}` +
-    `${s.agent ? ` · ${esc(s.agent.name || 'agent')}${s.agent.version ? ' ' + esc(s.agent.version) : ''}` : ''}</span>` +
-    `<button class="sec" onclick="stopSess(${a.id},${s.roomId})">Stop</button></div>`;
-
-const roomName = (a, rid) => a.rooms.find(r => r.id === rid)?.name || `room ${rid}`;
-
-const roomChips = a => a.rooms.map(r => {
-    const live = a.sessions.some(s => s.roomId === r.id && !s.dead);
-    return `<span class="grow-line"><span class="sp">${esc(r.name)}</span>` +
-        (live ? '<span class="hint">session live</span>' : `<button class="sec" onclick="wakeSess(${a.id},${r.id})">Wake</button>`) + `</span>`;
-}).join('') || '<span class="hint">not seated in any room — seat it from the room Members panel</span>';
 
 const selId = () => Number($('ed_id').value) || 0;
 const selAgent = () => agents.find(a => a.id === selId());
@@ -69,9 +46,6 @@ function edit(a) {
     $('ed_cmd').value = a.acp_command || '';
     $('ed_cwd').value = a.acp_cwd || '';
     $('ed_perms').value = a.acp_perms === 'ask' ? 'ask' : 'auto';
-    $('lv_sessions').innerHTML = a.sessions.length ? a.sessions.map(s => sessRow(a, s)).join('') : '<span class="hint">no sessions</span>';
-    $('lv_rooms').innerHTML = roomChips(a);
-    $('live').hidden = false;
     $('editor').hidden = false;
     clearDirty();
 }
@@ -88,7 +62,6 @@ function clearEd() {
     $('ed_cmd').value = '';
     $('ed_cwd').value = '';
     $('ed_perms').value = 'auto';
-    $('live').hidden = true;
     $('editor').hidden = false;
     $('agentdel').hidden = true;
     clearDirty();
@@ -123,8 +96,5 @@ async function delAgent() {
     localStorage.mp_agent = 0;
     load();
 }
-
-const wakeSess = async (cardId, room) => { const r = await api('agents/session', { cardId, room, action: 'wake' }); if (r.error) alert(r.error); load(); };
-const stopSess = async (cardId, room) => { const r = await api('agents/session', { cardId, room, action: 'stop' }); if (r.error) alert(r.error); load(); };
 
 load();

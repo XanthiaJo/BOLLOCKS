@@ -10,9 +10,9 @@ same host or over SSH.
 ## Setup
 
 Agents page → **+ New agent** (or pick an existing agent). The page is the
-process view for `acp_command` cards — spawn fields, live session state,
-wake/stop. Character fields (name, avatar, nicknames, description) stay on
-the Characters page; persona/prompt fields don't apply to agents at all.
+whole surface for `acp_command` cards — name, description, personality,
+spawn fields and permission mode. Session liveness is self-healing: a dead
+or wedged transport is killed and respawned on the next trigger.
 
 - **Agent command** — the spawn line, run through `sh -c` on the BOLLOCKS
   host. `devin acp` for a Devin CLI installed next to the server;
