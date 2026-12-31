@@ -20,7 +20,7 @@ in `docs/` — read the row matching your task, not everything:
 | Memory system (kinds, scoping, extraction, arcs, supersede) | `docs/memories.md` |
 | Test suite shape or coverage gaps | `docs/tests.md` |
 | Files over ~400 lines | `docs/refactors.md` |
-| What's planned / shipped | `docs/roadmap.md` |
+| What's planned / shipped | `docs/roadmap.md` (open items generated from `roadmap`-labeled issues — `npm run roadmap`) |
 | ACP agent members (`acp_command` cards, agent sessions, permissions) | `docs/acp.md` |
 | Chat-behavior bugs — observed symptoms, levers tried, open hypotheses | `docs/iteration-chat.md` |
 | Memory prompt/firing/extraction behavior — same, for the memory system | `docs/iteration-memory.md` |

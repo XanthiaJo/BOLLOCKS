@@ -7,43 +7,33 @@ reorder freely. Open items get sub-bullets for what's already landed vs
 what's still missing; bold the lead point of every row. Shipped rows sit
 collapsed in a `<details>` block so open work stays visible.
 
+**Open items are generated from GitHub issues** — an issue joins the
+roadmap with the `roadmap` label + one `roadmap:<section>` placement
+label; its title is the row, a `Roadmap:` line in the body is the blurb,
+and `- [ ]`/`- [x]` body tasks render as sub-bullets. Closing the issue
+moves the row to Shipped. `scripts/gen-roadmap.mjs` rewrites the marked
+regions (`npm run roadmap`); a PR check fails on drift — don't hand-edit
+inside `<!-- roadmap -->` markers.
+
 ## Chat — `index.html`
 
-- [ ] **Room settings panel** — a proper view for the room's configuration
-  instead of an ever-growing sidebar section
-  - [x] **all settings exist** — in the sidebar's Options tab *(2026-11-07)*
-  - [ ] **dedicated settings view**
-- [ ] **Member management** — seat/remove humans and AI cards from one
-  place, with talkativeness alongside
-  - [x] **Members tab** — add picker, remove, per-member talkativeness
-    *(2026-12-12)*
-  - [ ] **fold into the room settings view** when it lands
-- [ ] **Room list polish**
-  - [x] **unread markers + member counts** *(2026-12-12, app-badge work)*
-  - [ ] **last-activity sort**
-- [ ] **Organize the prompt view** — show smart memories grouped by section
-  (per type and per character) so it's clear what the AI is carrying into
-  each generation
-  - [x] **per-section token inspector + click-to-view section text**
-    (Log tab) *(2026-12-12)*
-  - [ ] **per-type grouping** in the inspector
-  - [ ] **per-member memory views** (only the generating card's scope shows
-    today)
-- [ ] **Delete scope choice** — "this message" vs "this and everything
-  after" when deleting a message
-  ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226))
-- [ ] **Spontaneous AI chat** — AI members speak without a human prompt
-  ([#231](https://github.com/XanthiaJo/BOLLOCKS/issues/231))
-  - [ ] **idle-time sweep** — server interval rolls per AI member weighted
-    by `talkativeness` after a room cooldown, posts via `generateReply`
-  - [ ] **chat presets** — `chat_profiles` table (à la `mem_profiles`)
-    splitting chat settings out of `rooms`; starts with `chat_after` /
-    `chat_jitter` / `chat_max_chain`, the room link is the switch
-  - [ ] **guards** — consecutive-AI cap, jittered cooldown, AI members
-    only (never personas)
+<!-- roadmap:chat -->
+- [ ] **Prompt inspector: group injected memories by section** ([#508](https://github.com/XanthiaJo/BOLLOCKS/issues/508)) — show smart memories grouped by section (per type and per character) so it's clear what the AI is carrying into each generation.
+  - [x] per-section token inspector + click-to-view section text (Log tab) *(2026-12-12)*
+  - [ ] per-type grouping in the inspector
+  - [ ] per-member memory views (only the generating card's scope shows today)
+- [ ] **Room list polish** ([#507](https://github.com/XanthiaJo/BOLLOCKS/issues/507)) — sidebar room-list presentation.
+  - [x] unread markers + member counts *(2026-12-12, app-badge work)*
+  - [ ] last-activity sort
+- [ ] **Room settings view — move room config off the sidebar** ([#506](https://github.com/XanthiaJo/BOLLOCKS/issues/506)) — a proper view for the room's configuration instead of an ever-growing sidebar section.
+  - [x] all settings exist — in the sidebar's Options tab *(2026-11-07)*
+  - [ ] dedicated settings view
+  - [ ] fold member management into it when it lands
+- [ ] **Direct image attach for vision-capable connections (image_url parts in history)** ([#295](https://github.com/XanthiaJo/BOLLOCKS/issues/295))
+<!-- /roadmap:chat -->
 
 <details>
-<summary>Shipped (15)</summary>
+<summary>Shipped (20)</summary>
 
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
   Members / Options / Log tabs in the right sidebar. The room *owner*
@@ -77,11 +67,18 @@ collapsed in a `<details>` block so open work stays visible.
   `Name: text` lines in chat order *(2026-12-26)*
 - [x] **Multi-memory extraction** — a pass stores up to one memory per two
   excerpt messages, each filed under its own adjacent arc line *(2026-12-29)*
+<!-- roadmap-done:chat -->
+- [x] **Spontaneous AI chat: let members speak without a human prompt** ([#231](https://github.com/XanthiaJo/BOLLOCKS/issues/231)) *(2026-12-20)*
+- [x] **Delete message: offer 'this message' vs 'this and everything after'** ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226)) *(2026-12-24)*
+<!-- /roadmap-done:chat -->
 
 </details>
 
 ## Characters — `characters.html`
 
+<!-- roadmap:characters -->
+- [ ] **Evolving character profiles — auto-regenerated card summaries** ([#301](https://github.com/XanthiaJo/BOLLOCKS/issues/301))
+<!-- /roadmap:characters -->
 
 <details>
 <summary>Shipped (2)</summary>
@@ -91,11 +88,15 @@ collapsed in a `<details>` block so open work stays visible.
 - [x] **Guided card authoring** — creation wizard + guided/raw editor
   modes: trait sliders, labeled question boxes and dialogue rows that
   compile to the same personality/mes_example fields *(2026-12-12)*
+<!-- roadmap-done:characters -->
+<!-- /roadmap-done:characters -->
 
 </details>
 
 ## World — `world.html`
 
+<!-- roadmap:world -->
+<!-- /roadmap:world -->
 
 <details>
 <summary>Shipped (2)</summary>
@@ -104,24 +105,23 @@ collapsed in a `<details>` block so open work stays visible.
   Places tab compiles set-dressing to flagged world entries
 - [x] **Places editor** — guided set-dressing tab on the world page
   *(2026-12-17)*
+<!-- roadmap-done:world -->
+<!-- /roadmap-done:world -->
 
 </details>
 
 ## Memories — `memories.html`
 
-- [ ] **Review flow** — glance at what extraction produced, discard noise
-  - [x] **edit/promote** on any memory *(2026-11-16)*
-  - [ ] **a review-focused view**
-- [ ] **Per-character smart scope** — extraction currently writes
-  room-scoped; character-scoped smart memories are the natural next step
-  ([#144](https://github.com/XanthiaJo/BOLLOCKS/issues/144) — ST-style
-  global character memory)
-- [ ] **Memory audit columns** — `updated` timestamp + `owner_users_id_fk`
-  on `memories` so provenance is visible
-  ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150))
+<!-- roadmap:memories -->
+- [ ] **Memory review flow** ([#509](https://github.com/XanthiaJo/BOLLOCKS/issues/509)) — glance at what extraction produced, discard noise.
+  - [x] edit/promote on any memory *(2026-11-16)*
+  - [ ] a review-focused view
+- [ ] **Perspective-aware memories — 'does not know' entries + secondhand framing** ([#302](https://github.com/XanthiaJo/BOLLOCKS/issues/302))
+- [ ] **Global character memory (ST-style)** ([#144](https://github.com/XanthiaJo/BOLLOCKS/issues/144)) — extraction currently writes room-scoped; character-scoped smart memories are the natural next step.
+<!-- /roadmap:memories -->
 
 <details>
-<summary>Shipped (10)</summary>
+<summary>Shipped (11)</summary>
 
 - [x] **Memories page** — Manual/Smart browser: permanent vs extracted
   memories with scope picker, supersede chains, drag-drop merge/separate.
@@ -154,60 +154,92 @@ collapsed in a `<details>` block so open work stays visible.
   (tombstone, never deleted); caps consolidate before retiring, and
   `last_fired_*` tracking makes the LRU signal visible on each card
   *(2026-11-22)*
+<!-- roadmap-done:memories -->
+- [x] **Audit columns on memories: updated timestamp + owner_users_id_fk** ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150)) *(2026-12-24)*
+<!-- /roadmap-done:memories -->
 
 </details>
 
 ## Stories — `stories.html`
 
-- [ ] **Arc beats timeline** — arcs close to a single summary today;
-  keeping intermediate beats would preserve the story's turning points
-  ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145))
-  - [x] **close-out summary + folded memories** on arc close *(2026-11-22)*
-  - [ ] **intermediate beats**, not just open→close
+<!-- roadmap:stories -->
+- [ ] **Open arcs inject into the subject card's own prompt — feedback loop** ([#475](https://github.com/XanthiaJo/BOLLOCKS/issues/475))
+<!-- /roadmap:stories -->
 
 <details>
-<summary>Shipped (2)</summary>
+<summary>Shipped (3)</summary>
 
 - [x] **Stories page** — arc browser, Manual/Smart tabs by
   `room_arcs.origin`, `extractions ▸` toggle
 - [x] **Arc extractions** — smart arcs folded under their extraction thread,
   `consolidateArc` summarizes the span and folds its smart memories on
   close, reopen re-anchors to the latest message *(2026-11-22)*
+<!-- roadmap-done:stories -->
+- [x] **Arcs: beats timeline instead of single-line summary** ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145)) *(2026-12-26)*
+<!-- /roadmap-done:stories -->
 
 </details>
 
 ## Memory profiles — `memsettings.html`
 
-- [ ] **Complete smart-memory settings** — the remaining profile dials
-  ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96))
-  - [x] **most dials shipped** as `mem_profiles` fields (cadence, budgets,
-    caps, sweep, state, pruning) *(2026-11-22)*
-  - [ ] **the remainder** per #96
+<!-- roadmap:memory-profiles -->
+<!-- /roadmap:memory-profiles -->
 
 <details>
-<summary>Shipped (1)</summary>
+<summary>Shipped (2)</summary>
 
 - [x] **Memory profiles page** — named `mem_profiles` presets a room
   follows; accordion editor shared with the chat Options tab
+<!-- roadmap-done:memory-profiles -->
+- [x] **Complete smart memory settings** ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96)) *(2026-12-24)*
+<!-- /roadmap-done:memory-profiles -->
 
 </details>
 
 ## Connection — `connection.html`
+
+<!-- roadmap:connection -->
+<!-- /roadmap:connection -->
 
 <details>
 <summary>Shipped (1)</summary>
 
 - [x] **Connection page** — API profiles (OpenAI-compatible connections)
   + Injection presets (prompt-assembly profiles incl. prompt order)
+<!-- roadmap-done:connection -->
+<!-- /roadmap-done:connection -->
+
+</details>
+
+## Tools — `tools.html`
+
+<!-- roadmap:tools -->
+- [ ] **Room AIs can't see the physical room — zigbee sensor state via a JSON bridge** ([#486](https://github.com/XanthiaJo/BOLLOCKS/issues/486))
+- [ ] **Catalog call style still burns reply-loop hops on index/describe round-trips** ([#478](https://github.com/XanthiaJo/BOLLOCKS/issues/478))
+- [ ] **AI self-edit: a card tool to update its own card fields** ([#436](https://github.com/XanthiaJo/BOLLOCKS/issues/436))
+<!-- /roadmap:tools -->
+
+## Agents — `agents.html`
+
+<!-- roadmap:agents -->
+- [ ] **feat(acp): flush agent text between tool calls — reply/thought lands as one end-of-turn chunk** ([#497](https://github.com/XanthiaJo/BOLLOCKS/issues/497))
+<!-- /roadmap:agents -->
+
+<details>
+<summary>Shipped (1)</summary>
+
+<!-- roadmap-done:agents -->
+- [x] **Default agent-irrelevant features off for ACP members; dedicated ACP page** ([#500](https://github.com/XanthiaJo/BOLLOCKS/issues/500)) *(2026-12-31)*
+<!-- /roadmap-done:agents -->
 
 </details>
 
 ## Admin — `admin.html`
 
-- [ ] **Roles** — beyond the admin flag if a second tier ever proves
-  useful; keep it minimal until then
-- [ ] **Invite/reset links** — optional; manual account creation covers the
-  private-server case for now
+<!-- roadmap:admin -->
+- [ ] **Invite/reset links** ([#511](https://github.com/XanthiaJo/BOLLOCKS/issues/511)) — optional — manual account creation covers the private-server case for now.
+- [ ] **Roles beyond the admin flag** ([#510](https://github.com/XanthiaJo/BOLLOCKS/issues/510)) — a second tier only if it ever proves useful; keep it minimal until then.
+<!-- /roadmap:admin -->
 
 <details>
 <summary>Shipped (4)</summary>
@@ -222,13 +254,24 @@ collapsed in a `<details>` block so open work stays visible.
   *(2026-11-17)*
 - [x] **Multi-admin flag** — promote/demote admins by checkbox; the last
   admin can't be demoted *(2026-11-17)*
+<!-- roadmap-done:admin -->
+<!-- /roadmap-done:admin -->
 
 </details>
 
+## Android — the APK shell
+
+<!-- roadmap:android -->
+- [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490))
+<!-- /roadmap:android -->
+
 ## Misc
 
+<!-- roadmap:misc -->
+<!-- /roadmap:misc -->
+
 <details>
-<summary>Shipped (7)</summary>
+<summary>Shipped (9)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
@@ -247,17 +290,17 @@ collapsed in a `<details>` block so open work stays visible.
   agent subprocess (Devin CLI, any ACP agent) as a room member;
   tool calls/plans stream in as sys lines, `/allow` `/deny` `/stop`
   steer it — `docs/acp.md` *(2026-12-29)*
+<!-- roadmap-done:misc -->
+<!-- /roadmap-done:misc -->
 
 </details>
 
 ## Internals
 
-- [ ] **Schema tidy-ups** — room-state table, index audit, `migrateSchema`
-  readability; optional, revisit next time a rebuild is needed
-  ([#93](https://github.com/XanthiaJo/BOLLOCKS/issues/93))
-- [ ] **Test coverage gaps** — the deliberate holes in `docs/tests.md`
-  ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
-  - [x] **threshold/watermark/cap + `typing`/`mem` SSE fan-out** *(2026-12-19,
-    #216)*
-  - [ ] **`maybeSummarize` cadence edges, `scripts/` utils, DOM-side,
-    Android shell**
+<!-- roadmap:internals -->
+- [ ] **Split generate.js — prompt assembly vs reply/tool-loop flow** ([#492](https://github.com/XanthiaJo/BOLLOCKS/issues/492))
+- [ ] **Test coverage gaps (deliberate, from docs/tests.md)** ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
+  - [x] threshold/watermark/cap + `typing`/`mem` SSE fan-out *(2026-12-19, #216)*
+  - [ ] `maybeSummarize` cadence edges, `scripts/` utils, DOM-side, Android shell
+- [ ] **Schema tidy-ups (optional): room state, index audit, migrateSchema readability** ([#93](https://github.com/XanthiaJo/BOLLOCKS/issues/93)) — optional — revisit next time a rebuild is needed.
+<!-- /roadmap:internals -->
