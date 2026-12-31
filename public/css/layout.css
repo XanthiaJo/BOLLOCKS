@@ -340,6 +340,8 @@ small{color:var(--dim)}
 .edhead h3{margin:0;flex:1}
 .edhead .edbtns{display:flex;gap:6px}
 .edhead .edbtns button{margin:0}
+/* item-name input inside an .edhead — swaps the h3 title on edit */
+.edname{flex:1;min-width:0;font-size:1em;font-weight:600}
 /* data-edlock view mode: fields flatten into plain text on the panel —
    same position and size as editing, just no input chrome — so read-only
    vs editing is unmistakable and Edit restores the boxes. */
@@ -840,4 +842,3 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 .tres{font-size:.85em}
 .tres.tok{color:var(--ok)}
 .tres.terr{color:var(--err)}
-
