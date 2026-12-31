@@ -212,7 +212,7 @@ function renderEditor(){
   } else {
     $('tedtitle').textContent=`Edit ${t.name}`;
     $('tedit').innerHTML=
-      `<div class="m mb8">${esc(t.description)}</div>`+
+      `<div class="hint mb8">${esc(t.description)}</div>`+
       `<div class="hint">The model calls this as a function; the server runs it and feeds the result back into the reply.</div>`+
       connsBlock(t)+paramsBlock(t)+procBlock(t)+
       (t.name==='web_search'?backendsHtml():'');
@@ -230,17 +230,17 @@ function renderSettingsEd(){
   $('toolpanel').hidden=false;
   $('tedtitle').textContent='Tool settings';
   $('tedit').innerHTML=
-    `<div class="m mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
+    `<div class="hint mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
     secPanel('Call style per connection',
       connProfiles.map(p=>`<div class="row"><span class="lbl w240">${esc(p.name)}</span><select data-pid="${p.id}" class="ts-style"><option value="catalog"${directConns.includes(p.id)?'':' selected'}>Catalog — use_tool envelope</option><option value="direct"${directConns.includes(p.id)?' selected':''}>Direct — real function defs</option></select></div>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>',
       'per connection — direct suits small models that fumble the envelope')+
-    `<div class="m mb8 mt12">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
+    `<div class="hint mb8 mt12">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
     secPanel('Tool-call rounds',`<input id="tool_hops" type="number" min="1" max="20" step="1" class="w90" value="${maxHops}">`,
       'user-wide — applies to every connection (default 5)')+
-    `<div class="m mb8 mt12">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
+    `<div class="hint mb8 mt12">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
     secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(toolPromptDefault||'tool-use instruction — blank uses the default')}" title="${esc(toolPromptDefault)}">${esc(toolPrompt)}</textarea>`,
       'Up to 12,000 characters. Applies to all your connections and characters.')+
-    `<div class="m mb8 mt12">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
+    `<div class="hint mb8 mt12">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
     `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
     secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
     secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
