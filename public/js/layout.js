@@ -1210,10 +1210,10 @@ window.collapsePanel = (panel, key, defOpen = true) => {
     const apply = () => { body.classList.toggle('open', open); h.classList.toggle('open', open); };
     h.onclick = () => { open = !open; localStorage[key] = open ? '1' : '0'; apply(); };
     apply();
-    // Per-banner Edit / Save / ✕ — drives the SAME global edlock so
-    // editing a deep section never needs the scroll to the edhead. On a
-    // draft the banner starts in its Save/✕ state ('new' page already
-    // editing). State mirrors the edhead via its 'editing' event.
+    // Per-banner Edit / Save / ✕ — SCOPED to this accordion: Edit opens
+    // the banner and unlocks only its own fields (the rest of the form
+    // stays locked+dimmed); Save/✕ proxy the edhead's own handlers, whose
+    // setEditing(false) relocks everything and resets the mini state.
     const edh = panel.closest('[data-dirty]')?.querySelector('.edhead[data-edlock]');
     if (edh) {
         const mini = document.createElement('span'); mini.className = 'accedit';
@@ -1223,15 +1223,33 @@ window.collapsePanel = (panel, key, defOpen = true) => {
             b.onclick = e => { e.stopPropagation(); fn(); };
             mini.appendChild(b); return b;
         };
-        const eb = mk('Edit', 'sec', () => edh.__edSetEditing(true));
+        let accEditing = false;
+        const accEdit = on => {
+            accEditing = on;
+            panel.classList.toggle('aced', on);
+            if (on) panel.querySelectorAll('[data-edlock]')
+                .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
+            else panel.querySelectorAll('input,select,textarea,button')
+                .forEach(el => { if (!el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
+            eb.hidden = on; sb.hidden = xb.hidden = !on;
+        };
+        const eb = mk('Edit', 'sec', () => { open = true; localStorage[key] = '1'; apply(); accEdit(true); });
         const sb = mk('Save', 'act', () => headBtn('Save')?.click());
         const xb = mk('✕', 'sec', () => headBtn('Cancel')?.click());
         // 'new' drafts: nothing in the banner — the edhead Save is enough.
         const idEl = panel.closest('[data-dirty]')?.querySelector('input[type="hidden"][id$="_id"]');
         const isDraft = () => panel.closest('[data-dirty]')?.dataset.draft === '1' || (idEl && !idEl.value);
-        const sync = on => { eb.hidden = on; sb.hidden = xb.hidden = !on || !!isDraft(); };
-        // A rename-only edit isn't an edit — banners keep their Edit.
-        edh.addEventListener('editing', e => sync(e.detail.on && !e.detail.rename));
+        const sync = on => {
+            if (accEditing) return;
+            if (isDraft()) { eb.hidden = sb.hidden = xb.hidden = true; return; }
+            eb.hidden = on; sb.hidden = xb.hidden = !on;
+        };
+        // A rename-only edit isn't an edit; the head finishing a global
+        // edit (Save/Cancel) resets every banner's local state.
+        edh.addEventListener('editing', e => {
+            if (!e.detail.on) { accEditing = false; panel.classList.remove('aced'); }
+            sync(e.detail.on && !e.detail.rename);
+        });
         sync(!edh.parentElement.classList.contains('edview'));
         h.insertBefore(mini, arrow);
     }
