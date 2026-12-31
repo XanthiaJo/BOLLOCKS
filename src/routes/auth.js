@@ -19,6 +19,10 @@ export default {
         if (!b.handle || !b.password) return send(res, 400, { error: 'handle+password required' });
         const s = login(b.handle, b.password);
         if (!s || !isAdmin(s.user)) return send(res, 401, { error: 'bad credentials' });
+        // The flag is what makes this token a monitor — roomViewer reads
+        // sessions.shell via userForToken, so a plain web login as the
+        // same admin doesn't inherit it.
+        db.prepare('UPDATE sessions SET shell=1 WHERE sessions_token_pk=?').run(s.token);
         send(res, 200, { token: s.token, handle: s.user.handle });
     },
     'GET /api/logout': (req, res) => {

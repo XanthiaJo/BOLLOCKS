@@ -8,7 +8,7 @@ import { db, VISIBLE_MSGS, personaCard, MSG_SQL } from '../db.js';
 // window without shipping a room's whole history on every load.
 const MSG_PAGE = 100;
 import { send, readBody, qparams, qnum } from '../lib/util.js';
-import { roomOwnerOnly, roomMember, roomViewer, isAdmin, ownRoom } from '../lib/access.js';
+import { roomOwnerOnly, roomMember, roomViewer, ownRoom } from '../lib/access.js';
 import { deleteRoomCascade } from '../lib/cascade.js';
 import { BG_DIR } from '../lib/files.js';
 import { purgeMsgImgs } from '../lib/vision.js';
@@ -60,8 +60,9 @@ export default {
             (SELECT name FROM chat_profiles WHERE chat_profiles_id_pk=r.chat_profiles_id_fk) AS chat_profile_name,
             (r.owner_users_id_fk=?) AS is_owner,
             (SELECT COUNT(*) FROM room_members rm2 WHERE rm2.rooms_id_fk=r.rooms_id_pk) AS members, r.bg FROM rooms r`;
-        // Admins monitor every room; members only the ones their cards sit in.
-        const rooms = isAdmin(u)
+        // Shell-scoped auth monitors every room; everyone else only the
+        // ones their cards sit in (an admin web login is not a monitor).
+        const rooms = u.shell
             ? db.prepare(`${cols} ORDER BY r.rooms_id_pk`).all(u.users_id_pk)
             : db.prepare(`${cols} JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
                 WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
