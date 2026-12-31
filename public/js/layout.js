@@ -694,7 +694,7 @@ function initEdHeads(root = document) {
                 if (on) form?.querySelectorAll('[data-edlock]')
                     .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
                 else form?.querySelectorAll('input,select,textarea,button')
-                    .forEach(el => { if (!el.closest('.edbtns') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
+                    .forEach(el => { if (!el.closest('.edbtns') && !el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
                 form?.classList.toggle('edview', !on);
                 h.dispatchEvent(new CustomEvent('editing', { detail: { on } }));
             };
@@ -1195,6 +1195,27 @@ window.collapsePanel = (panel, key, defOpen = true) => {
     const apply = () => { body.classList.toggle('open', open); h.classList.toggle('open', open); };
     h.onclick = () => { open = !open; localStorage[key] = open ? '1' : '0'; apply(); };
     apply();
+    // Per-banner Edit / Save / ✕ — drives the SAME global edlock so
+    // editing a deep section never needs the scroll to the edhead. On a
+    // draft the banner starts in its Save/✕ state ('new' page already
+    // editing). State mirrors the edhead via its 'editing' event.
+    const edh = panel.closest('[data-dirty]')?.querySelector('.edhead[data-edlock]');
+    if (edh) {
+        const mini = document.createElement('span'); mini.className = 'accedit';
+        const headBtn = t => [...edh.querySelectorAll('.edbtns button')].find(b => b.textContent === t);
+        const mk = (label, cls, fn) => {
+            const b = document.createElement('button'); b.textContent = label; b.className = cls;
+            b.onclick = e => { e.stopPropagation(); fn(); };
+            mini.appendChild(b); return b;
+        };
+        const eb = mk('Edit', 'sec', () => edh.__edSetEditing(true));
+        const sb = mk('Save', 'act', () => headBtn('Save')?.click());
+        const xb = mk('✕', 'sec', () => headBtn('Cancel')?.click());
+        const sync = on => { eb.hidden = on; sb.hidden = xb.hidden = !on; };
+        edh.addEventListener('editing', e => sync(e.detail.on));
+        sync(edh.querySelector('.edbtns .ededit')?.hidden === true);
+        h.insertBefore(mini, arrow);
+    }
 };
 
 function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
