@@ -777,6 +777,61 @@ function mpEnsureCrop() {
 }
 window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click(); };
 
+/* Panel anatomy — the ONE place .pgroup boxes and spec-field markup are
+   built, shared by initEditorPage and any page rendering a panel by hand
+   (tools' secPanel, chat Options). Never hand-write <div class="pgroup">.
+
+   epField(f, pfx, ns) renders one field spec — f.type:
+   text(default)/select/number/check/textarea/duration/info/custom/
+   prompt/avatar. pfx prefixes generated element ids (initEditorPage
+   passes 'ep_<key>_f_'); ns prefixes the page's window hooks the wired
+   types call (window.<ns>_defp / _avpick / _avdel — initEditorPage wires
+   those, so prompt/avatar are template pages only unless a page wires
+   the same hooks).
+
+   pgroupHtml(g) — .pgt title + hint + inner HTML + spec fields +
+   h4 sections (setupAcc-ready). g = {id, title, hint|hintHtml, inner,
+   fields, sections, pfx, ns}. */
+window.epField = (f, pfx = '', ns = '') => {
+    const fid = `${pfx}${f.id}`;
+    const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : (f.hintHtml || '');
+    const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
+    const onch = f.onchange ? ` onchange="${f.onchange}"` : '';
+    const o = typeof f.options === 'function' ? f.options() : f.options;
+    const optsHtml = typeof o === 'string' ? o
+        : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+    switch (f.type || 'text') {
+        case 'custom': return f.html();
+        // info = a label + hint row with no control (fixed explanations)
+        case 'info': return `<div class="row">${lbl}${hint}</div>`;
+        // prompt = a prompt-override textarea + its "append" checkbox +
+        // the show-it reveal of the built-in text it replaces
+        case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)} — ` : ''}<a href="#" class="txm" onclick="window.${ns}_defp('${f.id}',this);return false">show it</a>.</span>` +
+            `<pre id="${fid}_def" class="defpre" hidden></pre>` +
+            `<textarea id="${fid}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>` +
+            `<label class="cb mt4"><input type="checkbox" id="${fid}_app"> ${esc(f.append || 'Append to the built-in prompt')}</label>`;
+        case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
+        // content fields stack label-over-control (the memsettings
+        // standalone-field shape); small controls stay .row columns.
+        case 'select': return f.row
+            ? `<div class="row">${lbl}${hint}<select id="${fid}" class="${f.cls || 'w220'}"${onch}>${optsHtml}</select></div>`
+            : `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid}" class="${f.cls || 'wfull'}"${onch}>${optsHtml}</select>`;
+        case 'check': return `<label class="row cbrow${f.disabled ? ' phoff' : ''}">${lbl}${hint}<input type="checkbox" id="${fid}"${f.disabled ? ' disabled' : ''}${onch}></label>`;
+        case 'avatar': return `<div class="frow mb6" id="${fid}_row"><img id="${fid}" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="window.${ns}_avpick('${f.id}')"><div><button onclick="window.${ns}_avpick('${f.id}')">Choose image</button><button class="sec" id="${fid}_del" onclick="window.${ns}_avdel('${f.id}')" hidden>Remove</button></div></div>`;
+        // duration = a seconds count split into n×unit controls
+        case 'duration': return `<div class="row">${lbl}${hint}<span><input type="number" id="${fid}_n" min="0" class="iw56"> <select id="${fid}_u"><option value="60">minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>`;
+        case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}${f.cls ? ` class="${f.cls}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch}></div>`;
+        default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch}>`;
+    }
+};
+window.pgroupHtml = g =>
+    `<div class="pgroup"${g.id ? ` id="${g.id}"` : ''}><div class="pgt">${esc(g.title)}</div>` +
+    (g.hint ? `<span class="hint">${esc(g.hint)}</span>` : (g.hintHtml || '')) +
+    (g.inner || '') +
+    (g.fields || []).map(f => epField(f, g.pfx || '', g.ns || '')).join('') +
+    (g.sections || []).map(x => `<h4>${esc(x.title)}</h4>${x.hint ? `<span class="hint">${esc(x.hint)}</span>` : ''}${x.inner || ''}${(x.fields || []).map(f => epField(f, g.pfx || '', g.ns || '')).join('')}`).join('') +
+    `</div>`;
+
 /* Single-pick editor page — the full skeleton a management page can't
    drift from: initHead select + actions (creation lives in the picker —
    the newLabel option opens the blank draft), a generated
@@ -849,44 +904,8 @@ window.initEditorPage = cfg => {
     const FL = () => [...(spec().fields || []), ...(spec().groups || []).flatMap(g => [...(g.fields || []), ...(g.sections || []).flatMap(x => x.fields)])];
     let items = [], me = '';
 
-    const optsHtml = f => {
-        const o = typeof f.options === 'function' ? f.options() : f.options;
-        return typeof o === 'string' ? o
-            : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
-    };
-    const onch = f => f.onchange ? ` onchange="${f.onchange}"` : '';
-    const fieldHtml = f => {
-        const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : (f.hintHtml || '');
-        const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
-        switch (f.type || 'text') {
-            case 'custom': return f.html();
-            // info = a label + hint row with no control (fixed explanations)
-            case 'info': return `<div class="row">${lbl}${hint}</div>`;
-            // prompt = a prompt-override textarea + its "append" checkbox +
-            // the show-it reveal of the built-in text it replaces
-            case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)} — ` : ''}<a href="#" class="txm" onclick="window.__ep_${K}_defp('${f.id}',this);return false">show it</a>.</span>` +
-                `<pre id="${fid(f)}_def" class="defpre" hidden></pre>` +
-                `<textarea id="${fid(f)}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>` +
-                `<label class="cb mt4"><input type="checkbox" id="${fid(f)}_app"> ${esc(f.append || 'Append to the built-in prompt')}</label>`;
-            case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid(f)}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
-            // content fields stack label-over-control (the memsettings
-            // standalone-field shape); small controls stay .row columns.
-            case 'select': return f.row
-                ? `<div class="row">${lbl}${hint}<select id="${fid(f)}" class="${f.cls || 'w220'}"${onch(f)}>${optsHtml(f)}</select></div>`
-                : `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid(f)}" class="${f.cls || 'wfull'}"${onch(f)}>${optsHtml(f)}</select>`;
-            case 'check': return `<label class="row cbrow${f.disabled ? ' phoff' : ''}">${lbl}${hint}<input type="checkbox" id="${fid(f)}"${f.disabled ? ' disabled' : ''}${onch(f)}></label>`;
-            case 'avatar': return `<div class="frow mb6" id="${fid(f)}_row"><img id="${fid(f)}" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="window.__ep_${K}_avpick('${f.id}')"><div><button onclick="window.__ep_${K}_avpick('${f.id}')">Choose image</button><button class="sec" id="${fid(f)}_del" onclick="window.__ep_${K}_avdel('${f.id}')" hidden>Remove</button></div></div>`;
-            // duration = a seconds count split into n×unit controls
-            case 'duration': return `<div class="row">${lbl}${hint}<span><input type="number" id="${fid(f)}_n" min="0" class="iw56"> <select id="${fid(f)}_u"><option value="60">minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>`;
-            case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid(f)}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}${f.cls ? ` class="${f.cls}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}></div>`;
-            default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}>`;
-        }
-    };
-    const groupHtml = g =>
-        `<div class="pgroup"${g.id ? ` id="${g.id}"` : ''}><div class="pgt">${esc(g.title)}</div>${g.hint ? `<span class="hint">${esc(g.hint)}</span>` : (g.hintHtml || '')}` +
-        (g.fields || []).map(fieldHtml).join('') +
-        (g.sections || []).map(x => `<h4>${esc(x.title)}</h4>${x.hint ? `<span class="hint">${esc(x.hint)}</span>` : ''}${x.fields.map(fieldHtml).join('')}`).join('') +
-        `</div>`;
+    const fieldHtml = f => epField(f, `ep_${K}_f_`, `__ep_${K}`);
+    const groupHtml = g => pgroupHtml({ ...g, pfx: `ep_${K}_f_`, ns: `__ep_${K}` });
     const bodyHtml = () =>
         (spec().fields || []).map(fieldHtml).join('') +
         (spec().groups || []).map(groupHtml).join('') +
