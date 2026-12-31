@@ -1169,15 +1169,15 @@ window.collapsePanel = (panel, key, defOpen = false) => {
     const hint = pgt.nextElementSibling?.classList.contains('hint') ? pgt.nextElementSibling : null;
     const h = document.createElement('div'); h.className = 'acc-h'; h.dataset.acc = pgt.textContent.trim();
     const t = document.createElement('div'); t.className = 'acc-t'; t.innerHTML = pgt.innerHTML;
+    if (hint) t.append(hint);
     const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '▸';
     h.append(t, arrow);
     const body = document.createElement('div'); body.className = 'acc-b';
-    for (const n of [...panel.childNodes]) if (n !== pgt && n !== hint) body.append(n);
-    if (hint) body.prepend(hint);
+    for (const n of [...panel.childNodes]) if (n !== pgt) body.append(n);
     pgt.remove();
     panel.classList.replace('panel', 'acc');
     panel.prepend(h, body);
-    const apply = () => { body.hidden = !open; h.classList.toggle('open', open); };
+    const apply = () => { body.classList.toggle('open', open); h.classList.toggle('open', open); };
     h.onclick = () => { open = !open; localStorage[key] = open ? '1' : '0'; apply(); };
     apply();
 };
