@@ -51,11 +51,22 @@ export default {
             return send(res, 200, { ok: true });
         }
         // Members may seat a card they own; the room owner may seat any card.
-        const card = db.prepare('SELECT owner_users_id_fk FROM cards WHERE cards_id_pk=?').get(b.cardId);
+        const card = db.prepare('SELECT owner_users_id_fk,is_persona,acp_command,name FROM cards WHERE cards_id_pk=?').get(b.cardId);
         if (!card) return send(res, 404, { error: 'card not found' });
         if (!roomOwnerOnly(rid, u)) {
             if (!roomMember(rid, u)) return send(res, 403, { error: 'not a room member' });
             if (card.owner_users_id_fk !== u.users_id_pk) return send(res, 403, { error: 'not your character' });
+        }
+        // Agent rooms are 1:1 (#500): an acp card and any other non-persona
+        // member are mutually exclusive — agents build no prompt, so a
+        // character would see a guest it can't address and vice versa.
+        if (card.is_persona !== 1) {
+            const others = db.prepare(`SELECT IFNULL(c.acp_command,'') AS acp FROM room_members rm
+                JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 AND c.cards_id_pk!=?`).all(rid, b.cardId);
+            const roomHasAgent = others.some(o => o.acp.trim());
+            if ((card.acp_command || '').trim() ? others.length : roomHasAgent)
+                return send(res, 400, { error: 'an agent room holds one AI — remove the existing member first' });
         }
         db.prepare('INSERT OR IGNORE INTO room_members (rooms_id_fk,cards_id_fk) VALUES (?,?)').run(rid, b.cardId);
         rebindMemForRoom(rid);
@@ -157,6 +168,7 @@ export default {
             : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
+            IFNULL(c.acp_command,'')!='' AS acp,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN c.owner_users_id_fk END users_id_fk,
             (c.owner_users_id_fk=?) AS mine
             FROM room_members rm

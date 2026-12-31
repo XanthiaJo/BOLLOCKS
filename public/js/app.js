@@ -8,7 +8,7 @@ let es = null;
 // below reconnects after ~75s of silence.
 let esLastSeen = 0, streamOpened = false;
 let roomIsOwner = false;
-let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [];
+let allUsers = [], allCards = [], memberCur = new Set(), roomMembers = [], roomHasAgent = false;
 
 const AS = '';
 const $ = id => document.getElementById(id);
@@ -73,14 +73,15 @@ $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" cl
     <option value="roundrobin">Round-robin</option>
 </select>`;
 $('optbox').innerHTML = `
-    <div class="cap">World</div>
-    <select id="worldsel" onchange="setWorld(this.value)" class="wfull"></select>
-    <div class="cap">Smart memory</div>
-    <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select>
-    <div class="cap">Chat profile</div>
-    <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select>
-    <div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded; the smaller of this and the replying connection's context size wins">Max prompt tokens (0 = unlimited, ≤ connection)</div>
-    <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull">
+    <div id="acphint" class="hint" hidden>Agent room — world, memory, sweep and prompt-size settings only feed prompt assembly, which agents don't use.</div>
+    <div data-acpoff><div class="cap">World</div>
+    <select id="worldsel" onchange="setWorld(this.value)" class="wfull"></select></div>
+    <div data-acpoff><div class="cap">Smart memory</div>
+    <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select></div>
+    <div data-acpoff><div class="cap">Chat profile</div>
+    <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select></div>
+    <div data-acpoff><div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded; the smaller of this and the replying connection's context size wins">Max prompt tokens (0 = unlimited, ≤ connection)</div>
+    <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull"></div>
     <div class="fs80 txd mt8" title="Keep only the newest N images posted in this chat — older ones are deleted for good">Keep chat images (0 = keep all)</div>
     <input type="number" id="imgkeep" min="0" step="5" onchange="setImgKeep(this.value)" class="wfull">
     <div class="cap">Chat background</div>
@@ -190,11 +191,12 @@ async function loadRoom() {
     mpMarkSeen(room, r.messages?.at(-1)?.id);
     // Members split into AI / People groups — headers only when both exist.
     const memRow = m => `<div class="member">` +
-        `<a href="/characters.html?id=${m.cards_id_fk || m.persona_id}"><img class="av" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true"></a>` +
+        `<a href="/${m.acp ? 'agents' : 'characters'}.html?id=${m.cards_id_fk || m.persona_id}"><img class="av" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true"></a>` +
         (m.kind === 'ai' && m.cards_id_fk
-            ? `<span class="mname">${m.card_name}</span>` +
+            ? `<span class="mname">${m.card_name}${m.acp ? ' <span class="hint">agent</span>' : ''}</span>` +
+              (m.acp ? '' :
               `<input type="range" class="talk" data-mine="${m.mine ? 1 : 0}" min="0" max="100" value="${m.talkativeness ?? 50}" title="talkativeness" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setTalk(${m.cards_id_fk},this.value)">` +
-              `<span class="tv">${m.talkativeness ?? 50}%</span>` +
+              `<span class="tv">${m.talkativeness ?? 50}%</span>`) +
               `<button class="frem" title="Remove" onclick="remMember(${m.cards_id_fk},null,this)">✕</button>`
             : `<span>${m.card_name || m.persona_name || m.handle || '?'} <small>${m.kind}</small></span>` +
               `<button class="frem" title="Remove" onclick="remMember(null,${m.users_id_fk},this)">✕</button>`) +
@@ -206,6 +208,9 @@ async function loadRoom() {
         `<button class="fgen" title="Add" onclick="addMember()">+</button></div>`;
     renderLastMem(r.lastMem);
     roomMembers = r.members || [];
+    roomHasAgent = roomMembers.some(m => m.acp);
+    document.querySelectorAll('#optbox [data-acpoff]').forEach(el => el.hidden = roomHasAgent);
+    const ah = $('acphint'); if (ah) ah.hidden = !roomHasAgent;
     $('npcmenu').hidden = true;
     memberCur = new Set((r.members || []).flatMap(m => [m.cards_id_fk ? 'c' + m.cards_id_fk : null, m.users_id_fk ? 'u' + m.users_id_fk : null]).filter(Boolean));
     allUsers = users || []; allCards = cards || [];
@@ -292,10 +297,14 @@ function fillAddPick() {
     const sel = $('addpick'); if (!sel) return;
     // Non-owners may only seat their own characters; seating other users is owner-only.
     const users = roomIsOwner ? allUsers : [];
-    const cards = roomIsOwner ? allCards : allCards.filter(c => c.owner === me);
+    let cards = roomIsOwner ? allCards : allCards.filter(c => c.owner === me);
+    // Agent rooms are 1:1 — an agent seats into a room with no other AI,
+    // and no AI joins a room that already has one (the server enforces too).
+    const roomHasAi = roomMembers.some(m => m.kind === 'ai');
+    cards = cards.filter(c => !(roomHasAgent || (roomHasAi && (c.acp_command || '').trim())));
     sel.innerHTML =
         users.filter(x => !memberCur.has('u' + x.id)).map(x => `<option value="u${x.id}">${x.handle}</option>`).join('') +
-        cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (ai)</option>`).join('') || '<option>— everyone\'s in —</option>';
+        cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (${(c.acp_command || '').trim() ? 'agent' : 'ai'})</option>`).join('') || '<option>— everyone\'s in —</option>';
 }
 function pick(id) { room = id; localStorage.mp_room = id; imgClear(); loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without

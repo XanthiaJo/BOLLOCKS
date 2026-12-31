@@ -12,8 +12,8 @@ import { boot, tmp, until } from './helpers.js';
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-acp-agent.js');
 
 let s, room, card, workdir, capsLog;
-const msgs = async () => (await s.get(`room?id=${room}`)).json.messages;
-const findMsg = (pred) => until(async () => (await msgs()).find(pred), 'room message');
+const msgs = async (rid = room) => (await s.get(`room?id=${rid}`)).json.messages;
+const findMsg = (pred, rid = room) => until(async () => (await msgs(rid)).find(pred), 'room message');
 const lastCaps = () => JSON.parse(fs.readFileSync(capsLog, 'utf8').trim().split('\n').at(-1));
 before(async () => {
     workdir = tmp('acpwork');
@@ -54,14 +54,18 @@ describe('acp agent cards', () => {
             acp_command: `${process.execPath} ${FAKE}`,
             acp_cwd: '/no/such/dir-on-this-host',
         })).json.id;
-        await s.post('members', { room, cardId: remote });
-        await s.post('say', { room, text: 'Hey Remote, say hi' });
-        const m = await findMsg(x => x.kind === 'ai' && x.name === 'Remote');
+        // A second agent can't share the main room — 1:1. Its own room
+        // exercises the same path.
+        const r2 = (await s.post('rooms', { name: 'Remote room' })).json.id;
+        await s.post('members', { room: r2, cardId: remote });
+        await s.post('room/trigger', { room: r2, mode: 'named' });
+        await s.post('say', { room: r2, text: 'Hey Remote, say hi' });
+        const m = await findMsg(x => x.kind === 'ai' && x.name === 'Remote', r2);
         assert.equal(m.text, 'Fake agent reply.');
         // Not-local acp_cwd → no fs/terminal advertised: the agent keeps
         // its own tools on its own host, BOLLOCKS is only the text pipe.
         assert.deepEqual(lastCaps(), { fs: { readTextFile: false, writeTextFile: false }, terminal: false });
-        await s.post('members/remove', { room, cardId: remote });
+        await s.post('rooms/delete', { id: r2 });
         await s.post('cards/delete', { id: remote });
     });
 
@@ -70,14 +74,36 @@ describe('acp agent cards', () => {
         // before() seated only the ACP card — the room's auto-bound
         // default profile was dropped to NULL at member-add.
         assert.equal((await roomRow()).mem_profiles_id_fk, null);
-        // A non-ACP member re-binds the default…
-        const plain = (await s.post('cards', { name: 'Plain' })).json.id;
-        await s.post('members', { room, cardId: plain });
+        // Under the 1:1 seat rule the only way a room leaves all-ACP is
+        // the agent leaving — removing it re-binds the default…
+        await s.post('members/remove', { room, cardId: card });
         assert.ok((await roomRow()).mem_profiles_id_fk);
-        // …and removing it drops the room back to NULL.
-        await s.post('members/remove', { room, cardId: plain });
+        // …and seating it back drops the room to NULL again.
+        await s.post('members', { room, cardId: card });
         assert.equal((await roomRow()).mem_profiles_id_fk, null);
+    });
+
+    test('an agent room holds exactly one AI — seating is 1:1 (#500)', async () => {
+        // A second non-persona member is refused either way round…
+        const plain = (await s.post('cards', { name: 'Plain' })).json.id;
+        assert.equal((await s.post('members', { room, cardId: plain })).status, 400);
+        const agent2 = (await s.post('cards', { name: 'Agent2', acp_command: `${process.execPath} ${FAKE}` })).json.id;
+        assert.equal((await s.post('members', { room, cardId: agent2 })).status, 400);
+        // …humans (persona seats) are unaffected — the room's admin is
+        // already in, so this is a no-op that still answers 200.
+        assert.equal((await s.post('members', { room, userId: 1 })).status, 200);
+        // The rule is symmetric: a normal AI'd room refuses the agent.
+        const r2 = (await s.post('rooms', { name: 'Room two' })).json.id;
+        assert.equal((await s.post('members', { room: r2, cardId: plain })).status, 200);
+        assert.equal((await s.post('members', { room: r2, cardId: card })).status, 400);
+        // The members payload marks agent rows so the UI can flag them.
+        const mems = (await s.get(`room?id=${room}`)).json.members;
+        assert.equal(mems.find(m => m.cards_id_fk === card).acp, 1);
+        const mems2 = (await s.get(`room?id=${r2}`)).json.members;
+        assert.equal(mems2.find(m => m.cards_id_fk === plain).acp, 0);
         await s.post('cards/delete', { id: plain });
+        await s.post('cards/delete', { id: agent2 });
+        await s.post('rooms/delete', { id: r2 });
     });
 
     test('the agent sees unseen room lines as "Name: text"', async () => {
