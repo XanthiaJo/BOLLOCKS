@@ -879,6 +879,8 @@ window.pgroupHtml = g =>
                   // newLabel = blank editable draft (+ New is the
                   // picker's first option — its default pick); false =
                   // picker-only empty state
+       name:      {label,hint,ph,…},           // the item's name field — always
+                  // first in the editor body; pages never place it themselves
        values:    a => ({fieldId: a.field,…}), // item → field values
        afterFill: (a,v) => …,   // post-fill hook (build bespoke controls)
        afterLock: a => …,       // post-edlock hook (controls that stay live)
@@ -916,13 +918,17 @@ window.initEditorPage = cfg => {
     const PK = () => spec().pk || 'id';
     const lsKey = () => `mp_${spec().ls || K}`;
     const fid = f => `ep_${K}_f_${f.id}`;
-    const FL = () => [...(spec().fields || []), ...(spec().groups || []).flatMap(g => [...(g.fields || []), ...(g.sections || []).flatMap(x => x.fields)])];
+    // The item's name field is template-owned: spec.name declares it, it
+    // always renders FIRST in the editor body (before ungrouped fields and
+    // all pgroups) and registers in FL() like any field.
+    const ufields = () => [...(spec().name ? [{ id: 'name', type: 'text', ...spec().name }] : []), ...(spec().fields || [])];
+    const FL = () => [...ufields(), ...(spec().groups || []).flatMap(g => [...(g.fields || []), ...(g.sections || []).flatMap(x => x.fields)])];
     let items = [], me = '';
 
     const fieldHtml = f => epField(f, `ep_${K}_f_`, `__ep_${K}`);
     const groupHtml = g => pgroupHtml({ ...g, pfx: `ep_${K}_f_`, ns: `__ep_${K}` });
     const bodyHtml = () =>
-        (spec().fields || []).map(fieldHtml).join('') +
+        ufields().map(fieldHtml).join('') +
         (spec().groups || []).map(groupHtml).join('') +
         (spec().footHtml || '');
 

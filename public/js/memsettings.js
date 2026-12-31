@@ -39,13 +39,8 @@ initEditorPage({
     key: 'memprof', pk: 'mem_profiles_id_pk',
     title: 'Memory profiles', nav: mpSettingsTabs(),
     placeholder: '— pick a profile —', newLabel: '+ New profile',
-    fields: [{
-        id: '_top', type: 'custom',
-        html: () => `<div class="frow fend between fwrap g12"><div><label class="lbl db">Profile name</label><input id="ep_memprof_f_name" class="w240"></div>` +
-            epField({id:'mem_readonly',type:'check',label:'Read-only mode',hint:'Protect memories',rowCls:'grow'},'ep_memprof_f_') + `</div>`,
-        write: v => { $('ep_memprof_f_name').value = v.name || ''; $('ep_memprof_f_mem_readonly').checked = !!v.mem_readonly; },
-        read: v => { v.name = $('ep_memprof_f_name').value; v.mem_readonly = $('ep_memprof_f_mem_readonly').checked; },
-    }],
+    name: { label: 'Profile name' },
+    fields: [{ id: 'mem_readonly', type: 'check', label: 'Read-only mode', hint: 'Protect memories' }],
     groups: [
         {
             id: 'pg_ext', title: 'Extraction', acc: 'mp_mem_acc_ext',

@@ -78,11 +78,11 @@ initEditorPage({
     placeholder: '— pick a character —', newLabel: '+ New character',
     draftTitle: 'New character',
     draft: () => openWizard(),
+    name: { label: 'Name' },
     me: async () => me = (await get('me')).handle,
     groups: [
         { title: 'Basics', fields: [
             { id: 'avatar', type: 'avatar' },
-            { id: 'name', label: 'Name' },
             { id: 'nicknames', label: 'Nicknames',
               hintHtml: '<span class="hint">comma separated; other names they answer to — mentioning one can trigger them in \'named\' rooms</span>' },
             { id: 'api_profiles_id_fk', type: 'select', label: 'API profile',

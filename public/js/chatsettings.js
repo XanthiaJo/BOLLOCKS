@@ -5,7 +5,7 @@ initEditorPage({
     key: 'chatprof', pk: 'chat_profiles_id_pk',
     title: 'Idle chat', nav: mpSettingsTabs(),
     placeholder: '— pick a profile —', newLabel: '+ New profile',
-    fields: [{ id: 'name', label: 'Profile name', cls: 'w240' }],
+    name: { label: 'Profile name' },
     groups: [
         {
             id: 'pg_spont', title: 'Spontaneous speech', acc: 'mp_chat_acc_spont',
