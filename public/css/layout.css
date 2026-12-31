@@ -344,11 +344,15 @@ small{color:var(--dim)}
 .edname{flex:1;min-width:0;font-size:1em;font-weight:600}
 /* data-edlock view mode: fields flatten into plain text on the panel —
    same position and size as editing, just no input chrome — so read-only
-   vs editing is unmistakable and Edit restores the boxes. */
-.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--muted);box-shadow:none;resize:none;cursor:default}
+   vs editing is unmistakable and Edit restores the boxes. Values stay
+   bright (--text) so they read as data against the dimmer hints;
+   edit-only affordances (buttons, placeholders, select arrows) vanish. */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--text);box-shadow:none;resize:none;cursor:default}
+.edview input::placeholder,.edview textarea::placeholder{color:transparent}
 .edview select{background-image:none;padding-right:8px}
-.edview input[type=range],.edview button{opacity:.45;cursor:default}
-.edview .edbtns button{opacity:1;cursor:pointer}
+.edview input[type=range]{opacity:.45;cursor:default}
+.edview button{visibility:hidden}
+.edview .edbtns button{visibility:visible;opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
