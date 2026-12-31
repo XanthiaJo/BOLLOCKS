@@ -11,6 +11,10 @@ function connPanel(title, inner, badge){
 // Editor sections go through pgroupHtml — the shared .pgroup builder in
 // layout.js (the light-blue middle layer in the panel→pgroup→row stack).
 const secPanel=(title,inner,hint)=>pgroupHtml({title,inner,hint});
+// Each top-level group panel is itself a light-blue banner accordion —
+// same convention initEditorPage applies via collapsePanel.
+const collapseToolPanels=()=>document.querySelectorAll('#tedit > .panel')
+  .forEach(p=>collapsePanel(p,`mp_tool_acc_${p.querySelector('.pgt').textContent.trim()}`));
 
 // web_search backend chain — each backend is its own expandable panel.
 function backendsHtml(){
@@ -218,6 +222,7 @@ function renderEditor(){
   document.querySelectorAll('#tedit .acc-h').forEach(h=>h.onclick=()=>{
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
+  collapseToolPanels();
   syncAppBoxes();
   edSetEditing($('toolpanel'), isNew);
 }
@@ -243,6 +248,7 @@ function renderSettingsEd(){
     secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
     secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
       `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
+  collapseToolPanels();
   syncAppBoxes();
   edSetEditing($('toolpanel'), false);
 }
