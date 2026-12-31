@@ -10,7 +10,7 @@ initEditorPage({
     draftTitle: 'New agent',
     groups: [
         { title: 'Basics', hint: 'How the room sees it.', fields: [
-            { id: 'avatar', label: 'Picture', hint: 'Its face in chat.', type: 'avatar' },
+            { id: 'avatar', type: 'avatar' },
             { id: 'name', label: 'Name', hint: 'Its transcript handle ("Name: text") and trigger name.' },
             { id: 'desc', label: 'Description', hint: 'Shown in member lists and card views.', type: 'textarea' },
             { id: 'personality', label: 'Personality', type: 'textarea' },

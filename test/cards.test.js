@@ -53,6 +53,12 @@ describe('cards and avatars', () => {
         const png = await s.raw('GET', `/api/avatar?id=${id}`);
         assert.match(png.headers.get('content-type'), /image\/png/);
         assert.match(png.headers.get('cache-control'), /max-age=3600/);
+        await asKarima(async () => {
+            assert.equal((await s.post('cards/avatar', { id, del: true })).status, 403);
+        });
+        assert.equal((await s.post('cards/avatar', { id, del: true })).status, 200);
+        const svg2 = await s.raw('GET', `/api/avatar?id=${id}`);
+        assert.match(svg2.headers.get('content-type'), /image\/svg\+xml/);
         await s.post('cards/delete', { id });
     });
 
