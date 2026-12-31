@@ -462,3 +462,41 @@ message follows them; re-fetchable via the `history` tool).
 sys lines leave prompt history after one reply cycle — re-fetchable on
 demand. Dice/rulings (`sys=2`), captions, memory lines, catch-ups stay.
 
+## 2026-12-29 — subject-arc feedback loop: open arcs perform the card
+
+**Observed:** Buddy (a mute-teddy menace card) escalated from playful
+mischief to relentless gremlin — ~30 consecutive replies of theft,
+defiance, and property destruction, zero softness. Reported as "gone
+full be an ass".
+
+**Mechanism:** not the memory system (room 2 has no live memories or
+state). Open story arcs inject unconditionally into *every* reply
+prompt — including the replying card's own — under the "tracked
+threads the AI should keep advancing" contract. The room had ~6 open
+arcs *about* Buddy ("The gremlin investigation — a tiny extortionist",
+"Buddy's enter-key commits", "The morning cold mug", "Buddy's bed
+expansion", "The dog cage fund", "The useless box stepper"), so each
+Buddy generation was instructed to keep advancing his own crime spree.
+Each antic logged more arc beats/fresh arcs → more injection → more
+gremlin, with the mischief-saturated recent history mirroring it back.
+The household's in-fiction jokes about his menace literally became his
+directions.
+
+**Done (live, not code):** the six Buddy arcs set `status='resolved'`
+directly on the live DB — they immediately leave the unconditional
+injection set (closed-arc headlines only re-enter on trigger hits).
+
+**Deliberately not done / open:**
+- *Subject-arc injection is the feedback channel* — an open arc whose
+  subject is the replying card turns narration about the card into an
+  instruction to perform it. Levers, pick deliberately: exclude
+  subject-arcs from the subject's own prompt; down-weight rather than
+  drop (a thread naming the card can be legitimately relevant); or cap
+  how many open arcs may carry one card's name.
+- *Arcs have no aging* — a thread the room has moved past keeps
+  injecting until closed; the drift detector doesn't apply to them.
+- *History mirroring is untouched* — once a card's recent turns are
+  all one bit, the mirror alone sustains it even with arcs closed.
+- *In-fiction beats are the intended close mechanism* — the
+  intervention here (DB `resolved`) skipped the narrative; the
+  prescribed "cardboard box" pay-off would have closed them naturally.
