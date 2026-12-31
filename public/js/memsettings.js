@@ -40,10 +40,10 @@ initEditorPage({
     title: 'Memory profiles', nav: mpSettingsTabs(),
     placeholder: '— pick a profile —', newLabel: '+ New profile',
     name: { label: 'Profile name' },
-    fields: [{ id: 'mem_readonly', type: 'check', label: 'Read-only mode', hint: 'Protect memories' }],
     groups: [
         {
             id: 'pg_ext', title: 'Extraction', acc: 'mp_mem_acc_ext',
+            fields: [{ id: 'mem_readonly', type: 'check', label: 'Read-only mode', hint: 'Protect memories' }],
             hint: 'The "memory-writer": how new chat becomes stored memories, threads and scene state.',
             sections: [
                 { title: 'Memory LLM', hint: 'A second AI that reads new chat and decides what to store. These settings control how it runs.', fields: [

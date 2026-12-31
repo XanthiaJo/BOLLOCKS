@@ -458,7 +458,10 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .acc-h.open .arrow{transform:rotate(90deg)}
 /* per-banner Edit/Save/✕ — drives the edhead's global edlock locally */
 .acc-h .accedit{display:flex;gap:6px;align-items:center;margin-left:auto;margin-right:8px}
-.acc-h .accedit button{padding:2px 10px;font-size:.8em;font-weight:400}
+/* ghost buttons — var(--btn)/.sec reads as disabled grey-on-blue */
+.acc-h .accedit button{padding:2px 10px;font-size:.85em;font-weight:400;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.28);color:var(--text)}
+.acc-h .accedit button:hover{background:rgba(255,255,255,.18)}
+.acc-h .accedit button.act{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 30%)}
 .acc-b{padding:8px 10px;display:none}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
