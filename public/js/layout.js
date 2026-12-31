@@ -778,7 +778,8 @@ function mpEnsureCrop() {
 window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click(); };
 
 /* Single-pick editor page — the full skeleton a management page can't
-   drift from: initHead select + actions + newBtn, a generated
+   drift from: initHead select + actions (creation lives in the picker —
+   the newLabel option opens the blank draft), a generated
    .panel.settings editor (pgroups + rows built from a field spec — no
    hand-written field markup), pick state (localStorage mp_<key> + ?id=
    deep-link), the data-edlock view/edit lifecycle and Save/Cancel/Delete
@@ -786,7 +787,7 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
 
      initEditorPage({
        key:'agent', title:'Agents', placeholder:'— pick an agent —',
-       newLabel:'+ New agent', draftTitle:'New agent',
+       newLabel:'+ New agent', draftTitle:'New agent',   // picker option
        groups:[{ title:'Basics', hint:'…', fields:[
          {id:'name', label:'Name', hint:'…'},                       // label-over-input
          {id:'n',    label:'Count', type:'number', min, max},       // .row number
@@ -895,11 +896,10 @@ window.initEditorPage = cfg => {
         title: cfg.title,
         nav: cfg.nav,
         tabs: KINDS ? Object.entries(KINDS.kinds).map(([k, g]) => ({ id: `ep_${K}_t_${k}`, label: g.label || k, onclick: `window.__ep_${K}_tab('${k}')` })) : cfg.tabs,
-        select: { id: `ep_${K}_sel`, onchange: `window.__ep_${K}_pick(Number(this.value))` },
+        select: { id: `ep_${K}_sel`, onchange: `window.__ep_${K}_pick(this.value)` },
         actions: [
             ...((cfg.del || (KINDS && Object.values(KINDS.kinds).some(g => g.del))) ? [{ id: `ep_${K}_del`, label: cfg.delLabel || 'Delete', cls: 'del', hidden: true, onclick: `window.__ep_${K}_del()` }] : []),
             ...(cfg.actions || []), ...(KINDS ? Object.entries(KINDS.kinds).flatMap(([k, g]) => (g.actions || []).map(a => ({ ...a, 'data-kind': k }))) : [])],
-        newBtn: cfg.newLabel ? { label: cfg.newLabel, onclick: `window.__ep_${K}_new()` } : null,
         barHtml: cfg.barHtml,
     });
     $('pagehead').insertAdjacentHTML('afterend',
@@ -1029,8 +1029,12 @@ window.initEditorPage = cfg => {
         const sp = spec();
         if (typeof sp.draft === 'function') return sp.draft();
         if (sp.draft === 'edit') return rawDraft(sp);
+        blankState(sp);
+    }
+    function blankState(sp) {
         // Default: no blank draft — nothing picked shows the empty state;
         // + New (or a spec's own escape) opens the editable form.
+        const sel = $(`ep_${K}_sel`); if (sel) sel.value = '0';
         $(`ep_${K}_title`).textContent = sp.emptyTitle || sp.title;
         $(`ep_${K}_body`).hidden = true; $(`ep_${K}_empty`).hidden = false;
         show(); syncDel(null); syncActions(null);
@@ -1039,6 +1043,7 @@ window.initEditorPage = cfg => {
     }
     function rawDraft(sp) {
         $(`ep_${K}_id`).value = '';
+        const sel = $(`ep_${K}_sel`); if (sel && sel.querySelector('option[value="__new"]')) sel.value = '__new';
         $(`ep_${K}_title`).textContent = sp.draftTitle || `New ${sp.title.toLowerCase().replace(/s$/, '')}`;
         $(`ep_${K}_body`).hidden = false; $(`ep_${K}_empty`).hidden = true;
         setVals(sp.blankValues?.() || {});
@@ -1055,16 +1060,26 @@ window.initEditorPage = cfg => {
         [items, me] = await Promise.all([sp.load(), sp.me ? sp.me() : '']);
         const want = Number(localStorage[lsKey()]) || selId();
         fillSel(`ep_${K}_sel`, items.map(a => ({ id: a[PK()], name: sp.labelOf(a), grp: sp.itemGroup?.(a) })), want, sp.placeholder);
+        // Creation is a picker option — right after the placeholder so
+        // it's reachable on long lists.
+        if (sp.newLabel) $(`ep_${K}_sel`).options[0]?.insertAdjacentHTML('afterend', `<option value="__new">${esc(sp.newLabel)}</option>`);
+        if (want === 0) $(`ep_${K}_sel`).value = '__new';
         const a = items.find(x => x[PK()] === want);
         a ? edit(a) : draft();
     }
 
     window[`__ep_${K}_cur`] = () => ({ item: item(), kind: curKind, reload: load });
-    window[`__ep_${K}_pick`] = id => { localStorage[lsKey()] = id; const a = items.find(x => x[PK()] === id); a ? edit(a) : draft(); };
+    window[`__ep_${K}_pick`] = v => {
+        if (v === '__new') return window[`__ep_${K}_new`]();
+        const id = Number(v);
+        localStorage[lsKey()] = id; const a = items.find(x => x[PK()] === id); a ? edit(a) : draft();
+    };
     window[`__ep_${K}_raw`] = () => { localStorage[lsKey()] = 0; rawDraft(spec()); };
+    window[`__ep_${K}_blank`] = () => { localStorage[lsKey()] = 0; blankState(spec()); };
     window[`__ep_${K}_new`] = () => {
         localStorage[lsKey()] = 0;
         const sp = spec();
+        $(`ep_${K}_sel`).value = '__new';
         typeof sp.draft === 'function' ? sp.draft() : rawDraft(sp);
         panel.querySelector('input:not([type=hidden]),textarea,select')?.focus();
     };

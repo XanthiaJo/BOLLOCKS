@@ -175,7 +175,7 @@ window.openWizard = () => {
     $('wizard').hidden = false;
     wzRender();
 };
-window.wzCancel = () => { $('wizard').hidden = true; wz = null; clearDirty(); };
+window.wzCancel = () => { $('wizard').hidden = true; wz = null; clearDirty(); window.__ep_char_blank(); };
 window.wzStep = d => {
     if (d > 0 && wz.step === 0 && !wz.name.trim()) return alert('needs a name');
     if (d > 0 && wz.step === WZ_STEPS.length - 1) return wzFinish();
