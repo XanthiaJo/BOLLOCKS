@@ -696,6 +696,7 @@ function initEdHeads(root = document) {
                 else form?.querySelectorAll('input,select,textarea,button')
                     .forEach(el => { if (!el.closest('.edbtns') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
                 form?.classList.toggle('edview', !on);
+                h.dispatchEvent(new CustomEvent('editing', { detail: { on } }));
             };
             h.__edSetEditing = setEditing;
             setEditing(false);
@@ -882,8 +883,8 @@ window.pgroupHtml = g =>
                   // newLabel = blank editable draft (+ New is the
                   // picker's first option — its default pick); false =
                   // picker-only empty state
-       name:      {label,hint,ph,…},           // the item's name field — always
-                  // first in the editor body; pages never place it themselves
+       name:      {label,hint,ph,…},           // the item's name — edhead input
+                  // (title↔input swap on edit); never a body field
        values:    a => ({fieldId: a.field,…}), // item → field values
        afterFill: (a,v) => …,   // post-fill hook (build bespoke controls)
        afterLock: a => …,       // post-edlock hook (controls that stay live)
@@ -922,10 +923,10 @@ window.initEditorPage = cfg => {
     const lsKey = () => `mp_${spec().ls || K}`;
     const fid = f => `ep_${K}_f_${f.id}`;
     // The item's name field is template-owned: spec.name declares it, it
-    // always renders FIRST in the editor body (before ungrouped fields and
-    // all pgroups) and registers in FL() like any field.
-    const ufields = () => [...(spec().name ? [{ id: 'name', type: 'text', ...spec().name }] : []), ...(spec().fields || [])];
-    const FL = () => [...ufields(), ...(spec().groups || []).flatMap(g => [...(g.fields || []), ...(g.sections || []).flatMap(x => x.fields)])];
+    // lives in the edhead (title↔input swap), and registers in FL() like
+    // any field so values/save/collect flow unchanged.
+    const ufields = () => [...(spec().fields || [])];
+    const FL = () => [...(spec().name ? [{ id: 'name', type: 'text', ...spec().name }] : []), ...ufields(), ...(spec().groups || []).flatMap(g => [...(g.fields || []), ...(g.sections || []).flatMap(x => x.fields)])];
     let items = [], me = '';
 
     const fieldHtml = f => epField(f, `ep_${K}_f_`, `__ep_${K}`);
@@ -947,7 +948,7 @@ window.initEditorPage = cfg => {
     });
     $('pagehead').insertAdjacentHTML('afterend',
         `<div id="ep_${K}_editor" class="settings" hidden>` +
-        `<div class="edhead" data-edlock data-save="__ep_${K}_save" data-cancel="__ep_${K}_cancel"><h3 id="ep_${K}_title"></h3></div>` +
+        `<div class="edhead" data-edlock data-save="__ep_${K}_save" data-cancel="__ep_${K}_cancel"><h3 id="ep_${K}_title"></h3><input id="ep_${K}_f_name" class="edname" hidden></div>` +
         `<input type="hidden" id="ep_${K}_id">` +
         (cfg.intro ? `<span class="hint">${esc(cfg.intro)}</span>` : '') +
         `<div id="ep_${K}_empty" hidden>${cfg.empty || '<span class="hint">Pick one in the bar above.</span>'}</div>` +
@@ -955,6 +956,15 @@ window.initEditorPage = cfg => {
         `</div>` + (cfg.tailHtml || ''));
     const panel = $(`ep_${K}_editor`);
     initEdHeads(panel);
+    // The item's name lives in the edhead — view shows the h3 title,
+    // edit swaps it for the input (the edlock pass enables it). Pages
+    // never place a name field themselves — spec.name declares it.
+    panel.querySelector('.edhead').addEventListener('editing', e => {
+        const inHead = e.detail.on && !!spec().name, ne = $(`ep_${K}_f_name`);
+        ne.hidden = !inHead;
+        $(`ep_${K}_title`).hidden = inHead;
+        if (inHead) { ne.placeholder = spec().name.ph || spec().name.label || spec().draftTitle || 'Name'; ne.title = spec().name.hint || ''; }
+    });
 
     // Kind-scoped actions carry data-kind — only the active kind's show.
     const syncKindBar = () => {

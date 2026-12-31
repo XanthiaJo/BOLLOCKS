@@ -194,8 +194,10 @@ function renderEditor(){
   if(isNew||!t.builtin){
     const c=t?.config||{};
     $('tedtitle').textContent=isNew?'New tool':`Edit ${t.name}`;
+    $('tp_name').value=t?.name||'';
+    $('tp_name').placeholder='get_weather';
+    $('tp_name').title='What the model calls — letters, digits, _ or - (e.g. get_weather). Must not match a built-in.';
     $('tedit').innerHTML=
-      epField({id:'name',type:'text',label:'Name',hintHtml:'<span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span>',ph:'get_weather',val:t?.name||''},'tp_')+
       epField({id:'desc',type:'text',label:'Description',hintHtml:'<span class="hint">What the tool does — the model reads this to decide when to call it.</span>',ph:'Get the current weather for a city',val:t?.description||''},'tp_')+
       connsBlock(t||{conns:[]})+
       paramsBlock(t||{parameters:{}})+
@@ -246,6 +248,13 @@ function renderSettingsEd(){
 }
 const syncAppBoxes=()=>syncAppendBoxes([['pc_prompt','pc_append'],['img_prompt','img_append']]);
 document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id==='img_prompt')syncAppBoxes();});
+
+// The name input lives in the edhead — view shows the h3, edit swaps it.
+$('toolpanel').querySelector('.edhead').addEventListener('editing',e=>{
+  const t=selTool(),custom=selKey==='new'||(t&&!t.builtin);
+  $('tp_name').hidden=!(e.detail.on&&custom);
+  $('tedtitle').hidden=!!(e.detail.on&&custom);
+});
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
