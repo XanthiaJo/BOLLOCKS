@@ -352,6 +352,12 @@ small{color:var(--dim)}
 .cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
+/* toggle sits right of its label; full-width rows push it to the far
+   edge (settings convention). .nowrap (param cells) + .nomargin (bar
+   switches) stay compact — toggle just follows the text. */
+label.cb>input{order:2}
+label.cb:not(.nowrap):not(.nomargin){width:100%}
+label.cb:not(.nowrap):not(.nomargin)>input{margin-left:auto}
 .cbline{display:flex;align-items:center;gap:8px}
 .cbline.cbsub>.cb{margin-left:16px}
 .emit{margin-left:auto;display:flex;flex-direction:column;gap:2px;align-items:flex-end}
