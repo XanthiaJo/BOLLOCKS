@@ -750,6 +750,137 @@ function edSetEditing(el, on) {
 }
 initEdHeads();
 
+/* Single-pick editor page — the full skeleton a management page can't
+   drift from: initHead select + actions + newBtn, a generated
+   .panel.settings editor (pgroups + rows built from a field spec — no
+   hand-written field markup), pick state (localStorage mp_<key> + ?id=
+   deep-link), the data-edlock view/edit lifecycle and Save/Cancel/Delete
+   wiring. A page supplies only what differs:
+
+     initEditorPage({
+       key:'agent', title:'Agents', placeholder:'— pick an agent —',
+       newLabel:'+ New agent', draftTitle:'New agent',
+       groups:[{ title:'Basics', hint:'…', fields:[
+         {id:'name', label:'Name', hint:'…'},                       // .row text input
+         {id:'n',    label:'Count', type:'number', min, max},       // .row number
+         {id:'per',  label:'Perms', type:'select', options:[{v,label,sel}]},
+         {id:'on',   label:'On',    type:'check'},                  // .row.cbrow
+         {id:'bio',  label:'Bio',   type:'textarea', cls:'ta-m'},   // lbl+hint+textarea
+         {id:'av',   label:'Pic',   type:'avatar'},                 // .row + img (value=src)
+       ]}],
+       load:      async () => array of items (your GET),
+       me:        async () => requester handle,                     // optional
+       labelOf:   a => a.name,                 // select option + editor pick
+       titleOf:   a => a.name,                 // edhead title when picked
+       values:    a => ({fieldId: a.field,…}), // item → field values
+       validate:  v => v.name ? null : 'name is required',          // optional
+       save:      (id, v) => create-or-update call — id null = create
+       delConfirm:a => `Delete ${a.name}?`, canDelete:(a,me)=>a.owner===me,
+       del:       a => delete call,            // all three → Delete btn
+       actions:   [{id,label,cls,onclick}],    // extra head actions   // optional
+     })
+
+   A picked item opens locked ([Edit] → [Cancel][Save]); the placeholder
+   and + New open the same panel as a blank, already-editing draft —
+   save() POSTs when no item is picked, updates when one is. */
+window.initEditorPage = cfg => {
+    const K = cfg.key, lsKey = `mp_${K}`;
+    const fid = f => `ep_${K}_f_${f.id}`;
+    const FL = cfg.groups.flatMap(g => g.fields);
+    let items = [], me = '';
+
+    const fieldHtml = f => {
+        const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : '';
+        const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
+        switch (f.type || 'text') {
+            case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid(f)}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
+            case 'select': return `<div class="row">${lbl}${hint}<select id="${fid(f)}" class="w220">${(f.options || []).map(o => `<option value="${esc(o.v)}"${o.sel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`;
+            case 'check': return `<label class="row cbrow">${lbl}${hint}<input type="checkbox" id="${fid(f)}"></label>`;
+            case 'avatar': return `<div class="row" id="${fid(f)}_row" hidden>${lbl}${hint}<img id="${fid(f)}" class="aimg w60" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')"></div>`;
+            default: return `<div class="row">${lbl}${hint}<input${f.type === 'number' ? ' type="number"' : ''} id="${fid(f)}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}></div>`;
+        }
+    };
+
+    initHead($('pagehead'), {
+        title: cfg.title,
+        select: { id: `ep_${K}_sel`, onchange: `window.__ep_${K}_pick(Number(this.value))` },
+        actions: [
+            ...(cfg.del ? [{ id: `ep_${K}_del`, label: 'Delete', cls: 'del', hidden: true, onclick: `window.__ep_${K}_del()` }] : []),
+            ...(cfg.actions || [])],
+        newBtn: cfg.newLabel ? { label: cfg.newLabel, onclick: `window.__ep_${K}_new()` } : null,
+    });
+    $('pagehead').insertAdjacentHTML('afterend',
+        `<div id="ep_${K}_editor" class="panel settings" hidden>` +
+        `<div class="edhead" data-edlock data-save="__ep_${K}_save" data-cancel="__ep_${K}_cancel"><h3 id="ep_${K}_title"></h3></div>` +
+        `<input type="hidden" id="ep_${K}_id">` +
+        cfg.groups.map(g => `<div class="pgroup"><div class="pgt">${esc(g.title)}</div>${g.hint ? `<span class="hint">${esc(g.hint)}</span>` : ''}${g.fields.map(fieldHtml).join('')}</div>`).join('') +
+        `</div>`);
+    const panel = $(`ep_${K}_editor`);
+    initEdHeads(panel);
+
+    const selId = () => Number($(`ep_${K}_id`).value) || 0;
+    const item = () => items.find(x => x.id === selId());
+    const readVals = () => Object.fromEntries(FL.filter(f => f.type !== 'avatar')
+        .map(f => [f.id, f.type === 'check' ? $(fid(f)).checked : $(fid(f)).value]));
+    const setVals = v => {
+        for (const f of FL) {
+            if (f.type === 'avatar') {
+                const row = $(fid(f) + '_row'), im = $(fid(f));
+                if (v[f.id]) { row.hidden = false; im.src = v[f.id]; }
+                else { row.hidden = true; im.src = ''; }
+            } else if (f.type === 'check') $(fid(f)).checked = !!v[f.id];
+            else if (f.type === 'select') $(fid(f)).value = v[f.id] ?? f.options?.find(o => o.sel)?.v ?? f.options?.[0]?.v ?? '';
+            else $(fid(f)).value = v[f.id] ?? '';
+        }
+    };
+    const syncDel = a => { if (cfg.del) $(`ep_${K}_del`).hidden = !(a && cfg.canDelete(a, me)); };
+
+    function show() { panel.hidden = false; clearDirty(); }
+    function edit(a) {
+        $(`ep_${K}_id`).value = a.id;
+        $(`ep_${K}_title`).textContent = cfg.titleOf(a);
+        setVals(cfg.values(a));
+        show(); edSetEditing(panel, false); syncDel(a);
+    }
+    function draft() {
+        $(`ep_${K}_id`).value = '';
+        $(`ep_${K}_title`).textContent = cfg.draftTitle || `New ${cfg.title.toLowerCase().replace(/s$/, '')}`;
+        setVals(cfg.blankValues?.() || {});
+        show(); edSetEditing(panel, true); syncDel(null);
+    }
+
+    async function load() {
+        const qid = new URLSearchParams(location.search).get('id');
+        if (qid) { localStorage[lsKey] = qid; history.replaceState(null, '', location.pathname); }
+        [items, me] = await Promise.all([cfg.load(), cfg.me ? cfg.me() : '']);
+        const want = Number(localStorage[lsKey]) || selId();
+        fillSel(`ep_${K}_sel`, items.map(a => ({ id: a.id, name: cfg.labelOf(a) })), want, cfg.placeholder);
+        const a = items.find(x => x.id === want);
+        a ? edit(a) : draft();
+    }
+
+    window[`__ep_${K}_pick`] = id => { localStorage[lsKey] = id; const a = items.find(x => x.id === id); a ? edit(a) : draft(); };
+    window[`__ep_${K}_new`] = () => { localStorage[lsKey] = 0; draft(); panel.querySelector('input:not([type=hidden]),textarea,select')?.focus(); };
+    window[`__ep_${K}_save`] = async () => {
+        const id = selId();
+        const v = readVals();
+        const bad = cfg.validate?.(v); if (bad) return alert(bad);
+        const r = await cfg.save(id || null, v);
+        if (r?.error) return alert(r.error);
+        mpFlashSaved();
+        localStorage[lsKey] = id || r?.id || 0;
+        load();
+    };
+    window[`__ep_${K}_cancel`] = () => { const a = item(); a ? edit(a) : draft(); };
+    if (cfg.del) window[`__ep_${K}_del`] = async () => {
+        const a = item(); if (!a) return;
+        if (!confirm(cfg.delConfirm(a))) return;
+        const r = await cfg.del(a); if (r?.error) return alert(r.error);
+        localStorage[lsKey] = 0; load();
+    };
+    load();
+};
+
 /* Accordion — wraps each <h4> inside `panel` (plus the siblings up to the
    next h4) into an .acc collapsible section; open sections persist under
    `key` in localStorage, or default to `openDefault` titles on first use.
