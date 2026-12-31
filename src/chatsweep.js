@@ -9,10 +9,10 @@
 // generateReply (with a spontaneity nudge), INSERT, SSE push,
 // maybeSummarize — so swipes, unread counts and memory cadence all see
 // a normal message.
-import { db, MSG_SQL } from './db.js';
+import { db, PUBLIC_MSGS, aiMembers, MSG_SQL } from './db.js';
 import { generateReply, memCtxJson } from './generate.js';
-import { push } from './lib/sse.js';
-import { maybeSummarize } from './memwriter.js';
+import { aiTyping, sayAs } from './lib/sse.js';
+import { kickSummarize } from './memwriter.js';
 import { genBusy } from './routes/chat.js';
 
 // A single nudge makes every unprompted line sound alike, and a bare
@@ -45,16 +45,14 @@ const at = sendDate => Date.parse((sendDate || '').replace(' ', 'T') + 'Z');
 const wait = rm => rm.chat_after * 1000 + Math.random() * rm.chat_jitter * 1000;
 
 async function fire(roomId, card, nudge) {
-    push(roomId, { type: 'typing', name: card.name, ai: 1 });
+    aiTyping(roomId, card.name);
     try {
         const rg = {};
         const text = await generateReply(roomId, card, undefined, nudge, false, rg);
         if (!text?.trim()) return;
-        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
-            .run(roomId, card.id, text, memCtxJson(rg));
-        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+        sayAs(roomId, card.id, text, memCtxJson(rg));
     } catch (e) { console.error('[chatsweep]', e.message); }
-    finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+    finally { aiTyping(roomId, card.name, true); }
 }
 
 export function chatSweepTick(now = Date.now()) {
@@ -64,7 +62,7 @@ export function chatSweepTick(now = Date.now()) {
     for (const rm of rooms) {
         // User-targeted sys lines (catch-ups) aren't room activity — they
         // don't restart the silence timer or break the AI-chain cap.
-        const last = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ORDER BY m.messages_id_pk DESC LIMIT 1').get(rm.id);
+        const last = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND ${PUBLIC_MSGS('m.')} ORDER BY m.messages_id_pk DESC LIMIT 1`).get(rm.id);
         if (!last) continue; // empty rooms stay silent — a human opens the chat
         if (lastSeen.get(rm.id) !== last.id) {
             // A message landed since we last looked — silence restarts here.
@@ -78,20 +76,19 @@ export function chatSweepTick(now = Date.now()) {
         if (genBusy.has(rm.id)) continue;
         // Chain cap: chat_max_chain trailing AI lines with no human word
         // means the room is a monologue — pause until someone human speaks.
-        const tail = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ORDER BY m.messages_id_pk DESC LIMIT ?')
+        const tail = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND ${PUBLIC_MSGS('m.')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
             .all(rm.id, Math.max(1, rm.chat_max_chain));
         if (tail.length >= rm.chat_max_chain && tail.every(m => m.kind === 'ai')) continue;
         // One winner: each AI member rolls against their talkativeness;
         // the sweep picks randomly among those who volunteered.
-        const ais = db.prepare(`SELECT c.*, c.cards_id_pk AS id, rm.talkativeness FROM room_members rm
-            JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`).all(rm.id);
+        const ais = aiMembers(rm.id);
         const cand = ais.filter(c => Math.random() * 100 < (c.talkativeness ?? 50));
         const card = cand[Math.floor(Math.random() * cand.length)];
         if (!card) continue;
         genBusy.add(rm.id);
         fire(rm.id, card, spontaneousNudge(last)).finally(() => {
             genBusy.delete(rm.id);
-            maybeSummarize(rm.id).catch(e => console.error('[mem]', e.message));
+            kickSummarize(rm.id);
         });
     }
 }

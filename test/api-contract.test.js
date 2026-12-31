@@ -96,8 +96,15 @@ function parseRouter() {
             const body = src.slice(m.index, hits[i + 1]?.index ?? src.indexOf('\n};', m.index));
             const reads = new Set([
                 ...[...body.matchAll(/\bb\.([A-Za-z_$][\w$]*)/g)].map(x => x[1]),
-                ...[...body.matchAll(/\b(?:q|searchParams)\.get\(\s*['"]([^'"]+)['"]/g)].map(x => x[1]),
+                ...[...body.matchAll(/\b(?:q|searchParams|qparams\(req\))\.get\(\s*['"]([^'"]+)['"]/g)].map(x => x[1]),
+                ...[...body.matchAll(/\bqnum\(\s*req\s*,\s*['"]([^'"]+)['"]/g)].map(x => x[1]),
             ]);
+            // Shared helpers read the body too: bodyId(b) is the id alias,
+            // ownRoom(res,b,u) the room id chain + owner gate,
+            // memberArc(res,b,u) the arc fetch gate (reads b.id itself).
+            if (/\bbodyId\(\s*b\s*\)/.test(body)) { reads.add('id'); reads.add('world_books_id_pk'); }
+            if (/\bownRoom\(\s*res\s*,\s*b\s*,/.test(body)) { reads.add('room'); reads.add('id'); reads.add('world_books_id_pk'); }
+            if (/\bmemberArc\(\s*res\s*,\s*b\s*,/.test(body)) reads.add('id');
             // fooArgs(b) reads the body through a `const FOO_VALS` map
             // (memArgs→MEM_VALS, chatArgs→CHAT_VALS) — follow it.
             for (const hm of body.matchAll(/\b(\w+?)Args\(\s*b\s*\)/g)) {

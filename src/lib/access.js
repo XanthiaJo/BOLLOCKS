@@ -1,8 +1,16 @@
 // Permission helpers shared by route handlers.
 import { db } from '../db.js';
+import { send, bodyId } from './util.js';
 
 export const roomOwner = id => db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(id)?.o;
 export const roomOwnerOnly = (roomId, u) => roomOwner(roomId) === u.users_id_pk;
+// The room id a route body carries (`room`/`id`/the generic alias, default
+// 1) gated on u owning it — 403s and returns null when they don't, so
+// callers do `const rid = ownRoom(res, b, u); if (rid === null) return;`.
+export const ownRoom = (res, b, u) => {
+    const rid = b.room || bodyId(b) || 1;
+    return roomOwnerOnly(rid, u) ? rid : (send(res, 403, { error: 'room owner only' }), null);
+};
 // u sits in the room (any of their cards is seated) or owns it.
 export const roomMember = (roomId, u) => !!u && (roomOwnerOnly(roomId, u) ||
     !!db.prepare(`SELECT 1 FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
@@ -24,3 +32,6 @@ export const isAdmin = u =>
 export const worldEntryOk = (id, u) => !!u && (!db.prepare('SELECT 1 FROM book_entries WHERE world_entries_id_fk=?').get(id) ||
     !!db.prepare(`SELECT 1 FROM book_entries be JOIN world_books wb ON wb.world_books_id_pk=be.world_books_id_fk
         WHERE be.world_entries_id_fk=? AND wb.owner_users_id_fk=?`).get(id, u.users_id_pk));
+// The api_profiles row belongs to u — gate for bindings and tool writes.
+export const ownsProfile = (uid, pid) =>
+    !!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, uid);

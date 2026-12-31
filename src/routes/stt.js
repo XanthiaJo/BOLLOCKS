@@ -3,7 +3,7 @@
 // compatible endpoint — hosted Whisper works the same). Configured via
 // BOLLOCKS_STT_URL; unset → the client hides the mic.
 import { db } from '../db.js';
-import { send, readRaw } from '../lib/util.js';
+import { send, readRaw, qparams } from '../lib/util.js';
 import { roomMember } from '../lib/access.js';
 
 const STT = process.env.BOLLOCKS_STT_URL || '';
@@ -42,7 +42,7 @@ export default {
 
     'POST /api/stt': async (req, res, u) => {
         if (!STT) return send(res, 404, { error: 'STT not configured' });
-        const rid = Number(new URL(req.url, 'http://x').searchParams.get('room'));
+        const rid = Number(qparams(req).get('room'));
         if (!roomMember(rid, u)) return send(res, 403, { error: 'not a room member' });
         const ctype = (req.headers['content-type'] || '').split(';')[0] || 'audio/webm';
         const buf = await readRaw(req);

@@ -5,10 +5,10 @@
 // reply.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, MSG_SQL, userSettings, setUserSetting } from '../db.js';
+import { db, userSettings, setUserSetting, profileConn } from '../db.js';
 import { msgimgPath } from './files.js';
 import { llmCall } from './llm.js';
-import { push } from './sse.js';
+import { pushMsg } from './sse.js';
 
 export const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 export const IMG_MAX_BYTES = 4 * 1024 * 1024;
@@ -41,7 +41,7 @@ export function purgeMsgImgs(roomId) {
         const p = msgimgPath(r.image);
         if (p) try { fs.unlinkSync(p); } catch { /* already gone */ }
         db.prepare('UPDATE messages SET image=NULL WHERE messages_id_pk=?').run(r.id);
-        push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+        pushMsg(roomId, r.id, 'update');
     }
 }
 
@@ -61,11 +61,7 @@ export function setImgPrefs(uid, worker, prompt, append) {
 }
 
 // The uploader's bound vision connection (Tools → Chat images).
-export const visionProfile = userId => {
-    const id = imgPrefs(userId).worker;
-    const p = id && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(id, userId);
-    return p?.api_url ? { ...p, apiUrl: p.api_url } : null;
-};
+export const visionProfile = userId => profileConn(imgPrefs(userId).worker, userId);
 
 
 // Ensure a caption exists for a message carrying an image. Returns the
@@ -88,7 +84,7 @@ const failNote = (roomId, mid, why) => {
     failNoted.add(mid);
     const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
         .run(roomId, `image → describe failed: ${why}`);
-    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+    pushMsg(roomId, ins.lastInsertRowid);
 };
 // A reply pass must not outrun a describe already in flight for its
 // room — the caption posts as a sys line the history fetch has to see.
@@ -127,7 +123,7 @@ export function describeImage(msg, roomId) {
                 db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, mid);
                 const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
                     .run(roomId, `image → ${desc}`);
-                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+                pushMsg(roomId, ins.lastInsertRowid);
             }
             return desc || null;
         } finally { inflight.delete(mid); }

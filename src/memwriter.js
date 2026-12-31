@@ -4,16 +4,16 @@
 // except refreshStaleState (gap recovery before a reply reads a stale
 // scene).
 import { createHash } from 'node:crypto';
-import { db, MSG_SQL } from './db.js';
+import { db, MSG_SQL, HAS_TRIG, LIVE_MEMS } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
 import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
-    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memGenBudget, memPrompt,
+    MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
 } from './lib/memprompts.js';
-import { memNote, extractionConn, ownerConn } from './lib/mempass.js';
+import { memNote, extractionConn, ownerConn, chatReq, excerptText, stripTriggers, memStore } from './lib/mempass.js';
 import { maybeUpdateState } from './lib/memstate.js';
 import { maybeLlmSweep, maybeStateAudit } from './lib/memsweep.js';
 
@@ -39,6 +39,8 @@ const skip = (roomId, reason, detail = reason, quiet = false) => {
     logPrompt(roomId, null, 'mem-skip', { skipped: detail }, `extraction skipped — ${detail}`, null, quiet ? null : reason);
 };
 
+// Fire-and-forget — message posts kick the writer without awaiting it.
+export const kickSummarize = roomId => maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
 export async function maybeSummarize(roomId) {
     const room = db.prepare('SELECT *, rooms_id_pk AS id FROM rooms WHERE rooms_id_pk=?').get(roomId);
     // Smart memories run when the room follows a memory profile — the picker
@@ -127,7 +129,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const known = db.prepare(`SELECT m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
-          AND m.superseded_by_memories_id_fk IS NULL
+          AND ${LIVE_MEMS('m.')}
         ORDER BY COALESCE(m.last_fired_messages_id_fk, m.memories_id_pk) DESC LIMIT 30`).all(roomId).reverse();
     const memList = known.length
         ? 'Current memories (context — do not re-write what is already known):\n'
@@ -138,14 +140,10 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const memoryLimit = Math.ceil(excerpt.length / 2);
     const extractionPrompt = memPrompt(mem, 'mem_extraction_prompt', MEM_EXTRACT_PROMPT + arcsSuffix)
         + `\n\nOutput no more than ${memoryLimit} memory bullet${memoryLimit === 1 ? '' : 's'} for this extraction. Use fewer when the excerpt contains fewer distinct lasting memories; never pad the count. Keep each memory on its own line. When a memory belongs to a thread, put its matching [arc-open], [arc], or [arc-close] line immediately after that memory, before the next memory bullet.`;
-    const reqBody = {
-        model: conn.model || 'local',
-        messages: [
-            { role: 'system', content: extractionPrompt },
-            { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
-        ],
-        temperature: 0.3, max_tokens: memGenBudget(mem),
-    };
+    const reqBody = chatReq(conn, mem, [
+        { role: 'system', content: extractionPrompt },
+        { role: 'user', content: sheet + memList + 'Recent chat:\n' + excerptText(excerpt) },
+    ], 0.3);
     const r = await llmCall(conn, reqBody, { roomId, kind: 'extract' });
     const text = r.text;
     if (!text) return false;
@@ -158,10 +156,9 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const runId = db.prepare('INSERT INTO mem_runs (rooms_id_fk,lo_messages_id_fk,hi_messages_id_fk,texts_hash) VALUES (?,?,?,?)')
         .run(roomId, loId, runHi, runHash).lastInsertRowid;
     let added = 0;
-    const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk,mem_runs_id_fk) VALUES (?,?, 'smart',?,?)");
+    const { ins, trigs, linkRoom } = memStore("INSERT INTO memories (content,type,origin,owner_users_id_fk,mem_runs_id_fk) VALUES (?,?, 'smart',?,?)");
     const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
-    const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
-    const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
+
     const findArc = db.prepare("SELECT room_arcs_id_pk AS id FROM room_arcs WHERE rooms_id_fk=? AND status='open' AND LOWER(title)=LOWER(?)");
     // Dropped arcs match too — a long-running thread (a project resurfacing
     // after quiet weeks) may have fallen off the open-arc cap unfinished;
@@ -202,7 +199,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // otherwise.
     const liveContents = new Set(db.prepare(`SELECT m.content FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.superseded_by_memories_id_fk IS NULL`).all(roomId)
+        WHERE rm.rooms_id_fk=? AND ${LIVE_MEMS('m.')}`).all(roomId)
         .map(r => normContent(r.content)));
     for (const line of text.split('\n')) {
         let fact = line.replace(/^\s*[-*•]\s*/, '').trim();
@@ -234,13 +231,8 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
             } else if (arcId) preArcId = arcId;
             continue;
         }
-        let triggers = '';
-        // "(triggers: a, b)" anywhere in the line; else a bare trailing "(a, b)".
-        const tr = fact.match(/\(\s*triggers?\s*:\s*([^)]*)\)/i) || fact.match(/\(([^)]*)\)\s*$/);
-        if (tr) {
-            triggers = tr[1].split(',').map(s => s.trim().replace(/^triggers?\s*:/i, '').toLowerCase()).filter(Boolean).join(',');
-            fact = (fact.slice(0, tr.index) + fact.slice(tr.index + tr[0].length)).trim();
-        }
+        let triggers;
+        ({ fact, triggers } = stripTriggers(fact));
         if (fact.length > 10 && added < memoryLimit) {
             if (!triggers) {
                 // No trigger keys = canon (injected on every prompt) —
@@ -254,7 +246,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
                 continue;
             }
             const mid = ins.run(fact, type, roomOwner, runId).lastInsertRowid;
-            for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
+            trigs(mid, triggers);
             linkRoom.run(roomId, mid); added++;
             liveContents.add(normContent(fact));
             if (preArcId) {
@@ -293,7 +285,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     const totalCap = mem.mem_max || 0;
     const counts = db.prepare(`SELECT m.type AS t, COUNT(*) AS c FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL
+        WHERE rm.rooms_id_fk=? AND m.origin='smart' AND ${LIVE_MEMS('m.')}
           AND m.room_arcs_id_fk IS NULL GROUP BY m.type`).all(roomId);
     if ((totalCap > 0 && counts.filter(x => x.t !== 'state').reduce((a, x) => a + x.c, 0) > totalCap)
         || counts.some(({ t, c }) => (mem['mem_max_' + t] || 0) > 0 && c > mem['mem_max_' + t])) {
@@ -308,23 +300,23 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     for (const [type, col] of [['fact','mem_max_fact'],['event','mem_max_event'],['relationship','mem_max_relationship'],['preference','mem_max_preference']]) {
         const cap = mem[col] || 0;
         if (cap <= 0) continue;
-        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type=? AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
+        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type=? AND ${LIVE_MEMS('')} AND memories_id_pk IN
             (SELECT m.memories_id_pk FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type=? AND m.superseded_by_memories_id_fk IS NULL AND m.room_arcs_id_fk IS NULL
+             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type=? AND ${LIVE_MEMS('m.')} AND m.room_arcs_id_fk IS NULL
              AND m.memories_id_pk NOT IN
                 (SELECT m2.memories_id_pk FROM memories m2 JOIN room_memories rm2 ON rm2.memories_id_fk=m2.memories_id_pk
-                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type=? AND m2.superseded_by_memories_id_fk IS NULL AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
+                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type=? AND ${LIVE_MEMS('m2.')} AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
             .run(type, roomId, type, roomId, type, cap).changes;
         if (retired) ops.push(`retired ${retired} ${type} over cap`);
     }
     // Global cap (mem_max) as a safety net across all types.
     if (totalCap > 0) {
-        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type!='state' AND superseded_by_memories_id_fk IS NULL AND memories_id_pk IN
+        const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE origin='smart' AND type!='state' AND ${LIVE_MEMS('')} AND memories_id_pk IN
             (SELECT m.memories_id_pk FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.superseded_by_memories_id_fk IS NULL AND m.room_arcs_id_fk IS NULL
+             WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND ${LIVE_MEMS('m.')} AND m.room_arcs_id_fk IS NULL
              AND m.memories_id_pk NOT IN
                 (SELECT m2.memories_id_pk FROM memories m2 JOIN room_memories rm2 ON rm2.memories_id_fk=m2.memories_id_pk
-                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type!='state' AND m2.superseded_by_memories_id_fk IS NULL AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
+                 WHERE rm2.rooms_id_fk=? AND m2.origin='smart' AND m2.type!='state' AND ${LIVE_MEMS('m2.')} AND m2.room_arcs_id_fk IS NULL ORDER BY m2.memories_id_pk DESC LIMIT ?))`)
             .run(roomId, roomId, totalCap).changes;
         if (retired) ops.push(`retired ${retired} over global cap`);
     }
@@ -339,8 +331,8 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
             .get(roomId, pruneMsgs);
         if (wm) {
             const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now')
-                WHERE origin='smart' AND superseded_by_memories_id_fk IS NULL AND room_arcs_id_fk IS NULL AND type!='state'
-                  AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=memories.memories_id_pk)
+                WHERE origin='smart' AND ${LIVE_MEMS('')} AND room_arcs_id_fk IS NULL AND type!='state'
+                  AND ${HAS_TRIG('memories.')}
                   AND memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
                   AND created < ?
                   AND (last_fired_messages_id_fk IS NULL OR last_fired_messages_id_fk < ?)`)
@@ -384,7 +376,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // memories aren't dropped purely for exceeding the current budget.
     // (Budgets live on the memory profile now — rooms only carry the FK.)
     if (mem.mem_autotune && mem.mem_profiles_id_pk) {
-        const used = db.prepare(`SELECT COALESCE(SUM(LENGTH(m.content)/4.0),0) AS s FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL`).get(roomId)?.s || 0;
+        const used = db.prepare(`SELECT COALESCE(SUM(LENGTH(m.content)/4.0),0) AS s FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND ${LIVE_MEMS('m.')}`).get(roomId)?.s || 0;
         const b = mem.mem_budget ?? 800;
         if (b > 0 && used > b && b < 8000) db.prepare('UPDATE mem_profiles SET mem_budget=? WHERE mem_profiles_id_pk=?').run(Math.ceil(used), mem.mem_profiles_id_pk);
     }
@@ -404,7 +396,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
 // marks which rows THIS mechanism killed so a flip-back restores exactly
 // them and lifecycle tombstones (cap/dormancy, flag clear) never revive.
 const retractRun = (runId) => db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, retracted=1, updated=datetime('now')
-    WHERE mem_runs_id_fk=? AND superseded_by_memories_id_fk IS NULL`).run(runId).changes;
+    WHERE mem_runs_id_fk=? AND ${LIVE_MEMS('')}`).run(runId).changes;
 const reactivateRun = (runId) => db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=NULL, retracted=0, updated=datetime('now')
     WHERE mem_runs_id_fk=? AND retracted=1`).run(runId).changes;
 
@@ -489,16 +481,12 @@ export async function consolidateArc(roomId, arcId) {
         .all(roomId, openId, closeId);
     if (span.length) {
         // Long spans: head (setup) + tail (resolution) matter most.
-        let text = span.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n');
+        let text = excerptText(span);
         if (text.length > 8000) text = text.slice(0, 3000) + '\n[…]\n' + text.slice(-5000);
-        const reqBody = {
-            model: conn.model || 'local',
-            messages: [
-                { role: 'system', content: memPrompt(mem, 'mem_close_prompt', MEM_CLOSE_PROMPT) },
-                { role: 'user', content: `Thread: ${arc.title}${arc.summary ? '\nNotes: ' + arc.summary : ''}\n\nExcerpt:\n${text}` },
-            ],
-            temperature: 0.3, max_tokens: memGenBudget(mem),
-        };
+        const reqBody = chatReq(conn, mem, [
+            { role: 'system', content: memPrompt(mem, 'mem_close_prompt', MEM_CLOSE_PROMPT) },
+            { role: 'user', content: `Thread: ${arc.title}${arc.summary ? '\nNotes: ' + arc.summary : ''}\n\nExcerpt:\n${text}` },
+        ], 0.3);
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-summary' });
         if (r.text) {
             // A title drifts as beats accrue — the chronicler closes with
@@ -518,10 +506,10 @@ export async function consolidateArc(roomId, arcId) {
     // top-level, while a wrong one misfiles it under this headline.
     const cands = db.prepare(`SELECT m.memories_id_pk AS id, m.content FROM memories m
         WHERE m.origin='smart' AND m.room_arcs_id_fk IS NULL
-          AND m.superseded_by_memories_id_fk IS NULL AND m.created >= ?
+          AND ${LIVE_MEMS('m.')} AND m.created >= ?
           AND m.created <= COALESCE(datetime(?, '+1 day'), '9999')
           AND m.memories_id_pk IN (SELECT memories_id_fk FROM room_memories WHERE rooms_id_fk=?)
-          AND EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)
+          AND ${HAS_TRIG('m.')}
         ORDER BY m.memories_id_pk DESC LIMIT 100`).all(spanStart, closeDate, roomId);
     // Fold outcomes land in the prompt log (kind 'mem') so the Log tab
     // can answer "did anything fold" without server-console access. The
@@ -536,14 +524,10 @@ export async function consolidateArc(roomId, arcId) {
     if (!cands.length) foldNote('no fold candidates in pool');
     if (cands.length) {
         const notes = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId)?.summary || arc.summary;
-        const reqBody = {
-            model: conn.model || 'local',
-            messages: [
-                { role: 'system', content: memPrompt(mem, 'mem_arc_members_prompt', MEM_ARC_MEMBERS_PROMPT) },
-                { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
-            ],
-            temperature: 0.2, max_tokens: memGenBudget(mem),
-        };
+        const reqBody = chatReq(conn, mem, [
+            { role: 'system', content: memPrompt(mem, 'mem_arc_members_prompt', MEM_ARC_MEMBERS_PROMPT) },
+            { role: 'user', content: `Thread: ${arc.title}${notes ? '\nNotes: ' + notes : ''}\n\nCandidate memories:\n` + cands.map((m, i) => `${i + 1}) ${m.content}`).join('\n') },
+        ], 0.2);
         const r = await llmCall(conn, reqBody, { roomId, kind: 'arc-members' });
         // "Members: none" is the prompted zero-pick — a clean fold-0, not
         // an unparseable reply (which the digit regex would mislabel it as).

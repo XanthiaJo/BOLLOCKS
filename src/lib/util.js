@@ -4,12 +4,27 @@ import { db, userForToken } from '../db.js';
 export const readBody = req => new Promise(r => { let b = ''; req.on('data', c => b += c); req.on('end', () => { try { r(JSON.parse(b)); } catch { r({}); } }); });
 export const readRaw = req => new Promise(r => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => r(Buffer.concat(c))); });
 export const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+// The pk a request body carries — the shared editors post either `id` or
+// the generic `world_books_id_pk` alias regardless of entity kind.
+export const bodyId = b => b.id || b.world_books_id_pk;
+// ?query reads — the URL+searchParams dance.
+export const qparams = req => new URL(req.url, 'http://x').searchParams;
+export const qnum = (req, key, def) => Number(qparams(req).get(key) || def);
+// "a, b" or an array → trimmed non-empty list — the shared editors post either.
+export const csvList = v => typeof v === 'string' ? v.split(',').map(t => t.trim()).filter(Boolean) : (v || []);
+// new URL + http(s)-only — callers keep their own error shape; err is
+// 'bad url' (won't parse) or 'http' (wrong scheme).
+export const validHttpUrl = s => {
+    let u;
+    try { u = new URL(String(s).trim()); } catch { return { err: 'bad url' }; }
+    return (u.protocol === 'http:' || u.protocol === 'https:') ? { u } : { err: 'http' };
+};
 // Session token may arrive as a Bearer header, the mp_token cookie (set at
 // login so plain page loads are authenticated), or the ?token= SSE param.
 export const cookieToken = req =>
     (req.headers.cookie || '').split(';').map(c => c.trim()).find(c => c.startsWith('mp_token='))?.slice(9);
 export const auth = req =>
-    userForToken(req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || new URL(req.url, 'http://x').searchParams.get('token'))
+    userForToken(req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || qparams(req).get('token'))
     || shellUser(req)
     // Dev convenience — BOLLOCKS_DEV_USER=<handle> auto-authenticates every
     // request as that user when no session is present. Never set in prod.

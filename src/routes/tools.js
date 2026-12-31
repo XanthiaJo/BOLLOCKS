@@ -1,6 +1,7 @@
 // Tool routes: registry + the user's custom HTTP tools (custom_tools).
 import { db } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, validHttpUrl } from '../lib/util.js';
+import { ownsProfile } from '../lib/access.js';
 import { TOOLS } from '../lib/tooldefs.js';
 import { searchBackends, setSearchBackends, paramOverrides, setParamOverrides, withParamOverride, toolCfg, setToolCfg, toolConns, setToolConns, toolMaxHops, setToolMaxHops, toolSystemPrompt, setToolSystemPrompt, toolDirect, setToolDirect, TOOL_USE_DEFAULT, PROC_DEFAULT } from '../lib/toolcfg.js';
 import { customToolsFor } from '../lib/tools.js';
@@ -35,15 +36,15 @@ function toolSpec(b, uid) {
     if (!METHODS.includes(method)) return `method must be one of ${METHODS.join('/')}`;
     // Templates make the url unparseable — blank {{…}} holes, then validate.
     const urlProbe = String(b.url || '').replace(/\{\{[^}]*\}\}/g, 'x');
-    let u;
-    try { u = new URL(urlProbe); } catch { return 'url must be a valid http(s) URL'; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'url must be http(s)';
+    const { err } = validHttpUrl(urlProbe);
+    if (err === 'bad url') return 'url must be a valid http(s) URL';
+    if (err) return 'url must be http(s)';
     let headers = {};
     if (b.headers && typeof b.headers === 'object')
         for (const [k, v] of Object.entries(b.headers)) headers[k] = String(v);
     const procProfileId = b.procProfileId ? Number(b.procProfileId) : null;
     const procPrompt = String(b.procPrompt || '').trim();
-    if (procProfileId && !db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(procProfileId, uid))
+    if (procProfileId && !ownsProfile(uid, procProfileId))
         return 'unknown processor profile';
     const config = {
         method, url: String(b.url || ''), headers,
@@ -166,7 +167,7 @@ export default {
         const pid = b.procProfileId ? Number(b.procProfileId) : null;
         const prompt = String(b.procPrompt || '').trim();
         if (pid) {
-            if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+            if (!ownsProfile(u.users_id_pk, pid))
                 return send(res, 400, { error: 'unknown processor profile' });
             // Blank prompt stays blank — procFor falls back to PROC_DEFAULT.
             map[b.tool] = { proc_profile_id: pid, proc_prompt: prompt.slice(0, 2000), ...(b.procAppend ? { proc_append: 1 } : {}) };
@@ -182,8 +183,7 @@ export default {
         const known = TOOLS[name] || db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, name);
         if (!known) return send(res, 404, { error: 'unknown tool' });
         const ids = [...new Set((Array.isArray(b.conns) ? b.conns : []).map(Number).filter(Number.isInteger))];
-        const owns = db.prepare('SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=? AND api_profiles_id_pk=?');
-        if (ids.some(id => !owns.get(u.users_id_pk, id))) return send(res, 400, { error: 'unknown profile' });
+        if (ids.some(id => !ownsProfile(u.users_id_pk, id))) return send(res, 400, { error: 'unknown profile' });
         const map = toolConns(u.users_id_pk);
         if (ids.length) map[name] = ids; else delete map[name];
         setToolConns(u.users_id_pk, map);
@@ -195,7 +195,7 @@ export default {
     'POST /api/tools/connTools': async (req, res, u) => {
         const b = await readBody(req);
         const pid = Number(b.conn);
-        if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+        if (!ownsProfile(u.users_id_pk, pid))
             return send(res, 404, { error: 'unknown profile' });
         const names = [...new Set((Array.isArray(b.tools) ? b.tools : []).map(String))];
         const known = n => TOOLS[n] || db.prepare('SELECT 1 FROM custom_tools WHERE users_id_fk=? AND name=?').get(u.users_id_pk, n);
@@ -213,7 +213,7 @@ export default {
     'POST /api/tools/style': async (req, res, u) => {
         const b = await readBody(req);
         const pid = Number(b.conn);
-        if (!db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(pid, u.users_id_pk))
+        if (!ownsProfile(u.users_id_pk, pid))
             return send(res, 404, { error: 'unknown profile' });
         if (b.style !== 'catalog' && b.style !== 'direct')
             return send(res, 400, { error: 'style must be catalog or direct' });
@@ -243,9 +243,8 @@ export default {
     // api_profiles.is_vision.
     'POST /api/tools/image': async (req, res, u) => {
         const b = await readBody(req);
-        const owns = db.prepare('SELECT api_profiles_id_pk FROM api_profiles WHERE users_id_fk=? AND api_profiles_id_pk=?');
         const worker = b.worker ? Number(b.worker) : null;
-        if (worker && !owns.get(u.users_id_pk, worker)) return send(res, 400, { error: 'unknown profile' });
+        if (worker && !ownsProfile(u.users_id_pk, worker)) return send(res, 400, { error: 'unknown profile' });
         setImgPrefs(u.users_id_pk, worker, b.prompt, b.append);
         send(res, 200, { ok: true });
     },
@@ -260,9 +259,9 @@ export default {
         // The url is a template for spec-backed backends ({{query}} etc.)
         // — validate the *shape*, not literal parseability of a template.
         const url = String(b.apiUrl || b.url || '').trim();
-        let U;
-        try { U = new URL(url.replace(/\{\{\w+\}\}/g, 'x')); } catch { return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' }); }
-        if (U.protocol !== 'http:' && U.protocol !== 'https:') return send(res, 400, { error: 'apiUrl must be http(s)' });
+        const { u: U, err: uerr } = validHttpUrl(url.replace(/\{\{\w+\}\}/g, 'x'));
+        if (uerr === 'bad url') return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' });
+        if (uerr) return send(res, 400, { error: 'apiUrl must be http(s)' });
         // spec opts the entry out of host-sniffing into the generic JSON
         // runner — see lib/tools.js jsonBackend. results path is the one
         // required key; every field must be a plain string.
