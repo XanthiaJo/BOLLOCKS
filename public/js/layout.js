@@ -1172,10 +1172,10 @@ window.initEditorPage = cfg => {
    sections stay static — the collapse lives at the group tier.
    collapseGroups(root, keyPfx) applies it to every direct .panel child —
    the convention for bespoke editors (tools' secPanels, chat Options). */
-window.collapseGroups = (root, keyPfx, defOpen = false) =>
+window.collapseGroups = (root, keyPfx, defOpen = true) =>
     [...root.children].filter(n => n.classList.contains('panel'))
         .forEach(p => collapsePanel(p, `${keyPfx}${p.querySelector('.pgt')?.textContent.trim()}`, defOpen));
-window.collapsePanel = (panel, key, defOpen = false) => {
+window.collapsePanel = (panel, key, defOpen = true) => {
     if (!panel) return;
     const pgt = panel.querySelector('.pgt');
     if (!pgt) return;

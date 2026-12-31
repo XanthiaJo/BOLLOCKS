@@ -33,7 +33,7 @@ function renderConns(){
       fields:[
         ...SROWS.map(([id,l,,tip,hint,attrs])=>({id,type:'number',label:l,q:tip,hint,attrs,val:SVALS[id]??''})),
         {id:'s_logit',type:'text',label:'Logit bias',q:'JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.',hint:'JSON object mapping token ids to bias — blank sends no bias.',ph:'{"50256":-100}',val:s.logit_bias?JSON.stringify(s.logit_bias):''}]});
-  collapseGroups($('connlist'),'mp_chat_opt_',true);
+  collapseGroups($('connlist'),'mp_chat_opt_');
 }
 
 // Sampling field collection — same shape as the connection editor's

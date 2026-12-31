@@ -10,7 +10,7 @@ initEditorPage({
     draft: false, emptyTitle: 'Room', empty: '<span class="hint">Pick a room in the bar above.</span>',
     intro: 'Catch-up recaps summarize what you missed when you open a chat — everything since you last spoke, told as a "Catch-up for you" system line. Each recap runs on a cheap connection of yours, picked per room.',
     groups: [{
-        title: 'Recap', open: true, fields: [
+        title: 'Recap', fields: [
             { id: 'profileId', type: 'select', label: 'Connection',
               title: 'The connection the recap runs on — must be one of yours.',
               hint: 'Pick the cheap profile this room\'s recaps run on, or "no recap" to pause them.',
