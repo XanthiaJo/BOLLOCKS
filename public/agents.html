@@ -28,16 +28,19 @@
     <textarea class="ta-xl" id="ed_desc"></textarea>
     <label class="cap">Personality</label>
     <textarea class="ta-xl" id="ed_personality"></textarea>
-    <h4>Agent</h4>
-    <label class="cap">Command <small>— spawned through <code>sh -c</code> on the server: <code>devin acp</code>, <code>ssh tablet devin acp</code>, <code>nc host 7777</code></small></label>
-    <input id="ed_cmd" placeholder="devin acp">
-    <label class="cap">Working directory <small>— the agent's workspace on ITS host; remote commands only need it to exist there</small></label>
-    <input id="ed_cwd" placeholder="/work">
-    <label class="cap">Permissions <small>— when the agent asks to run or write something</small></label>
-    <select id="ed_perms" class="wfull">
-      <option value="ask">Ask in chat — /allow or /deny</option>
-      <option value="auto" selected>Auto-approve everything</option>
-    </select>
+    <div class="pgroup">
+      <div class="pgt">Connection</div>
+      <span class="hint">How the server reaches the agent's process.</span>
+      <label class="cap">Command <small>— spawned through <code>sh -c</code> on the server: <code>devin acp</code>, <code>ssh tablet devin acp</code>, <code>nc host 7777</code></small></label>
+      <input id="ed_cmd" placeholder="devin acp">
+      <label class="cap">Working directory <small>— the agent's workspace on ITS host; remote commands only need it to exist there</small></label>
+      <input id="ed_cwd" placeholder="/work">
+      <label class="cap">Permissions <small>— when the agent asks to run or write something</small></label>
+      <select id="ed_perms" class="wfull">
+        <option value="ask">Ask in chat — /allow or /deny</option>
+        <option value="auto" selected>Auto-approve everything</option>
+      </select>
+    </div>
   </div>
 </main>
 </div>
