@@ -930,7 +930,7 @@ window.initEditorPage = cfg => {
     let items = [], me = '';
 
     const fieldHtml = f => epField(f, `ep_${K}_f_`, `__ep_${K}`);
-    const groupHtml = g => pgroupHtml({ ...g, pfx: `ep_${K}_f_`, ns: `__ep_${K}` });
+    const groupHtml = (g, i) => pgroupHtml({ id: `ep_${K}_g_${i}`, ...g, pfx: `ep_${K}_f_`, ns: `__ep_${K}` });
     const bodyHtml = () =>
         ufields().map(fieldHtml).join('') +
         (spec().groups || []).map(groupHtml).join('') +
@@ -976,8 +976,8 @@ window.initEditorPage = cfg => {
 
     function renderBody() {
         $(`ep_${K}_body`).innerHTML = bodyHtml();
-        for (const g of spec().groups || [])
-            if (g.sections) collapsePanel($(g.id), g.acc || `mp_${K}_acc_${g.title}`, g.open);
+        for (const [i, g] of (spec().groups || []).entries())
+            collapsePanel($(g.id || `ep_${K}_g_${i}`), g.acc || `mp_${K}_acc_${g.title}`, g.open);
         for (const f of FL().filter(f => f.type === 'custom' && f.mount)) f.mount(panel);
         for (const f of FL().filter(f => f.type === 'prompt')) {
             const ta = $(fid(f)), cb = $(fid(f) + '_app');
@@ -1169,7 +1169,12 @@ window.initEditorPage = cfg => {
 /* collapsePanel — a group panel as the accordion: its .pgt title becomes
    the .acc-h banner, all other children wrap into .acc-b. Open state
    persists per group in localStorage[key] ('1'/'0'). The inner h4
-   sections stay static — the collapse lives at the group tier. */
+   sections stay static — the collapse lives at the group tier.
+   collapseGroups(root, keyPfx) applies it to every direct .panel child —
+   the convention for bespoke editors (tools' secPanels, chat Options). */
+window.collapseGroups = (root, keyPfx, defOpen = false) =>
+    [...root.children].filter(n => n.classList.contains('panel'))
+        .forEach(p => collapsePanel(p, `${keyPfx}${p.querySelector('.pgt')?.textContent.trim()}`, defOpen));
 window.collapsePanel = (panel, key, defOpen = false) => {
     if (!panel) return;
     const pgt = panel.querySelector('.pgt');

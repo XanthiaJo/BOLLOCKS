@@ -144,7 +144,7 @@ initEditorPage({
                 label: 'Connection', ls: 'prof_api',
                 name: { label: 'Profile name', hint: 'A label for this connection.', ph: 'OpenRouter free' },
                 groups: [
-                    { title: 'Endpoint', hint: 'Where replies are sent — an OpenAI-compatible server and the model to ask for.', fields: [
+                    { title: 'Endpoint', open: true, hint: 'Where replies are sent — an OpenAI-compatible server and the model to ask for.', fields: [
                         { id: 'api_url', label: 'API URL', hint: 'OpenAI-compatible endpoint — the /v1 base.', ph: 'https://openrouter.ai/api/v1' },
                         { id: 'model', type: 'custom',
                           html: () => `<div class="lbl mt10">Model</div><span class="hint">Model id to request. Focus the field to list what the endpoint offers, then type to filter; Models ▾ refreshes the list.</span><span class="frow"><span class="rel wfull"><input id="ep_conn_f_model" placeholder="openrouter/free" class="wfull" autocomplete="off"><div id="modelmenu" class="menu" hidden></div></span><button onclick="fetchModels()" class="nowrap">Models ▾</button></span>`,
@@ -236,7 +236,7 @@ initEditorPage({
                 draftTitle: 'New injection profile',
                 name: { label: 'Profile name', hint: 'A label for this prompt-layout preset.', ph: 'e.g. Cache-friendly' },
                 groups: [
-                    { title: 'Prompt injection', hint: 'What extra context the AI\'s prompt carries, and where each section lands in it.', fields: [
+                    { title: 'Prompt injection', open: true, hint: 'What extra context the AI\'s prompt carries, and where each section lands in it.', fields: [
                         { id: 'include_time', type: 'check', label: 'Current time',
                           title: 'Adds the current date/time and how long ago the last message was, right before the AI\'s reply.',
                           hint: 'Include current date, time and time since last message.' },
