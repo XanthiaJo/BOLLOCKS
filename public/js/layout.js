@@ -874,10 +874,11 @@ window.pgroupHtml = g =>
        titleOf:   a => a.name,                 // edhead title when picked
        itemGroup: a => 'Group label',          // select optgroups   // optional
        viewOnly:  a => a.owner!==me,           // picked item → view, no Edit
-       draft:     'edit' | fn,                // nothing-picked surface:
-                  // 'edit' = blank editable draft; fn = page-owned (a
-                  // wizard); default = empty state (picker only) — + New
-                  // still opens the editable draft
+       draft:     'edit' | fn | false,        // nothing-picked surface:
+                  // fn = page-owned (a wizard); 'edit'/default-with-
+                  // newLabel = blank editable draft (+ New is the
+                  // picker's first option — its default pick); false =
+                  // picker-only empty state
        values:    a => ({fieldId: a.field,…}), // item → field values
        afterFill: (a,v) => …,   // post-fill hook (build bespoke controls)
        afterLock: a => …,       // post-edlock hook (controls that stay live)
@@ -1061,7 +1062,10 @@ window.initEditorPage = cfg => {
         $(`ep_${K}_id`).value = '';
         const sp = spec();
         if (typeof sp.draft === 'function') return sp.draft();
-        if (sp.draft === 'edit') return rawDraft(sp);
+        // + New is the picker's first option — nothing-picked means the
+        // editable blank draft. draft:false (or a page with no create
+        // option) keeps the picker-only empty state.
+        if (sp.draft === 'edit' || (sp.draft !== false && sp.newLabel)) return rawDraft(sp);
         blankState(sp);
     }
     function blankState(sp) {
@@ -1092,11 +1096,10 @@ window.initEditorPage = cfg => {
         const sp = spec();
         [items, me] = await Promise.all([sp.load(), sp.me ? sp.me() : '']);
         const want = Number(localStorage[lsKey()]) || selId();
-        fillSel(`ep_${K}_sel`, items.map(a => ({ id: a[PK()], name: sp.labelOf(a), grp: sp.itemGroup?.(a) })), want, sp.placeholder);
-        // Creation is a picker option — right after the placeholder so
-        // it's reachable on long lists.
-        if (sp.newLabel) $(`ep_${K}_sel`).options[0]?.insertAdjacentHTML('afterend', `<option value="__new">${esc(sp.newLabel)}</option>`);
-        if (want === 0) $(`ep_${K}_sel`).value = '__new';
+        fillSel(`ep_${K}_sel`, items.map(a => ({ id: a[PK()], name: sp.labelOf(a), grp: sp.itemGroup?.(a) })), want, sp.newLabel ? null : sp.placeholder);
+        // Creation is the picker's first option — the default pick.
+        if (sp.newLabel) $(`ep_${K}_sel`).insertAdjacentHTML('afterbegin', `<option value="__new">${esc(sp.newLabel)}</option>`);
+        if (want === 0 && sp.newLabel) $(`ep_${K}_sel`).value = '__new';
         const a = items.find(x => x[PK()] === want);
         a ? edit(a) : draft();
     }
@@ -1108,7 +1111,7 @@ window.initEditorPage = cfg => {
         localStorage[lsKey()] = id; const a = items.find(x => x[PK()] === id); a ? edit(a) : draft();
     };
     window[`__ep_${K}_raw`] = () => { localStorage[lsKey()] = 0; rawDraft(spec()); };
-    window[`__ep_${K}_blank`] = () => { localStorage[lsKey()] = 0; blankState(spec()); };
+    window[`__ep_${K}_blank`] = () => { localStorage[lsKey()] = 0; const sp = spec(); sp.newLabel ? rawDraft(sp) : blankState(sp); };
     window[`__ep_${K}_new`] = () => {
         localStorage[lsKey()] = 0;
         const sp = spec();

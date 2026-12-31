@@ -326,10 +326,10 @@ async function load(){
   if(selKey&&selKey!=='new'&&!selTool())selKey=null;
   if(!selKey){
     const saved=localStorage.mp_toolsel;
-    selKey=allTools.some(t=>paramKey(t)===saved)?saved:paramKey(allTools[0]);
+    selKey=allTools.some(t=>paramKey(t)===saved)?saved:'new';
   }
-  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')})),selKey,'— pick a tool —');
-  $('toolsel').options[0]?.insertAdjacentHTML('afterend','<option value="__new">+ New tool</option>');
+  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')})),selKey);
+  $('toolsel').insertAdjacentHTML('afterbegin','<option value="__new">+ New tool</option>');
   if(selKey==='new')$('toolsel').value='__new';
   renderEditor();
 }
