@@ -65,6 +65,21 @@ describe('acp agent cards', () => {
         await s.post('cards/delete', { id: remote });
     });
 
+    test('an all-ACP room drops its auto-bound mem profile (#500)', async () => {
+        const roomRow = async () => (await s.get('rooms')).json.rooms.find(r => r.id === room);
+        // before() seated only the ACP card — the room's auto-bound
+        // default profile was dropped to NULL at member-add.
+        assert.equal((await roomRow()).mem_profiles_id_fk, null);
+        // A non-ACP member re-binds the default…
+        const plain = (await s.post('cards', { name: 'Plain' })).json.id;
+        await s.post('members', { room, cardId: plain });
+        assert.ok((await roomRow()).mem_profiles_id_fk);
+        // …and removing it drops the room back to NULL.
+        await s.post('members/remove', { room, cardId: plain });
+        assert.equal((await roomRow()).mem_profiles_id_fk, null);
+        await s.post('cards/delete', { id: plain });
+    });
+
     test('the agent sees unseen room lines as "Name: text"', async () => {
         await s.post('say', { room, text: 'Devin, readfile please' });
         const m = await findMsg(x => x.kind === 'ai' && x.name === 'Devin' && x.text.startsWith('Read:'));

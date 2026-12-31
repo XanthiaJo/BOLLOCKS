@@ -28,7 +28,11 @@ Characters page → edit (or create) a card → **Agent** section:
 
 Seat the card in a room like any other member. `ai_trigger: named` +
 mentioning its name is the usual trigger; `all` and `roundrobin` work
-too, and so does the NPC ▸ generate button.
+too, and so does the NPC ▸ generate button. A room whose non-persona
+members are **all** agents drops its auto-bound default memory profile
+(agents never read its output — #500); adding any non-agent member
+re-binds the default, and deliberately binding a different profile to
+an agent room keeps it.
 
 ## What lands in the room
 
