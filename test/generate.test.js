@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
+
+const FAKE_ACP = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-acp-agent.js');
 
 let s;
 let llm;
@@ -2414,6 +2417,19 @@ describe('spontaneous chat sweep (#231)', () => {
         assert.match(final, /may be away/);
         assert.doesNotMatch(final, /latest line/);
         assert.match(final, /Kira:$/);
+    });
+
+    test('an all-agent room never sweeps an unprompted prompt at the agent (#500)', async () => {
+        const prof = (await srv.post('chatprofiles', { name: 'Chatty2', after: 1, jitter: 0, maxChain: 2 })).json.id;
+        const room = (await srv.post('rooms', { name: 'Agent sweep room' })).json.id;
+        const agent = (await srv.post('cards', { name: 'Agent', acp_command: `${process.execPath} ${FAKE_ACP}` })).json.id;
+        await srv.post('members', { room, cardId: agent });
+        await srv.post('members/talkativeness', { room, cardId: agent, value: 100 });
+        await srv.post('room/chatsettings', { room, chatProfile: prof });
+        await srv.post('say', { room, text: 'quiet start' });
+        await new Promise(r => setTimeout(r, 1500));
+        const msgs = (await srv.get(`messages?room=${room}`)).json.messages;
+        assert.ok(!msgs.some(m => m.kind === 'ai'), 'the agent was never sweep candidacy');
     });
 
     test('rooms with no chat profile never fire', async () => {

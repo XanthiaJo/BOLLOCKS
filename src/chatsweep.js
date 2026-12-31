@@ -80,9 +80,11 @@ export function chatSweepTick(now = Date.now()) {
             .all(rm.id, Math.max(1, rm.chat_max_chain));
         if (tail.length >= rm.chat_max_chain && tail.every(m => m.kind === 'ai')) continue;
         // One winner: each AI member rolls against their talkativeness;
-        // the sweep picks randomly among those who volunteered.
+        // the sweep picks randomly among those who volunteered. ACP
+        // agents are never candidacy — an idle roll is an unprompted
+        // work session for a guest process, not flavor (#500).
         const ais = aiMembers(rm.id);
-        const cand = ais.filter(c => Math.random() * 100 < (c.talkativeness ?? 50));
+        const cand = ais.filter(c => !c.acp_command && Math.random() * 100 < (c.talkativeness ?? 50));
         const card = cand[Math.floor(Math.random() * cand.length)];
         if (!card) continue;
         genBusy.add(rm.id);

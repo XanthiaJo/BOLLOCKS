@@ -32,7 +32,9 @@ too, and so does the NPC ▸ generate button. A room whose non-persona
 members are **all** agents drops its auto-bound default memory profile
 (agents never read its output — #500); adding any non-agent member
 re-binds the default, and deliberately binding a different profile to
-an agent room keeps it.
+an agent room keeps it. The spontaneous chat sweep never fires an agent
+either — an idle roll would be an unprompted work session for a guest
+process (#500); it only ever speaks when spoken to.
 
 ## What lands in the room
 
