@@ -846,7 +846,7 @@ window.pgroupHtml = g =>
     (g.hint ? `<span class="hint">${esc(g.hint)}</span>` : (g.hintHtml || '')) +
     (g.inner || '') +
     (g.fields || []).map(f => epField(f, g.pfx || '', g.ns || '')).join('') +
-    (g.sections || []).map(x => `<h4>${esc(x.title)}</h4>${x.hint ? `<span class="hint">${esc(x.hint)}</span>` : ''}${x.inner || ''}${(x.fields || []).map(f => epField(f, g.pfx || '', g.ns || '')).join('')}`).join('') +
+    (g.sections || []).map((x, i) => `${i ? '<hr class="sec-hr">' : ''}<h4>${esc(x.title)}</h4>${x.hint ? `<span class="hint">${esc(x.hint)}</span>` : ''}${x.inner || ''}${(x.fields || []).map(f => epField(f, g.pfx || '', g.ns || '')).join('')}`).join('') +
     `</div>`;
 
 /* Single-pick editor page — the full skeleton a management page can't
