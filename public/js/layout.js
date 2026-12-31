@@ -792,14 +792,17 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
    pgroupHtml(g) — .pgt title + hint + inner HTML + spec fields +
    h4 sections (setupAcc-ready). g = {id, title, hint|hintHtml, inner,
    fields, sections, pfx, ns}. */
+window.epOpts = f => {
+    const o = typeof f.options === 'function' ? f.options() : f.options;
+    return typeof o === 'string' ? o
+        : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+};
 window.epField = (f, pfx = '', ns = '') => {
     const fid = `${pfx}${f.id}`;
     const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : (f.hintHtml || '');
     const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
     const onch = f.onchange ? ` onchange="${f.onchange}"` : '';
-    const o = typeof f.options === 'function' ? f.options() : f.options;
-    const optsHtml = typeof o === 'string' ? o
-        : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+    const optsHtml = epOpts(f);
     switch (f.type || 'text') {
         case 'custom': return f.html();
         // info = a label + hint row with no control (fixed explanations)
@@ -813,9 +816,7 @@ window.epField = (f, pfx = '', ns = '') => {
         case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
         // content fields stack label-over-control (the memsettings
         // standalone-field shape); small controls stay .row columns.
-        case 'select': return f.row
-            ? `<div class="row">${lbl}${hint}<select id="${fid}" class="${f.cls || 'w220'}"${onch}>${optsHtml}</select></div>`
-            : `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid}" class="${f.cls || 'wfull'}"${onch}>${optsHtml}</select>`;
+        case 'select': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid}" class="${f.cls || 'wfull'}"${onch}>${optsHtml}</select>`;
         case 'check': return `<label class="row cbrow${f.disabled ? ' phoff' : ''}">${lbl}${hint}<input type="checkbox" id="${fid}"${f.disabled ? ' disabled' : ''}${onch}></label>`;
         case 'avatar': return `<div class="frow mb6" id="${fid}_row"><img id="${fid}" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="window.${ns}_avpick('${f.id}')"><div><button onclick="window.${ns}_avpick('${f.id}')">Choose image</button><button class="sec" id="${fid}_del" onclick="window.${ns}_avdel('${f.id}')" hidden>Remove</button></div></div>`;
         // duration = a seconds count split into n×unit controls
@@ -1020,7 +1021,7 @@ window.initEditorPage = cfg => {
             else if (f.type === 'check') $(fid(f)).checked = !!v[f.id];
             else if (f.type === 'select') {
                 const el = $(fid(f));
-                if (typeof f.options === 'function') el.innerHTML = optsHtml(f);
+                if (typeof f.options === 'function') el.innerHTML = epOpts(f);
                 el.value = v[f.id] ?? (typeof f.options === 'function' ? '' : f.options?.find(o => o.sel)?.v ?? f.options?.[0]?.v) ?? '';
             }
             else $(fid(f)).value = v[f.id] ?? '';

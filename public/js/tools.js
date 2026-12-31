@@ -200,7 +200,7 @@ function renderEditor(){
       connsBlock(t||{conns:[]})+
       paramsBlock(t||{parameters:{}})+
       secPanel('Endpoint',
-      `<div class="row"><span class="lbl">Method</span><select id="tp_method" class="w110">${['GET','POST','PUT','PATCH','DELETE'].map(m=>`<option${m===(c.method||'GET').toUpperCase()?' selected':''}>${m}</option>`).join('')}</select></div>`+
+      `<div class="lbl mt10">Method</div><select id="tp_method" class="wfull">${['GET','POST','PUT','PATCH','DELETE'].map(m=>`<option${m===(c.method||'GET').toUpperCase()?' selected':''}>${m}</option>`).join('')}</select>`+
       `<div class="lbl mt10">URL</div><span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}" value="${esc(c.url||'')}">`+
       `<div><div class="lbl">Headers <small>(optional, JSON object)</small></div><textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' class="ta-xs mono">${esc(c.headers?JSON.stringify(c.headers,null,1):'')}</textarea></div>`+
       `<div><div class="lbl">Body template <small>(optional)</small></div>`+
