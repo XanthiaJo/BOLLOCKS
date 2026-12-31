@@ -3,7 +3,8 @@
 // they stay on the Characters page; this surface carries what an agent
 // actually is: its spawn line, its workspace, its permission mode, and
 // its live sessions (wake/stop, pending permissions, last activity).
-// Layout mirrors characters.html — head select + single editor panel.
+// Layout mirrors characters.html — head select + single editor panel;
+// the "— pick an agent —" placeholder shows the editor blank (a draft).
 let agents = [], me = '';
 
 initHead($('pagehead'), {
@@ -49,20 +50,19 @@ async function load() {
     fillSel('agentsel', agents.map(a => ({ id: a.id, name: a.name })), want, '— pick an agent —');
     const a = agents.find(x => x.id === want);
     a ? edit(a) : clearEd();
-    $('anone').hidden = agents.length || !$('aform').hidden;
     $('agentdel').hidden = !(a && a.owner === me);
 }
 
 function pickAgent(id) {
-    if (!id) { localStorage.mp_agent = 0; return newAgent(); }
-    const a = agents.find(x => x.id === id); if (!a) return;
     localStorage.mp_agent = id;
-    edit(a);
+    const a = agents.find(x => x.id === id);
+    a ? edit(a) : clearEd();
 }
 
 function edit(a) {
     $('ed_id').value = a.id;
     $('edtitle').textContent = a.name;
+    $('ed_avrow').hidden = false;
     $('ed_av').src = a.avatar ? `/api/avatar?id=${a.id}&t=${Date.now()}` : '';
     $('ed_charlink').href = `/characters.html?id=${a.id}`;
     $('ed_name').value = a.name;
@@ -74,50 +74,44 @@ function edit(a) {
     $('lv_sessions').innerHTML = a.sessions.length ? a.sessions.map(s => sessRow(a, s)).join('') : '<span class="hint">no sessions</span>';
     $('lv_rooms').innerHTML = roomChips(a);
     $('live').hidden = false;
-    $('aform').hidden = true;
-    $('anone').hidden = true;
     $('editor').hidden = false;
     clearDirty();
 }
 
+// Nothing picked → the editor itself is the blank new-agent draft.
 function clearEd() {
     $('ed_id').value = '';
-    $('editor').hidden = true;
+    $('edtitle').textContent = 'New agent';
+    $('ed_avrow').hidden = true;
+    $('ed_av').src = '';
+    $('ed_name').value = '';
+    $('ed_cmd').value = '';
+    $('ed_cwd').value = '';
+    $('ed_perms').value = 'auto';
+    $('ed_desc_wrap').hidden = true;
     $('live').hidden = true;
+    $('editor').hidden = false;
     $('agentdel').hidden = true;
+    clearDirty();
 }
 
-// Cancel convention: editing → reset fields to the loaded agent.
+// Cancel convention: editing → reset fields to the loaded agent;
+// draft → discard back to empty.
 function cancelEd() { const a = selAgent(); a ? edit(a) : clearEd(); }
 
-function newAgent() {
-    clearEd();
-    $('anone').hidden = true;
-    $('aform').hidden = false;
-    $('af_name').focus();
-}
-
-async function createAgent() {
-    const name = $('af_name').value.trim(), command = $('af_cmd').value.trim();
-    if (!name || !command) return alert('name and command are required');
-    const r = await api('cards', {
-        name, acp_command: command, acp_cwd: $('af_cwd').value.trim(),
-        acp_perms: $('af_perms').value, description: '',
-    });
-    if (r.error) return alert(r.error);
-    $('aform').hidden = true; $('af_name').value = ''; $('af_cmd').value = '';
-    if (r.id) localStorage.mp_agent = r.id;
-    load();
-}
+const newAgent = () => { localStorage.mp_agent = 0; clearEd(); $('ed_name').focus(); };
 
 async function saveAgent() {
-    const id = selId(); if (!id) return;
-    const r = await api('cards/update', {
-        id, name: $('ed_name').value.trim(), acp_command: $('ed_cmd').value.trim(),
+    const id = selId();
+    const body = {
+        name: $('ed_name').value.trim(), acp_command: $('ed_cmd').value.trim(),
         acp_cwd: $('ed_cwd').value.trim(), acp_perms: $('ed_perms').value,
-    });
+    };
+    if (!body.name || !body.acp_command) return alert('name and command are required');
+    const r = id ? await api('cards/update', { id, ...body })
+        : await api('cards', { ...body, description: '' });
     if (r.error) return alert(r.error);
-    localStorage.mp_agent = id;
+    localStorage.mp_agent = id || r.id;
     load();
 }
 
