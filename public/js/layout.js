@@ -686,26 +686,32 @@ function initEdHeads(root = document) {
             // (.accedit). The head only holds Save/Cancel, which appear
             // while editing (a 'new' draft, or after any banner Edit).
             let setEditing, rnBtn;
-            setEditing = on => {
+            setEditing = (on, rename = false) => {
                 canBtn.hidden = !on;
                 savBtn.hidden = !on;
                 if (rnBtn) rnBtn.hidden = on;
                 // Locked fields carry data-edlock so repeated locks and
                 // re-rendered fields stay correct; fields the page itself
                 // disabled (.ph vestiges) are never flagged, never unlocked.
-                if (on) form?.querySelectorAll('[data-edlock]')
-                    .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
-                else form?.querySelectorAll('input,select,textarea,button')
+                if (on) {
+                    if (rename) {
+                        // Rename-only: the edname unlocks, the rest of the
+                        // form stays locked + dimmed (edview kept on).
+                        const ne2 = form?.querySelector('.edname');
+                        if (ne2) { ne2.disabled = false; ne2.removeAttribute('data-edlock'); }
+                    } else form?.querySelectorAll('[data-edlock]')
+                        .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
+                } else form?.querySelectorAll('input,select,textarea,button')
                     .forEach(el => { if (!el.closest('.edbtns') && !el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
-                form?.classList.toggle('edview', !on);
-                h.dispatchEvent(new CustomEvent('editing', { detail: { on } }));
+                form?.classList.toggle('edview', !on || rename);
+                h.dispatchEvent(new CustomEvent('editing', { detail: { on, rename } }));
             };
             h.__edSetEditing = setEditing;
-            // Saved items get a Rename in the button bar — unlocks +
-            // focuses the edname input. Hidden while editing.
+            // Saved items get a Rename in the button bar — rename-only
+            // edit (the form stays locked) + focuses the edname input.
             const ne = h.querySelector('.edname'), h3 = h.querySelector('h3');
             if (ne && h3) {
-                rnBtn = mk('Rename', 'sec', () => { setEditing(true); setTimeout(() => ne.focus(), 0); });
+                rnBtn = mk('Rename', 'sec', () => { setEditing(true, true); setTimeout(() => ne.focus(), 0); });
                 bar.prepend(rnBtn);
             }
             setEditing(false);
@@ -1224,7 +1230,8 @@ window.collapsePanel = (panel, key, defOpen = true) => {
         const idEl = panel.closest('[data-dirty]')?.querySelector('input[type="hidden"][id$="_id"]');
         const isDraft = () => panel.closest('[data-dirty]')?.dataset.draft === '1' || (idEl && !idEl.value);
         const sync = on => { eb.hidden = on; sb.hidden = xb.hidden = !on || !!isDraft(); };
-        edh.addEventListener('editing', e => sync(e.detail.on));
+        // A rename-only edit isn't an edit — banners keep their Edit.
+        edh.addEventListener('editing', e => sync(e.detail.on && !e.detail.rename));
         sync(!edh.parentElement.classList.contains('edview'));
         h.insertBefore(mini, arrow);
     }
