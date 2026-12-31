@@ -1,5 +1,4 @@
 // --- Chat settings: per-connection token ceilings + per-room chat options ---
-const $=id=>document.getElementById(id);
 initHead($('pagehead'),{title:'Chat',nav:mpSettingsTabs(),select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
 
 let conns=[],curConn=Number(localStorage.mp_chatconn)||0;
@@ -62,12 +61,7 @@ function samplingBody(){
 }
 
 function render(){
-  renderConns();initEdHeads();
-  // Fields render after the edlock wired — re-assert view mode.
-  edSetEditing(document.querySelector('.panel.settings'),false);
-  // Nothing to edit until a connection is picked.
-  const editBtn=[...document.querySelectorAll('.edhead .edbtns button')].find(b=>b.textContent==='Edit');
-  if(editBtn)editBtn.hidden=!conns.find(x=>x.id===curConn);
+  renderConns();edLockView(conns.find(x=>x.id===curConn));
 }
 
 window.chatSaveConns=async()=>{

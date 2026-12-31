@@ -1,4 +1,3 @@
-const $=id=>document.getElementById(id);
 
 let tools=[],customTools=[],backends={},connProfiles=[],imgPrefs={worker:null,capable:[]};
 let procDefault='',imgDefault='',toolPromptDefault='',maxHops=5,toolPrompt='',directConns=[];
@@ -149,8 +148,7 @@ function connsBlock(t){
 // Result processing — a cheap model distills the raw tool result before
 // the calling AI sees it. Built-ins: users.settings.tool_cfg; custom
 // tools carry it in their config.
-const profOpts=(pid,noneLabel='none')=>`<option value="">${noneLabel}</option>`+
-  connProfiles.map(p=>`<option value="${p.id}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('');
+const profOpts=(pid,noneLabel='none')=>connOpts(connProfiles,{sel:pid,none:noneLabel});
 function procBlock(t){
   // Built-ins carry proc in t.proc (tool_cfg); custom tools in t.config.
   const p=t.builtin?(t.proc||{})
@@ -256,13 +254,7 @@ function renderEditor(){
   syncAppBoxes();
   edSetEditing($('toolpanel'), isNew);
 }
-// Append flags are meaningless on a blank box (blank runs the default) —
-// the checkbox stays disabled until text lands.
-function syncAppBoxes(){
-  for(const [ta,cb] of [['pc_prompt','pc_append'],['img_prompt','img_append']]){
-    if($(ta)&&$(cb))$(cb).disabled=!$(ta).value.trim();
-  }
-}
+const syncAppBoxes=()=>syncAppendBoxes([['pc_prompt','pc_append'],['img_prompt','img_append']]);
 document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id==='img_prompt')syncAppBoxes();});
 
 async function saveToolEd(){
