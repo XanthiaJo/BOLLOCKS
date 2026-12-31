@@ -11,8 +11,13 @@ export default {
     'POST /api/cards/avatar': async (req, res, u) => {
         const b = await readBody(req);
         const id = bodyId(b);
-        const card = db.prepare('SELECT owner_users_id_fk FROM cards WHERE cards_id_pk=?').get(id);
+        const card = db.prepare('SELECT owner_users_id_fk,avatar FROM cards WHERE cards_id_pk=?').get(id);
         if (!card || card.owner_users_id_fk !== u.users_id_pk) return send(res, 403, { error: 'not your card' });
+        if (b.del) {
+            if (card.avatar) { try { fs.unlinkSync(path.join(CARDS_DIR, path.basename(card.avatar))); } catch { } }
+            db.prepare('UPDATE cards SET avatar=? WHERE cards_id_pk=?').run('', id);
+            return send(res, 200, { ok: true, avatar: '' });
+        }
         const file = `cards/${id}.png`;
         fs.writeFileSync(path.join(CARDS_DIR, `${id}.png`), Buffer.from(b.png_b64, 'base64'));
         db.prepare('UPDATE cards SET avatar=? WHERE cards_id_pk=?').run(file, id);

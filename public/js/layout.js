@@ -750,6 +750,72 @@ function edSetEditing(el, on) {
 }
 initEdHeads();
 
+/* Shared avatar picker — file → drag-crop-to-square modal → 512px PNG
+   b64 via callback. The crop modal is generated once on first use;
+   characters.html still ships its own inline copy (same shape). */
+let mpAvImg = null, mpAvScale = 1, mpAvSize = 0, mpAvX = 0, mpAvY = 0, mpAvDrag = null, mpAvCb = null;
+function mpEnsureCrop() {
+    if ($('mpavcrop')) return;
+    document.body.insertAdjacentHTML('beforeend',
+        `<div id="mpavcrop" class="cropv" hidden><div class="cropc">
+          <div class="cap mt0 mb8">Drag to crop — confirm keeps the square</div>
+          <div class="rel ib"><img id="mpavimg" draggable="false"><div id="mpavbox"></div></div>
+          <div class="mt10">
+            <label class="cap ib">Size</label>
+            <input type="range" id="mpavsize" class="w160" min="30" max="100" value="90">
+            <button id="mpavok">Use crop</button>
+            <button class="sec" id="mpavcancel">Cancel</button>
+          </div></div></div>
+        <input type="file" id="mpavpick" accept="image/*" hidden>`);
+    const box = $('mpavbox');
+    const pt = e => e.touches ? e.touches[0] : e;
+    const mv = e => {
+        if (!mpAvDrag) return; const p = pt(e);
+        const im = $('mpavimg');
+        mpAvX = Math.max(0, Math.min(im.width - mpAvSize, p.clientX - mpAvDrag.x));
+        mpAvY = Math.max(0, Math.min(im.height - mpAvSize, p.clientY - mpAvDrag.y));
+        box.style.left = mpAvX + 'px'; box.style.top = mpAvY + 'px';
+    };
+    const dn = e => { const p = pt(e); const r = box.getBoundingClientRect(); mpAvDrag = { x: p.clientX - r.x, y: p.clientY - r.y }; e.preventDefault(); };
+    box.addEventListener('mousedown', dn); box.addEventListener('touchstart', dn);
+    document.addEventListener('mousemove', mv); document.addEventListener('touchmove', mv);
+    document.addEventListener('mouseup', () => mpAvDrag = null); document.addEventListener('touchend', () => mpAvDrag = null);
+    $('mpavsize').oninput = e => {
+        const im = $('mpavimg'), pct = e.target.value;
+        mpAvSize = Math.min(im.width, im.height) * pct / 100;
+        mpAvX = Math.max(0, Math.min(im.width - mpAvSize, mpAvX));
+        mpAvY = Math.max(0, Math.min(im.height - mpAvSize, mpAvY));
+        box.style.width = box.style.height = mpAvSize + 'px';
+        box.style.left = mpAvX + 'px'; box.style.top = mpAvY + 'px';
+    };
+    $('mpavcancel').onclick = () => $('mpavcrop').hidden = true;
+    $('mpavok').onclick = () => {
+        const sx = mpAvX / mpAvScale, sy = mpAvY / mpAvScale, ss = mpAvSize / mpAvScale;
+        const cv = document.createElement('canvas'); cv.width = cv.height = 512;
+        cv.getContext('2d').drawImage(mpAvImg, sx, sy, ss, ss, 0, 0, 512, 512);
+        const url = cv.toDataURL('image/png');
+        $('mpavcrop').hidden = true;
+        mpAvCb?.(url.split(',')[1], url);
+    };
+    $('mpavpick').onchange = e => {
+        const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+        const img = new Image();
+        img.onerror = () => alert('Could not read that image — HEIC phone photos are not supported, save as JPG or PNG first');
+        img.onload = () => {
+            mpAvImg = img;
+            mpAvScale = Math.min(1, 400 / Math.max(img.width, img.height));
+            const im = $('mpavimg');
+            im.src = img.src; im.width = img.width * mpAvScale; im.height = img.height * mpAvScale;
+            mpAvSize = Math.min(im.width, im.height) * 0.9; mpAvX = mpAvY = 0;
+            box.style.width = box.style.height = mpAvSize + 'px';
+            box.style.left = box.style.top = '0px';
+            $('mpavcrop').hidden = false;
+        };
+        img.src = URL.createObjectURL(f);
+    };
+}
+window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click(); };
+
 /* Single-pick editor page — the full skeleton a management page can't
    drift from: initHead select + actions + newBtn, a generated
    .panel.settings editor (pgroups + rows built from a field spec — no
@@ -766,7 +832,7 @@ initEdHeads();
          {id:'per',  label:'Perms', type:'select', options:[{v,label,sel}]},
          {id:'on',   label:'On',    type:'check'},                  // .row.cbrow
          {id:'bio',  label:'Bio',   type:'textarea', cls:'ta-m'},   // lbl+hint+textarea
-         {id:'av',   label:'Pic',   type:'avatar'},                 // .row + img (value=src)
+         {id:'av',   type:'avatar'},                            // img + Choose/Remove (value=src)
        ]}],
        load:      async () => array of items (your GET),
        me:        async () => requester handle,                     // optional
@@ -798,7 +864,7 @@ window.initEditorPage = cfg => {
             // standalone-field shape); small controls stay .row columns.
             case 'select': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid(f)}" class="wfull">${(f.options || []).map(o => `<option value="${esc(o.v)}"${o.sel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
             case 'check': return `<label class="row cbrow">${lbl}${hint}<input type="checkbox" id="${fid(f)}"></label>`;
-            case 'avatar': return `<div class="row" id="${fid(f)}_row" hidden>${lbl}${hint}<img id="${fid(f)}" class="aimg w60" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')"></div>`;
+            case 'avatar': return `<div class="frow mb6" id="${fid(f)}_row"><img id="${fid(f)}" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="window.__ep_${K}_avpick('${f.id}')"><div><button onclick="window.__ep_${K}_avpick('${f.id}')">Choose image</button><button class="sec" id="${fid(f)}_del" onclick="window.__ep_${K}_avdel('${f.id}')" hidden>Remove</button></div></div>`;
             case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid(f)}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></div>`;
             default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}" class="wfull"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>`;
         }
@@ -820,6 +886,22 @@ window.initEditorPage = cfg => {
         `</div>`);
     const panel = $(`ep_${K}_editor`);
     initEdHeads(panel);
+    const pending = {};
+    const avApi = cfg.avatarApi || 'cards/avatar';
+    for (const f of FL.filter(f => f.type === 'avatar')) {
+        window[`__ep_${K}_avpick`] = fId => window.mpAvatarPick((b64, url) => {
+            const fld = FL.find(x => x.id === fId), im = $(fid(fld));
+            const id = selId();
+            if (!id) { pending[fId] = b64; im.src = url; im.classList.remove('voff'); $(fid(fld) + '_del').hidden = false; return; }
+            api(avApi, { id, png_b64: b64 }).then(r => r.error ? alert(r.error) : load());
+        });
+        window[`__ep_${K}_avdel`] = fId => {
+            const fld = FL.find(x => x.id === fId), im = $(fid(fld));
+            const id = selId();
+            if (!id) { pending[fId] = null; im.src = ''; im.classList.add('voff'); $(fid(fld) + '_del').hidden = true; return; }
+            api(avApi, { id, del: true }).then(r => r.error ? alert(r.error) : load());
+        };
+    }
 
     const selId = () => Number($(`ep_${K}_id`).value) || 0;
     const item = () => items.find(x => x.id === selId());
@@ -828,9 +910,11 @@ window.initEditorPage = cfg => {
     const setVals = v => {
         for (const f of FL) {
             if (f.type === 'avatar') {
-                const row = $(fid(f) + '_row'), im = $(fid(f));
-                if (v[f.id]) { row.hidden = false; im.src = v[f.id]; }
-                else { row.hidden = true; im.src = ''; }
+                const im = $(fid(f));
+                pending[f.id] = null;
+                im.src = v[f.id] || '';
+                im.classList.toggle('voff', !v[f.id]);
+                $(fid(f) + '_del').hidden = !v[f.id];
             } else if (f.type === 'check') $(fid(f)).checked = !!v[f.id];
             else if (f.type === 'select') $(fid(f)).value = v[f.id] ?? f.options?.find(o => o.sel)?.v ?? f.options?.[0]?.v ?? '';
             else $(fid(f)).value = v[f.id] ?? '';
@@ -870,8 +954,11 @@ window.initEditorPage = cfg => {
         const bad = cfg.validate?.(v); if (bad) return alert(bad);
         const r = await cfg.save(id || null, v);
         if (r?.error) return alert(r.error);
+        const newId = id || r?.id;
+        for (const [fId, b64] of Object.entries(pending))
+            if (b64 && newId) await api(avApi, { id: newId, png_b64: b64 });
         mpFlashSaved();
-        localStorage[lsKey] = id || r?.id || 0;
+        localStorage[lsKey] = newId || 0;
         load();
     };
     window[`__ep_${K}_cancel`] = () => { const a = item(); a ? edit(a) : draft(); };
