@@ -869,7 +869,8 @@ window.pgroupHtml = g =>
        ]}],
        fields:    [{id,label,…}],              // fields above the groups
        groups:    [{title, hint|hintHtml, fields|sections}],   // pgroups;
-                  // sections add setupAcc-collapsed h4 blocks inside
+                  // sections make the GROUP an accordion (collapsePanel —
+                  // .acc key + open:true default) with the h4 blocks inside
        load:      async () => array of items (your GET),
        me:        async () => requester handle,                     // optional
        labelOf:   a => a.name,                 // select option + editor pick
@@ -966,7 +967,7 @@ window.initEditorPage = cfg => {
     function renderBody() {
         $(`ep_${K}_body`).innerHTML = bodyHtml();
         for (const g of spec().groups || [])
-            if (g.sections) setupAcc($(g.id), g.acc || `mp_${K}_acc_${g.title}`, g.open || []);
+            if (g.sections) collapsePanel($(g.id), g.acc || `mp_${K}_acc_${g.title}`, g.open);
         for (const f of FL().filter(f => f.type === 'custom' && f.mount)) f.mount(panel);
         for (const f of FL().filter(f => f.type === 'prompt')) {
             const ta = $(fid(f)), cb = $(fid(f) + '_app');
@@ -1155,6 +1156,32 @@ window.initEditorPage = cfg => {
    next h4) into an .acc collapsible section; open sections persist under
    `key` in localStorage, or default to `openDefault` titles on first use.
    setupAcc(document.getElementById('profpanel'), 'mp_mem_acc') */
+/* collapsePanel — a group panel as the accordion: its .pgt title becomes
+   the .acc-h banner, all other children wrap into .acc-b. Open state
+   persists per group in localStorage[key] ('1'/'0'). The inner h4
+   sections stay static — the collapse lives at the group tier. */
+window.collapsePanel = (panel, key, defOpen = false) => {
+    if (!panel) return;
+    const pgt = panel.querySelector('.pgt');
+    if (!pgt) return;
+    const stored = localStorage[key];
+    let open = stored == null ? !!defOpen : stored === '1';
+    const hint = pgt.nextElementSibling?.classList.contains('hint') ? pgt.nextElementSibling : null;
+    const h = document.createElement('div'); h.className = 'acc-h'; h.dataset.acc = pgt.textContent.trim();
+    const t = document.createElement('div'); t.className = 'acc-t'; t.innerHTML = pgt.innerHTML;
+    const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '▸';
+    h.append(t, arrow);
+    const body = document.createElement('div'); body.className = 'acc-b';
+    for (const n of [...panel.childNodes]) if (n !== pgt && n !== hint) body.append(n);
+    if (hint) body.prepend(hint);
+    pgt.remove();
+    panel.classList.replace('panel', 'acc');
+    panel.prepend(h, body);
+    const apply = () => { body.hidden = !open; h.classList.toggle('open', open); };
+    h.onclick = () => { open = !open; localStorage[key] = open ? '1' : '0'; apply(); };
+    apply();
+};
+
 function setupAcc(panel, key, openDefault = [], { ph = true } = {}) {
     if (!panel) return;
         const stored = localStorage[key];
