@@ -351,6 +351,8 @@ small{color:var(--dim)}
    vanish so an empty field doesn't fake a value. */
 .edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{opacity:.55;cursor:default;resize:none}
 .edview input::placeholder,.edview textarea::placeholder{color:transparent}
+/* rename-only edit: the edname stays bright inside a locked form */
+.edview .edhead .edname{opacity:1;cursor:text}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
