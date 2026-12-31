@@ -28,15 +28,26 @@ or wedged transport is killed and respawned on the next trigger.
   `/allow` or `/deny`; unanswered for 5 minutes = denied. Both are
   selectable on the Agents page.
 
-Seat the card in a room like any other member. `ai_trigger: named` +
-mentioning its name is the usual trigger; `all` and `roundrobin` work
-too, and so does the NPC ▸ generate button. A room whose non-persona
-members are **all** agents drops its auto-bound default memory profile
-(agents never read its output — #500); adding any non-agent member
-re-binds the default, and deliberately binding a different profile to
-an agent room keeps it. The spontaneous chat sweep never fires an agent
-— an idle roll would be an unprompted work session for a guest process
-(#500); it only ever speaks when spoken to.
+Seat the card in a room like any other member — but an agent room is
+**strictly 1:1** (#500). There is no "ACP room" flag to set: a room
+*is* an agent room because it has an `acp_command` member, and
+`POST /api/members` enforces it — seating a second non-persona card
+into an agent room is refused, and so is seating an agent into a room
+that already has a non-persona AI (personas unaffected). `ai_trigger:
+named` + mentioning its name is the usual trigger; `all` and
+`roundrobin` work too, and so does the NPC ▸ generate button. A room
+whose non-persona members are **all** agents drops its auto-bound
+default memory profile (agents never read its output — #500) and
+re-binds it when the last agent leaves; deliberately binding a
+different profile to an agent room keeps it. The room Options tab
+dims the prompt-only controls (world, smart memory, chat profile,
+max prompt tokens) while an agent is seated — none of them feed the
+agent, which builds no prompt; the members list marks agent rows
+with an `acp` flag so the client can render them as such (agent tag
++ Agents-page link, no talkativeness slider). The spontaneous chat
+sweep never fires an agent either — an idle roll would be an
+unprompted work session for a guest process (#500); it only ever
+speaks when spoken to.
 
 ## What lands in the room
 
