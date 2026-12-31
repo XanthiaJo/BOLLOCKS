@@ -164,10 +164,15 @@ function procBlock(t){
 // One tool at a time: picker in the header, fields here, the shared
 // edhead Save fans out to the endpoints that own each part.
 
+// Two tabs share this page: 'tools' = the tool list (built-ins + custom),
+// 'settings' = the global knobs (call style, system prompt, reply loop,
+// chat_images). The tab swaps the picker for one stacked settings form.
+let curTab=localStorage.mp_tooltab||'tools';
 let allTools=[],selKey=null;
 const paramKey=t=>t.builtin?'b:'+t.name:'c:'+t.id;
 const selTool=()=>allTools.find(t=>paramKey(t)===selKey);
 const toolName=()=>$('tp_name')?.value.trim();
+function toolsTab(t){curTab=t;localStorage.mp_tooltab=t;load()}
 
 function pickTool(key){
   selKey=key||null;
@@ -181,49 +186,11 @@ function newTool(){
 
 function renderEditor(){
   clearDirty();
+  if(curTab==='settings'){renderSettingsEd();return}
   const t=selTool(),isNew=selKey==='new';
   $('tool_del').hidden=!(t&&!t.builtin);
-  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&selKey!=='style'){$('toolpanel').hidden=true;return}
+  if(!t&&!isNew){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
-  if(selKey==='style'){
-    $('tedtitle').textContent='Edit call style';
-    $('tedit').innerHTML=
-      `<div class="m mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
-      secPanel('Call style per connection',
-        connProfiles.map(p=>`<div class="row"><span class="lbl w240">${esc(p.name)}</span><select data-pid="${p.id}" class="ts-style"><option value="catalog"${directConns.includes(p.id)?'':' selected'}>Catalog — use_tool envelope</option><option value="direct"${directConns.includes(p.id)?' selected':''}>Direct — real function defs</option></select></div>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>',
-        'per connection — direct suits small models that fumble the envelope');
-    edSetEditing($('toolpanel'), false);
-    return;
-  }
-  if(selKey==='prompt'){
-    $('tedtitle').textContent='Edit tool system prompt';
-    $('tedit').innerHTML=
-      `<div class="m mb8">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
-      secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(toolPromptDefault||'tool-use instruction — blank uses the default')}" title="${esc(toolPromptDefault)}">${esc(toolPrompt)}</textarea>`,
-        'Up to 12,000 characters. Applies to all your connections and characters.');
-    edSetEditing($('toolpanel'), false);
-    return;
-  }
-  if(selKey==='hops'){
-    $('tedtitle').textContent='Edit reply loop';
-    $('tedit').innerHTML=
-      `<div class="m mb8">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
-      secPanel('Tool-call rounds',`<input id="tool_hops" type="number" min="1" max="20" step="1" class="w90" value="${maxHops}">`,
-        'user-wide — applies to every connection (default 5)');
-    edSetEditing($('toolpanel'), isNew);
-    return;
-  }
-  if(selKey==='img'){
-    $('tedtitle').textContent='Edit chat_images';
-    $('tedit').innerHTML=
-      `<div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
-      `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
-      secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
-      secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
-        `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
-    edSetEditing($('toolpanel'), isNew);
-    return;
-  }
   if(isNew||!t.builtin){
     const c=t?.config||{};
     $('tedtitle').textContent=isNew?'New tool':`Edit ${t.name}`;
@@ -254,31 +221,49 @@ function renderEditor(){
   syncAppBoxes();
   edSetEditing($('toolpanel'), isNew);
 }
+// The Settings tab — the global tool knobs stacked in one editor with a
+// single Save. (Each was formerly a pseudo-entry in the tool picker.)
+function renderSettingsEd(){
+  $('tool_del').hidden=true;
+  $('toolpanel').hidden=false;
+  $('tedtitle').textContent='Tool settings';
+  $('tedit').innerHTML=
+    `<div class="m mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
+    secPanel('Call style per connection',
+      connProfiles.map(p=>`<div class="row"><span class="lbl w240">${esc(p.name)}</span><select data-pid="${p.id}" class="ts-style"><option value="catalog"${directConns.includes(p.id)?'':' selected'}>Catalog — use_tool envelope</option><option value="direct"${directConns.includes(p.id)?' selected':''}>Direct — real function defs</option></select></div>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>',
+      'per connection — direct suits small models that fumble the envelope')+
+    `<div class="m mb8 mt12">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
+    secPanel('Tool-call rounds',`<input id="tool_hops" type="number" min="1" max="20" step="1" class="w90" value="${maxHops}">`,
+      'user-wide — applies to every connection (default 5)')+
+    `<div class="m mb8 mt12">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
+    secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(toolPromptDefault||'tool-use instruction — blank uses the default')}" title="${esc(toolPromptDefault)}">${esc(toolPrompt)}</textarea>`,
+      'Up to 12,000 characters. Applies to all your connections and characters.')+
+    `<div class="m mb8 mt12">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
+    `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
+    secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
+    secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
+      `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
+  syncAppBoxes();
+  edSetEditing($('toolpanel'), false);
+}
 const syncAppBoxes=()=>syncAppendBoxes([['pc_prompt','pc_append'],['img_prompt','img_append']]);
 document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id==='img_prompt')syncAppBoxes();});
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
-  if(selKey==='style'){
+  if(curTab==='settings'){
     for(const sel of document.querySelectorAll('.ts-style')){
       const r=await api('tools/style',{conn:Number(sel.dataset.pid),style:sel.value});
       if(r?.error)return alert(r.error);
     }
-    mpFlashSaved();load();return;
-  }
-  if(selKey==='prompt'){
-    const r=await api('tools/prompt',{prompt:$('tool_prompt').value});
-    if(r?.error)return alert(r.error);
-    toolPrompt=$('tool_prompt').value;mpFlashSaved();load();return;
-  }
-  if(selKey==='hops'){
-    const r=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
-    if(r?.error)return alert(r.error);
-    maxHops=r.maxHops;mpFlashSaved();load();return;
-  }
-  if(selKey==='img'){
-    const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
-    if(r?.error)return alert(r.error);
+    const rp=await api('tools/prompt',{prompt:$('tool_prompt').value});
+    if(rp?.error)return alert(rp.error);
+    const rh=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
+    if(rh?.error)return alert(rh.error);
+    maxHops=rh.maxHops;
+    toolPrompt=$('tool_prompt').value;
+    const ri=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
+    if(ri?.error)return alert(ri.error);
     mpFlashSaved();load();return;
   }
   if(!t&&!isNew)return;
@@ -323,10 +308,13 @@ async function delTool(){
   load();
 }
 
-// Chat images rides the picker as a pseudo-entry ('img') — its editor is
-// the caption worker + describe prompt (users.settings.img_worker/
-// img_prompt), saved by the same edhead Save via tools/image.
 async function load(){
+  $('t_tools').classList.toggle('on',curTab==='tools');
+  $('t_set').classList.toggle('on',curTab==='settings');
+  // The picker + New action belong to the Tools tab — the Settings tab is
+  // one stacked form with nothing to pick.
+  $('toolsel').hidden=curTab!=='tools';
+  $('tool_new').hidden=curTab!=='tools';
   const [r,pr]=await Promise.all([get('tools'),get('profiles')]);
   if(!r)return;
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
@@ -338,13 +326,12 @@ async function load(){
     ...tools.map(t=>({...t,builtin:true})),
     ...customTools.map(t=>({...t,builtin:false})),
   ];
-  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&selKey!=='style'&&!selTool())selKey=null;
+  if(selKey&&selKey!=='new'&&!selTool())selKey=null;
   if(!selKey){
     const saved=localStorage.mp_toolsel;
-    selKey=(saved==='img'||saved==='hops'||saved==='prompt'||saved==='style'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
+    selKey=allTools.some(t=>paramKey(t)===saved)?saved:paramKey(allTools[0]);
   }
-  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
-    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'},{id:'prompt',name:'tool system prompt (settings)'},{id:'style',name:'call style (settings)'}]),selKey,'— pick a tool —');
+  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')})),selKey,'— pick a tool —');
   renderEditor();
 }
 load();

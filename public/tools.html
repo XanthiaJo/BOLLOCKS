@@ -29,9 +29,10 @@
 <script src="js/badge.js"></script>
 <script>
   initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),
+    tabs:[{id:'t_tools',label:'Tools',on:true,onclick:"toolsTab('tools')"},{id:'t_set',label:'Settings',onclick:"toolsTab('settings')"}],
     select:{id:'toolsel',onchange:'pickTool(this.value)'},
     actions:[{id:'tool_del',label:'Delete',cls:'del',hidden:true,onclick:'delTool()'}],
-    newBtn:{label:'+ New tool',onclick:'newTool()'}});
+    newBtn:{id:'tool_new',label:'+ New tool',onclick:'newTool()'}});
 </script>
 <script src="js/tools.js"></script>
 </body>
