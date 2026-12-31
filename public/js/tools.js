@@ -175,12 +175,14 @@ const toolName=()=>$('tp_name')?.value.trim();
 function toolsTab(t){curTab=t;localStorage.mp_tooltab=t;load()}
 
 function pickTool(key){
+  if(key==='__new')return newTool();
   selKey=key||null;
   localStorage.mp_toolsel=selKey||'';
   renderEditor();
 }
 function newTool(){
   selKey='new';
+  $('toolsel').value='__new';
   renderEditor();
 }
 
@@ -297,7 +299,7 @@ async function saveToolEd(){
   mpFlashSaved();load();
 }
 function cancelToolEd(){
-  if(selKey==='new'){selKey=null;$('toolpanel').hidden=true;return}
+  if(selKey==='new'){selKey=null;$('toolsel').value='0';$('toolpanel').hidden=true;return}
   renderEditor();
 }
 async function delTool(){
@@ -311,10 +313,9 @@ async function delTool(){
 async function load(){
   $('t_tools').classList.toggle('on',curTab==='tools');
   $('t_set').classList.toggle('on',curTab==='settings');
-  // The picker + New action belong to the Tools tab — the Settings tab is
-  // one stacked form with nothing to pick.
+  // The picker belongs to the Tools tab — the Settings tab is one
+  // stacked form with nothing to pick.
   $('toolsel').hidden=curTab!=='tools';
-  $('tool_new').hidden=curTab!=='tools';
   const [r,pr]=await Promise.all([get('tools'),get('profiles')]);
   if(!r)return;
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
@@ -332,6 +333,8 @@ async function load(){
     selKey=allTools.some(t=>paramKey(t)===saved)?saved:paramKey(allTools[0]);
   }
   fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')})),selKey,'— pick a tool —');
+  $('toolsel').options[0]?.insertAdjacentHTML('afterend','<option value="__new">+ New tool</option>');
+  if(selKey==='new')$('toolsel').value='__new';
   renderEditor();
 }
 load();
