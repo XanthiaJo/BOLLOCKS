@@ -13,8 +13,7 @@ function connPanel(title, inner, badge){
 const secPanel=(title,inner,hint)=>pgroupHtml({title,inner,hint});
 // Each top-level group panel is itself a light-blue banner accordion —
 // same convention initEditorPage applies via collapsePanel.
-const collapseToolPanels=()=>document.querySelectorAll('#tedit > .panel')
-  .forEach(p=>collapsePanel(p,`mp_tool_acc_${p.querySelector('.pgt').textContent.trim()}`));
+const collapseToolPanels=()=>collapseGroups($('tedit'),'mp_tool_acc_');
 
 // web_search backend chain — each backend is its own expandable panel.
 function backendsHtml(){
