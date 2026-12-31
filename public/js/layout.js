@@ -777,9 +777,11 @@ function mpEnsureCrop() {
 }
 window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click(); };
 
-/* Panel anatomy — the ONE place .pgroup boxes and spec-field markup are
+/* Panel anatomy — the ONE place group panels and spec-field markup are
    built, shared by initEditorPage and any page rendering a panel by hand
-   (tools' secPanel, chat Options). Never hand-write <div class="pgroup">.
+   (tools' secPanel, chat Options). Groups are top-level .panel.settings
+   boxes — there's no inner .pgroup tier; the editor wrapper is a bare
+   .settings scope. Never hand-write the .panel markup.
 
    epField(f, pfx, ns) renders one field spec — f.type:
    text(default)/select/number/check/textarea/duration/info/custom/
@@ -839,7 +841,7 @@ window.epField = (f, pfx = '', ns = '') => {
     }
 };
 window.pgroupHtml = g =>
-    `<div class="pgroup"${g.id ? ` id="${g.id}"` : ''}><div class="pgt">${esc(g.title)}</div>` +
+    `<div class="panel settings"${g.id ? ` id="${g.id}"` : ''}><div class="pgt">${esc(g.title)}</div>` +
     (g.hint ? `<span class="hint">${esc(g.hint)}</span>` : (g.hintHtml || '')) +
     (g.inner || '') +
     (g.fields || []).map(f => epField(f, g.pfx || '', g.ns || '')).join('') +
@@ -943,7 +945,7 @@ window.initEditorPage = cfg => {
         barHtml: cfg.barHtml,
     });
     $('pagehead').insertAdjacentHTML('afterend',
-        `<div id="ep_${K}_editor" class="panel settings" hidden>` +
+        `<div id="ep_${K}_editor" class="settings" hidden>` +
         `<div class="edhead" data-edlock data-save="__ep_${K}_save" data-cancel="__ep_${K}_cancel"><h3 id="ep_${K}_title"></h3></div>` +
         `<input type="hidden" id="ep_${K}_id">` +
         (cfg.intro ? `<span class="hint">${esc(cfg.intro)}</span>` : '') +

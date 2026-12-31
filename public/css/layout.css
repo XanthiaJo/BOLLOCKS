@@ -421,9 +421,6 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 #budget_total{font-weight:700;color:var(--text)}
 /* Per-pass activity levels — label+select pairs under one header. */
 
-/* sub-panels inside a .panel — e.g. memory profile's Extraction/Injection
-   split; accent tint keeps them distinct from the parent panel */
-.pgroup{background:var(--accent-bg);border:1px solid var(--accent);border-radius:8px;padding:10px;margin:14px 0}
 .pgt{font-weight:700;color:var(--text);margin:0 0 2px;font-size:.95em}
 
 /* field-level help — a small ? chip; clicking opens a .qtips strip under
