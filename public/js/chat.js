@@ -32,7 +32,7 @@ function renderConns(){
     <div class="pgt">Sampling</div>
     <span class="hint">Reply-generation dials — blank fields use the provider default. Chat replies only; memory, tool and vision calls keep tuned fixed values (their output is parsed). Same fields as the connection editor's Sampling group.</span>
     ${SROWS.map(([id,l,,tip,hint,attrs])=>`<div class="row"><span class="lbl">${l}<span class="q" data-tip="${tip}">?</span></span><span class="hint">${hint}</span><input id="${id}" type="number" ${attrs} value="${{s_temp:s.temperature,s_topp:s.top_p,s_topk:s.top_k,s_minp:s.min_p,s_freq:s.frequency_penalty,s_pres:s.presence_penalty,s_rep:s.repetition_penalty,s_seed:s.seed}[id]??''}"></div>`).join('')}
-    <div class="row"><span class="lbl">Logit bias<span class="q" data-tip='JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.'>?</span></span><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="s_logit" placeholder='{"50256":-100}' class="w320" value='${s.logit_bias?esc(JSON.stringify(s.logit_bias)):''}'></div>
+    <div class="lbl mt10">Logit bias<span class="q" data-tip='JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.'>?</span></div><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="s_logit" placeholder='{"50256":-100}' class="wfull" value='${s.logit_bias?esc(JSON.stringify(s.logit_bias)):''}'>
   </div>`;
 }
 

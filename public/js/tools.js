@@ -228,13 +228,13 @@ function renderEditor(){
     const c=t?.config||{};
     $('tedtitle').textContent=isNew?'New tool':`Edit ${t.name}`;
     $('tedit').innerHTML=
-      `<div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" class="w220" placeholder="get_weather" value="${esc(t?.name||'')}"></div>`+
-      `<div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" class="wfull" placeholder="Get the current weather for a city" value="${esc(t?.description||'')}"></div>`+
+      `<div class="lbl mt10">Name</div><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" class="wfull" placeholder="get_weather" value="${esc(t?.name||'')}">`+
+      `<div class="lbl mt10">Description</div><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" class="wfull" placeholder="Get the current weather for a city" value="${esc(t?.description||'')}">`+
       connsBlock(t||{conns:[]})+
       paramsBlock(t||{parameters:{}})+
       secPanel('Endpoint',
       `<div class="row"><span class="lbl">Method</span><select id="tp_method" class="w110">${['GET','POST','PUT','PATCH','DELETE'].map(m=>`<option${m===(c.method||'GET').toUpperCase()?' selected':''}>${m}</option>`).join('')}</select></div>`+
-      `<div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}" value="${esc(c.url||'')}"></div>`+
+      `<div class="lbl mt10">URL</div><span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}" value="${esc(c.url||'')}">`+
       `<div><div class="lbl">Headers <small>(optional, JSON object)</small></div><textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' class="ta-xs mono">${esc(c.headers?JSON.stringify(c.headers,null,1):'')}</textarea></div>`+
       `<div><div class="lbl">Body template <small>(optional)</small></div>`+
       `<span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>`+

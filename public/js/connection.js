@@ -144,10 +144,10 @@ initEditorPage({
                 label: 'Connection', ls: 'prof_api',
                 groups: [
                     { title: 'Endpoint', hint: 'Where replies are sent — an OpenAI-compatible server and the model to ask for.', fields: [
-                        { id: 'name', label: 'Profile name', hint: 'A label for this connection.', ph: 'OpenRouter free', cls: 'w320', row: true },
-                        { id: 'api_url', label: 'API URL', hint: 'OpenAI-compatible endpoint — the /v1 base.', ph: 'https://openrouter.ai/api/v1', cls: 'w320', row: true },
+                        { id: 'name', label: 'Profile name', hint: 'A label for this connection.', ph: 'OpenRouter free' },
+                        { id: 'api_url', label: 'API URL', hint: 'OpenAI-compatible endpoint — the /v1 base.', ph: 'https://openrouter.ai/api/v1' },
                         { id: 'model', type: 'custom',
-                          html: () => `<div class="row"><span class="lbl">Model</span><span class="hint">Model id to request. Focus the field to list what the endpoint offers, then type to filter; Models ▾ refreshes the list.</span><span class="frow"><span class="rel"><input id="ep_conn_f_model" placeholder="openrouter/free" class="w240" autocomplete="off"><div id="modelmenu" class="menu" hidden></div></span><button onclick="fetchModels()" class="nowrap">Models ▾</button></span></div>`,
+                          html: () => `<div class="lbl mt10">Model</div><span class="hint">Model id to request. Focus the field to list what the endpoint offers, then type to filter; Models ▾ refreshes the list.</span><span class="frow"><span class="rel wfull"><input id="ep_conn_f_model" placeholder="openrouter/free" class="wfull" autocomplete="off"><div id="modelmenu" class="menu" hidden></div></span><button onclick="fetchModels()" class="nowrap">Models ▾</button></span>`,
                           write: v => { $('ep_conn_f_model').value = v.model || ''; modelList = []; modelsTried = false; $('modelmenu').hidden = true; },
                           read: v => { v.model = $('ep_conn_f_model').value; },
                           mount: () => {
@@ -168,19 +168,19 @@ initEditorPage({
                               el.addEventListener('blur', () => { $('modelmenu').hidden = true; });
                               for (const id of ['ep_conn_f_api_url', 'ep_conn_f_api_key', 'ep_conn_f_headers']) $(id).addEventListener('input', () => { modelList = []; modelsTried = false; });
                           } },
-                        { id: 'api_key', label: 'API key', hint: 'Stored server-side, never reaches other clients. Leave blank to keep the existing key.', ph: 'sk-…', cls: 'w320', input: 'password', row: true },
-                        { id: 'headers', label: 'Extra headers', hint: 'JSON or "name: value" lines — merged into every request (e.g. OpenRouter HTTP-Referer).', ph: '{"HTTP-Referer": "https://…"}', cls: 'w320', row: true },
+                        { id: 'api_key', label: 'API key', hint: 'Stored server-side, never reaches other clients. Leave blank to keep the existing key.', ph: 'sk-…', input: 'password' },
+                        { id: 'headers', label: 'Extra headers', hint: 'JSON or "name: value" lines — merged into every request (e.g. OpenRouter HTTP-Referer).', ph: '{"HTTP-Referer": "https://…"}' },
                         { id: '_noreason', type: 'check', label: 'Enable reasoning', onchange: 'if(!reasonApply(this.checked))this.checked=reasonRead()',
                           title: 'Unchecked writes "reasoning.enabled": false into Extra body — merges with whatever else is in there; checking removes only that flag. Best effort: not all models honour it.',
                           hint: 'Some models spend tokens on hidden thinking — uncheck to ask the provider to skip it. Best effort: not all models respect it.' },
-                        { id: 'extra_body', label: 'Extra body', hint: 'JSON merged into every request body — for provider-specific flags. Enable reasoning above is the common case (reasoning.exclude only hides the field, it doesn\'t stop the spend).', ph: '{"provider":{"order":["…"]}}', cls: 'w320', row: true },
+                        { id: 'extra_body', label: 'Extra body', hint: 'JSON merged into every request body — for provider-specific flags. Enable reasoning above is the common case (reasoning.exclude only hides the field, it doesn\'t stop the spend).', ph: '{"provider":{"order":["…"]}}' },
                         { id: 'grp', type: 'custom',
-                          html: () => `<div class="row"><span class="lbl">Group</span><span class="hint">Optional label grouping this connection with others in the profile dropdown (e.g. OpenRouter, Local). Pick an existing group or type a new name. Blank = ungrouped.</span><input id="ep_conn_f_grp" list="grp_dl" placeholder="OpenRouter" class="w320"><datalist id="grp_dl"></datalist></div>`,
+                          html: () => `<div class="lbl mt10">Group</div><span class="hint">Optional label grouping this connection with others in the profile dropdown (e.g. OpenRouter, Local). Pick an existing group or type a new name. Blank = ungrouped.</span><input id="ep_conn_f_grp" list="grp_dl" placeholder="OpenRouter" class="wfull"><datalist id="grp_dl"></datalist>`,
                           write: v => { $('ep_conn_f_grp').value = v.grp || ''; $('grp_dl').innerHTML = connGroups.map(g => `<option value="${esc(g)}">`).join(''); },
                           read: v => { v.grp = $('ep_conn_f_grp').value; } },
                     ]},
                     { title: 'Test', fields: [{ id: '_test', type: 'custom',
-                        html: () => `<div class="row"><span class="lbl">Test</span><span class="hint">Fires a minimal chat call with the Endpoint fields — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow mt8"><button onclick="testConn()" class="nowrap">Test connection</button><span id="conn_testres" class="tres"></span></span></div>` }]},
+                        html: () => `<div class="lbl mt10">Test</div><span class="hint">Fires a minimal chat call with the Endpoint fields — proves url, key, model and extra body before you save. A blank API-key field tests the saved key.</span><span class="frow mt8"><button onclick="testConn()" class="nowrap">Test connection</button><span id="conn_testres" class="tres"></span></span>` }]},
                     { title: 'Token ceilings', hint: 'The most any call through this connection may use — chat replies, memory passes, recaps: whatever a job\'s own budget asks, these cap it. Each job\'s budget sits on its own settings page.', fields: [
                         { id: 'context_size', type: 'number', label: 'Context size (input)', min: 0, step: 512,
                           hint: 'Total prompt cap for this model — every call kind, not just replies. 0 = unlimited.' },
@@ -234,7 +234,7 @@ initEditorPage({
             inj: {
                 label: 'Injection', ls: 'prof_inj', pk: 'prompt_profiles_id_pk',
                 draftTitle: 'New injection profile',
-                fields: [{ id: 'name', label: 'Profile name', hint: 'A label for this prompt-layout preset.', ph: 'e.g. Cache-friendly', cls: 'w320', row: true }],
+                fields: [{ id: 'name', label: 'Profile name', hint: 'A label for this prompt-layout preset.', ph: 'e.g. Cache-friendly' }],
                 groups: [
                     { title: 'Prompt injection', hint: 'What extra context the AI\'s prompt carries, and where each section lands in it.', fields: [
                         { id: 'include_time', type: 'check', label: 'Current time',

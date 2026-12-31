@@ -818,7 +818,7 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
        tabs:[…], barHtml:'…', empty:'…', blankValues:()=>({…}),     // optional
      })
 
-   Field types: text (default, label-over-input; row:true → .row columns),
+   Field types: text (default — always label-over-input, wfull),
    number/check/avatar = .row controls, select (options array or an HTML
    string like connOpts(); options may be a fn), textarea, duration (n×unit
    pair → writes {n,unit}), prompt (override textarea + append-to-builtin cb
@@ -876,9 +876,7 @@ window.initEditorPage = cfg => {
             // duration = a seconds count split into n×unit controls
             case 'duration': return `<div class="row">${lbl}${hint}<span><input type="number" id="${fid(f)}_n" min="0" class="iw56"> <select id="${fid(f)}_u"><option value="60">minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>`;
             case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid(f)}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}${f.cls ? ` class="${f.cls}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}></div>`;
-            default: return f.row
-                ? `<div class="row">${lbl}${hint}<input id="${fid(f)}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'w320'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}></div>`
-                : `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}>`;
+            default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}>`;
         }
     };
     const groupHtml = g =>
