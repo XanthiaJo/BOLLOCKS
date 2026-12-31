@@ -28,7 +28,9 @@ Characters page → edit (or create) a card → **Agent** section:
 
 Seat the card in a room like any other member. `ai_trigger: named` +
 mentioning its name is the usual trigger; `all` and `roundrobin` work
-too, and so does the NPC ▸ generate button.
+too, and so does the NPC ▸ generate button. The spontaneous chat sweep
+never fires an agent — an idle roll would be an unprompted work session
+for a guest process (#500); it only ever speaks when spoken to.
 
 ## What lands in the room
 
