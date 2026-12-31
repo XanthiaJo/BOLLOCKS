@@ -3,11 +3,15 @@
 // they stay on the Characters page; this surface carries what an agent
 // actually is: its spawn line, its workspace, its permission mode, and
 // its live sessions (wake/stop, pending permissions, last activity).
-let agents = [];
+// Layout mirrors characters.html — head select + single editor panel.
+let agents = [], me = '';
 
 initHead($('pagehead'), {
     title: 'Agents',
-    newBtn: { label: '+ New agent', onclick: "newAgent()" },
+    select: { id: 'agentsel', onchange: 'pickAgent(Number(this.value))' },
+    actions: [
+        { id: 'agentdel', label: 'Delete', cls: 'del', hidden: true, onclick: 'delAgent()' }],
+    newBtn: { label: '+ New agent', onclick: 'newAgent()' },
 });
 
 const ago = t => !t ? 'never' :
@@ -32,37 +36,65 @@ const roomChips = a => a.rooms.map(r => {
         (live ? '<span class="hint">session live</span>' : `<button class="sec" onclick="wakeSess(${a.id},${r.id})">Wake</button>`) + `</span>`;
 }).join('') || '<span class="hint">not seated in any room — seat it from the room Members panel</span>';
 
-function agentPanel(a) {
-    const live = a.sessions.filter(s => !s.dead);
-    const badge = live.some(s => s.turnActive) ? 'running'
-        : live.length ? 'idle' : '';
-    return `<div class="acc"><div class="acc-h"><div class="acc-t">` +
-        `${a.avatar ? `<img class="aimg a-sm" src="/api/avatar?id=${a.id}" onerror="this.remove()"> ` : ''}${esc(a.name)}` +
-        `${a.owner ? ` <span class="hint">${esc(a.owner)}</span>` : ''}${badge ? ` <span class="badge">${badge}</span>` : ''}` +
-        `</div><span class="arrow">▸</span></div><div class="acc-b">` +
-        `<div class="cap">Agent command</div><input id="ac_cmd_${a.id}" value="${esc(a.acp_command)}">` +
-        `<div class="cap mt6">Working directory</div><input id="ac_cwd_${a.id}" value="${esc(a.acp_cwd || '')}" placeholder="server's cwd">` +
-        `<div class="cap mt6">Permissions</div><select id="ac_perms_${a.id}" class="wfull">` +
-        `<option value="ask"${a.acp_perms === 'ask' ? ' selected' : ''}>Ask in chat — /allow or /deny</option>` +
-        `<option value="auto"${a.acp_perms !== 'ask' ? ' selected' : ''}>Auto-approve everything</option></select>` +
-        (a.description ? `<div class="cap mt6">Description</div><div class="m mb6">${esc(a.description)}</div>` : '') +
-        `<div class="cap mt6">Sessions</div>` +
-        (a.sessions.length ? a.sessions.map(s => sessRow(a, s)).join('') : '<span class="hint">no sessions</span>') +
-        `<div class="cap mt6">Rooms</div>` + roomChips(a) +
-        `<div class="frow mt10"><button onclick="saveAgent(${a.id})">Save</button>` +
-        `<a class="sec btn-a" href="/characters.html?id=${a.id}">Edit character fields</a>` +
-        `<button class="del" onclick="delAgent(${a.id})">Delete</button></div>` +
-        `</div></div>`;
-}
+const selId = () => Number($('ed_id').value) || 0;
+const selAgent = () => agents.find(a => a.id === selId());
 
 async function load() {
-    const r = await get('agents');
-    agents = r.agents || [];
-    $('alist').innerHTML = agents.length ? agents.map(agentPanel).join('')
-        : '<div class="panel"><span class="hint">No agents yet — create one to drive a live ACP process in your rooms.</span></div>';
-    document.querySelectorAll('#alist .acc-h').forEach(h => h.onclick = () => {
-        h.classList.toggle('open'); h.nextElementSibling?.classList.toggle('open');
-    });
+    // ?id=<card> deep-link — consume once so later reloads keep the pick.
+    const qid = new URLSearchParams(location.search).get('id');
+    if (qid) { localStorage.mp_agent = qid; history.replaceState(null, '', location.pathname); }
+    const [{ agents: ag }, who] = await Promise.all([get('agents'), get('me')]);
+    me = who.handle; agents = ag || [];
+    const want = Number(localStorage.mp_agent) || selId();
+    fillSel('agentsel', agents.map(a => ({ id: a.id, name: a.name })), want, '— pick an agent —');
+    const a = agents.find(x => x.id === want);
+    a ? edit(a) : clearEd();
+    $('anone').hidden = agents.length || !$('aform').hidden;
+    $('agentdel').hidden = !(a && a.owner === me);
+}
+
+function pickAgent(id) {
+    if (!id) { localStorage.mp_agent = 0; return newAgent(); }
+    const a = agents.find(x => x.id === id); if (!a) return;
+    localStorage.mp_agent = id;
+    edit(a);
+}
+
+function edit(a) {
+    $('ed_id').value = a.id;
+    $('edtitle').textContent = a.name;
+    $('ed_av').src = a.avatar ? `/api/avatar?id=${a.id}&t=${Date.now()}` : '';
+    $('ed_charlink').href = `/characters.html?id=${a.id}`;
+    $('ed_name').value = a.name;
+    $('ed_cmd').value = a.acp_command || '';
+    $('ed_cwd').value = a.acp_cwd || '';
+    $('ed_perms').value = a.acp_perms === 'ask' ? 'ask' : 'auto';
+    $('ed_desc_wrap').hidden = !a.description;
+    $('ed_desc').textContent = a.description || '';
+    $('lv_sessions').innerHTML = a.sessions.length ? a.sessions.map(s => sessRow(a, s)).join('') : '<span class="hint">no sessions</span>';
+    $('lv_rooms').innerHTML = roomChips(a);
+    $('live').hidden = false;
+    $('aform').hidden = true;
+    $('anone').hidden = true;
+    $('editor').hidden = false;
+    clearDirty();
+}
+
+function clearEd() {
+    $('ed_id').value = '';
+    $('editor').hidden = true;
+    $('live').hidden = true;
+    $('agentdel').hidden = true;
+}
+
+// Cancel convention: editing → reset fields to the loaded agent.
+function cancelEd() { const a = selAgent(); a ? edit(a) : clearEd(); }
+
+function newAgent() {
+    clearEd();
+    $('anone').hidden = true;
+    $('aform').hidden = false;
+    $('af_name').focus();
 }
 
 async function createAgent() {
@@ -74,28 +106,31 @@ async function createAgent() {
     });
     if (r.error) return alert(r.error);
     $('aform').hidden = true; $('af_name').value = ''; $('af_cmd').value = '';
+    if (r.id) localStorage.mp_agent = r.id;
     load();
 }
 
-async function saveAgent(id) {
+async function saveAgent() {
+    const id = selId(); if (!id) return;
     const r = await api('cards/update', {
-        id, acp_command: $(`ac_cmd_${id}`).value.trim(),
-        acp_cwd: $(`ac_cwd_${id}`).value.trim(), acp_perms: $(`ac_perms_${id}`).value,
+        id, name: $('ed_name').value.trim(), acp_command: $('ed_cmd').value.trim(),
+        acp_cwd: $('ed_cwd').value.trim(), acp_perms: $('ed_perms').value,
     });
     if (r.error) return alert(r.error);
+    localStorage.mp_agent = id;
     load();
 }
 
-async function delAgent(id) {
-    const a = agents.find(x => x.id === id);
-    if (!confirm(`Delete agent ${a?.name || id}? Its character card goes too.`)) return;
-    const r = await api('cards/delete', { id });
+async function delAgent() {
+    const a = selAgent(); if (!a) return;
+    if (!confirm(`Delete agent ${a.name}? Its character card goes too.`)) return;
+    const r = await api('cards/delete', { id: a.id });
     if (r.error) return alert(r.error);
+    localStorage.mp_agent = 0;
     load();
 }
 
 const wakeSess = async (cardId, room) => { const r = await api('agents/session', { cardId, room, action: 'wake' }); if (r.error) alert(r.error); load(); };
 const stopSess = async (cardId, room) => { const r = await api('agents/session', { cardId, room, action: 'stop' }); if (r.error) alert(r.error); load(); };
-const newAgent = () => { $('aform').hidden = !$('aform').hidden; };
 
 load();

@@ -15,7 +15,38 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel" id="aform" hidden>
+  <div id="editor" class="panel" hidden>
+    <div class="edhead" data-save="saveAgent" data-cancel="cancelEd"><h3 id="edtitle">Agent</h3></div>
+    <input type="hidden" id="ed_id">
+    <div class="frow mb6">
+      <img id="ed_av" class="aimg w140" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')">
+      <div><div class="cap mt0">Picture &amp; character fields</div>
+      <a class="sec btn-a" id="ed_charlink" href="/characters.html">Open in Characters</a></div>
+    </div>
+    <h4>Basics</h4>
+    <label class="cap">Name <small>— its transcript handle ("Name: text") and trigger name</small></label>
+    <input id="ed_name">
+    <h4>Agent</h4>
+    <label class="cap">Command <small>— spawned through <code>sh -c</code> on the server: <code>devin acp</code>, <code>ssh tablet devin acp</code>, <code>nc host 7777</code></small></label>
+    <input id="ed_cmd" placeholder="devin acp">
+    <label class="cap">Working directory <small>— the agent's workspace on ITS host; remote commands only need it to exist there</small></label>
+    <input id="ed_cwd" placeholder="/work">
+    <label class="cap">Permissions <small>— when the agent asks to run or write something</small></label>
+    <select id="ed_perms" class="wfull">
+      <option value="ask">Ask in chat — /allow or /deny</option>
+      <option value="auto">Auto-approve everything</option>
+    </select>
+    <div id="ed_desc_wrap" hidden><div class="cap mt6">Description</div><div class="m mb6" id="ed_desc"></div></div>
+  </div>
+  <div id="live" class="panel" hidden>
+    <h3>Sessions &amp; rooms</h3>
+    <div class="cap">Sessions</div>
+    <div id="lv_sessions"></div>
+    <div class="cap mt6">Rooms</div>
+    <div id="lv_rooms"></div>
+    <div class="hint mt6">Wake warms a session without a prompt — the first mention then answers straight away. Stop drops it; the next mention respawns.</div>
+  </div>
+  <div id="aform" class="panel" hidden>
     <h3>New agent</h3>
     <label class="cap">Name <small>— its transcript handle ("Name: text") and trigger name</small></label>
     <input id="af_name">
@@ -33,7 +64,7 @@
       <button class="sec" onclick="$('aform').hidden=true">Cancel</button>
     </div>
   </div>
-  <div id="alist"></div>
+  <div id="anone" class="panel" hidden><span class="hint">No agents yet — create one to drive a live ACP process in your rooms.</span></div>
 </main>
 </div>
 <script src="js/layout.js"></script>
