@@ -26,6 +26,14 @@ import { VERSION } from './version.js';
 const sessions = new Map(); // `${roomId}:${cardId}` -> session state
 const PERM_TIMEOUT_MS = 5 * 60 * 1000;
 const TERM_OUT_CAP = 1 << 20;
+// A hung session/prompt wedges the per-session queue forever — every later
+// turn piles up behind it and the card goes mute (#481). Generous default:
+// long agent tasks are legit, a silent dead one is not.
+const TURN_TIMEOUT_MS = Number(process.env.BOLLOCKS_ACP_TURN_TIMEOUT_MS) || 15 * 60 * 1000;
+// On timeout we ask for a graceful session/cancel first — a turn parked on a
+// lost wakeup can still abort cleanly and keep its context. Only a turn that
+// ignores the cancel gets the subprocess killed.
+const CANCEL_GRACE_MS = Number(process.env.BOLLOCKS_ACP_CANCEL_GRACE_MS) || 15 * 1000;
 
 const postSys = (roomId, text) => {
     const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
@@ -95,8 +103,12 @@ const handleTerm = (s, id, method, p) => {
             const cmdline = argv.length
                 ? `${p?.command} ${argv.map(a => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}`
                 : String(p?.command);
+            // Same fallback as spawnSession: for remote agents acp_cwd is the
+            // AGENT's dir and may not exist here — a missing cwd makes spawn
+            // fail ENOENT and the agent misreads it as "sh is missing" (#481).
+            const termCwd = p?.cwd ? path.resolve(s.cwd, String(p.cwd)) : s.cwd;
             const proc = spawn('sh', ['-c', cmdline], {
-                cwd: p?.cwd ? path.resolve(s.cwd, String(p.cwd)) : s.cwd, env,
+                cwd: fs.existsSync(termCwd) ? termCwd : process.cwd(), env,
             });
             const t = { proc, out: '', cap: Number(p?.outputByteLimit) || TERM_OUT_CAP, truncated: false, exit: null };
             const eat = d => {
@@ -145,15 +157,14 @@ const handlePermission = (s, id, p) => {
     }
     const labels = options.map(o => o.name || OPTION_LABEL[o.kind] || o.optionId).join(' / ');
     const m = postSys(s.roomId, `${s.card.name} → permission → ${title} — reply /allow or /deny (${labels})`);
-    s.permReq = { id, options, msgId: m.id };
-    // Held requests can't hang a turn forever — an unanswered prompt
-    // resolves as cancelled after the timeout.
-    s.permTimer = setTimeout(() => {
-        if (!s.permReq || s.permReq.id !== id) return;
+    // Concurrent requests coexist keyed by their request id — an agent can
+    // legitimately ask twice at once (parallel tool calls) and a single
+    // slot would strand the overwritten request forever (#481).
+    s.permReqs.set(id, { options, msgId: m.id, timer: setTimeout(() => {
+        if (!s.permReqs.delete(id)) return;
         updateSys(s.roomId, m.id, `${s.card.name} → permission → ${title} — timed out, denied`);
-        s.permReq = null;
         respond(s, id, { outcome: { outcome: 'cancelled' } });
-    }, PERM_TIMEOUT_MS);
+    }, PERM_TIMEOUT_MS) });
 };
 
 const TOOL_VERB = { execute: 'run', read: 'read', edit: 'edit', delete: 'delete', move: 'move', search: 'search', fetch: 'fetch', think: 'think', switch_mode: 'mode', other: 'tool' };
@@ -204,23 +215,25 @@ async function spawnSession(roomId, card) {
         cwd: path.resolve(card.acp_cwd || process.cwd()),
         nextId: 1, pending: new Map(), buf: '',
         replyBuf: '', thoughtBuf: '', lastMsgId: 0, greeted: false,
-        permReq: null, permTimer: null, tools: new Map(), terms: new Map(), termSeq: 0,
-        queue: Promise.resolve(), dead: false,
+        permReqs: new Map(), tools: new Map(), terms: new Map(), termSeq: 0,
+        queue: Promise.resolve(), dead: false, exitReason: null, turnActive: false,
     };
     // The spawn dir only needs to exist HERE — for a remote command
     // (nc/ssh to an agent host) acp_cwd names the AGENT's dir, which may
     // not exist in this container at all. Fall back to the server's cwd;
     // session/new still hands the agent s.cwd.
-    const spawnCwd = fs.existsSync(s.cwd) ? s.cwd : process.cwd();
+    const local = s.local = fs.existsSync(s.cwd);
+    const spawnCwd = local ? s.cwd : process.cwd();
     s.proc = spawn('sh', ['-c', card.acp_command], { cwd: spawnCwd, stdio: ['pipe', 'pipe', 'inherit'] });
     s.proc.on('error', e => { s.dead = true; postSys(roomId, `${card.name} → couldn't start → ${e.message}`); });
     s.proc.on('exit', () => {
         s.dead = true;
         if (sessions.get(key) === s) sessions.delete(key);
-        for (const [, p] of s.pending) p.reject(new Error('agent exited'));
+        for (const [, p] of s.pending) p.reject(new Error(s.exitReason || 'agent exited'));
         s.pending.clear();
         for (const t of s.terms.values()) t.proc.kill('SIGTERM');
-        if (s.permReq) { clearTimeout(s.permTimer); s.permReq = null; }
+        for (const [, pr] of s.permReqs) clearTimeout(pr.timer);
+        s.permReqs.clear();
     });
     s.proc.stdout.setEncoding('utf8');
     s.proc.stdout.on('data', d => {
@@ -231,10 +244,18 @@ async function spawnSession(roomId, card) {
             if (line.trim()) onLine(s, line);
         }
     });
+    // A remote card's work happens on ITS host: when acp_cwd isn't a
+    // local dir we don't advertise fs/terminal, so the agent uses its own
+    // tools and BOLLOCKS is only the text pipe. Serving them anyway would
+    // silently act on the wrong filesystem (and a remote cwd also made
+    // terminal/create spawn ENOENT — the 'shell unavailable' misread).
+    const clientCapabilities = local
+        ? { fs: { readTextFile: true, writeTextFile: true }, terminal: true }
+        : { fs: { readTextFile: false, writeTextFile: false }, terminal: false };
     const init = await request(s, 'initialize', {
         protocolVersion: 1,
         clientInfo: { name: 'bollocks', version: VERSION },
-        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+        clientCapabilities,
     });
     const made = await request(s, 'session/new', { cwd: s.cwd, mcpServers: [] });
     s.sessionId = made.sessionId;
@@ -245,10 +266,31 @@ async function spawnSession(roomId, card) {
 
 const spawning = new Map(); // key -> in-flight spawnSession promise
 
+// Zombie transport: an nc/ssh whose remote died can linger with stdin
+// held open, so a running proc doesn't prove the pipe works. A spec-legal
+// unknown method gets -32601 back from anything alive — any reply at all
+// is liveness; silence within PROBE_MS means the pipe is dead.
+const PROBE_MS = Number(process.env.BOLLOCKS_ACP_PROBE_MS) || 5000;
+const probe = s => new Promise(resolve => {
+    const done = ok => { clearTimeout(timer); s.pending.delete(id); resolve(ok); };
+    const timer = setTimeout(() => done(false), PROBE_MS);
+    const id = s.nextId++;
+    s.pending.set(id, { resolve: () => done(true), reject: () => done(true) });
+    write(s, { jsonrpc: '2.0', id, method: 'bollocks/probe' });
+});
+
 async function ensure(roomId, card) {
     const key = `${roomId}:${card.cards_id_pk ?? card.id}`;
     const s = sessions.get(key);
-    if (s && !s.dead) { s.card = card; return s; } // fresh card fields each turn
+    if (s && !s.dead) {
+        s.card = card; // fresh card fields each turn
+        // Only probe an idle session — an agent that can't interleave
+        // requests mid-turn would fail the probe while healthy, and a
+        // wedged in-flight turn is already the watchdog's job.
+        if (!s.turnActive && !(await probe(s)))
+            s.proc.kill('SIGKILL'); // zombie — the exit handler drops the session
+        if (!s.dead) return s;
+    }
     if (spawning.has(key)) return spawning.get(key);
     const p = spawnSession(roomId, card)
         .catch(e => { postSys(roomId, `${card.name} → couldn't start → ${e.message}`); throw e; })
@@ -270,8 +312,12 @@ const enqueue = (s, fn) => {
 // room already uses), streams the agent's tool calls and plan into the
 // room as sys lines, and returns the accumulated reply text.
 export async function acpReply(roomId, card, beforeId) {
-    const s = await ensure(roomId, card);
-    return enqueue(s, async () => {
+    const s0 = await ensure(roomId, card);
+    return enqueue(s0, async () => {
+        // Re-resolve inside the queued turn: if the session died while this
+        // turn waited (watchdog kill, remote exit), ensure() spawns a fresh
+        // one rather than bouncing every queued say off a corpse.
+        const s = await ensure(roomId, card);
         let text;
         if (beforeId) {
             // Swipe/regen: the room can't rewind the agent's own session —
@@ -284,14 +330,40 @@ export async function acpReply(roomId, card, beforeId) {
             const lines = rows.map(m => `${m.name}: ${m.text}${m.image ? ' [image]' : ''}`);
             const intro = s.greeted ? '' :
                 `[This is the BOLLOCKS group chat "${db.prepare('SELECT name FROM rooms WHERE rooms_id_pk=?').get(roomId)?.name || roomId}" — you are ${card.name}. ` +
-                `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}.]\n\n`;
+                `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
+                `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
             s.greeted = true;
             text = intro + (lines.join('\n') || `(Say hello — you're ${card.name}.)`);
         }
         s.replyBuf = ''; s.thoughtBuf = ''; s.tools.clear();
-        const result = await request(s, 'session/prompt', {
-            sessionId: s.sessionId, prompt: [{ type: 'text', text }],
-        });
+        // Turn watchdog, two stages: on timeout a session/cancel first — a
+        // wedged turn that still has a live scheduler aborts gracefully and
+        // keeps the session (and its context) alive. A turn that ignores the
+        // cancel gets SIGKILL after the grace window; the exit handler drops
+        // the session and rejects the pending prompt with exitReason, so the
+        // next trigger spawns fresh instead of queueing behind a corpse. The
+        // sys lines are posted here because trigger-path errors only hit the
+        // server log, not the room.
+        const span = TURN_TIMEOUT_MS >= 60000 ? `${Math.round(TURN_TIMEOUT_MS / 60000)}m` : `${Math.round(TURN_TIMEOUT_MS / 1000)}s`;
+        let killTimer = null;
+        const watchdog = setTimeout(() => {
+            postSys(roomId, `${card.name} → turn timed out after ${span} — cancelling the turn`);
+            notify(s, 'session/cancel', { sessionId: s.sessionId });
+            killTimer = setTimeout(() => {
+                if (s.dead || !s.pending.size) return;
+                const grace = CANCEL_GRACE_MS >= 1000 ? `${Math.round(CANCEL_GRACE_MS / 1000)}s` : `${CANCEL_GRACE_MS}ms`;
+                s.exitReason = `didn't answer the cancel after ${grace} — restarting agent`;
+                postSys(roomId, `${card.name} → ${s.exitReason}`);
+                s.proc.kill('SIGKILL');
+            }, CANCEL_GRACE_MS);
+        }, TURN_TIMEOUT_MS);
+        let result;
+        s.turnActive = true;
+        try {
+            result = await request(s, 'session/prompt', {
+                sessionId: s.sessionId, prompt: [{ type: 'text', text }],
+            });
+        } finally { s.turnActive = false; clearTimeout(watchdog); clearTimeout(killTimer); }
         const reply = s.replyBuf.trim();
         if (s.thoughtBuf.trim())
             postSys(roomId, `${card.name} → thought → ${s.thoughtBuf.trim().slice(0, 800)}`);
@@ -305,15 +377,17 @@ export async function acpReply(roomId, card, beforeId) {
     });
 }
 
-// /allow /deny — answer the pending permission prompt of the room's agent.
-// Returns the resolved option's label for the confirmation sys line.
+// /allow /deny — answer the oldest pending permission prompt of the
+// room's agent (requests queue FIFO). Returns the resolved option's
+// label for the confirmation sys line.
 export function answerPermission(roomId, allow) {
     for (const s of sessions.values()) {
-        if (s.roomId !== roomId || s.dead || !s.permReq) continue;
-        const { id, options, msgId } = s.permReq;
+        if (s.roomId !== roomId || s.dead || !s.permReqs.size) continue;
+        const id = s.permReqs.keys().next().value;
+        const { options, msgId, timer } = s.permReqs.get(id);
         const opt = pickOption(options, allow);
-        s.permReq = null;
-        clearTimeout(s.permTimer);
+        s.permReqs.delete(id);
+        clearTimeout(timer);
         respond(s, id, opt
             ? { outcome: { outcome: 'selected', optionId: opt.optionId } }
             : { outcome: { outcome: 'cancelled' } });

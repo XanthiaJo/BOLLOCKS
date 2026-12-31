@@ -11,13 +11,15 @@ import { boot, tmp, until } from './helpers.js';
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-acp-agent.js');
 
-let s, room, card, workdir;
+let s, room, card, workdir, capsLog;
 const msgs = async () => (await s.get(`room?id=${room}`)).json.messages;
 const findMsg = (pred) => until(async () => (await msgs()).find(pred), 'room message');
+const lastCaps = () => JSON.parse(fs.readFileSync(capsLog, 'utf8').trim().split('\n').at(-1));
 before(async () => {
     workdir = tmp('acpwork');
+    capsLog = path.join(tmp('caps'), 'caps.log');
     fs.writeFileSync(path.join(workdir, 'hello.txt'), 'hello from the workspace');
-    s = await boot(tmp('data'));
+    s = await boot(tmp('data'), { BOLLOCKS_ACP_TURN_TIMEOUT_MS: '3000', BOLLOCKS_ACP_CANCEL_GRACE_MS: '500', BOLLOCKS_ACP_PROBE_MS: '500', FAKE_CAPS_LOG: capsLog });
     await s.login('admin');
     room = (await s.post('rooms', { name: 'Agent room' })).json.id;
     card = (await s.post('cards', {
@@ -40,6 +42,8 @@ describe('acp agent cards', () => {
         const tool = await findMsg(x => x.stype === 'tool' && /Devin → think → ponder the request/.test(x.text));
         assert.ok(tool);
         await findMsg(x => x.stype === 'tool' && /ponder the request → completed/.test(x.text));
+        // A local acp_cwd means we serve fs + terminal client-side.
+        assert.deepEqual(lastCaps(), { fs: { readTextFile: true, writeTextFile: true }, terminal: true });
     });
 
     test('a remote-style command spawns even when acp_cwd is not local', async () => {
@@ -54,6 +58,9 @@ describe('acp agent cards', () => {
         await s.post('say', { room, text: 'Hey Remote, say hi' });
         const m = await findMsg(x => x.kind === 'ai' && x.name === 'Remote');
         assert.equal(m.text, 'Fake agent reply.');
+        // Not-local acp_cwd → no fs/terminal advertised: the agent keeps
+        // its own tools on its own host, BOLLOCKS is only the text pipe.
+        assert.deepEqual(lastCaps(), { fs: { readTextFile: false, writeTextFile: false }, terminal: false });
         await s.post('members/remove', { room, cardId: remote });
         await s.post('cards/delete', { id: remote });
     });
@@ -84,6 +91,57 @@ describe('acp agent cards', () => {
         const r = await s.post('say', { room, text: '/allow' });
         assert.equal(r.status, 400);
         assert.match(r.json.error, /nothing is waiting/);
+    });
+
+    test('a hung turn is cancelled and the session survives (#481)', async () => {
+        // 'hang' makes the fake emit tool updates but never answer the
+        // prompt — the watchdog's session/cancel should unstick it WITHOUT
+        // killing the session.
+        await s.post('say', { room, text: 'Devin, hang on this one' });
+        await findMsg(x => x.kind === 'sys' && /turn timed out after 3s — cancelling/.test(x.text));
+        await findMsg(x => x.kind === 'sys' && /finished \(cancelled\)/.test(x.text));
+        // The next mention runs on the SAME live session — count replies
+        // so we wait for a NEW one, not the stale one from the first test.
+        const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin' && x.text === 'Fake agent reply.').length;
+        const before = await replies();
+        // The sys line posts before the turn's genBusy flag clears, so a
+        // mention right then can be skipped as busy — nudge until one lands.
+        await until(async () => {
+            if ((await replies()) > before) return true;
+            await s.post('say', { room, text: 'Devin, still there?' });
+            await new Promise(r => setTimeout(r, 300));
+            return false;
+        }, 'same-session reply');
+    });
+
+    test('a turn that ignores the cancel is killed and respawns (#481)', async () => {
+        // 'stall' never answers — not even the cancel — so the watchdog
+        // must kill the process after the grace window.
+        await s.post('say', { room, text: 'Devin, stall completely' });
+        await findMsg(x => x.kind === 'sys' && /didn't answer the cancel/.test(x.text));
+        // Self-heal: the dead session was dropped, so the next mention
+        // spawns a fresh agent and gets a normal reply.
+        const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin' && x.text === 'Fake agent reply.').length;
+        const before = await replies();
+        await until(async () => {
+            if ((await replies()) > before) return true;
+            await s.post('say', { room, text: 'Devin, wake up' });
+            await new Promise(r => setTimeout(r, 300));
+            return false;
+        }, 'respawned agent reply');
+    });
+
+    test('a dead transport is probed on trigger and the session respawns (#481)', async () => {
+        const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin').length;
+        const n0 = await replies();
+        // 'zombie' makes the fake reply, then go fully silent — an idle
+        // session whose transport died underneath it (nc lingering with
+        // stdin open, the live failure shape).
+        await s.post('say', { room, text: 'Devin, go zombie' });
+        await until(async () => (await replies()) > n0, 'zombie reply');
+        // The next trigger's probe gets silence → kill → respawn → reply.
+        await s.post('say', { room, text: 'Devin, you there?' });
+        await until(async () => (await replies()) > n0 + 1, 'fresh reply after zombie kill');
     });
 
     test('/stop cancels the in-flight turn', async () => {
