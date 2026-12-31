@@ -8,11 +8,9 @@ function connPanel(title, inner, badge){
   return `<div class="acc"><div class="acc-h"><div class="acc-t">${title}${badge?` <span class="badge">${badge}</span>`:''}</div>`+
     `<span class="arrow">▸</span></div><div class="acc-b">${inner}</div></div>`;
 }
-// Editor sections are .pgroup boxes — the light-blue middle layer in the
-// panel → pgroup → dark-row stack shared with the other settings pages.
-// The caption text is the header, the fields the always-open body.
-const secPanel=(title,inner,hint='')=>
-  `<div class="pgroup"><div class="pgt">${title}</div>${hint?`<span class="hint">${hint}</span>`:''}${inner}</div>`;
+// Editor sections go through pgroupHtml — the shared .pgroup builder in
+// layout.js (the light-blue middle layer in the panel→pgroup→row stack).
+const secPanel=(title,inner,hint)=>pgroupHtml({title,inner,hint});
 
 // web_search backend chain — each backend is its own expandable panel.
 function backendsHtml(){
