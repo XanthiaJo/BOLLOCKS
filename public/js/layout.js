@@ -829,9 +829,9 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
    Avatar staging: __ep_<K>_avstage(fId, b64) hands a pending crop into a
    no-id editor — the bytes upload when the create returns an id.
 
-   A picked item opens locked ([Edit] → [Cancel][Save]); the placeholder
-   and + New open the same panel as a blank, already-editing draft —
-   save() POSTs when no item is picked, updates when one is. */
+   Every pick — item or the blank draft — opens locked ([Edit] →
+   [Cancel][Save]); the resting state is always view. On a draft, [Edit]
+   starts it — save() POSTs when no item is picked, updates when one is. */
 window.initEditorPage = cfg => {
     /* Multi-kind: cfg.kinds = { api: {label, ls, groups, fields, load, …}, … }
        swaps the picker's item list + the editor body under a tab row.
@@ -1042,8 +1042,11 @@ window.initEditorPage = cfg => {
         $(`ep_${K}_body`).hidden = false; $(`ep_${K}_empty`).hidden = true;
         setVals(sp.blankValues?.() || {});
         sp.afterFill?.(null, {});
-        show(); edSetEditing(panel, true);
+        // Resting state is view: a blank draft renders its empty fields
+        // locked; [Edit] starts the draft (Save then creates).
+        show(); edSetEditing(panel, false);
         const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = false;
+        const ebtn = panel.querySelector('.ededit'); if (ebtn) ebtn.hidden = false;
         syncDel(null); syncActions(null);
     }
 
