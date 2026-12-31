@@ -47,6 +47,7 @@ function edit(a) {
     $('ed_cwd').value = a.acp_cwd || '';
     $('ed_perms').value = a.acp_perms === 'ask' ? 'ask' : 'auto';
     $('editor').hidden = false;
+    edSetEditing($('editor'), false);   // picked agent opens as a locked view
     clearDirty();
 }
 
@@ -63,6 +64,7 @@ function clearEd() {
     $('ed_cwd').value = '';
     $('ed_perms').value = 'auto';
     $('editor').hidden = false;
+    edSetEditing($('editor'), true);    // a draft opens already editing
     $('agentdel').hidden = true;
     clearDirty();
 }
