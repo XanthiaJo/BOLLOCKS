@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     sessions_token_pk TEXT PRIMARY KEY,
     users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
-    created TEXT DEFAULT (datetime('now'))
+    created TEXT DEFAULT (datetime('now')),
+    shell INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS rooms (
     rooms_id_pk INTEGER PRIMARY KEY,
@@ -387,7 +388,7 @@ export const profileConn = (pid, uid) => {
 };
 
 export const userForToken = t =>
-    t && db.prepare('SELECT u.*, u.users_id_pk AS id FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
+    t && db.prepare('SELECT u.*, u.users_id_pk AS id, s.shell FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
 
 /** The caller's active connection profile (falls back to legacy settings JSON). */
 export function activeProfile(userId) {
@@ -782,6 +783,11 @@ export const MIGRATIONS = [
         addCol('cards', 'acp_cwd', "TEXT DEFAULT ''");
         addCol('cards', 'acp_perms', "TEXT DEFAULT 'ask'");
     }],
+
+    // Monitor scope lives on the session, not the user: /api/shell/login
+    // flags its token so the desktop shell watches every room while a
+    // plain web login as the same admin sees only their own (issue #498).
+    ['shell-sessions', () => addCol('sessions', 'shell', 'INTEGER DEFAULT 0')],
 ];
 
 export function migrateSchema() {

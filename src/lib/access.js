@@ -16,9 +16,11 @@ export const roomMember = (roomId, u) => !!u && (roomOwnerOnly(roomId, u) ||
     !!db.prepare(`SELECT 1 FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
         WHERE rm.rooms_id_fk=? AND c.owner_users_id_fk=?`)
         .get(roomId, u.users_id_pk));
-// Read-side monitor access — members plus site admins, so the desktop
-// shell (and admin tooling) can watch any room without being seated.
-export const roomViewer = (roomId, u) => roomMember(roomId, u) || isAdmin(u);
+// Read-side monitor access — members plus shell-scoped auth (the
+// x-bollocks-shell key and /api/shell/login tokens carry u.shell), so
+// the desktop shell can watch any room without being seated. A plain
+// admin web login is NOT a monitor — it sees only its own rooms (#498).
+export const roomViewer = (roomId, u) => roomMember(roomId, u) || !!u?.shell;
 // Memory lives in at least one room u sits in.
 export const memoryShared = (id, u) => db.prepare('SELECT rooms_id_fk AS r FROM room_memories WHERE memories_id_fk=?')
     .all(id).some(x => roomMember(x.r, u));

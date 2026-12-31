@@ -183,10 +183,10 @@ export default {
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
-        // Admins may narrate (/sys) into rooms they aren't seated in —
+        // The shell may narrate (/sys) into rooms it isn't seated in —
         // the monitor's voice. Every other say path needs a seated card.
-        const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
-        if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
+        const shellSys = u.shell && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
+        if (!roomMember(roomId, u) && !shellSys) return send(res, 403, { error: 'not a room member' });
         const cardId = b.cardId ?? personaCard(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by

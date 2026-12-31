@@ -40,6 +40,8 @@ const shellUser = req => {
     const ip = req.socket.remoteAddress;
     if (!key || req.headers['x-bollocks-shell'] !== key ||
         (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1')) return undefined;
-    return db.prepare('SELECT *, users_id_pk AS id FROM users WHERE admin=1 LIMIT 1').get()
+    const u = db.prepare('SELECT *, users_id_pk AS id FROM users WHERE admin=1 LIMIT 1').get()
         || db.prepare('SELECT *, users_id_pk AS id FROM users ORDER BY users_id_pk LIMIT 1').get();
+    if (u) u.shell = 1; // the key's own scope — monitoring rides the auth path, not the user
+    return u;
 };
