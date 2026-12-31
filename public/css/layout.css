@@ -345,12 +345,12 @@ small{color:var(--dim)}
 /* data-edlock view mode: controls keep their box chrome but ghost as a
    unit — read-only vs editing is unmistakable, right-aligned values
    stay anchored in a visible frame, and Edit restores full strength.
-   Edit-only affordances (buttons, placeholders) vanish. */
+   Buttons ghost with the rest (they're disabled anyway); placeholders
+   vanish so an empty field doesn't fake a value. */
 .edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{opacity:.55;cursor:default;resize:none}
 .edview input::placeholder,.edview textarea::placeholder{color:transparent}
-.edview input[type=range]{opacity:.45;cursor:default}
-.edview button{visibility:hidden}
-.edview .edbtns button{visibility:visible;opacity:1;cursor:pointer}
+.edview input[type=range],.edview button{opacity:.45;cursor:default}
+.edview .edbtns button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
