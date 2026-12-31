@@ -795,34 +795,47 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
 window.epOpts = f => {
     const o = typeof f.options === 'function' ? f.options() : f.options;
     return typeof o === 'string' ? o
-        : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+        : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel || (f.val !== undefined && String(x.v) === String(f.val)) ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
 };
+// The labeled-control anatomy — every page's fields render through here
+// (spec groups via pgroupHtml, bespoke blocks call it directly). The
+// stacked-vs-.row decision lives in this one switch: content controls
+// (text/select/textarea/prompt) stack label-over-control; short controls
+// (number/duration/check) sit right in a .row. Field extras: val, attrs
+// (raw control attributes), q (? data-tip) + note (<small>) on the label,
+// title, ph, cls, disabled, onchange, enable (data-enable gate on .row
+// emitters — a row dims + drops out of totals while its gate is off),
+// rowCls (extra classes on a .row wrapper, e.g. 'grow').
 window.epField = (f, pfx = '', ns = '') => {
     const fid = `${pfx}${f.id}`;
     const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : (f.hintHtml || '');
-    const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
+    const lblIn = `${esc(f.label)}${f.note ? ` <small>${esc(f.note)}</small>` : ''}${f.q ? `<span class="q" data-tip="${esc(f.q)}">?</span>` : ''}`;
+    const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${lblIn}</span>`;
     const onch = f.onchange ? ` onchange="${f.onchange}"` : '';
+    const at = f.attrs ? ` ${f.attrs}` : '';
+    const val = f.val === undefined || f.val === null ? '' : String(f.val);
+    const row = inr => `<div class="row${f.rowCls ? ` ${f.rowCls}` : ''}"${f.enable ? ` data-enable="${pfx}${f.enable}"` : ''}>${inr}</div>`;
     const optsHtml = epOpts(f);
     switch (f.type || 'text') {
         case 'custom': return f.html();
         // info = a label + hint row with no control (fixed explanations)
-        case 'info': return `<div class="row">${lbl}${hint}</div>`;
+        case 'info': return row(`${lbl}${hint}`);
         // prompt = a prompt-override textarea + its "append" checkbox +
         // the show-it reveal of the built-in text it replaces
         case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)} — ` : ''}<a href="#" class="txm" onclick="window.${ns}_defp('${f.id}',this);return false">show it</a>.</span>` +
             `<pre id="${fid}_def" class="defpre" hidden></pre>` +
-            `<textarea id="${fid}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>` +
+            `<textarea id="${fid}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>${esc(val)}</textarea>` +
             `<label class="cb mt4"><input type="checkbox" id="${fid}_app"> ${esc(f.append || 'Append to the built-in prompt')}</label>`;
-        case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
+        case 'textarea': return `<div class="lbl mt10">${lblIn}</div>${hint}<textarea id="${fid}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${at}>${esc(val)}</textarea>`;
         // content fields stack label-over-control (the memsettings
         // standalone-field shape); small controls stay .row columns.
-        case 'select': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid}" class="${f.cls || 'wfull'}"${onch}>${optsHtml}</select>`;
-        case 'check': return `<label class="row cbrow${f.disabled ? ' phoff' : ''}">${lbl}${hint}<input type="checkbox" id="${fid}"${f.disabled ? ' disabled' : ''}${onch}></label>`;
+        case 'select': return `<div class="lbl mt10">${lblIn}</div>${hint}<select id="${fid}" class="${f.cls || 'wfull'}"${onch}${at}>${optsHtml}</select>`;
+        case 'check': return `<label class="row cbrow${f.disabled ? ' phoff' : ''}${f.rowCls ? ` ${f.rowCls}` : ''}"${f.enable ? ` data-enable="${pfx}${f.enable}"` : ''}>${lbl}${hint}<input type="checkbox" id="${fid}"${f.disabled ? ' disabled' : ''}${onch}${val && val !== 'false' && val !== '0' ? ' checked' : ''}></label>`;
         case 'avatar': return `<div class="frow mb6" id="${fid}_row"><img id="${fid}" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="window.${ns}_avpick('${f.id}')"><div><button onclick="window.${ns}_avpick('${f.id}')">Choose image</button><button class="sec" id="${fid}_del" onclick="window.${ns}_avdel('${f.id}')" hidden>Remove</button></div></div>`;
         // duration = a seconds count split into n×unit controls
-        case 'duration': return `<div class="row">${lbl}${hint}<span><input type="number" id="${fid}_n" min="0" class="iw56"> <select id="${fid}_u"><option value="60">minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>`;
-        case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}${f.cls ? ` class="${f.cls}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch}></div>`;
-        default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch}>`;
+        case 'duration': return row(`${lbl}${hint}<span><input type="number" id="${fid}_n" min="0" class="iw56"> <select id="${fid}_u"><option value="60">minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span>`);
+        case 'number': return row(`${lbl}${hint}<input type="number" id="${fid}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}${f.cls ? ` class="${f.cls}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch}${at} value="${esc(val)}">`);
+        default: return `<div class="lbl mt10">${lblIn}</div>${hint}<input id="${fid}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch}${at} value="${esc(val)}">`;
     }
 };
 window.pgroupHtml = g =>

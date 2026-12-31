@@ -195,17 +195,15 @@ function renderEditor(){
     const c=t?.config||{};
     $('tedtitle').textContent=isNew?'New tool':`Edit ${t.name}`;
     $('tedit').innerHTML=
-      `<div class="lbl mt10">Name</div><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" class="wfull" placeholder="get_weather" value="${esc(t?.name||'')}">`+
-      `<div class="lbl mt10">Description</div><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" class="wfull" placeholder="Get the current weather for a city" value="${esc(t?.description||'')}">`+
+      epField({id:'name',type:'text',label:'Name',hintHtml:'<span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span>',ph:'get_weather',val:t?.name||''},'tp_')+
+      epField({id:'desc',type:'text',label:'Description',hintHtml:'<span class="hint">What the tool does — the model reads this to decide when to call it.</span>',ph:'Get the current weather for a city',val:t?.description||''},'tp_')+
       connsBlock(t||{conns:[]})+
       paramsBlock(t||{parameters:{}})+
-      secPanel('Endpoint',
-      `<div class="lbl mt10">Method</div><select id="tp_method" class="wfull">${['GET','POST','PUT','PATCH','DELETE'].map(m=>`<option${m===(c.method||'GET').toUpperCase()?' selected':''}>${m}</option>`).join('')}</select>`+
-      `<div class="lbl mt10">URL</div><span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}" value="${esc(c.url||'')}">`+
-      `<div><div class="lbl">Headers <small>(optional, JSON object)</small></div><textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' class="ta-xs mono">${esc(c.headers?JSON.stringify(c.headers,null,1):'')}</textarea></div>`+
-      `<div><div class="lbl">Body template <small>(optional)</small></div>`+
-      `<span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>`+
-      `<textarea id="tp_body" placeholder='{"city":"{{city}}"}' class="ta-s mono">${esc(c.body||'')}</textarea></div>`)+
+      pgroupHtml({title:'Endpoint', pfx:'tp_', fields:[
+        {id:'method',type:'select',label:'Method',options:['GET','POST','PUT','PATCH','DELETE'].map(m=>({v:m,label:m})),val:(c.method||'GET').toUpperCase()},
+        {id:'url',type:'text',label:'URL',hintHtml:'<span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span>',ph:'https://api.example.com/endpoint?x={{param}}',val:c.url||''},
+        {id:'headers',type:'textarea',label:'Headers',note:'(optional, JSON object)',cls:'ta-xs mono',ph:'{"Authorization":"Bearer …"}',val:c.headers?JSON.stringify(c.headers,null,1):''},
+        {id:'body',type:'textarea',label:'Body template',note:'(optional)',cls:'ta-s mono',ph:'{"city":"{{city}}"}',hintHtml:'<span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>',val:c.body||''}]})+
       procBlock(t||{});
   } else {
     $('tedtitle').textContent=`Edit ${t.name}`;
