@@ -342,14 +342,12 @@ small{color:var(--dim)}
 .edhead .edbtns button{margin:0}
 /* item-name input inside an .edhead — swaps the h3 title on edit */
 .edname{flex:1;min-width:0;font-size:1em;font-weight:600}
-/* data-edlock view mode: fields flatten into plain text on the panel —
-   same position and size as editing, just no input chrome — so read-only
-   vs editing is unmistakable and Edit restores the boxes. Values stay
-   bright (--text) so they read as data against the dimmer hints;
-   edit-only affordances (buttons, placeholders, select arrows) vanish. */
-.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{background:transparent;border-color:transparent;color:var(--text);box-shadow:none;resize:none;cursor:default}
+/* data-edlock view mode: controls keep their box chrome but ghost as a
+   unit — read-only vs editing is unmistakable, right-aligned values
+   stay anchored in a visible frame, and Edit restores full strength.
+   Edit-only affordances (buttons, placeholders) vanish. */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{opacity:.55;cursor:default;resize:none}
 .edview input::placeholder,.edview textarea::placeholder{color:transparent}
-.edview select{background-image:none;padding-right:8px}
 .edview input[type=range]{opacity:.45;cursor:default}
 .edview button{visibility:hidden}
 .edview .edbtns button{visibility:visible;opacity:1;cursor:pointer}
