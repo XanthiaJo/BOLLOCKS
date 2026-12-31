@@ -515,45 +515,6 @@ window.mprofOpts = ({ isOwner, memProfileId, memProfileName, memProfiles }) => {
     };
 };
 
-/* Profile-editor machinery shared by the preset pages (memory/chat):
-   sel is the picked profile id — 0 = none, -1 = the unsaved "new" draft.
-   sel()/setSel() are the page's own state pair so its globals keep working;
-   `load` is the page's reload fn, resolved at call time like everything else. */
-window.profileEditor = ({ sel, setSel, apiBase, pk, list, blank, fill, collect, delConfirm }) => ({
-    select(id) { setSel(id); load(); },
-    new() { setSel(-1); load(); },
-    cancel() {
-        const p = sel() > 0 && list().find(x => x[pk] === sel());
-        if (p) { fill(p); return; }
-        fill(blank); $('edtitle').textContent = 'New profile';
-    },
-    async save() {
-        if (sel() === -1) {
-            const { id: _id, ...body } = collect();
-            const r = await api(apiBase, body);
-            setSel(r?.id || 0); mpFlashSaved(); load(); return;
-        }
-        if (!sel()) return;
-        await api(apiBase + '/update', collect()); mpFlashSaved(); load();
-    },
-    async del(id) {
-        if (id <= 0) { setSel(0); load(); return; }
-        if (confirm(delConfirm)) { if (sel() === id) setSel(0); await api(apiBase + '/delete', { id }); load(); }
-    },
-});
-
-/* The settings-page load() tail: refill the picker, drop a stale
-   selection, open the editor panel on the picked profile or the -1 draft. */
-window.syncProfileSel = ({ rows, pk, sel, setSel, delBtn, blank, fill }) => {
-    fillSel('profsel', rows.map(p => ({ id: p[pk], name: p.name })), sel > 0 ? sel : 0, '— pick a profile —');
-    if (sel > 0 && !rows.some(x => x[pk] === sel)) setSel(0);
-    const sp = sel > 0 && rows.find(x => x[pk] === sel) || null;
-    $(delBtn).hidden = !sp;
-    $('profpanel').hidden = !(sp || sel === -1);
-    if (sp) fill(sp); else if (sel === -1) { fill(blank); $('edtitle').textContent = 'New profile'; }
-    return sp;
-};
-
 /* Sidebar picker row — the single place this markup is built. All settings
    pages render .rprof rows through here so shape changes happen once.
      name/meta/img/btns are raw HTML (escape dynamic text at the call site);
@@ -604,7 +565,7 @@ function fillSel(el, items, selId, ph) {
      actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
      barHtml: raw html                            controls (row 4) */
 function initHead(root, { title = '', nav = [], tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
-    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''} onclick="${b.onclick}">${b.label}</button>`;
+    const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''}${b['data-kind'] ? ` data-kind="${b['data-kind']}"` : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
         : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;
@@ -834,139 +795,295 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
          {id:'bio',  label:'Bio',   type:'textarea', cls:'ta-m'},   // lbl+hint+textarea
          {id:'av',   type:'avatar'},                            // img + Choose/Remove (value=src)
        ]}],
+       fields:    [{id,label,…}],              // fields above the groups
+       groups:    [{title, hint|hintHtml, fields|sections}],   // pgroups;
+                  // sections add setupAcc-collapsed h4 blocks inside
        load:      async () => array of items (your GET),
        me:        async () => requester handle,                     // optional
        labelOf:   a => a.name,                 // select option + editor pick
        titleOf:   a => a.name,                 // edhead title when picked
+       itemGroup: a => 'Group label',          // select optgroups   // optional
+       viewOnly:  a => a.owner!==me,           // picked item → view, no Edit
+       draft:     fn | false,                  // fn = page-owned "nothing
+                  // picked" surface (a wizard); false = picker only, no draft
        values:    a => ({fieldId: a.field,…}), // item → field values
+       afterFill: (a,v) => …,   // post-fill hook (build bespoke controls)
+       afterLock: a => …,       // post-edlock hook (controls that stay live)
        validate:  v => v.name ? null : 'name is required',          // optional
        save:      (id, v) => create-or-update call — id null = create
        delConfirm:a => `Delete ${a.name}?`, canDelete:(a,me)=>a.owner===me,
        del:       a => delete call,            // all three → Delete btn
        actions:   [{id,label,cls,onclick}],    // extra head actions   // optional
+       pk:'cards_id_pk', intro:'…', tailHtml:'…', delLabel:'Off',   // optional
+       tabs:[…], barHtml:'…', empty:'…', blankValues:()=>({…}),     // optional
      })
+
+   Field types: text (default, label-over-input; row:true → .row columns),
+   number/check/avatar = .row controls, select (options array or an HTML
+   string like connOpts(); options may be a fn), textarea, duration (n×unit
+   pair → writes {n,unit}), prompt (override textarea + append-to-builtin cb
+   + show-it reveal, defTxt:()=>string), info (label+hint row, no control),
+   custom (html() markup + write(v)/read(v) — bespoke widgets inside the
+   spec). f.disabled, f.row, f.cls, f.ph, f.title, f.onchange honoured.
+
+   Avatar staging: __ep_<K>_avstage(fId, b64) hands a pending crop into a
+   no-id editor — the bytes upload when the create returns an id.
 
    A picked item opens locked ([Edit] → [Cancel][Save]); the placeholder
    and + New open the same panel as a blank, already-editing draft —
    save() POSTs when no item is picked, updates when one is. */
 window.initEditorPage = cfg => {
-    const K = cfg.key, lsKey = `mp_${K}`;
+    /* Multi-kind: cfg.kinds = { api: {label, ls, groups, fields, load, …}, … }
+       swaps the picker's item list + the editor body under a tab row.
+       Kind-level cfg keys shadow page-level ones. */
+    const K = cfg.key;
+    const KINDS = cfg.kinds || null;
+    let curKind = KINDS ? (localStorage[KINDS.ls] || Object.keys(KINDS.kinds)[0]) : null;
+    const spec = () => KINDS ? { ...cfg, ...KINDS.kinds[curKind] } : cfg;
+    const PK = () => spec().pk || 'id';
+    const lsKey = () => `mp_${spec().ls || K}`;
     const fid = f => `ep_${K}_f_${f.id}`;
-    const FL = cfg.groups.flatMap(g => g.fields);
+    const FL = () => [...(spec().fields || []), ...(spec().groups || []).flatMap(g => [...(g.fields || []), ...(g.sections || []).flatMap(x => x.fields)])];
     let items = [], me = '';
 
+    const optsHtml = f => {
+        const o = typeof f.options === 'function' ? f.options() : f.options;
+        return typeof o === 'string' ? o
+            : (o || []).map(x => `<option value="${esc(x.v)}"${x.sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+    };
+    const onch = f => f.onchange ? ` onchange="${f.onchange}"` : '';
     const fieldHtml = f => {
-        const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : '';
+        const hint = f.hint ? `<span class="hint">${esc(f.hint)}</span>` : (f.hintHtml || '');
         const lbl = `<span class="lbl"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`;
         switch (f.type || 'text') {
+            case 'custom': return f.html();
+            // info = a label + hint row with no control (fixed explanations)
+            case 'info': return `<div class="row">${lbl}${hint}</div>`;
+            // prompt = a prompt-override textarea + its "append" checkbox +
+            // the show-it reveal of the built-in text it replaces
+            case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)} — ` : ''}<a href="#" class="txm" onclick="window.__ep_${K}_defp('${f.id}',this);return false">show it</a>.</span>` +
+                `<pre id="${fid(f)}_def" class="defpre" hidden></pre>` +
+                `<textarea id="${fid(f)}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>` +
+                `<label class="cb mt4"><input type="checkbox" id="${fid(f)}_app"> ${esc(f.append || 'Append to the built-in prompt')}</label>`;
             case 'textarea': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<textarea id="${fid(f)}" class="${f.cls || 'ta-m'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></textarea>`;
             // content fields stack label-over-control (the memsettings
             // standalone-field shape); small controls stay .row columns.
-            case 'select': return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid(f)}" class="wfull">${(f.options || []).map(o => `<option value="${esc(o.v)}"${o.sel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
-            case 'check': return `<label class="row cbrow">${lbl}${hint}<input type="checkbox" id="${fid(f)}"></label>`;
+            case 'select': return f.row
+                ? `<div class="row">${lbl}${hint}<select id="${fid(f)}" class="${f.cls || 'w220'}"${onch(f)}>${optsHtml(f)}</select></div>`
+                : `<div class="lbl mt10">${esc(f.label)}</div>${hint}<select id="${fid(f)}" class="${f.cls || 'wfull'}"${onch(f)}>${optsHtml(f)}</select>`;
+            case 'check': return `<label class="row cbrow${f.disabled ? ' phoff' : ''}">${lbl}${hint}<input type="checkbox" id="${fid(f)}"${f.disabled ? ' disabled' : ''}${onch(f)}></label>`;
             case 'avatar': return `<div class="frow mb6" id="${fid(f)}_row"><img id="${fid(f)}" class="aimg w140 ptr" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')" title="Change picture" onclick="window.__ep_${K}_avpick('${f.id}')"><div><button onclick="window.__ep_${K}_avpick('${f.id}')">Choose image</button><button class="sec" id="${fid(f)}_del" onclick="window.__ep_${K}_avdel('${f.id}')" hidden>Remove</button></div></div>`;
-            case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid(f)}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}></div>`;
-            default: return `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}" class="wfull"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>`;
+            // duration = a seconds count split into n×unit controls
+            case 'duration': return `<div class="row">${lbl}${hint}<span><input type="number" id="${fid(f)}_n" min="0" class="iw56"> <select id="${fid(f)}_u"><option value="60">minutes</option><option value="3600">hours</option><option value="1">seconds</option></select></span></div>`;
+            case 'number': return `<div class="row">${lbl}${hint}<input type="number" id="${fid(f)}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}${f.cls ? ` class="${f.cls}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}></div>`;
+            default: return f.row
+                ? `<div class="row">${lbl}${hint}<input id="${fid(f)}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'w320'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}></div>`
+                : `<div class="lbl mt10">${esc(f.label)}</div>${hint}<input id="${fid(f)}"${f.input ? ` type="${f.input}"` : ''} class="${f.cls || 'wfull'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${onch(f)}>`;
         }
     };
+    const groupHtml = g =>
+        `<div class="pgroup"${g.id ? ` id="${g.id}"` : ''}><div class="pgt">${esc(g.title)}</div>${g.hint ? `<span class="hint">${esc(g.hint)}</span>` : (g.hintHtml || '')}` +
+        (g.fields || []).map(fieldHtml).join('') +
+        (g.sections || []).map(x => `<h4>${esc(x.title)}</h4>${x.hint ? `<span class="hint">${esc(x.hint)}</span>` : ''}${x.fields.map(fieldHtml).join('')}`).join('') +
+        `</div>`;
+    const bodyHtml = () =>
+        (spec().fields || []).map(fieldHtml).join('') +
+        (spec().groups || []).map(groupHtml).join('') +
+        (spec().footHtml || '');
 
     initHead($('pagehead'), {
         title: cfg.title,
+        nav: cfg.nav,
+        tabs: KINDS ? Object.entries(KINDS.kinds).map(([k, g]) => ({ id: `ep_${K}_t_${k}`, label: g.label || k, onclick: `window.__ep_${K}_tab('${k}')` })) : cfg.tabs,
         select: { id: `ep_${K}_sel`, onchange: `window.__ep_${K}_pick(Number(this.value))` },
         actions: [
-            ...(cfg.del ? [{ id: `ep_${K}_del`, label: 'Delete', cls: 'del', hidden: true, onclick: `window.__ep_${K}_del()` }] : []),
-            ...(cfg.actions || [])],
+            ...((cfg.del || (KINDS && Object.values(KINDS.kinds).some(g => g.del))) ? [{ id: `ep_${K}_del`, label: cfg.delLabel || 'Delete', cls: 'del', hidden: true, onclick: `window.__ep_${K}_del()` }] : []),
+            ...(cfg.actions || []), ...(KINDS ? Object.entries(KINDS.kinds).flatMap(([k, g]) => (g.actions || []).map(a => ({ ...a, 'data-kind': k }))) : [])],
         newBtn: cfg.newLabel ? { label: cfg.newLabel, onclick: `window.__ep_${K}_new()` } : null,
+        barHtml: cfg.barHtml,
     });
     $('pagehead').insertAdjacentHTML('afterend',
         `<div id="ep_${K}_editor" class="panel settings" hidden>` +
         `<div class="edhead" data-edlock data-save="__ep_${K}_save" data-cancel="__ep_${K}_cancel"><h3 id="ep_${K}_title"></h3></div>` +
         `<input type="hidden" id="ep_${K}_id">` +
-        cfg.groups.map(g => `<div class="pgroup"><div class="pgt">${esc(g.title)}</div>${g.hint ? `<span class="hint">${esc(g.hint)}</span>` : ''}${g.fields.map(fieldHtml).join('')}</div>`).join('') +
-        `</div>`);
+        (cfg.intro ? `<span class="hint">${esc(cfg.intro)}</span>` : '') +
+        `<div id="ep_${K}_empty" hidden>${cfg.empty || '<span class="hint">Pick one in the bar above.</span>'}</div>` +
+        `<div id="ep_${K}_body"></div>` +
+        `</div>` + (cfg.tailHtml || ''));
     const panel = $(`ep_${K}_editor`);
     initEdHeads(panel);
+
+    // Kind-scoped actions carry data-kind — only the active kind's show.
+    const syncKindBar = () => {
+        if (!KINDS) return;
+        for (const [k] of Object.entries(KINDS.kinds)) $(`ep_${K}_t_${k}`)?.classList.toggle('on', k === curKind);
+        document.querySelectorAll('#pagehead [data-kind]').forEach(el => el.hidden = el.dataset.kind !== curKind);
+    };
+    window[`__ep_${K}_tab`] = k => { curKind = k; localStorage[KINDS.ls] = k; syncKindBar(); renderBody(); load(); };
+
+    function renderBody() {
+        $(`ep_${K}_body`).innerHTML = bodyHtml();
+        for (const g of spec().groups || [])
+            if (g.sections) setupAcc($(g.id), g.acc || `mp_${K}_acc_${g.title}`, g.open || []);
+        for (const f of FL().filter(f => f.type === 'custom' && f.mount)) f.mount(panel);
+        for (const f of FL().filter(f => f.type === 'prompt')) {
+            const ta = $(fid(f)), cb = $(fid(f) + '_app');
+            ta.addEventListener('input', () => cb.disabled = !ta.value.trim());
+        }
+        spec().ready?.(panel);
+    }
+    renderBody();
+    syncKindBar();
+
+    window[`__ep_${K}_defp`] = (fId, a) => {
+        const f = FL().find(x => x.id === fId), pre = $(fid(f) + '_def');
+        const show = pre.hidden; pre.hidden = !show;
+        if (show) pre.textContent = (typeof f.def === 'function' ? f.def() : f.def) || '(built-in prompt unavailable)';
+        a.textContent = show ? 'hide it' : 'show it';
+    };
+
     const pending = {};
     const avApi = cfg.avatarApi || 'cards/avatar';
-    for (const f of FL.filter(f => f.type === 'avatar')) {
-        window[`__ep_${K}_avpick`] = fId => window.mpAvatarPick((b64, url) => {
-            const fld = FL.find(x => x.id === fId), im = $(fid(fld));
-            const id = selId();
-            if (!id) { pending[fId] = b64; im.src = url; im.classList.remove('voff'); $(fid(fld) + '_del').hidden = false; return; }
-            api(avApi, { id, png_b64: b64 }).then(r => r.error ? alert(r.error) : load());
-        });
-        window[`__ep_${K}_avdel`] = fId => {
-            const fld = FL.find(x => x.id === fId), im = $(fid(fld));
-            const id = selId();
-            if (!id) { pending[fId] = null; im.src = ''; im.classList.add('voff'); $(fid(fld) + '_del').hidden = true; return; }
-            api(avApi, { id, del: true }).then(r => r.error ? alert(r.error) : load());
-        };
-    }
+    window[`__ep_${K}_avpick`] = fId => window.mpAvatarPick((b64, url) => {
+        const fld = FL().find(x => x.id === fId), im = $(fid(fld));
+        const id = selId();
+        if (!id) { pending[fId] = b64; im.src = url; im.classList.remove('voff'); $(fid(fld) + '_del').hidden = false; return; }
+        api(avApi, { id, png_b64: b64 }).then(r => r.error ? alert(r.error) : load());
+    });
+    window[`__ep_${K}_avstage`] = (fId, b64, url) => {
+        const fld = FL().find(x => x.id === fId), im = $(fid(fld));
+        pending[fId] = b64; im.src = url || ('data:image/png;base64,' + b64);
+        im.classList.remove('voff'); $(fid(fld) + '_del').hidden = false;
+    };
+    window[`__ep_${K}_avdel`] = fId => {
+        const fld = FL().find(x => x.id === fId), im = $(fid(fld));
+        const id = selId();
+        if (!id) { pending[fId] = null; im.src = ''; im.classList.add('voff'); $(fid(fld) + '_del').hidden = true; return; }
+        api(avApi, { id, del: true }).then(r => r.error ? alert(r.error) : load());
+    };
 
     const selId = () => Number($(`ep_${K}_id`).value) || 0;
-    const item = () => items.find(x => x.id === selId());
-    const readVals = () => Object.fromEntries(FL.filter(f => f.type !== 'avatar')
-        .map(f => [f.id, f.type === 'check' ? $(fid(f)).checked : $(fid(f)).value]));
+    const item = () => items.find(x => x[PK()] === selId());
+    const readVals = () => {
+        const v = {};
+        for (const f of FL()) {
+            if (f.type === 'avatar' || f.type === 'info') continue;
+            if (f.type === 'custom') { if (f.read) f.read(v); continue; }
+            if (f.type === 'prompt') { v[f.id] = $(fid(f)).value; v[f.id + '_app'] = $(fid(f) + '_app').checked; continue; }
+            if (f.type === 'duration') { v[f.id] = Math.max(0, Math.round((Number($(fid(f) + '_n').value) || 0) * (Number($(fid(f) + '_u').value) || 1))); continue; }
+            v[f.id] = f.type === 'check' ? $(fid(f)).checked : $(fid(f)).value;
+        }
+        return v;
+    };
     const setVals = v => {
-        for (const f of FL) {
+        for (const f of FL()) {
             if (f.type === 'avatar') {
                 const im = $(fid(f));
                 pending[f.id] = null;
                 im.src = v[f.id] || '';
                 im.classList.toggle('voff', !v[f.id]);
                 $(fid(f) + '_del').hidden = !v[f.id];
-            } else if (f.type === 'check') $(fid(f)).checked = !!v[f.id];
-            else if (f.type === 'select') $(fid(f)).value = v[f.id] ?? f.options?.find(o => o.sel)?.v ?? f.options?.[0]?.v ?? '';
+            } else if (f.type === 'custom') { f.write?.(v); }
+            else if (f.type === 'info') {}
+            else if (f.type === 'prompt') {
+                const ta = $(fid(f)), cb = $(fid(f) + '_app');
+                ta.value = v[f.id] || ''; cb.checked = !!v[f.id + '_app'];
+                const d = typeof f.def === 'function' ? f.def() : f.def;
+                if (d) { ta.placeholder = d; ta.title = d; }
+                cb.disabled = !ta.value.trim();
+            }
+            else if (f.type === 'duration') {
+                // biggest clean unit wins, else raw seconds (setDur's rule)
+                const secs = Number(v[f.id]) || 0, n = $(fid(f) + '_n'), u = $(fid(f) + '_u');
+                for (const x of [3600, 60]) if (secs % x === 0) { n.value = secs / x; u.value = x; break; }
+                if (secs % 3600 && secs % 60) { n.value = secs; u.value = 1; }
+            }
+            else if (f.type === 'check') $(fid(f)).checked = !!v[f.id];
+            else if (f.type === 'select') {
+                const el = $(fid(f));
+                if (typeof f.options === 'function') el.innerHTML = optsHtml(f);
+                el.value = v[f.id] ?? (typeof f.options === 'function' ? '' : f.options?.find(o => o.sel)?.v ?? f.options?.[0]?.v) ?? '';
+            }
             else $(fid(f)).value = v[f.id] ?? '';
         }
     };
-    const syncDel = a => { if (cfg.del) $(`ep_${K}_del`).hidden = !(a && cfg.canDelete(a, me)); };
+    const syncDel = a => { const el = $(`ep_${K}_del`); if (el) { const sp = spec(); el.hidden = !(a && sp.del && (sp.canDelete ? sp.canDelete(a, me) : true)); } };
+    const syncActions = a => (spec().syncActions || (() => {}))(a, me);
 
     function show() { panel.hidden = false; clearDirty(); }
     function edit(a) {
-        $(`ep_${K}_id`).value = a.id;
-        $(`ep_${K}_title`).textContent = cfg.titleOf(a);
-        setVals(cfg.values(a));
-        show(); edSetEditing(panel, false); syncDel(a);
+        spec().onEdit?.(a);
+        $(`ep_${K}_id`).value = a[PK()];
+        $(`ep_${K}_title`).textContent = spec().titleOf(a);
+        $(`ep_${K}_body`).hidden = false; $(`ep_${K}_empty`).hidden = true;
+        const v = spec().values(a);
+        setVals(v);
+        spec().afterFill?.(a, v);
+        show(); edSetEditing(panel, false); syncDel(a); syncActions(a);
+        const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = false;
+        const ebtn = panel.querySelector('.ededit'); if (ebtn) ebtn.hidden = !!spec().viewOnly?.(a);
+        spec().afterLock?.(a);
     }
     function draft() {
         $(`ep_${K}_id`).value = '';
-        $(`ep_${K}_title`).textContent = cfg.draftTitle || `New ${cfg.title.toLowerCase().replace(/s$/, '')}`;
-        setVals(cfg.blankValues?.() || {});
-        show(); edSetEditing(panel, true); syncDel(null);
+        const sp = spec();
+        if (typeof sp.draft === 'function') return sp.draft();
+        rawDraft(sp);
+    }
+    function rawDraft(sp) {
+        if (sp.draft === false) {
+            // No blank-draft form — the picker alone drives the page.
+            $(`ep_${K}_title`).textContent = sp.emptyTitle || sp.title;
+            $(`ep_${K}_body`).hidden = true; $(`ep_${K}_empty`).hidden = false;
+            show(); syncDel(null); syncActions(null);
+            edSetEditing(panel, false);
+            const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = true;
+            return;
+        }
+        $(`ep_${K}_title`).textContent = sp.draftTitle || `New ${sp.title.toLowerCase().replace(/s$/, '')}`;
+        $(`ep_${K}_body`).hidden = false; $(`ep_${K}_empty`).hidden = true;
+        setVals(sp.blankValues?.() || {});
+        sp.afterFill?.(null, {});
+        show(); edSetEditing(panel, true);
+        const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = false;
+        syncDel(null); syncActions(null);
     }
 
     async function load() {
         const qid = new URLSearchParams(location.search).get('id');
-        if (qid) { localStorage[lsKey] = qid; history.replaceState(null, '', location.pathname); }
-        [items, me] = await Promise.all([cfg.load(), cfg.me ? cfg.me() : '']);
-        const want = Number(localStorage[lsKey]) || selId();
-        fillSel(`ep_${K}_sel`, items.map(a => ({ id: a.id, name: cfg.labelOf(a) })), want, cfg.placeholder);
-        const a = items.find(x => x.id === want);
+        if (qid) { localStorage[lsKey()] = qid; history.replaceState(null, '', location.pathname); }
+        const sp = spec();
+        [items, me] = await Promise.all([sp.load(), sp.me ? sp.me() : '']);
+        const want = Number(localStorage[lsKey()]) || selId();
+        fillSel(`ep_${K}_sel`, items.map(a => ({ id: a[PK()], name: sp.labelOf(a), grp: sp.itemGroup?.(a) })), want, sp.placeholder);
+        const a = items.find(x => x[PK()] === want);
         a ? edit(a) : draft();
     }
 
-    window[`__ep_${K}_pick`] = id => { localStorage[lsKey] = id; const a = items.find(x => x.id === id); a ? edit(a) : draft(); };
-    window[`__ep_${K}_new`] = () => { localStorage[lsKey] = 0; draft(); panel.querySelector('input:not([type=hidden]),textarea,select')?.focus(); };
+    window[`__ep_${K}_cur`] = () => ({ item: item(), kind: curKind, reload: load });
+    window[`__ep_${K}_pick`] = id => { localStorage[lsKey()] = id; const a = items.find(x => x[PK()] === id); a ? edit(a) : draft(); };
+    window[`__ep_${K}_raw`] = () => { localStorage[lsKey()] = 0; rawDraft(spec()); };
+    window[`__ep_${K}_new`] = () => { localStorage[lsKey()] = 0; draft(); panel.querySelector('input:not([type=hidden]),textarea,select')?.focus(); };
     window[`__ep_${K}_save`] = async () => {
         const id = selId();
         const v = readVals();
-        const bad = cfg.validate?.(v); if (bad) return alert(bad);
-        const r = await cfg.save(id || null, v);
+        const sp = spec();
+        const bad = sp.validate?.(v); if (bad) return alert(bad);
+        const r = await sp.save(id || null, v);
         if (r?.error) return alert(r.error);
-        const newId = id || r?.id;
+        const newId = id || r?.[PK()] || r?.id;
         for (const [fId, b64] of Object.entries(pending))
             if (b64 && newId) await api(avApi, { id: newId, png_b64: b64 });
         mpFlashSaved();
-        localStorage[lsKey] = newId || 0;
+        localStorage[lsKey()] = newId || 0;
         load();
     };
     window[`__ep_${K}_cancel`] = () => { const a = item(); a ? edit(a) : draft(); };
-    if (cfg.del) window[`__ep_${K}_del`] = async () => {
-        const a = item(); if (!a) return;
-        if (!confirm(cfg.delConfirm(a))) return;
-        const r = await cfg.del(a); if (r?.error) return alert(r.error);
-        localStorage[lsKey] = 0; load();
+    window[`__ep_${K}_del`] = async () => {
+        const a = item(), sp = spec(); if (!a || !sp.del) return;
+        if (sp.delConfirm && !confirm(sp.delConfirm(a))) return;
+        const r = await sp.del(a); if (r?.error) return alert(r.error);
+        localStorage[lsKey()] = 0; load();
     };
     load();
 };
