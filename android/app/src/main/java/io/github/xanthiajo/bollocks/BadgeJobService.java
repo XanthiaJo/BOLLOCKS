@@ -43,12 +43,19 @@ public class BadgeJobService extends JobService {
     private static final long PERIOD_MS = 15 * 60 * 1000; // platform minimum
 
     static void schedule(Context ctx) {
-        JobScheduler js = ctx.getSystemService(JobScheduler.class);
-        js.schedule(new JobInfo.Builder(JOB_BADGE, new ComponentName(ctx, BadgeJobService.class))
-                .setPeriodic(PERIOD_MS)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPersisted(true) // rescheduled by the system after reboot
-                .build());
+        // Unguarded JobScheduler calls can kill the launch — schedule()
+        // throws SecurityException/IllegalArgumentException on some ROMs
+        // and the service itself can be null — so the badge job is
+        // best-effort; the foreground setBadge path still works without it.
+        try {
+            JobScheduler js = ctx.getSystemService(JobScheduler.class);
+            if (js == null) return;
+            js.schedule(new JobInfo.Builder(JOB_BADGE, new ComponentName(ctx, BadgeJobService.class))
+                    .setPeriodic(PERIOD_MS)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPersisted(true) // rescheduled by the system after reboot
+                    .build());
+        } catch (Exception ignored) { /* ROM refused the job — badge is cosmetic */ }
     }
 
     @Override

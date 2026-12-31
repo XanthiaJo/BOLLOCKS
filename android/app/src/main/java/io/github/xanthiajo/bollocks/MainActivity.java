@@ -285,20 +285,22 @@ public class MainActivity extends Activity {
     }
 
     private static void postBadgeNotif(Context ctx, NotificationManager nm, int n) {
-        nm.createNotificationChannel(new NotificationChannel(
-                CHAN_UNREAD, "Unread messages", NotificationManager.IMPORTANCE_LOW));
-        Notification notif = new Notification.Builder(ctx, CHAN_UNREAD)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("BOLLOCKS")
-                .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
-                .setNumber(n)
-                .setOnlyAlertOnce(true)
-                .setShowWhen(false)
-                .setContentIntent(PendingIntent.getActivity(ctx, 0,
-                        new Intent(ctx, MainActivity.class),
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
-                .build();
-        nm.notify(NOTIF_UNREAD, notif);
+        try {
+            nm.createNotificationChannel(new NotificationChannel(
+                    CHAN_UNREAD, "Unread messages", NotificationManager.IMPORTANCE_LOW));
+            Notification notif = new Notification.Builder(ctx, CHAN_UNREAD)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("BOLLOCKS")
+                    .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
+                    .setNumber(n)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setContentIntent(PendingIntent.getActivity(ctx, 0,
+                            new Intent(ctx, MainActivity.class),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                    .build();
+            nm.notify(NOTIF_UNREAD, notif);
+        } catch (Exception ignored) { /* badge is cosmetic — never crash the shell */ }
     }
 
     // A real heads-up (channel default: sound) fired by BadgeJobService
@@ -309,18 +311,20 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 &&
                 ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             return; // a JobService can't ask — the next foreground setBadge will
-        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(
-                CHAN_ALERT, "New messages", NotificationManager.IMPORTANCE_DEFAULT));
-        nm.notify(NOTIF_ALERT, new Notification.Builder(ctx, CHAN_ALERT)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("BOLLOCKS")
-                .setContentText(text)
-                .setAutoCancel(true)
-                .setContentIntent(PendingIntent.getActivity(ctx, 1,
-                        new Intent(ctx, MainActivity.class),
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
-                .build());
+        try {
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(
+                    CHAN_ALERT, "New messages", NotificationManager.IMPORTANCE_DEFAULT));
+            nm.notify(NOTIF_ALERT, new Notification.Builder(ctx, CHAN_ALERT)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("BOLLOCKS")
+                    .setContentText(text)
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(ctx, 1,
+                            new Intent(ctx, MainActivity.class),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                    .build());
+        } catch (Exception ignored) { /* badge is cosmetic — never crash the shell */ }
     }
 
     private class Client extends WebViewClient {
