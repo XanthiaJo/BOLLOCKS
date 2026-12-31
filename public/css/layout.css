@@ -336,14 +336,12 @@ small{color:var(--dim)}
 /* editor form header — title left, Cancel/Save right. Markup is just
    <div class="edhead" data-save="fn" data-cancel="fn"><h3></h3></div>;
    layout.js injects the button pair so order/labels exist in one place. */
-.edhead{display:flex;align-items:center;gap:8px;margin-bottom:12px}
-.edhead h3{margin:0;flex:0 1 auto;min-width:0}
+/* min-height pins the head to the input/button height (42px) — the
+   h3↔edname swap and the edbtns showing/hiding can't shift the page */
+.edhead{display:flex;align-items:center;gap:8px;margin-bottom:12px;min-height:42px}
+.edhead h3{margin:0;flex:1;min-width:0}
 .edhead .edbtns{display:flex;gap:6px}
 .edhead .edbtns button{margin:0}
-/* Rename sits right after the title; the span flex-grows so the button
-   hugs the title and the real .edbtns stay pushed right */
-.edhead .edbtns.rn{display:flex;flex:1}
-.edhead .edbtns.rn button{padding:1px 10px;font-size:.72em;font-weight:400}
 /* item-name input inside an .edhead — swaps the h3 title on edit */
 .edname{flex:1;min-width:0;font-size:1em;font-weight:600}
 /* data-edlock view mode: controls keep their box chrome but ghost as a

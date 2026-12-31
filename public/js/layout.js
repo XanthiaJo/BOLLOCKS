@@ -701,16 +701,12 @@ function initEdHeads(root = document) {
                 h.dispatchEvent(new CustomEvent('editing', { detail: { on } }));
             };
             h.__edSetEditing = setEditing;
-            // Saved items get a Rename right after the title — unlocks +
-            // focuses the edname input. Sibling of the h3 (its textContent
-            // gets rewritten on every pick) — hidden while editing.
+            // Saved items get a Rename in the button bar — unlocks +
+            // focuses the edname input. Hidden while editing.
             const ne = h.querySelector('.edname'), h3 = h.querySelector('h3');
             if (ne && h3) {
-                rnBtn = document.createElement('button');
-                rnBtn.textContent = 'Rename'; rnBtn.className = 'sec';
-                rnBtn.onclick = () => { setEditing(true); setTimeout(() => ne.focus(), 0); };
-                const rb = document.createElement('span'); rb.className = 'edbtns rn'; rb.appendChild(rnBtn);
-                h.insertBefore(rb, ne);
+                rnBtn = mk('Rename', 'sec', () => { setEditing(true); setTimeout(() => ne.focus(), 0); });
+                bar.prepend(rnBtn);
             }
             setEditing(false);
         }
