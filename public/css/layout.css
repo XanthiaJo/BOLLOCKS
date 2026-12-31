@@ -354,7 +354,11 @@ small{color:var(--dim)}
 /* rename-only edit: the edname stays bright inside a locked form */
 .edview .edhead .edname{opacity:1;cursor:text}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
-.edview .edbtns button{opacity:1;cursor:pointer}
+.edview .edbtns button,.edview .accedit button{opacity:1;cursor:pointer}
+/* a banner editing locally (.aced) undims its own controls */
+.edview .acc.aced input:not([type=checkbox]):not([type=range]),.edview .acc.aced select,.edview .acc.aced textarea{opacity:1;cursor:auto;resize:vertical}
+.edview .acc.aced input::placeholder,.edview .acc.aced textarea::placeholder{color:var(--dim);opacity:1}
+.edview .acc.aced input[type=range],.edview .acc.aced button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
