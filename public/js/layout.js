@@ -804,8 +804,10 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
        titleOf:   a => a.name,                 // edhead title when picked
        itemGroup: a => 'Group label',          // select optgroups   // optional
        viewOnly:  a => a.owner!==me,           // picked item → view, no Edit
-       draft:     fn | false,                  // fn = page-owned "nothing
-                  // picked" surface (a wizard); false = picker only, no draft
+       draft:     'edit' | fn,                // nothing-picked surface:
+                  // 'edit' = blank editable draft; fn = page-owned (a
+                  // wizard); default = empty state (picker only) — + New
+                  // still opens the editable draft
        values:    a => ({fieldId: a.field,…}), // item → field values
        afterFill: (a,v) => …,   // post-fill hook (build bespoke controls)
        afterLock: a => …,       // post-edlock hook (controls that stay live)
@@ -1026,27 +1028,23 @@ window.initEditorPage = cfg => {
         $(`ep_${K}_id`).value = '';
         const sp = spec();
         if (typeof sp.draft === 'function') return sp.draft();
-        rawDraft(sp);
+        if (sp.draft === 'edit') return rawDraft(sp);
+        // Default: no blank draft — nothing picked shows the empty state;
+        // + New (or a spec's own escape) opens the editable form.
+        $(`ep_${K}_title`).textContent = sp.emptyTitle || sp.title;
+        $(`ep_${K}_body`).hidden = true; $(`ep_${K}_empty`).hidden = false;
+        show(); syncDel(null); syncActions(null);
+        edSetEditing(panel, false);
+        const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = true;
     }
     function rawDraft(sp) {
-        if (sp.draft === false) {
-            // No blank-draft form — the picker alone drives the page.
-            $(`ep_${K}_title`).textContent = sp.emptyTitle || sp.title;
-            $(`ep_${K}_body`).hidden = true; $(`ep_${K}_empty`).hidden = false;
-            show(); syncDel(null); syncActions(null);
-            edSetEditing(panel, false);
-            const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = true;
-            return;
-        }
+        $(`ep_${K}_id`).value = '';
         $(`ep_${K}_title`).textContent = sp.draftTitle || `New ${sp.title.toLowerCase().replace(/s$/, '')}`;
         $(`ep_${K}_body`).hidden = false; $(`ep_${K}_empty`).hidden = true;
         setVals(sp.blankValues?.() || {});
         sp.afterFill?.(null, {});
-        // Resting state is view: a blank draft renders its empty fields
-        // locked; [Edit] starts the draft (Save then creates).
-        show(); edSetEditing(panel, false);
+        show(); edSetEditing(panel, true);
         const eb = panel.querySelector('.edhead .edbtns'); if (eb) eb.hidden = false;
-        const ebtn = panel.querySelector('.ededit'); if (ebtn) ebtn.hidden = false;
         syncDel(null); syncActions(null);
     }
 
@@ -1064,7 +1062,12 @@ window.initEditorPage = cfg => {
     window[`__ep_${K}_cur`] = () => ({ item: item(), kind: curKind, reload: load });
     window[`__ep_${K}_pick`] = id => { localStorage[lsKey()] = id; const a = items.find(x => x[PK()] === id); a ? edit(a) : draft(); };
     window[`__ep_${K}_raw`] = () => { localStorage[lsKey()] = 0; rawDraft(spec()); };
-    window[`__ep_${K}_new`] = () => { localStorage[lsKey()] = 0; draft(); panel.querySelector('input:not([type=hidden]),textarea,select')?.focus(); };
+    window[`__ep_${K}_new`] = () => {
+        localStorage[lsKey()] = 0;
+        const sp = spec();
+        typeof sp.draft === 'function' ? sp.draft() : rawDraft(sp);
+        panel.querySelector('input:not([type=hidden]),textarea,select')?.focus();
+    };
     window[`__ep_${K}_save`] = async () => {
         const id = selId();
         const v = readVals();
