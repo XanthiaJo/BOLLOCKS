@@ -176,7 +176,6 @@ initEditorPage({
             ],
         },
     ],
-    footHtml: `<button class="del mt12" onclick="window.__ep_memprof_del()">Delete profile</button>`,
     ready: panel => panel.addEventListener('input', updBudgetTotal),
     load: async () => {
         const [{ profiles }, mps] = await Promise.all([get('profiles'), get('memprofiles')]);
