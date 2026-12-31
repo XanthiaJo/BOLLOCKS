@@ -1,14 +1,13 @@
 // Memory routes: list/create/update/delete/triggers/move + lastmem.
 // Trigger keywords live in memory_triggers (one row per word); the API
 // keeps speaking comma-separated strings at the boundary.
-const TRIG_SQL = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
 function setTriggers(id, str) {
     db.prepare('DELETE FROM memory_triggers WHERE memories_id_fk=?').run(id);
     const ins = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
     for (const w of (str || '').split(',')) { const word = w.trim().toLowerCase(); if (word) ins.run(id, word); }
 }
-import { db } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { db, TRIG_SQL, LIVE_MEMS } from '../db.js';
+import { send, readBody, qparams, qnum } from '../lib/util.js';
 import { roomMember, memoryShared } from '../lib/access.js';
 import { consolidateArc } from '../memwriter.js';
 import { dedupeRoom } from '../lib/memdedupe.js';
@@ -26,18 +25,27 @@ function chainHead(m) {
     return cur;
 }
 
+// Fetch an arc + 404/member gate — heads the write routes.
+// cols must include rooms_id_fk — the gate reads it.
+const memberArc = (res, b, u, cols = 'rooms_id_fk') => {
+    const arc = db.prepare(`SELECT ${cols} FROM room_arcs WHERE room_arcs_id_pk=?`).get(b.id);
+    if (!arc) { send(res, 404, { error: 'no arc' }); return null; }
+    if (!roomMember(arc.rooms_id_fk, u)) { send(res, 403, { error: 'not a room member' }); return null; }
+    return arc;
+};
+
 export default {
     'GET /api/lastmem': async (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room')) || 1;
+        const roomId = Number(qparams(req).get('room')) || 1;
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        send(res, 200, db.prepare("SELECT m.content text FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk DESC LIMIT 1").get(roomId) || null);
+        send(res, 200, db.prepare(`SELECT m.content text FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' AND ${LIVE_MEMS('m.')} ORDER BY m.memories_id_pk DESC LIMIT 1`).get(roomId) || null);
     },
     'GET /api/memories': async (req, res, u) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const card = Number(q.get('card') ?? -1);
         const room = Number(q.get('room') || 0);
         if (!roomMember(room, u)) return send(res, 403, { error: 'not a room member' });
-        const rows = db.prepare(`SELECT m.*, ${TRIG_SQL} AS triggers, m.memories_id_pk AS id, c.name card_name, r.name room_name, mc.cards_id_fk AS cards_id_fk, ar.title AS arc_title FROM memories m
+        const rows = db.prepare(`SELECT m.*, ${TRIG_SQL('m.')} AS triggers, m.memories_id_pk AS id, c.name card_name, r.name room_name, mc.cards_id_fk AS cards_id_fk, ar.title AS arc_title FROM memories m
             JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
             LEFT JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk
             LEFT JOIN room_arcs ar ON ar.room_arcs_id_pk=m.room_arcs_id_fk
@@ -175,7 +183,7 @@ export default {
     // Story arcs: room-scoped open threads, user-managed via these routes
     // and AI-managed via [arc*] extraction tags.
     'GET /api/arcs': async (req, res, u) => {
-        const room = Number(new URL(req.url, 'http://x').searchParams.get('room') || 0);
+        const room = qnum(req,'room',0);
         if (!roomMember(room, u)) return send(res, 403, { error: 'not a room member' });
         const arcs = db.prepare(`SELECT room_arcs_id_pk AS id, title, summary, beats, status, origin, created, updated,
             opened_messages_id_fk AS openedId, closed_messages_id_fk AS closedId
@@ -183,7 +191,7 @@ export default {
         // Extractions folded under each arc at close — the thread's detail
         // history, expandable in the Stories UI.
         const folded = db.prepare(`SELECT m.memories_id_pk AS id, m.type, m.content, m.created,
-                m.superseded_by_memories_id_fk AS sup, ${TRIG_SQL} AS triggers, m.room_arcs_id_fk AS arcId
+                m.superseded_by_memories_id_fk AS sup, ${TRIG_SQL('m.')} AS triggers, m.room_arcs_id_fk AS arcId
             FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
             WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NOT NULL ORDER BY m.memories_id_pk DESC`).all(room);
         const byArc = {};
@@ -200,9 +208,8 @@ export default {
     },
     'POST /api/arcs/update': async (req, res, u) => {
         const b = await readBody(req);
-        const arc = db.prepare('SELECT rooms_id_fk, status FROM room_arcs WHERE room_arcs_id_pk=?').get(b.id);
-        if (!arc) return send(res, 404, { error: 'no arc' });
-        if (!roomMember(arc.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const arc = memberArc(res, b, u, 'rooms_id_fk, status');
+        if (!arc) return;
         const status = ['open', 'resolved', 'dropped'].includes(b.status) ? b.status : null;
         // Reopening re-anchors the span: opened resets to the latest
         // message and the stale close clears, so a second consolidation
@@ -224,9 +231,8 @@ export default {
     },
     'POST /api/arcs/resolve': async (req, res, u) => {
         const b = await readBody(req);
-        const arc = db.prepare('SELECT rooms_id_fk, status FROM room_arcs WHERE room_arcs_id_pk=?').get(b.id);
-        if (!arc) return send(res, 404, { error: 'no arc' });
-        if (!roomMember(arc.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const arc = memberArc(res, b, u, 'rooms_id_fk, status');
+        if (!arc) return;
         db.prepare(`UPDATE room_arcs SET status='resolved', updated=datetime('now'),
             closed_messages_id_fk=(SELECT MAX(messages_id_pk) FROM messages WHERE rooms_id_fk=?) WHERE room_arcs_id_pk=?`)
             .run(arc.rooms_id_fk, b.id);
@@ -236,9 +242,8 @@ export default {
     },
     'POST /api/arcs/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const arc = db.prepare('SELECT rooms_id_fk FROM room_arcs WHERE room_arcs_id_pk=?').get(b.id);
-        if (!arc) return send(res, 404, { error: 'no arc' });
-        if (!roomMember(arc.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const arc = memberArc(res, b, u);
+        if (!arc) return;
         db.prepare('DELETE FROM room_arcs WHERE room_arcs_id_pk=?').run(b.id);
         send(res, 200, { ok: true });
     },

@@ -99,7 +99,13 @@ flowchart TB
   targeted (`for_users`) lines.
 - Tool *discovery* is separate from tool *use*: `use_tool` with no name
   returns the enabled catalog + schemas, then the model picks — the
-  `tool_use` prompt block deliberately carries no index.
+  `tool_use` prompt block carries just the policy + the bound names. A
+  connection flagged for **direct** call style
+  (`users.settings.tool_direct`, Tools → call style settings) skips the
+  envelope entirely: the real defs ride the request's `tools` field and
+  the model calls them by name in one hop — names + parameter schemas
+  only, the function-level description prose is stripped (`describe:true`
+  still serves it on demand).
 
 ## Updating the store — the background loop
 

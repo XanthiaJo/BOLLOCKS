@@ -4,11 +4,12 @@
 // Both take the caller's extraction conn as fallback when the profile's
 // sweep API profile is unset.
 
-import { db, MSG_SQL } from '../db.js';
+import { db, MSG_SQL, LIVE_MEMS } from '../db.js';
 import { llmCall } from './llm.js';
 import { arcTitleSplit, arcVariant, arcBeatShift } from './arcmatch.js';
-import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memGenBudget, memPrompt } from './memprompts.js';
-import { memNote, ownerConn } from './mempass.js';
+import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memPrompt } from './memprompts.js';
+import { memNote, sweepGate, sweepConn, chatReq, excerptText, stripTriggers, memStore } from './mempass.js';
+import { liveStateRows } from './memstate.js';
 
 // LLM dedupe sweep: every mem_sweep_every extraction runs, the model
 // reviews the room's live memories and merges true duplicates — the
@@ -17,36 +18,28 @@ import { memNote, ownerConn } from './mempass.js';
 // connection the caller already resolved.
 export async function maybeLlmSweep(roomId, mem, fallbackConn) {
     const room = db.prepare('SELECT mem_extract_count, owner_users_id_fk FROM rooms WHERE rooms_id_pk=?').get(roomId);
-    const every = Math.max(1, mem.mem_sweep_every || 5);
-    if ((room.mem_extract_count || 0) % every !== 0) return;
-    let conn = fallbackConn;
-    if (mem.sweep_api_profiles_id_fk) conn = ownerConn(mem.sweep_api_profiles_id_fk, room.owner_users_id_fk) || conn;
+    if (!sweepGate(mem, room)) return;
+    const conn = sweepConn(mem, room, fallbackConn);
     // The candidate list mirrors what extraction offers for [supersede N]:
     // live, smart, non-state, unfolded — plus user_sorted rows stay out so
     // hand-arranged chains are never rewritten by a sweep.
     const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.type, m.content, m.created FROM memories m
         JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
         WHERE rm.rooms_id_fk=? AND m.origin='smart' AND m.type!='state' AND m.room_arcs_id_fk IS NULL
-          AND m.superseded_by_memories_id_fk IS NULL AND m.user_sorted IS NOT 1
+          AND ${LIVE_MEMS('m.')} AND m.user_sorted IS NOT 1
         ORDER BY m.memories_id_pk LIMIT 100`).all(roomId);
     if (rows.length < 2) return;
     const arcsOn = (mem.mem_max_arcs ?? 10) > 0;
-    const reqBody = {
-        model: conn.model || 'local',
-        messages: [
-            { role: 'system', content: memPrompt(mem, 'mem_sweep_prompt', MEM_SWEEP_PROMPT + (arcsOn ? MEM_SWEEP_ARCS_SUFFIX : '')) },
-            { role: 'user', content: 'Live memories (numbered):\n' + rows.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') },
-        ],
-        temperature: 0.2, max_tokens: memGenBudget(mem),
-    };
+    const reqBody = chatReq(conn, mem, [
+        { role: 'system', content: memPrompt(mem, 'mem_sweep_prompt', MEM_SWEEP_PROMPT + (arcsOn ? MEM_SWEEP_ARCS_SUFFIX : '')) },
+        { role: 'user', content: 'Live memories (numbered):\n' + rows.map((m, i) => `${i + 1}) [${m.type}] ${m.content}`).join('\n') },
+    ], 0.2);
     try {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'sweep' });
         const text = r.text;
         if (!text) return;
-        const ins = db.prepare("INSERT INTO memories (content,type,origin,owner_users_id_fk) VALUES (?,?, 'smart',?)");
+        const { ins, trigs, linkRoom } = memStore("INSERT INTO memories (content,type,origin,owner_users_id_fk) VALUES (?,?, 'smart',?)");
     const roomOwner = db.prepare('SELECT owner_users_id_fk AS o FROM rooms WHERE rooms_id_pk=?').get(roomId)?.o ?? null;
-        const insTrig = db.prepare('INSERT OR IGNORE INTO memory_triggers (memories_id_fk,word) VALUES (?,?)');
-        const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
         const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         // Thread proposals: [arc-open N,M] names a still-pending situation;
         // [arc-done N,M] names a completed one — it lands as a resolved
@@ -82,12 +75,8 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
                 }
                 fact = fact.slice(t[0].length).trimStart();
             }
-            const tr = fact.match(/\(\s*triggers?\s*:\s*([^)]*)\)/i) || fact.match(/\(([^)]*)\)\s*$/);
-            let triggers = '';
-            if (tr) {
-                triggers = tr[1].split(',').map(s => s.trim().replace(/^triggers?\s*:/i, '').toLowerCase()).filter(Boolean).join(',');
-                fact = (fact.slice(0, tr.index) + fact.slice(tr.index + tr[0].length)).trim();
-            }
+            let triggers;
+            ({ fact, triggers } = stripTriggers(fact));
             if (arcKind) {
                 const { title, summary } = arcTitleSplit(fact);
                 const members = arcMembers.map(n => rows[n - 1]).filter(r => r && !retired.has(r.id));
@@ -133,7 +122,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
                 continue;
             }
             const mid = ins.run(fact, type, roomOwner).lastInsertRowid;
-            for (const w of triggers.split(',')) { const word = w.trim(); if (word) insTrig.run(mid, word); }
+            trigs(mid, triggers);
             linkRoom.run(roomId, mid);
             for (const t of targets) { sup.run(mid, t.id); retired.add(t.id); }
             mergedFacts.push(fact);
@@ -156,28 +145,19 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
 // sweep (sweep profile, falling back to the caller's extraction conn).
 export async function maybeStateAudit(roomId, mem, fallbackConn, force = false) {
     const room = db.prepare('SELECT mem_extract_count, owner_users_id_fk FROM rooms WHERE rooms_id_pk=?').get(roomId);
-    const every = Math.max(1, mem.mem_sweep_every || 5);
-    if (!force && (room.mem_extract_count || 0) % every !== 0) return;
-    let conn = fallbackConn;
-    if (mem.sweep_api_profiles_id_fk) conn = ownerConn(mem.sweep_api_profiles_id_fk, room.owner_users_id_fk) || conn;
+    if (!sweepGate(mem, room, force)) return;
+    const conn = sweepConn(mem, room, fallbackConn);
     if (!conn) return;
-    const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.state_key, m.content FROM memories m
-        JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.origin='smart'
-        AND m.superseded_by_memories_id_fk IS NULL ORDER BY m.memories_id_pk`).all(roomId);
+    const rows = liveStateRows(roomId);
     if (!rows.length) return;
     const excerpt = db.prepare(MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.sys!=1 ORDER BY m.messages_id_pk DESC LIMIT 60')
         .all(roomId).reverse();
     if (!excerpt.length) return;
-    const reqBody = {
-        model: conn.model || 'local',
-        messages: [
-            { role: 'system', content: MEM_STATE_AUDIT_PROMPT },
-            { role: 'user', content: 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n')
-                + '\n\nRecent chat:\n' + excerpt.map(m => `${m.name}: ${m.text}${m.image_desc ? ' [image: ' + m.image_desc + ']' : ''}`).join('\n') },
-        ],
-        temperature: 0.1, max_tokens: memGenBudget(mem),
-    };
+    const reqBody = chatReq(conn, mem, [
+        { role: 'system', content: MEM_STATE_AUDIT_PROMPT },
+        { role: 'user', content: 'Current set:\n' + rows.map(r => '- ' + r.content).join('\n')
+            + '\n\nRecent chat:\n' + excerptText(excerpt) },
+    ], 0.1);
     try {
         const r = await llmCall(conn, reqBody, { roomId, kind: 'state-audit' });
         const text = r.text;
@@ -198,8 +178,7 @@ export async function maybeStateAudit(roomId, mem, fallbackConn, force = false) 
             fixes.push({ row, corrected });
         }
         if (!fixes.length && !drops.length) return;
-        const ins = db.prepare("INSERT INTO memories (content,type,origin,state_key,owner_users_id_fk) VALUES (?, 'state', 'smart', ?, ?)");
-        const linkRoom = db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)');
+        const { ins, linkRoom } = memStore("INSERT INTO memories (content,type,origin,state_key,owner_users_id_fk) VALUES (?, 'state', 'smart', ?, ?)");
         const sup = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         const tomb = db.prepare("UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now') WHERE memories_id_pk=?");
         db.exec('BEGIN');

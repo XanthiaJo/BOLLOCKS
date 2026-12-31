@@ -1,7 +1,6 @@
-const $=id=>document.getElementById(id);
 
 let tools=[],customTools=[],backends={},connProfiles=[],imgPrefs={worker:null,capable:[]};
-let procDefault='',imgDefault='',toolPromptDefault='',maxHops=5,toolPrompt='';
+let procDefault='',imgDefault='',toolPromptDefault='',maxHops=5,toolPrompt='',directConns=[];
 
 // A connection/backend is a black .acc panel — click the name for details.
 // `title` is raw HTML (caller escapes); badge is plain text.
@@ -149,8 +148,7 @@ function connsBlock(t){
 // Result processing — a cheap model distills the raw tool result before
 // the calling AI sees it. Built-ins: users.settings.tool_cfg; custom
 // tools carry it in their config.
-const profOpts=(pid,noneLabel='none')=>`<option value="">${noneLabel}</option>`+
-  connProfiles.map(p=>`<option value="${p.id}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('');
+const profOpts=(pid,noneLabel='none')=>connOpts(connProfiles,{sel:pid,none:noneLabel});
 function procBlock(t){
   // Built-ins carry proc in t.proc (tool_cfg); custom tools in t.config.
   const p=t.builtin?(t.proc||{})
@@ -185,8 +183,18 @@ function renderEditor(){
   clearDirty();
   const t=selTool(),isNew=selKey==='new';
   $('tool_del').hidden=!(t&&!t.builtin);
-  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'){$('toolpanel').hidden=true;return}
+  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&selKey!=='style'){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
+  if(selKey==='style'){
+    $('tedtitle').textContent='Edit call style';
+    $('tedit').innerHTML=
+      `<div class="m mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
+      secPanel('Call style per connection',
+        connProfiles.map(p=>`<div class="row"><span class="lbl w240">${esc(p.name)}</span><select data-pid="${p.id}" class="ts-style"><option value="catalog"${directConns.includes(p.id)?'':' selected'}>Catalog — use_tool envelope</option><option value="direct"${directConns.includes(p.id)?' selected':''}>Direct — real function defs</option></select></div>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>',
+        'per connection — direct suits small models that fumble the envelope');
+    edSetEditing($('toolpanel'), false);
+    return;
+  }
   if(selKey==='prompt'){
     $('tedtitle').textContent='Edit tool system prompt';
     $('tedit').innerHTML=
@@ -246,17 +254,18 @@ function renderEditor(){
   syncAppBoxes();
   edSetEditing($('toolpanel'), isNew);
 }
-// Append flags are meaningless on a blank box (blank runs the default) —
-// the checkbox stays disabled until text lands.
-function syncAppBoxes(){
-  for(const [ta,cb] of [['pc_prompt','pc_append'],['img_prompt','img_append']]){
-    if($(ta)&&$(cb))$(cb).disabled=!$(ta).value.trim();
-  }
-}
+const syncAppBoxes=()=>syncAppendBoxes([['pc_prompt','pc_append'],['img_prompt','img_append']]);
 document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id==='img_prompt')syncAppBoxes();});
 
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
+  if(selKey==='style'){
+    for(const sel of document.querySelectorAll('.ts-style')){
+      const r=await api('tools/style',{conn:Number(sel.dataset.pid),style:sel.value});
+      if(r?.error)return alert(r.error);
+    }
+    mpFlashSaved();load();return;
+  }
   if(selKey==='prompt'){
     const r=await api('tools/prompt',{prompt:$('tool_prompt').value});
     if(r?.error)return alert(r.error);
@@ -323,19 +332,19 @@ async function load(){
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
   tools=tl;customTools=ct;backends=b;
   imgPrefs={worker:im.worker||null,prompt:im.prompt||'',append:!!im.append,capable:Array.isArray(im.capable)?im.capable:[]};
-  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';toolPromptDefault=r.toolPromptDefault||'';maxHops=Number(r.maxHops)||5;toolPrompt=r.toolSystemPrompt||'';
+  procDefault=r.procDefault||'';imgDefault=r.imgDefault||'';toolPromptDefault=r.toolPromptDefault||'';maxHops=Number(r.maxHops)||5;toolPrompt=r.toolSystemPrompt||'';directConns=Array.isArray(r.direct)?r.direct:[];
   connProfiles=(pr?.profiles||[]).map(p=>({id:p.id,name:p.name}));
   allTools=[
     ...tools.map(t=>({...t,builtin:true})),
     ...customTools.map(t=>({...t,builtin:false})),
   ];
-  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&!selTool())selKey=null;
+  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&selKey!=='style'&&!selTool())selKey=null;
   if(!selKey){
     const saved=localStorage.mp_toolsel;
-    selKey=(saved==='img'||saved==='hops'||saved==='prompt'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
+    selKey=(saved==='img'||saved==='hops'||saved==='prompt'||saved==='style'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
   }
   fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
-    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'},{id:'prompt',name:'tool system prompt (settings)'}]),selKey,'— pick a tool —');
+    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'},{id:'prompt',name:'tool system prompt (settings)'},{id:'style',name:'call style (settings)'}]),selKey,'— pick a tool —');
   renderEditor();
 }
 load();

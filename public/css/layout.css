@@ -21,6 +21,10 @@
     --line2:#3a3b3e;       /* borders on tabs/accordions/rows */
     --border:#444;         /* input borders */
     --edge:var(--accent);   /* accent borders, selected panels */
+    --scroll:#3c4560;       /* scrollbar thumb */
+    --btn:#232529;         /* secondary button fill */
+    --delbg:#2a2225;       /* danger button fill */
+    --lift:#222327;        /* floating panel surface */
     --track:#333;          /* range slider track */
     /* text */
     --text:#ddd;
@@ -65,10 +69,124 @@
     --mpref:#dc9;
 }
 
+/* ===== Themes =====
+   Alternate palettes live in html[data-theme="name"] blocks that override
+   the color tokens above (never --mob — that's a breakpoint, not a color).
+   The active theme is per-device: localStorage.mp_theme, applied by
+   layout.js before first paint; the picker sits under Interface → Theme.
+   To add a theme: copy one block, retune the hexes, add its name + label
+   to THEMES in js/layout.js. style-contract.test.js keeps the two in sync. */
+html[data-theme="light"]{
+    --bg:#eceef1;
+    --bg-deep:#d9dce1;
+    --surface:#f7f8fa;
+    --surface2:#e2e5ea;
+    --surface3:#e6e9ee;
+    --panel:#fbfbfd;
+    --panel2:#f0f2f5;
+    --input:#ffffff;
+    --input2:#eef0f4;
+    --line:#d9dce2;
+    --line2:#c8ccd4;
+    --border:#b3b8c2;
+    --track:#d4d8df;
+    --scroll:#a9b4c8;
+    --btn:#eef0f4;
+    --delbg:#f0dfe1;
+    --lift:#f7f8fa;
+    --text:#24272e;
+    --muted:#566174;
+    --dim:#7a8496;
+    --faint:#9aa3b4;
+    --desc:#4a5568;
+    --pre:#2f5a8a;
+    --it:#4a6182;
+    --neutral:#a8b0bc;
+    --accent:#3a5f9e;
+    --accent-bg:#dfe8f6;
+    --ok:#3d7a34;
+    --ok-deep:#d9ead2;
+    --danger:#b02a3a;
+    --err:#b22a3a;
+    --err-hi:#8e1f2e;
+    --violet:#6a5a9c;
+    --ai:#2f6f9e;
+    --comment:#8a4a74;
+    --delm:#a86868;
+    --del-line:#e2cfcf;
+    --gen:#4a7c52;
+    --toast-bg:#ddefdd;
+    --toast-text:#1c4a1c;
+    --veil:rgba(20,24,32,.45);
+    --veil-deep:rgba(20,24,32,.6);
+    --veil-soft:rgba(20,24,32,.3);
+    --shadow:rgba(20,24,32,.18);
+    --mtag:#dde1e8;
+    --mev:#4a7c40;
+    --mrel-bg:#e2d6ee;
+    --mrel:#7a4a9c;
+    --mpref-bg:#f0dfc4;
+    --mpref:#96621f;
+}
+
+html[data-theme="moss"]{ /* seeds: moss #8a9a5b + amber #d9a04e — surfaces near-black, barely moss-tinted (sat ~6); accent family = amber; danger = amber rotated -25; mrel/violet = complements */
+    --bg:#10100e;
+    --bg-deep:#0c0c0b;
+    --surface:#151613;
+    --surface2:#1d1e1a;
+    --surface3:#21221e;
+    --panel:#1a1b18;
+    --panel2:#1d1e1a;
+    --input:#121311;
+    --input2:#1f201d;
+    --line:#22231f;
+    --line2:#2d2e28;
+    --border:#35372f;
+    --scroll:#434639;
+    --btn:#1d1e1a;
+    --delbg:#2b1a17;
+    --lift:#22231f;
+    --track:#272924;
+    --text:#e7e8e3;
+    --muted:#b0b79f;
+    --dim:#9ea38f;
+    --faint:#898e7b;
+    --desc:#c1c6b3;
+    --pre:#d9ddd0;
+    --it:#d9dcd0;
+    --neutral:#42453b;
+    --accent:#916127;
+    --accent-bg:#2e2215;
+    --ok:#708240;
+    --ok-deep:#394026;
+    --ok-tint:#859b4b26;
+    --danger:#a64030;
+    --err:#d66351;
+    --err-hi:#f19283;
+    --violet:#506f95;
+    --ai:#c1d194;
+    --comment:#cebaa1;
+    --delm:#99645c;
+    --del-line:#392522;
+    --gen:#a7b87a;
+    --toast-bg:#2c321b;
+    --toast-text:#d8dfc3;
+    --veil:#08090799;
+    --veil-deep:#080907b3;
+    --veil-soft:#08090780;
+    --shadow:#08090740;
+    --mtag:#282923;
+    --mev:#c5d49b;
+    --mrel-bg:#322a46;
+    --mrel:#bdb2dc;
+    --mpref-bg:#453521;
+    --mpref:#ddbe98;
+}
+
 *{box-sizing:border-box}
 body{font-family:system-ui;background:var(--bg);color:var(--text);margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-nav{display:flex;gap:14px;align-items:center;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--line);flex:none;position:relative;z-index:40}
-nav .brand{font-weight:700;margin-right:8px;display:flex;flex-direction:column;line-height:1.1;min-width:0;flex-shrink:1}
+nav{display:flex;gap:14px;align-items:center;padding:8px 16px;background:var(--surface);margin:10px 10px 0;border-radius:12px;flex:none;position:relative;z-index:40}
+nav .brand{font-weight:700;margin-right:8px;display:flex;flex-direction:column;line-height:1.1;width:270px;min-width:0;flex-shrink:1}
 nav .brand .brow{display:flex;align-items:center;gap:.45em;min-width:0}
 nav .brand .bico{height:1.5em;width:1.5em;image-rendering:pixelated}
 /* Bold caps optically float above their geometric centre — a small nudge
@@ -78,14 +196,15 @@ nav .brand .ver{font-size:.62em;font-weight:400;color:var(--faint);letter-spacin
 nav .brand .ver:hover{color:var(--muted)}
 nav a{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:5px;font-size:.95em}
 nav a:hover{background:var(--surface2);color:var(--text)}
-nav a.on{background:var(--accent);color:var(--white)}
-#shell{flex:1;display:flex;min-height:0}
+.navlinks a.on{background:none;color:var(--text);border-radius:0;box-shadow:inset 0 -2px 0 var(--accent)}
+#shell{flex:1;display:flex;min-height:0;gap:10px;padding:10px}
 #content{flex:1;min-width:0;display:flex;flex-direction:column}
 #sidebar{width:300px;flex:none}
 #sidebar.hide{display:none}
 .navtoggle{color:var(--muted);text-decoration:none;padding:6px 10px;cursor:pointer;font-size:1.1em}
 #mpuserbtn{color:var(--ai)}
-.navtoggle:hover{color:var(--white)}
+.navtoggle:hover{color:var(--text)}
+@media (hover:none){.navtoggle:hover{color:var(--muted)}} /* no sticky tap-highlight on touch */
 .usermenu{position:relative}
 .userdrop{display:none;position:absolute;right:0;top:100%;min-width:150px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:4px 0;z-index:60;box-shadow:0 8px 24px var(--veil-soft)}
 .userdrop.open{display:block}
@@ -122,7 +241,7 @@ input:not(:placeholder-shown)+.clrbtn{display:block}
 .mp-upd .updres{color:var(--muted);line-height:1.45}
 .mp-upd .updres a{color:var(--ai)}
 .mp-upd .updres button{width:100%;margin-top:8px;font-size:.85em}
-.mp-scrim{display:none;position:fixed;inset:0;background:var(--veil-soft);z-index:35}
+.mp-scrim{display:none;position:fixed;inset:0;background:var(--veil-soft);z-index:45}
 /* message-delete popover — anchored to the row's ✕, offers single vs tail delete */
 .delpop{position:fixed;z-index:60;display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:6px;box-shadow:0 8px 24px var(--veil-soft);font-size:.85em}
 .delpop button{margin:0;padding:5px 10px;font-size:.95em;text-align:left;background:var(--neutral);color:var(--white)}
@@ -140,9 +259,9 @@ a.rprof{color:inherit;text-decoration:none}
 .rprof>img{width:32px;height:32px;border-radius:4px;object-fit:cover;flex:none}
 .rprof .btns{display:flex;gap:4px}
 .rprof .btns button{width:auto;margin:0;padding:3px 8px;font-size:.8em}
-#sidebar{padding:12px 12px 0;background:var(--surface);overflow-y:auto;border-right:1px solid var(--surface2);display:flex;flex-direction:column;overscroll-behavior-y:contain}
-#sidebar h3{margin:4px 0 8px;font-size:.85em;color:var(--dim);letter-spacing:.02em}
-#content{min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#sidebar{padding:12px 12px 0;background:var(--lift);overflow-y:auto;border-radius:12px;display:flex;flex-direction:column;overscroll-behavior-y:contain}
+#sidebar h3{margin:4px 0 8px;font-size:.85em;color:var(--text);letter-spacing:.02em}
+#content{min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--lift);border-radius:12px}
 /* Mono UI icons — vendored Lucide strokes (public/icons/ui/, ISC license)
    applied as currentColor masks. Replaces emoji chrome, which renders
    colored and inconsistent across platforms. Usage:
@@ -168,15 +287,16 @@ input,textarea,select{width:100%}
 select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23789'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
 select option{background:var(--input);color:var(--text)}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-button{background:var(--accent);cursor:pointer;border:none}
-button.del{background:var(--danger)}
-button.act{background:var(--ok)}
-button.sec{background:var(--neutral)}
-button.imp{background:var(--violet)}
-#sidebar>button{width:100%;margin-top:8px}
+::placeholder{color:var(--dim);opacity:1}
+button{background:var(--btn);cursor:pointer;border:1px solid var(--edge)}
+button.del{background:var(--delbg);border-color:var(--delm);color:var(--text)}
+button.act{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 30%)}
+button.sec{background:var(--neutral);border-color:color-mix(in srgb,var(--neutral),black 30%)}
+button.imp{background:var(--violet);border-color:color-mix(in srgb,var(--violet),black 30%)}
+#sidebar>button{width:100%;margin-top:8px;background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 30%)}
 #sidebar .tabs{margin:12px 0 0}
 #sidebar .tabs+.tabs{margin-top:6px}
-#sidebar .tab{flex:1;text-align:center}
+#sidebar .tab{flex:1;text-align:center;padding-left:4px;padding-right:4px}
 #sidebar .tab:not([onclick]){cursor:default}
 #sidebar .tab:disabled{opacity:.45;cursor:default}
 #sidebar .sec>h3{margin-top:12px}
@@ -200,7 +320,7 @@ small{color:var(--dim)}
 .card .comment{font-weight:700}
 .card .keys{color:var(--ai);font-size:.85em;font-weight:600;margin-top:2px}
 /* content header — page/scope title left, contextual actions right */
-.cvhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:12px 14px}
+.cvhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--edge);padding:4px 0 12px}
 .cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
 .cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
@@ -227,7 +347,7 @@ small{color:var(--dim)}
 .edview select{background-image:none;padding-right:8px}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button{opacity:1;cursor:pointer}
-.cap{display:block;font-size:.78em;color:var(--dim);margin:10px 0 2px}
+.cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
 .cap small{color:var(--faint)}
 label.cb{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:.9em;width:fit-content;cursor:pointer}
 .cbline{display:flex;align-items:center;gap:8px}
@@ -253,10 +373,11 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .mp-saved.show{opacity:1}
 
 /* scrollbars — thin, theme-tinted (webkit + Firefox) */
-*{scrollbar-width:thin;scrollbar-color:var(--line2) var(--surface)}
+
+*{scrollbar-width:thin;scrollbar-color:var(--scroll) var(--surface)}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-track{background:var(--surface)}
-::-webkit-scrollbar-thumb{background:var(--line2);border:2px solid var(--surface);border-radius:5px}
+::-webkit-scrollbar-thumb{background:var(--scroll);border:2px solid var(--surface);border-radius:5px}
 ::-webkit-scrollbar-thumb:hover{background:var(--edge)}
 
 /* ===== shared components ===== */
@@ -269,8 +390,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 
 /* tab switcher */
 .tabs{display:flex;gap:6px;margin:8px 0}
-.tab{background:var(--input);border:1px solid var(--line2);color:var(--muted);padding:5px 14px;border-radius:4px;cursor:pointer;width:auto;font-size:.85em;text-decoration:none}
-.tab.on{background:var(--accent);color:var(--white);border-color:var(--accent)}
+.tab{background:none;border:none;border-radius:0;color:var(--muted);padding:5px 14px;cursor:pointer;width:auto;font-size:.85em;text-decoration:none}
+.tab.on{background:none;color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
 
 /* small type tag chips (memory types etc.) */
 .mtag{display:inline-block;font-size:.7em;font-weight:700;padding:1px 6px;border-radius:3px;background:var(--mtag);color:var(--muted);margin-right:4px;text-transform:capitalize}
@@ -308,7 +429,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 /* field-level help — a small ? chip; clicking opens a .qtips strip under
    that field's own hint row (hover tooltips don't exist on touch). */
 .q{display:inline-block;min-width:14px;text-align:center;border-radius:50%;background:var(--input);color:var(--muted);font-size:.78em;cursor:pointer;margin-left:5px;vertical-align:2px;user-select:none}
-.q:hover,.q.on{background:var(--accent);color:var(--text)}
+.q:hover,.q.on{background:var(--accent);color:var(--white)}
 .qtips{margin:6px 0 2px;padding:6px 8px;background:var(--input);border-left:2px solid var(--accent);border-radius:4px;font-size:.85em;color:var(--muted)}
 .qtips b{color:var(--text)}
 /* inside a settings .row the tip spans full width under the field it opened from */
@@ -410,15 +531,16 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .mp-menutgl{display:none}
 .mp-navmenu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--panel);border-bottom:1px solid var(--edge);padding:6px 0;z-index:60;box-shadow:0 12px 28px var(--veil-soft)}
 .mp-navmenu.open{display:block}
-.mp-navmenu a{display:block;padding:12px 18px;color:var(--muted);text-decoration:none;font-size:.95em}
+.mp-navmenu a{display:block;padding:12px 15px 12px 18px;color:var(--muted);text-decoration:none;font-size:.95em;border-left:3px solid transparent}
 .mp-navmenu a:hover{background:var(--surface2);color:var(--text)}
-.mp-navmenu a.on{color:var(--white);border-left:3px solid var(--accent);background:var(--accent-bg)}
+.mp-navmenu a.on{color:var(--white);border-left-color:var(--accent);background:var(--accent-bg)}
 
 /* Mobile drawer rules — MUST stay after the base #sidebar rules:
    same-specificity selectors, so source order is what lets display:none
    hide closed sidebars. */
 @media (max-width:700px){ /* --mob */
   nav{gap:8px;padding:8px 10px}
+  nav .brand{width:auto}
   /* site links collapse behind the ☰ menu; brand, panel toggles and the
      user menu stay pinned */
   .navlinks{display:none}
@@ -430,11 +552,9 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
   #mpsearchwrap.on{display:block}
   #mpsearchwrap .clrbtn{right:13px} /* wrapper padding pushes the input edge in */
   #mpsdrop{left:0}
-  /* chat title row gets tight — the select button drops its label, keeps ☑ */
-  #selbtn .seltx{display:none}
   #sidebar{display:none}
-  /* the drawer overlays content under the nav; layout.js sets top */
-  #sidebar.open{display:flex;position:fixed;top:49px;bottom:0;left:0;width:min(300px,85vw);z-index:40;box-shadow:0 8px 24px var(--veil-soft)}
+  /* the drawer spans the viewport edge-to-edge vertically, over the nav */
+  #sidebar.open{display:flex;position:fixed;top:0;bottom:0;left:0;width:min(300px,85vw);z-index:46;border-radius:0 12px 12px 0;box-shadow:0 8px 24px var(--veil-soft)}
 
   /* settings rows stack: label + hint on their own lines, control below —
      a label beside a 200px+ input can't fit on a phone. Checkboxes and
@@ -522,7 +642,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .grow-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 
 /* primary action button — generate/save-confirm */
-button.gen{background:var(--ok)}
+button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 30%)}
 
 /* square avatar image (rounded corner, not the round .av) — sized by .w* */
 .aimg{aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--surface2)}
@@ -563,7 +683,7 @@ button.gen{background:var(--ok)}
 
 .pg-chat #chat{display:flex;flex-direction:column;min-height:0;flex:1;position:relative}
 .pg-chat #chat::before{content:'';position:absolute;inset:0;background:var(--bg,none) center/cover no-repeat;opacity:.18;pointer-events:none;z-index:0}
-.pg-chat #chat>*{position:relative;z-index:1}
+.pg-chat #chat> :not(:where(#newmsgs)){position:relative;z-index:1} /* :where() keeps :not() from out-specifying .cvhead's z-index:3; newmsgs stays absolute — it's already positioned + z-indexed above the bg overlay */
 .pg-chat #chat>.cvhead{z-index:3} /* above #msgs, so the search-hits menu paints over the log */
 .pg-chat #msgs{list-style:none;padding:8px 16px;margin:0;flex:1;overflow-y:auto;overscroll-behavior-y:contain}
 #morebtn{text-align:center;padding:4px 0 10px}
@@ -571,14 +691,14 @@ button.gen{background:var(--ok)}
 .mes{padding:12px 4px;border-bottom:1px solid var(--surface2);display:flex;align-items:flex-start;gap:14px;min-height:66px;position:relative}
 .mes .body{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column}
 .mes .macts{display:flex;justify-content:flex-end;align-items:center;gap:2px;margin-top:auto}
-.mes .delm,.mes .spk,.mes .editm,.mes .retrym,.mes .contm{display:block;background:none;border:none;color:var(--delm);cursor:pointer;font-size:12px;padding:2px 6px;margin:0}
-.mes .delm:hover{color:var(--err-hi)}
+.mes .delm,.mes .spk,.mes .editm,.mes .retrym,.mes .contm{display:block;background:none;border:none;color:var(--text);cursor:pointer;font-size:12px;padding:2px 6px;margin:0}
+.mes .delm{color:var(--err-hi)}
 .mes .spk:hover,.mes .retrym:hover,.mes .contm:hover{color:var(--accent)}
-.mes .editm:hover{color:var(--text)}
+.mes .editm:hover{color:var(--accent)}
 #micbtn.rec{color:var(--err-hi)}
 #micbtn:disabled{opacity:.4}
-.mes .sw{display:flex;align-items:center;color:var(--dim)}
-.mes .sw button{background:none;border:none;color:var(--delm);cursor:pointer;font-size:14px;padding:0 3px;line-height:1}
+.mes .sw{display:flex;align-items:center;color:var(--text)}
+.mes .sw button{background:none;border:none;color:var(--text);cursor:pointer;font-size:14px;padding:0 3px;line-height:1}
 .mes .sw button:disabled{opacity:.3;cursor:default}
 .mes .sw .swi{font-size:.72em;color:var(--dim);min-width:26px;text-align:center}
 .mes.syshide{display:none}
@@ -586,10 +706,12 @@ button.gen{background:var(--ok)}
 .mes.regen:not(.sys) .body::after{content:'regenerating…';font-size:.72em;color:var(--dim);font-style:italic}
 .mes .edta{margin-top:6px;resize:vertical;font:inherit}
 .mes .who{width:60px;flex:none;text-align:center}
-.mes .n{font-weight:600;color:var(--muted);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}
-.mes .when{display:block;font-size:.62em;color:var(--dim);margin-top:2px;line-height:1.2}
+.mes .who>a{display:block}
+#msgs.selmode .mes .who a{pointer-events:none}
+.mes .n{font-weight:600;color:var(--text);font-size:.75em;display:block;margin-top:4px;word-break:break-word;line-height:1.1}
+.mes .when{display:block;font-size:.62em;color:var(--desc);margin-top:2px;line-height:1.2}
 .mes .mid{display:block;font-size:.58em;color:var(--dim);opacity:.7;line-height:1.2}
-.mes .t{white-space:pre-wrap;display:block}
+.mes .t{white-space:pre-wrap;display:block;overflow-wrap:anywhere} /* anywhere: long unbreakable tokens (URLs) must not force #msgs sideways — sys lines already carry it (.mes.sys .t) */
 .mes .t i{color:var(--it)}
 .mes .t h2,.mes .t h3,.mes .t h4,.mes .t h5{margin:.3em 0}
 .mes .t code{background:var(--surface2);padding:1px 5px;border-radius:3px;font-size:.92em}
@@ -597,23 +719,27 @@ button.gen{background:var(--ok)}
 .mes.sys .n{text-transform:capitalize}
 .mes.sys .t{color:var(--dim);font-style:italic;overflow-wrap:anywhere}
 .mes.sys .sysmore{display:block;background:none;border:none;color:var(--muted);font:inherit;font-style:italic;font-size:.8em;cursor:pointer;padding:2px 0 0;margin:0}
-.mes.sys .sysmore:hover{color:var(--white)}
+.mes.sys .sysmore:hover{color:var(--text)}
 /* select mode (#359): rows are tap targets, action buttons stand down */
 #msgs.selmode .mes{cursor:pointer}
 #msgs.selmode .mes .macts,#msgs.selmode .mes .sw{display:none}
 .mes.msel{background:var(--surface2)}
 .mes.msel::before{content:'✓';position:absolute;right:10px;top:10px;color:var(--accent);font-weight:700}
 #selbar{padding:5px 18px;border-top:1px solid var(--edge);background:var(--panel);flex:none}
-/* chat search — input in .cvbtns left of ☑ Select; #findmenu anchors to
-   .cvhead so its right edge lines up with the buttons and it drops below
-   the whole header (never clipped off-screen on narrow views) */
-#chatfind{width:160px;max-width:32vw;margin:0;padding:5px 24px 5px 10px;font-size:.9em}
-#findmenu{top:calc(100% + 3px);right:14px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto;border-color:var(--edge)}
+/* chat search — 🔍 icon in .cvbtns drops a full-width strip under the
+   head (same pattern as the nav's mobile #mpsearchwrap); #findmenu is
+   inside the strip so it anchors beneath it, never clipped off-screen */
+.pg-chat .cvhead{padding:4px 16px 12px} /* chat's head spans the panel edge — inset like #msgs/#composer */
+#chatfindbox{position:absolute;top:100%;left:0;right:0;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--edge);box-shadow:0 12px 28px var(--veil-soft);z-index:60}
+#chatfindbox>.rel{flex:1;min-width:0}
+#chatfind{width:100%;margin:0;padding:5px 24px 5px 10px;font-size:.9em}
+#findmenu{top:calc(100% + 3px);right:10px;width:min(320px,calc(100vw - 32px));max-height:50vh;overflow-y:auto;border-color:var(--edge)}
 #findmenu .opt small{display:block}
 #findnav{gap:2px}
-#findnav button,#selbtn{margin:0;padding:5px 8px;line-height:16px}
+#findtgl,#selbtn{margin:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center} /* icon pair in .cvbtns — identical boxes */
+#findnav button{margin:0;padding:5px 8px;line-height:16px}
 #findpos{text-align:center}
-.pg-chat mark{background:var(--accent);color:var(--text);border-radius:2px;padding:0 1px}
+.pg-chat mark{background:var(--accent-bg);color:var(--text);border-radius:2px;padding:0 1px;box-shadow:inset 0 -1px 0 var(--accent)}
 .pg-chat .clipstage{position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .pg-chat #typing{min-height:19px;padding:0 18px;font-size:.8em;color:var(--dim);font-style:italic;flex:none}
 #composer{padding:6px 16px 10px;display:flex;gap:8px;border-top:1px solid var(--line);flex:none;position:relative}
@@ -639,14 +765,16 @@ button.gen{background:var(--ok)}
 .plog .role{color:var(--dim);font-size:.72em;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
 .plog pre{max-height:180px;overflow:auto}
 #composer button{width:auto;margin:0;white-space:nowrap}
-.pg-chat .member{padding:4px 8px;font-size:.9em;color:var(--desc);display:flex;align-items:center;gap:6px}
+#composer #in{margin:0} /* its generic 3px margin ate 6px of the flex stretch — without it the box matches the buttons' height (and they follow when it grows) */
+.pg-chat .member{padding:4px 8px;font-size:.9em;color:var(--text);display:flex;align-items:center;gap:6px}
+.pg-chat .member>a{flex:none;line-height:0}
 .member .fgen,.member .frem{margin:0;width:22px;height:22px;padding:0;font-size:10px;line-height:20px;text-align:center;flex:none;background:transparent;border-radius:4px;cursor:pointer}
 .member .fgen{border:1px solid var(--ok-deep);color:var(--gen)}
 .member .frem{margin-left:auto;border:1px solid var(--del-line);color:var(--delm)}
 .member .fgen:hover{background:var(--ok);color:var(--white);border-color:var(--ok)}
 .member .frem:hover{background:var(--danger);color:var(--white);border-color:var(--danger)}
 .member .fgen:disabled,.member .frem:disabled{opacity:.3;cursor:default}
-.member .mname{color:var(--desc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 100px}
+.member .mname{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 100px}
 .member input.talk{appearance:none;-webkit-appearance:none;flex:1;min-width:40px;margin:0;padding:0;height:4px;background:var(--track);border:none;border-radius:2px}
 .member input.talk::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ok);cursor:pointer}
 .member input.talk::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ok);border:none;cursor:pointer}
@@ -661,6 +789,8 @@ button.gen{background:var(--ok)}
 @media (max-width:700px){
   /* keep in sync with --mob in layout.css */
   .pg-chat #msgs{padding:8px 10px}
+  .pg-chat .cvhead{padding-left:10px;padding-right:10px}
+  #chatfindbox{padding-left:10px;padding-right:10px}
   .mes{padding:10px 2px;gap:10px;min-height:52px}
   .mes .av60{width:44px;height:44px}
   .mes .who{width:44px}

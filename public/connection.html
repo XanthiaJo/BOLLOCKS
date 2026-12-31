@@ -39,11 +39,11 @@
       <div class="pgt">Token ceilings</div>
       <span class="hint">The most any call through this connection may use — chat replies, memory passes, recaps: whatever a job's own budget asks, these cap it. Each job's budget sits on its own settings page.</span>
       <div class="row"><span class="lbl">Context size (input)</span><span class="hint">Total prompt cap for this model — every call kind, not just replies. 0 = unlimited.</span><input id="ed_ctx" type="number" min="0" step="512"></div>
-      <div class="row"><span class="lbl">Max response length (output)</span><span class="hint">Max tokens the model may write per call — the output cap for every call kind.</span><input id="ed_maxr" type="number" min="128" step="128"></div>
+      <div class="row"><span class="lbl">Max response length (output)</span><span class="hint">Max tokens the model may write per call — the output cap for every call kind. 0 = no cap.</span><input id="ed_maxr" type="number" min="0" step="128"></div>
     </div>
     <div class="pgroup">
       <div class="pgt">Functions</div>
-      <span class="hint">Tools this connection may call — the same gate as the Tools page's "Usable by" list, seen from the other side. Schemas, backends and per-tool processing live on the <a href="/tools.html" class="txm">Tools</a> page.</span>
+      <span class="hint">Tools this connection may call — the same gate as the Tools page's "Usable by" list, seen from the other side. Schemas, backends, per-tool processing and the catalog/direct call style live on the <a href="/tools.html" class="txm">Tools</a> page.</span>
       <div id="ed_tools" class="fcol fs90 mt4"></div>
     </div>
     <div class="pgroup">

@@ -152,7 +152,7 @@ flowchart TD
 | `/api/memories/delete` | POST | user + ownership | `{id}`. Delete if owner/member. |
 | `/api/memories/update` | POST | user + ownership | `{id, content?, type?, triggers?}`. |
 | `/api/memories/move` | POST | user + ownership | `{id, cardId}`. Move between card and shared. |
-| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). Also accepts `{activity, actExtract, actState, actSweep, actAudit, actArc}` — the Display tab's per-pass selects (right of the mem_* toggles), which write the followed profile's `mem_activity`/`mem_act_*` fields (validated per pass). |
+| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). Also accepts `{activity, actExtract, actState, actSweep, actAudit, actArc}` — the System tab's per-pass selects (right of the mem_* toggles), which write the followed profile's `mem_activity`/`mem_act_*` fields (validated per pass). |
 | `/api/lastmem?room=` | GET | user | Latest `origin='smart'` memory in room. |
 
 ## Known issues
@@ -265,8 +265,10 @@ the audit decides per row: `[fix]` supersedes it with the chat's truth,
 `[retract]` tombstones a row the chat ended. Unmentioned rows stay —
 silence isn't a contradiction. The audit call spends the same
 **generation budget** as every other memory-pipeline call (the profile's
-*Generation budget* setting, `-1` only when the profile opts into
-unlimited) — there is no separate cap.
+*Generation budget* setting, the `0` "no limit" sentinel when the
+profile opts into unlimited — `applyCeilings` never sends a non-positive
+`max_tokens`; the connection's `max_response` ceiling still applies) —
+there is no separate cap.
 Or drag one live card onto another
 on the Memories page — `POST /api/memories/link` merges the two chains
 with the newest-`created` head staying live. The inverse works too:
@@ -511,7 +513,11 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   row listing what it did — stored/filed/refused/retired — since the
   `extract` row's raw model text alone doesn't say what landed. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
-  owner-owned as usual — no profile configured = consolidation off.
+  owner-owned as usual — no profile configured = consolidation off — and
+  both spend the profile's generation budget like every other
+  memory-pipeline call (a reasoning model's thinking used to eat the
+  fixed 300/100 caps before the answer landed, which read as empty or
+  unparseable folds).
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
   (the Stories Reopen button via `arcs/update`, or an `[arc]` tag on a
   closed thread) resets `opened_messages_id_fk` to the latest message and

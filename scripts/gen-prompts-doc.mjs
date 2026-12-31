@@ -31,6 +31,7 @@ const vis = await import('../src/lib/vision.js');
 // the doc's placeholder tokens; stored affixes are trimmed to the body.
 const REGIONS = {
     TOOL_USE_DEFAULT: () => tc.TOOL_USE_DEFAULT,
+    TOOL_USE_DIRECT: () => tc.TOOL_USE_DIRECT,
     REPLY_INSTRUCTIONS: () => gen.REPLY_INSTRUCTIONS('<name>'),
     MEM_EXTRACT_PROMPT: () => mp.MEM_EXTRACT_PROMPT,
     MEM_ARCS_SUFFIX: () => mp.MEM_ARCS_SUFFIX.trim(),

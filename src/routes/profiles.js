@@ -1,6 +1,6 @@
 // Connection routes: API profiles, memory profiles, /models proxy.
 import { db, userSettings, setUserSetting } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, bodyId } from '../lib/util.js';
 import { llmFetch } from '../lib/llm.js';
 import { validateSampling, storedSampling, saveProfileSampling, deleteProfileSampling } from '../lib/sampling.js';
 import { chatBudget, saveChatBudget, deleteChatBudget } from '../lib/chatbudget.js';
@@ -196,15 +196,15 @@ export default {
         if (b.model !== undefined) { sets.push('model=?'); args.push(b.model); }
         if (b.headers !== undefined) { sets.push('headers=?'); args.push(b.headers || '{}'); }
         if (b.contextSize !== undefined) { sets.push('context_size=?'); args.push(Number(b.contextSize) || 0); }
-        if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(Number(b.maxResponse) || 2048); }
+        if (b.maxResponse !== undefined) { sets.push('max_response=?'); args.push(b.maxResponse === '' || b.maxResponse === null || !Number.isFinite(+b.maxResponse) ? 2048 : Math.max(0, +b.maxResponse)); }
         if (b.stripPrefix !== undefined) { sets.push('strip_prefix=?'); args.push(b.stripPrefix ? 1 : 0); }
         if (b.extraBody !== undefined) { sets.push('extra_body=?'); args.push(b.extraBody || ''); }
         if (b.sampling !== undefined) {
-            try { saveProfileSampling(u.users_id_pk, b.id || b.world_books_id_pk, b.sampling); }
+            try { saveProfileSampling(u.users_id_pk, bodyId(b), b.sampling); }
             catch (e) { return send(res, 400, { error: String(e.message || e) }); }
         }
         if (b.chat !== undefined) {
-            try { saveChatBudget(u.users_id_pk, b.id || b.world_books_id_pk, b.chat); }
+            try { saveChatBudget(u.users_id_pk, bodyId(b), b.chat); }
             catch (e) { return send(res, 400, { error: String(e.message || e) }); }
         }
         if (b.grp !== undefined) {
@@ -214,21 +214,21 @@ export default {
         }
         if (b.key) { sets.push('key=?'); args.push(b.key); }
         if (sets.length) {
-            args.push(b.id || b.world_books_id_pk, u.users_id_pk);
+            args.push(bodyId(b), u.users_id_pk);
             db.prepare(`UPDATE api_profiles SET ${sets.join(',')} WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(...args);
         }
         send(res, 200, { ok: true });
     },
     'POST /api/profiles/activate': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         db.prepare('UPDATE api_profiles SET active=0 WHERE users_id_fk=?').run(u.users_id_pk);
         db.prepare('UPDATE api_profiles SET active=1 WHERE api_profiles_id_pk=? AND users_id_fk=?').run(id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/profiles/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         db.prepare('UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk=?').run(id);

@@ -15,7 +15,8 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] No `<style>` blocks in page markup — page rules live in `css/layout.css` `.pg-*` sections (login.html excepted: self-contained, served without a session)
 - [x] No `style="..."` attributes in `public/` html or js
 - [x] No `.style.display`/`.style.visibility` toggles — show/hide goes through the `hidden` attribute / `.voff`
-- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in the `:root` block
+- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in `:root` or `html[data-theme]` blocks
+- [x] `THEMES` in `js/layout.js` and `html[data-theme]` blocks in `layout.css` stay in sync — adding a theme needs both
 - [x] Every rule inside a `/* ===== <page>.html ===== */` section either contains a page-unique name or carries that page's `.pg-*` scope prefix — page selectors can't leak app-wide
 
 ## `test/promptsdoc.test.js` — prompt-doc drift guard (static)
@@ -166,7 +167,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Extraction files the run's memory under the first `[arc*]` line that follows it — the write-time link so beats land under their thread without waiting for close
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
-- [x] State audit budget: the audit request sends the profile generation budget (`genBudget`), `-1` only when the profile opts into unlimited — never a fixed cap, and never a negative `max_tokens` by default
+- [x] State audit budget: the audit request spends the profile generation budget (`genBudget`) — an unlimited profile lands the connection ceiling instead, never a negative `max_tokens` on the wire (`applyCeilings` omits non-positive values)
 - [x] Stale snapshot (>30min) re-runs the pass before a reply and on `GET /api/room` — a ≥45min-quiet room opened carries the `MEM_STATE_LAPSE` drift note measured to the view
 - [x] Arc close retitles the record from the chronicler's `Title:` line (beats drift while titles stay fixed); the line is stripped from the summary, and a same-name title is a no-op
 - [x] `mem_recent` recency grace: the newest N triggered memories inject without a keyword hit (0 disables; state/canon excluded)
@@ -214,6 +215,8 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
 - [x] custom tools join the `use_tool` index per-user via the same `tool_conns` binding (no-name list + describe expose their schema; other users' tools invisible)
 - [x] `tools/connTools` — the invocation gate transposed for the Connection page: one call rewrites a connection's tool set (removed elsewhere, added to the named ones), unknown tools 400, foreign profile 404, empty set unbinds everywhere
+- [x] Direct call style — `users.settings.tool_direct` flags a connection for real function defs in the request (name + schema only, function descriptions stripped; `use_tool` kept as index with its description); end-to-end a direct `get_time` call runs in one hop; catalog connections unchanged; `tools/style` flags round-trip via `GET /api/tools` (guards: 404 foreign profile, 400 bad style)
+- [x] Empty reply resilience — a no-calls/no-content response re-asks once before failing (extra `empty — retrying` warn row); an empty after tools ran posts `couldn't reply — it returned nothing mid tool-call`, and `/continue` then steers the retry to resume the call (plain failures keep the generic nudge)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`

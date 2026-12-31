@@ -1,6 +1,6 @@
 // Session + account routes: login/logout/register.
 import { db, login, createUser } from '../db.js';
-import { send, readBody, cookieToken } from '../lib/util.js';
+import { send, readBody, cookieToken, qparams } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 
 export default {
@@ -22,7 +22,7 @@ export default {
         send(res, 200, { token: s.token, handle: s.user.handle });
     },
     'GET /api/logout': (req, res) => {
-        const t = req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || new URL(req.url, 'http://x').searchParams.get('token');
+        const t = req.headers.authorization?.replace(/^Bearer /, '') || cookieToken(req) || qparams(req).get('token');
         if (t) db.prepare('DELETE FROM sessions WHERE sessions_token_pk=?').run(t);
         res.writeHead(302, { Location: '/login.html', 'Set-Cookie': 'mp_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
         res.end();

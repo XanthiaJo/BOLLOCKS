@@ -105,8 +105,11 @@ describe('generation (mock LLM)', () => {
                 assert.equal(logs[0].warn, want);
             }
             const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
-            assert.match(logs[1].response, /upstream overloaded/);
-            assert.match(logs[2].response, /reasoning/);
+            // The empty case logs two rows now — the re-ask warns first.
+            assert.equal(logs[0].warn, 'empty');
+            assert.equal(logs[1].warn, 'empty — retrying');
+            assert.match(logs[2].response, /upstream overloaded/);
+            assert.match(logs[3].response, /reasoning/);
         } finally {
             await s.post('cards/update', { id: card, profileId: null });
             await s.post('profiles/delete', { id: prof });
@@ -984,6 +987,11 @@ describe('generation (mock LLM)', () => {
                 return a?.mems?.length === 1 ? a : null;
             }, 'folded member');
             assert.equal(arcNow.mems[0].content, 'Wren hid the poison in the tin.');
+            // Both close calls spend the profile generation budget — no
+            // fixed cap for a reasoning model's thinking to eat.
+            const reqs = ext.requests.map(r => JSON.parse(r.body));
+            assert.equal(reqs.find(b => b.messages?.[0]?.content?.includes('chronicler'))?.max_tokens, 2000);
+            assert.equal(reqs.find(b => b.messages?.[0]?.content?.includes('file stored memories'))?.max_tokens, 2000);
             // The memories endpoint names the story a folded row lives under
             // — the Memories tab renders it as a 'story ▸' link.
             const mems = (await s.get(`memories?card=0&room=${mroom}`)).json.memories;
@@ -1649,11 +1657,12 @@ describe('generation (mock LLM)', () => {
 
     test('state audit spends the profile generation budget, not a fixed cap', async () => {
         // The audit used to cap at 800 tokens whatever the profile said. It
-        // now sends the same budget as every other memory call: the
-        // profile's generation budget — or -1 only when the profile opts
-        // into unlimited (OpenAI-style endpoints reject a negative cap, so
-        // it must never go out by default).
-        for (const [profile, want] of [[{}, 2000], [{ genBudget: 650 }, 650], [{ unlimited: true }, -1]]) {
+        // now spends the same budget as every other memory call: the
+        // profile's generation budget — or, when the profile opts into
+        // unlimited, the connection ceiling (a non-positive max_tokens is
+        // the caller's "no cap" opt-in: it never reaches the wire, since
+        // OpenAI-style endpoints reject it — the field is omitted).
+        for (const [profile, want] of [[{}, 2000], [{ genBudget: 650 }, 650], [{ unlimited: true }, 2048]]) {
             const ext = await mockLLM(body => {
                 if (body.includes('audit scene-state')) return '- none';
                 if (body.includes('keyed set')) return '{"blue tin":"on the counter"}';

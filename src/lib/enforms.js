@@ -98,3 +98,8 @@ export const ftsClause = (terms, op) => terms.map(t => {
     const vs = termVariants(t).map(v => `"${v}"`);
     return vs.length > 1 ? `(${vs.join(' OR ')})` : vs[0];
 }).join(op);
+
+/** Regexp-literal escape for a trigger word. */
+export const escapeRe = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Word-boundary hit — 'cat' hits 'cats' (optional s), not 'scat'. */
+export const wordHit = (hay, w) => new RegExp('\\b' + escapeRe(w) + 's?\\b').test(hay);

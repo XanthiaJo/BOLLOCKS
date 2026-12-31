@@ -1,4 +1,3 @@
-const $=id=>document.getElementById(id);
 let ROOM=Number(localStorage.mp_room||0);
 initHead($('pagehead'),{
   title:'Memories',
@@ -120,7 +119,6 @@ async function load(){
   renderList();
 }
 function pickRoom(id){ROOM=Number(id);ROOM?localStorage.mp_room=ROOM:localStorage.removeItem('mp_room');cardId=0;scopeName='';load()}
-async function pickMProf(v){await api('room/memsettings',{room:ROOM,memProfile:Number(v)||0});load()}
 async function dedupeMems(){
   const r=await api('memories/dedupe',{room:ROOM});
   const n=r.merged?.length||0;

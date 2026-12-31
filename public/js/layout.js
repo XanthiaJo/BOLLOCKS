@@ -17,7 +17,48 @@ window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+window.$ = id => document.getElementById(id); // pages used to re-declare this per file — two relied on load order
+window.fileToB64 = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+// Form readers: a blank field means "use the default" — a typed 0 is a
+// real value (min clamps it where the field declares one). id or element.
+window.numIn = (id, def, min) => {
+    const v = (typeof id === 'string' ? $(id) : id)?.value;
+    if (v === '' || v == null) return def;
+    const n = Number(v);
+    return min !== undefined ? Math.max(min, n) : n;
+};
+// <option> list for an api-profiles select — none-label row first, sel
+// marks the current pick, search-backend conns filtered unless noSearch:false.
+window.connOpts = (profiles, { none = '— none —', noneVal = '', sel = 0, noSearch = true } = {}) =>
+    `<option value="${noneVal}">${esc(none)}</option>` +
+    (profiles || []).filter(p => !noSearch || p.kind !== 'search')
+        .map(p => `<option value="${p.id}"${p.id === sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+// Lock a .panel.settings into view mode and hide Edit until an item is
+// picked — call after the panel's fields render (they re-wire the heads).
+window.edLockView = hasItem => {
+    initEdHeads();
+    edSetEditing(document.querySelector('.panel.settings'), false);
+    const b = [...document.querySelectorAll('.edhead .edbtns button')].find(b => b.textContent === 'Edit');
+    if (b) b.hidden = !hasItem;
+};
+// An append flag is meaningless while its prompt box is blank (blank runs
+// the built-in) — pairs of [textareaId, checkboxId] disable until text lands.
+window.syncAppendBoxes = pairs => {
+    for (const [ta, cb] of pairs) { const t = $(ta), c = $(cb); if (t && c) c.disabled = !t.value.trim(); }
+};
 
+/* Theme — per-device via localStorage.mp_theme ('' = default dark).
+   A theme is a html[data-theme="name"]{--token:…} override block in
+   layout.css; adding one = new block + a THEMES entry here. Applied
+   before the body renders so there's no flash of the default palette. */
+const THEMES = { '': 'Dark (default)', 'light': 'Light', 'moss': 'Moss' };
+// A stale name (a theme that no longer ships) falls back to the default.
+if (localStorage.mp_theme && !(localStorage.mp_theme in THEMES)) delete localStorage.mp_theme;
+document.documentElement.dataset.theme = localStorage.mp_theme || '';
+function setTheme(name) {
+    if (name) localStorage.mp_theme = name; else delete localStorage.mp_theme;
+    document.documentElement.dataset.theme = name || '';
+}
 (() => {
     const NAV = [
         ['Chat', '/'],
@@ -66,7 +107,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search"><span class="ico i-search"></span></a>' +
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search settings"><span class="ico i-search"></span></a>' +
         '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
         '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
@@ -98,7 +139,6 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     };
     scrim.onclick = closeDrawers;
     const openDrawer = el => {
-        el.style.top = nav.offsetHeight + 'px';
         el.classList.add('open');
         scrim.classList.add('on');
     };
@@ -443,12 +483,10 @@ function mpFlashSaved(msg = 'Saved') {
    #smart_mprof / #smart_mprof_hint; the room owner picks from their own
    profiles, everyone else just sees the followed name. */
 function renderMprofPicker(rm, memProfiles) {
-        const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
-    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
-    // Non-owners can't see the owner's profile list — show the followed name only.
-    const followedName = followed?.name || rm?.mem_profile_name || null;
+    // Non-owners can't see the owner's profile list — they get just the followed name.
+    const { followed, followedName, html } = mprofOpts({ isOwner: rm?.is_owner, memProfileId: rm?.mem_profiles_id_fk, memProfileName: rm?.mem_profile_name, memProfiles });
     const sel = document.getElementById('smart_mprof');
-    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${esc(followedName || 'Disabled')}</option>`;
+    sel.innerHTML = html;
     sel.value = String(rm?.mem_profiles_id_fk ?? 0);
     document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
         ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
@@ -456,6 +494,64 @@ function renderMprofPicker(rm, memProfiles) {
         : (followedName ? `This chat follows "${followedName}". ` : 'Smart memories are off. ') + 'Only the room owner can change the memory profile.';
     sel.disabled = !rm?.is_owner;
 }
+
+// The picker's onchange — ROOM and load are the host page's globals
+// (memories.js / stories.js both declare them).
+/* global ROOM, load */
+window.pickMProf = v => api('room/memsettings', { room: ROOM, memProfile: Number(v) || 0 }).then(() => load());
+
+// The memory-profile picker's options, shared by the sidebar (#mprofsel)
+// and the Memories/Stories pickers (#smart_mprof): an owner sees Disabled +
+// their profile list; everyone else sees just the followed name.
+window.mprofOpts = ({ isOwner, memProfileId, memProfileName, memProfiles }) => {
+    const followed = memProfileId && (memProfiles || []).find(x => x.mem_profiles_id_pk === memProfileId) || null;
+    const followedName = followed?.name || memProfileName || null;
+    return {
+        followed, followedName,
+        html: isOwner
+            ? `<option value="0">Disabled</option>` + (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('')
+            : `<option>${esc(followedName || 'Disabled')}</option>`,
+    };
+};
+
+/* Profile-editor machinery shared by the preset pages (memory/chat):
+   sel is the picked profile id — 0 = none, -1 = the unsaved "new" draft.
+   sel()/setSel() are the page's own state pair so its globals keep working;
+   `load` is the page's reload fn, resolved at call time like everything else. */
+window.profileEditor = ({ sel, setSel, apiBase, pk, list, blank, fill, collect, delConfirm }) => ({
+    select(id) { setSel(id); load(); },
+    new() { setSel(-1); load(); },
+    cancel() {
+        const p = sel() > 0 && list().find(x => x[pk] === sel());
+        if (p) { fill(p); return; }
+        fill(blank); $('edtitle').textContent = 'New profile';
+    },
+    async save() {
+        if (sel() === -1) {
+            const { id: _id, ...body } = collect();
+            const r = await api(apiBase, body);
+            setSel(r?.id || 0); mpFlashSaved(); load(); return;
+        }
+        if (!sel()) return;
+        await api(apiBase + '/update', collect()); mpFlashSaved(); load();
+    },
+    async del(id) {
+        if (id <= 0) { setSel(0); load(); return; }
+        if (confirm(delConfirm)) { if (sel() === id) setSel(0); await api(apiBase + '/delete', { id }); load(); }
+    },
+});
+
+/* The settings-page load() tail: refill the picker, drop a stale
+   selection, open the editor panel on the picked profile or the -1 draft. */
+window.syncProfileSel = ({ rows, pk, sel, setSel, delBtn, blank, fill }) => {
+    fillSel('profsel', rows.map(p => ({ id: p[pk], name: p.name })), sel > 0 ? sel : 0, '— pick a profile —');
+    if (sel > 0 && !rows.some(x => x[pk] === sel)) setSel(0);
+    const sp = sel > 0 && rows.find(x => x[pk] === sel) || null;
+    $(delBtn).hidden = !sp;
+    $('profpanel').hidden = !(sp || sel === -1);
+    if (sp) fill(sp); else if (sel === -1) { fill(blank); $('edtitle').textContent = 'New profile'; }
+    return sp;
+};
 
 /* Sidebar picker row — the single place this markup is built. All settings
    pages render .rprof rows through here so shape changes happen once.
@@ -520,7 +616,7 @@ function initHead(root, { title = '', nav = [], tabs = [], select = null, action
 }
 
 /* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
-   Members / Options / Log / Display panel: tab bars, then one wrapped section
+   Members / Options / Interface / System / Log panel: tab bars, then one wrapped section
    per panel. (The room picker lives in the header card — see initHead.)
      tabs:     [{id?,label,onclick?,on?}]  kind bar — flat for one .tabs row,
                or [[{…},{…}],[{…}]] nested to stack a row per inner array
@@ -625,7 +721,7 @@ function initEdHeads(root = document) {
         });
         if (h.hasAttribute('data-edlock')) {
             let setEditing;
-            const editBtn = mk('Edit', 'act', () => setEditing(true));
+            const editBtn = mk('Edit', 'act ededit', () => setEditing(true));
             setEditing = on => {
                 editBtn.hidden = on;
                 canBtn.hidden = !on;

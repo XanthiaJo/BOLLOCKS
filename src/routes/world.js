@@ -1,7 +1,14 @@
 // Lorebook routes: books, entries, ST import, room linking.
 import { db } from '../db.js';
-import { send, readBody } from '../lib/util.js';
-import { roomOwnerOnly, worldEntryOk } from '../lib/access.js';
+import { send, readBody, bodyId, qnum, csvList } from '../lib/util.js';
+import { ownRoom, worldEntryOk } from '../lib/access.js';
+
+// Re-link an entry's primary/secondary trigger words.
+const setEntryKeys = (id, keys, secondary) => {
+    const ik = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
+    for (const w of keys) ik.run(id, w, 'primary');
+    for (const w of secondary) ik.run(id, w, 'secondary');
+};
 
 export default {
     'GET /api/world/books': async (req, res, u) => {
@@ -22,13 +29,13 @@ export default {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
         const r = db.prepare('UPDATE world_books SET name=? WHERE world_books_id_pk=? AND owner_users_id_fk=?')
-            .run(b.name, b.id || b.world_books_id_pk, u.users_id_pk);
+            .run(b.name, bodyId(b), u.users_id_pk);
         if (!r.changes) return send(res, 403, { error: 'not your book' });
         send(res, 200, { ok: true });
     },
     'POST /api/world/books/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         const eids = db.prepare('SELECT world_entries_id_fk AS id FROM book_entries WHERE world_books_id_fk=?').all(id).map(r => r.id);
         db.prepare('DELETE FROM book_entries WHERE world_books_id_fk=?').run(id);
         const stillLinked = db.prepare('SELECT 1 FROM book_entries WHERE world_entries_id_fk=? LIMIT 1');
@@ -44,8 +51,8 @@ export default {
     },
     'POST /api/world/link': async (req, res, u) => {
         const b = await readBody(req);
-        const rid = b.room || b.id || 1;
-        if (!roomOwnerOnly(rid, u)) return send(res, 403, { error: 'room owner only' });
+        const rid = ownRoom(res, b, u);
+        if (rid === null) return;
         if (b.book) db.prepare('INSERT OR IGNORE INTO room_books (rooms_id_fk,world_books_id_fk) VALUES (?,?)').run(b.room || 1, b.book);
         else db.prepare('DELETE FROM room_books WHERE rooms_id_fk=?').run(b.room || 1);
         send(res, 200, { ok: true });
@@ -83,7 +90,7 @@ export default {
         send(res, 200, { places });
     },
     'GET /api/world': async (req, res, u) => {
-        const bookId = Number(new URL(req.url, 'http://x').searchParams.get('book') || 0);
+        const bookId = qnum(req,'book',0);
         const entries = db.prepare('SELECT e.*, e.world_entries_id_pk AS id FROM world_entries e JOIN book_entries be ON be.world_entries_id_fk=e.world_entries_id_pk WHERE be.world_books_id_fk=? ORDER BY e.ord, e.world_entries_id_pk').all(bookId);
         const ks = db.prepare('SELECT word,kind FROM world_entry_keys WHERE world_entries_id_fk=?');
         for (const e of entries) {
@@ -97,21 +104,16 @@ export default {
         const b = await readBody(req);
         if (b.book && db.prepare('SELECT owner_users_id_fk AS o FROM world_books WHERE world_books_id_pk=?').get(b.book)?.o !== u.users_id_pk)
             return send(res, 403, { error: 'not your book' });
-        const keys = typeof b.keys === 'string'
-            ? b.keys.split(',').map(k => k.trim()).filter(Boolean) : (b.keys || []);
-        const secondary = typeof b.keysecondary === 'string'
-            ? b.keysecondary.split(',').map(k => k.trim()).filter(Boolean) : (b.keysecondary || []);
+        const keys = csvList(b.keys), secondary = csvList(b.keysecondary);
         const id = db.prepare('INSERT INTO world_entries (comment,content,constant,enabled,ord,place) VALUES (?,?,?,?,?,?)')
             .run(b.comment || '', b.content || '', b.constant ? 1 : 0, b.enabled === false ? 0 : 1, b.ord || 0, b.place ? 1 : 0).lastInsertRowid;
-        const ik2 = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
-        for (const w of keys) ik2.run(id, w, 'primary');
-        for (const w of secondary) ik2.run(id, w, 'secondary');
+        setEntryKeys(id, keys, secondary);
         if (b.book) db.prepare('INSERT OR IGNORE INTO book_entries (world_books_id_fk,world_entries_id_fk) VALUES (?,?)').run(b.book, id);
         send(res, 200, { id });
     },
     'POST /api/world/update': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         if (!worldEntryOk(id, u)) return send(res, 403, { error: 'not your entry' });
         if (b.book) { // move to another of the caller's books
             const ob = db.prepare('SELECT owner_users_id_fk AS o FROM world_books WHERE world_books_id_pk=?').get(b.book);
@@ -119,15 +121,11 @@ export default {
             db.prepare('DELETE FROM book_entries WHERE world_entries_id_fk=?').run(id);
             db.prepare('INSERT OR IGNORE INTO book_entries (world_books_id_fk,world_entries_id_fk) VALUES (?,?)').run(b.book, id);
         }
-        const keys = typeof b.keys === 'string'
-            ? b.keys.split(',').map(k => k.trim()).filter(Boolean) : b.keys;
-        const secondary = typeof b.keysecondary === 'string'
-            ? b.keysecondary.split(',').map(k => k.trim()).filter(Boolean) : b.keysecondary;
+        const keys = b.keys === undefined ? undefined : csvList(b.keys);
+        const secondary = b.keysecondary === undefined ? undefined : csvList(b.keysecondary);
         if (keys || secondary) {
             db.prepare('DELETE FROM world_entry_keys WHERE world_entries_id_fk=?').run(id);
-            const ik = db.prepare('INSERT OR IGNORE INTO world_entry_keys (world_entries_id_fk,word,kind) VALUES (?,?,?)');
-            for (const w of (keys || [])) ik.run(id, w, 'primary');
-            for (const w of (secondary || [])) ik.run(id, w, 'secondary');
+            setEntryKeys(id, keys || [], secondary || []);
         }
         db.prepare(`UPDATE world_entries SET
             comment=COALESCE(?,comment), content=COALESCE(?,content),
@@ -141,7 +139,7 @@ export default {
     },
     'POST /api/world/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         if (!worldEntryOk(id, u)) return send(res, 403, { error: 'not your entry' });
         db.prepare('DELETE FROM world_entry_keys WHERE world_entries_id_fk=?').run(id);
         db.prepare('DELETE FROM book_entries WHERE world_entries_id_fk=?').run(id);

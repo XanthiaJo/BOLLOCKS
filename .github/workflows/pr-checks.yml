@@ -69,13 +69,14 @@ jobs:
       # `type(scope): summary`, types from AGENTS.md, `!` marks breaking.
       # Merge + autosquash commits (fixup!/squash!/amend!) are exempt:
       # they aren't real subjects. Bad subjects list in commits-output.txt
-      # for the commenter.
+      # for the commenter. The scope is [^)]+ — the spec allows any
+      # chars inside the parens ('sse+tools', 'a, b' both valid).
       - name: Check commit subjects
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          RE='^[0-9a-f]+ (feat|fix|chore|docs|refactor|ci|test|perf|style)(\([a-zA-Z0-9_/.-]+\))?!?: .+'
+          RE='^[0-9a-f]+ (feat|fix|chore|docs|refactor|ci|test|perf|style)(\([^)]+\))?!?: .+'
           BAD=$(git log --format='%h %s' "$BASE_SHA..$HEAD_SHA" \
             | grep -vE '^[0-9a-f]+ (Merge |fixup! |squash! |amend! )' \
             | grep -vE "$RE" || true)

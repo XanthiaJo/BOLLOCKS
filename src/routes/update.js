@@ -8,7 +8,7 @@ import { isSea } from 'node:sea';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { send, readBody } from '../lib/util.js';
+import { send, readBody, qparams } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 import { PUB } from '../lib/files.js';
 import { VERSION, SHA } from '../lib/version.js';
@@ -210,7 +210,7 @@ export function apkAssets(release) {
 
 export default {
     'GET /api/update': async (req, res) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const ch = q.get('channel');
         const fresh = q.get('fresh') === '1'; // user-initiated check — bypass the 5min GitHub cache
         const channel = ch === 'branch' ? 'branch' : (CHANNELS.includes(ch) ? ch : 'stable');

@@ -1,13 +1,14 @@
-import { db, activeProfile, MSG_SQL } from './db.js';
+import { db, activeProfile, MSG_SQL, PUBLIC_MSGS, LIVE_MEMS, TRIG_SQL, HAS_TRIG, CARD_VISIBLE, MEM_SHARED } from './db.js';
 import { llmFetch, logPrompt, tok } from './lib/llm.js';
 import { toolsFor, runTool, toolCatalog, toolDefsFor } from './lib/tools.js';
 import { describeImage, pendingDescribes } from './lib/vision.js';
 import { PROMPT_BLOCKS, memProfileFor } from './lib/memprompts.js';
-import { push } from './lib/sse.js';
+import { wordHit } from './lib/enforms.js';
+import { sysSay } from './lib/sse.js';
 import { refreshStaleState } from './lib/memstate.js';
 import { requestSampling } from './lib/sampling.js';
 import { chatBudget } from './lib/chatbudget.js';
-import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT } from './lib/toolcfg.js';
+import { toolMaxHops, toolSystemPrompt, TOOL_USE_DEFAULT, TOOL_USE_DIRECT, isToolDirect } from './lib/toolcfg.js';
 import { acpReply } from './lib/acp.js';
 
 // Latest prompt composition per room — exposed for the chat sidebar.
@@ -82,7 +83,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // so this clause only adds coverage when history isn't bound.)
     const echoPat = String(card.name).replace(/[\\%_]/g, c => '\\' + c) + ' → %';
     const history = db.prepare(
-        MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.for_users_id_fk IS NULL ${beforeId ? `AND m.messages_id_pk<?
+        MSG_SQL + ` WHERE m.rooms_id_fk=? AND ${PUBLIC_MSGS('m.')} ${beforeId ? `AND m.messages_id_pk<?
             AND NOT (IFNULL(m.sys,0)>0 AND m.text LIKE ? ESCAPE '\\' AND m.messages_id_pk >
                 COALESCE((SELECT MAX(p.messages_id_pk) FROM messages p
                     WHERE p.rooms_id_fk=m.rooms_id_fk AND p.messages_id_pk<?
@@ -95,7 +96,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             AND m.text NOT LIKE 'memory →%'
             AND EXISTS (SELECT 1 FROM messages n WHERE n.rooms_id_fk=m.rooms_id_fk
                 AND n.messages_id_pk>m.messages_id_pk
-                AND n.for_users_id_fk IS NULL
+                AND ${PUBLIC_MSGS('n.')}
                 AND n.sys=0 AND n.cards_id_fk IS NOT NULL)
         )` : ''}
         ORDER BY m.messages_id_pk  DESC LIMIT 30`
@@ -139,9 +140,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // hits like "king" in "making" don't fire, "kings" does. World entries
     // scan the full haystack (history + card fields); memory triggers scan
     // message content only (chatText) — see below.
-    const wordHit = (hay, w) =>
-        new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
-    // Keyword-triggered world entries: constant entries always in; keyed
+        // Keyword-triggered world entries: constant entries always in; keyed
     // entries fire when a key appears in recent chat or the card's fields.
     let cardNicks = [];
     try { cardNicks = JSON.parse(card.nicknames || '[]'); } catch { /* malformed nickname list */ }
@@ -195,10 +194,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             if ((used += tok(r.content)) <= max) keep.add(r.id);
         return rows.filter(r => keep.has(r.id)); // display stays chronological
     };
-    const TRIG_SQL = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers`;
-    const HAS_TRIG = `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
-    const NO_TRIG = `NOT ${HAS_TRIG}`;
-    const LIVE = `m.superseded_by_memories_id_fk IS NULL`; // retracted rows never inject
+    const NO_TRIG = `NOT ${HAS_TRIG('m.')}`; // retracted rows never inject: LIVE_MEMS
     // Recency grace: the newest mem_recent triggered memories inject even
     // when nothing in the last 10 lines names them — "what just happened"
     // is always in reach. Each ages out of the window as fresher rows land;
@@ -207,15 +203,15 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const recentIds = new Set(
         (mem?.mem_recent ?? 0) > 0
             ? db.prepare(`SELECT m.memories_id_pk AS id FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG} AND ${LIVE}
+                WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${HAS_TRIG('m.')} AND ${LIVE_MEMS('m.')}
                 ORDER BY m.memories_id_pk DESC LIMIT ?`).all(roomId, mem.mem_recent).map(r => r.id)
             : []);
     // Event bullets carry their created stamp — an event is a past truth,
     // and undated tellings read as contradictory claims about the present.
     const stamp = m => m.type === 'event' && m.created ? `(${m.created.slice(0, 16)}) ` : '';
-    const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG} AND ${LIVE} AND NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk) ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
+    const roomMemsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL('m.')} AS triggers FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND ${HAS_TRIG('m.')} AND ${LIVE_MEMS('m.')} AND ${MEM_SHARED('m.')} ORDER BY m.memories_id_pk DESC`).all(roomId).reverse().filter(active);
     const roomMems = pick(roomMemsSel, budget, 0);
-    const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL} FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG} AND ${LIVE} ORDER BY m.memories_id_pk DESC`)
+    const memsSel = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,${TRIG_SQL('m.')} AS triggers FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND mc.cards_id_fk=? AND ${HAS_TRIG('m.')} AND ${LIVE_MEMS('m.')} ORDER BY m.memories_id_pk DESC`)
         .all(roomId, card.id).reverse().filter(active);
     const mems = pick(memsSel, budget, roomMems.reduce((a, r) => a + tok(r.content), 0));
 
@@ -223,8 +219,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // every generation, bypassing the refresh counter, capped by their own
     // budget. Shared canon + this card's canon both apply.
     const canonRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${LIVE} AND ${NO_TRIG} AND (NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
-            OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))
+        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NULL AND m.type!='state' AND ${LIVE_MEMS('m.')} AND ${NO_TRIG} AND ${CARD_VISIBLE('m.')}
         ORDER BY m.memories_id_pk`).all(roomId, card.id), mem?.mem_canon_budget ?? 800);
     const canonText = canonRows.length ? 'Canon:\n' + canonRows.map(m => `- ${stamp(m)}${m.content}`).join('\n') : null;
 
@@ -241,9 +236,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // the detail pulls its chapter back up, and any matching details ride
     // under the headline as indented sub-lines.
     const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'at', 'to', 'for', 'my', 'his', 'her', 'our']);
-    const folded = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created, m.room_arcs_id_fk AS arcId,${TRIG_SQL}
+    const folded = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created, m.room_arcs_id_fk AS arcId,${TRIG_SQL('m.')} AS triggers
         FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NOT NULL AND ${LIVE}`).all(roomId);
+        WHERE rm.rooms_id_fk=? AND m.room_arcs_id_fk IS NOT NULL AND ${LIVE_MEMS('m.')}`).all(roomId);
     const hitKids = folded.filter(active).reduce((m, c) => ((m[c.arcId] ||= []).push(c), m), {});
     const pastArcs = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title, summary FROM room_arcs
         WHERE rooms_id_fk=? AND status!='open' AND summary!='' ORDER BY updated DESC`).all(roomId)
@@ -265,7 +260,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // snapshot predates the new epoch — refresh it before reading it.
     await refreshStaleState(roomId);
     const sceneRows = cap(db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.created FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
-        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE} ORDER BY m.memories_id_pk`).all(roomId),
+        WHERE rm.rooms_id_fk=? AND m.type='state' AND m.room_arcs_id_fk IS NULL AND ${LIVE_MEMS('m.')} ORDER BY m.memories_id_pk`).all(roomId),
         mem?.mem_state_budget ?? 400);
     const newestAt = sceneRows.map(r => r.created).sort().at(-1) || '';
     const stAt = Date.parse(newestAt.replace(' ', 'T') + 'Z');
@@ -338,7 +333,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // instruction only — the names and recall pointer describe this
         // connection's bindings, which no stored text can.
         // No tools → null → the block drops out of the prompt.
-        tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || TOOL_USE_DEFAULT)
+        tool_use: toolCat.length && ((toolSystemPrompt(card.owner_users_id_fk) || (isToolDirect(conn) ? TOOL_USE_DIRECT : TOOL_USE_DEFAULT))
             + `\n\nFunctions: ${toolCat.map(t => t.name).join(', ')}.`
             + (recallTools.length ? ` You hold more than this prompt shows — if you half-remember something or someone acts like you should know it, call ${recallTools.join(' or ')} before denying it or guessing.` : '')),
         instructions: REPLY_INSTRUCTIONS(card.name) +
@@ -498,7 +493,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // sweep, TLDR, and vision calls keep their own fixed temperatures.
         ...sampling,
         temperature: sampling.temperature ?? 0.8,
-        max_tokens: chatB.response || conn.max_response || 2048,
+        // ??, not || — a stored 0 is "no cap" on both levels (chat budget
+        // and connection ceiling); applyCeilings drops it from the wire.
+        max_tokens: chatB.response ?? conn.max_response ?? 2048,
     };
     // Tool calling: connections the owner bound tools to (tool_conns)
     // get the registry's defs; the loop executes the model's tool_calls, feeds the
@@ -511,15 +508,16 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     const maxToolHops = toolMaxHops(conn.users_id_fk);
     const toolLog = [];
     let wrappedUp = false;
+    // Flaky endpoints answer empty sometimes — especially mid tool-loop,
+    // where one blank hop orphaned a whole operation. One re-ask per
+    // generation, then the failure posts as usual.
+    let retriedEmpty = false;
     let data, text = '', thinking = '';
     // A dead generation must still say *something* in the room — typing
     // on then silence reads as a hang. The ' → ' in the line lands it in
     // the 'tool' stype bucket, same toggle family as the tool echoes.
     const failLine = (reason) => { try {
-        const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-            .run(roomId, `${card.name} → couldn't reply — ${reason}`);
-        gen?.sysIds?.push(r.lastInsertRowid);
-        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+        sysSay(roomId, `${card.name} → couldn't reply — ${reason}`, gen);
     } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
@@ -542,6 +540,11 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         const calls = msg?.tool_calls || [];
         if (!calls.length || wrappedUp) {
             text = (msg?.content || '').trim();
+            if (!text && !retriedEmpty) {
+                retriedEmpty = true;
+                logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty — retrying');
+                continue;
+            }
             // Reasoning text, when the provider returns it — OpenRouter
             // `reasoning`, DeepSeek/GLM `reasoning_content`, Anthropic-ish
             // `thinking`, or a reasoning_details parts list.
@@ -578,16 +581,15 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             // real tool name is inside its arguments.
             let tname = c.function?.name;
             if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-                .run(roomId, `${card.name} → ${tname} → ${out}`);
-            gen?.sysIds?.push(r.lastInsertRowid);
-            push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid) });
+            sysSay(roomId, `${card.name} → ${tname} → ${out}`, gen);
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }
     if (!text) {
         logPrompt(roomId, card.id, 'reply', reqBody, JSON.stringify(data).slice(0, 600), data?.usage, 'empty');
-        failLine('it returned nothing');
+        // A mid-loop death names itself so the room (and /continue's
+        // resume hint) can tell it from a plain empty reply.
+        failLine(toolLog.length ? 'it returned nothing mid tool-call' : 'it returned nothing');
         throw new Error('empty AI response');
     }
     if (toolLog.length) {
@@ -620,10 +622,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // 'thinking' — the chat page's sys toggles hide it per-device).
     const thoughts = [thinking, ...leaks].filter(Boolean).join('\n\n').slice(0, 2000);
     if (thoughts) {
-        const tr = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-            .run(roomId, `${card.name} → thinking → ${thoughts}`);
-        gen?.sysIds?.push(tr.lastInsertRowid);
-        push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(tr.lastInsertRowid) });
+        sysSay(roomId, `${card.name} → thinking → ${thoughts}`, gen);
     }
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.

@@ -2,7 +2,7 @@
 // connection, length preset and watermark; src/tldr.js does the work.
 import { db } from '../db.js';
 import { send, readBody } from '../lib/util.js';
-import { roomMember } from '../lib/access.js';
+import { ownsProfile, roomMember } from '../lib/access.js';
 import { TLDR_LEN } from '../tldr.js';
 
 export default {
@@ -22,10 +22,7 @@ export default {
         const roomId = Number(b.room);
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const profileId = Number(b.profileId) || null;
-        if (profileId) {
-            const p = db.prepare('SELECT users_id_fk FROM api_profiles WHERE api_profiles_id_pk=?').get(profileId);
-            if (!p || p.users_id_fk !== u.users_id_pk) return send(res, 403, { error: 'not your profile' });
-        }
+        if (profileId && !ownsProfile(u.users_id_pk, profileId)) return send(res, 403, { error: 'not your profile' });
         const len = TLDR_LEN[b.len] ? b.len : 'short';
         const maxTokens = Math.max(0, Math.floor(Number(b.maxTokens) || 0)); // 0 = no cap
         const minMsgs = Math.max(1, Math.floor(Number(b.minMsgs) || 6));

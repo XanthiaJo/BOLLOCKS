@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, LIVE_MEMS } from '../db.js';
 
 // Retelling detection: extraction tends to re-summarize the same ongoing
 // event every pass, piling up near-duplicate rows. When a new event
@@ -31,7 +31,7 @@ export const normContent = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '
 // user_sorted rows are hand-arranged, so sweeps leave them alone.
 function eventRows(roomId, arc = 'live') {
     const where = (arc === 'live' ? 'm.room_arcs_id_fk IS NULL' : 'm.room_arcs_id_fk=' + Number(arc))
-        + ' AND m.superseded_by_memories_id_fk IS NULL AND m.user_sorted IS NOT 1';
+        + ' AND ' + LIVE_MEMS('m.') + ' AND m.user_sorted IS NOT 1';
     return db.prepare(`SELECT m.memories_id_pk AS id,
         (SELECT GROUP_CONCAT(mt.word,' ') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS trigs
         FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk

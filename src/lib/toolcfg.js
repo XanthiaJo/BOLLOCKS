@@ -27,6 +27,24 @@ export function setToolConns(uid, map) {
     setUserSetting(uid, 'tool_conns', map);
 }
 
+// Tool call style per connection — users.settings.tool_direct is a list
+// of api_profile ids. A flagged connection gets the real function defs in
+// the request's tools field (the model emits e.g. github({…}) directly —
+// one hop, no envelope); unflagged ones get the single use_tool catalog
+// def. Direct suits models trained on native tool calls and small models
+// that fumble the envelope; catalog keeps schemas out of every prompt.
+export function toolDirect(uid) {
+    const l = userSettings(uid).tool_direct;
+    return Array.isArray(l) ? l : [];
+}
+export function setToolDirect(uid, pids) {
+    setUserSetting(uid, 'tool_direct', Array.isArray(pids) ? pids : []);
+}
+export function isToolDirect(conn) {
+    return !!(conn?.users_id_fk && conn?.api_profiles_id_pk
+        && toolDirect(conn.users_id_fk).includes(conn.api_profiles_id_pk));
+}
+
 // Per-user parameter overrides for built-in tools, stored in
 // users.settings.tool_params as {toolName: [{name,type,required,description}]}.
 // Names are locked — run() destructures them — so overrides only retune
@@ -43,8 +61,13 @@ export function setParamOverrides(uid, map) {
 // it and the Tools page shows it as the override box's placeholder.
 export const TOOL_USE_DEFAULT = 'You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. Your available functions are listed after this instruction — that list is the whole of what exists, so check it before claiming a request cannot be served. Call the use_tool function {name, describe:true} for a function\'s parameter schema when you need it, then {name, arguments} to run it. Emit the actual function call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.';
 
+// The direct-mode default — same rules as TOOL_USE_DEFAULT, but the
+// real defs ride the request so there's no describe hop or envelope.
+export const TOOL_USE_DIRECT = 'You have tools: real functions for searching, fetching, looking things up, checking what has been said or remembered, and acting. They are capabilities you use on your own judgement, not extras you touch only when someone explicitly asks. Decide for each reply whether it needs information or an action beyond your own reasoning. Call a tool when the answer depends on current, external, private, or previously stored information; when someone asks you to find, check, search, verify, fetch, change, or do something; or when the task needs an action you cannot take by talking alone. Do not call a tool just because one exists — call the one that supplies what the task needs, and leave tools alone for ordinary conversation. Chat history and memories provide context, but they do not replace fetching information that may have changed, and a request to use a function is never optional: call it even if you believe you already know the answer. Your available functions are provided with this request as callable function definitions — that set is the whole of what exists, so check it before claiming a request cannot be served. Call a function by emitting its tool call — describing or narrating a call in your reply text does not run it. When a tool is needed, make the call before answering and keep calling until the task is complete or a genuine limitation stops you. If no available tool covers the request, say so. Never pretend to have used a tool, never invent a result, and never state information a function would fetch without calling it first.';
+
 // Optional per-user replacement for the built-in tool-use instruction.
-// Blank means generate.js uses TOOL_USE_DEFAULT.
+// Blank means generate.js uses TOOL_USE_DEFAULT (or TOOL_USE_DIRECT on
+// direct connections — a stored prompt replaces either).
 export function toolSystemPrompt(uid) {
     return String(userSettings(uid).tool_system_prompt || '');
 }
