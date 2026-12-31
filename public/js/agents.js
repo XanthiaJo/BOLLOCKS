@@ -8,6 +8,7 @@ initEditorPage({
     placeholder: '— pick an agent —',
     newLabel: '+ New agent',
     draftTitle: 'New agent',
+    draft: 'edit',
     groups: [
         { title: 'Basics', hint: 'How the room sees it.', fields: [
             { id: 'avatar', type: 'avatar' },

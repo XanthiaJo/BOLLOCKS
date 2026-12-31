@@ -275,7 +275,6 @@ function wzRender() {
 window.wzAdvanced = () => {
     const w = wz; wzCancel();
     window.__ep_char_raw();
-    edSetEditing($('ep_char_editor'), true);
     $('ep_char_f_name').value = w.name; $('ep_char_f_nicknames').value = w.nicks; $('ep_char_f_api_profiles_id_fk').value = w.profileId;
     $('ep_char_f_description').value = w.desc; $('ep_char_f_scenario').value = w.scenario; $('ep_char_f_first_message').value = w.first;
     $('ed_personality').value = gpCompile(w.gp); $('ed_mesex').value = gmCompile(w.gm);
