@@ -4,7 +4,11 @@ plugins {
 
 // Version is read from the repo's package.json so the APK never drifts.
 def pkg = new groovy.json.JsonSlurper().parseText(new File(rootDir, '../package.json').text)
-def vNums = (pkg.version =~ /\d+/)[0..2].collect { it.toInteger() }
+// [0..3] keeps the prerelease index (0.11.0-beta.4 → 4) — before, every
+// 0.11.0-beta.* shared one versionCode and Android refused beta→beta
+// updates as downgrades. A stable's absent 4th group lands at 99, above
+// its betas (beta numbers past 98 would collide with their stable).
+def vNums = (pkg.version =~ /\d+/)[0..3].collect { it?.toInteger() }
 
 android {
     namespace 'io.github.xanthiajo.bollocks.server'
@@ -14,7 +18,7 @@ android {
         applicationId 'io.github.xanthiajo.bollocks.server'
         minSdk 26
         targetSdk 35
-        versionCode vNums[0] * 10000 + vNums[1] * 100 + vNums[2]
+        versionCode vNums[0] * 1000000 + vNums[1] * 10000 + vNums[2] * 100 + (vNums[3] ?: 99)
         versionName pkg.version
         buildConfigField 'String', 'GIT_SHA', '"' + (System.getenv('GIT_SHA') ?: '') + '"'
     }
