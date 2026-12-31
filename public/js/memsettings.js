@@ -47,7 +47,7 @@ initEditorPage({
             hint: 'The "memory-writer": how new chat becomes stored memories, threads and scene state.',
             sections: [
                 { title: 'Memory LLM', hint: 'A second AI that reads new chat and decides what to store. These settings control how it runs.', fields: [
-                    { id: 'extraction_api_profiles_id_fk', type: 'select', label: 'Extraction profile (required)', cls: 'w220',
+                    { id: 'extraction_api_profiles_id_fk', type: 'select', label: 'Extraction profile (required)',
                       title: 'Which API profile runs memory extraction — smart memories stay off until the room owner picks one.',
                       hint: 'Which API connection the memory-writer uses (set up under Connection). Smart memory can\'t run until you pick one — a small/cheap model is usually plenty.',
                       options: () => connOpts(apiProfs, { none: '— none (extraction off) —', noneVal: '0' }),
@@ -159,7 +159,7 @@ initEditorPage({
                     { id: 'mem_sweep_every', type: 'number', label: 'Sweep every N extractions', min: 1, max: 500,
                       title: 'Run the LLM sweep every N extraction runs.',
                       hint: 'How often the model reviews stored memories for merges. 1 = every extraction run; higher = fewer calls. Default: 5.' },
-                    { id: 'sweep_api_profiles_id_fk', type: 'select', label: 'Sweep profile (optional)', cls: 'w220',
+                    { id: 'sweep_api_profiles_id_fk', type: 'select', label: 'Sweep profile (optional)',
                       title: 'Which API profile runs the sweep — falls back to the extraction profile when unset.',
                       hint: 'API connection for the sweep — a small/cheap model is usually plenty. Leave unset to reuse the extraction profile.',
                       options: () => connOpts(apiProfs, { none: '— same as extraction —', noneVal: '0' }) },

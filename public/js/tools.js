@@ -248,7 +248,7 @@ function renderSettingsEd(){
       'Up to 12,000 characters. Applies to all your connections and characters.')+
     `<div class="hint mb8 mt12">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
     `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
-    secPanel('Caption worker',epField({id:'img_worker',type:'select',label:'Worker connection',cls:'w240',
+    secPanel('Caption worker',epField({id:'img_worker',type:'select',label:'Worker connection',
       options:profOpts(imgPrefs.worker,'none — required, uploads are blocked')}),'the connection that answers describe calls')+
     secPanel('Caption prompt',epField({id:'img_prompt',type:'textarea',label:'Caption instruction',cls:'ta-m',
       attrs:`title="${esc(imgDefault)}"`,ph:imgDefault||'describe prompt — blank uses the default',val:imgPrefs.prompt||''})+
