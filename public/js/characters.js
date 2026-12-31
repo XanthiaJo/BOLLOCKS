@@ -1,4 +1,3 @@
-const $=id=>document.getElementById(id);
 // Crop-drag wiring
 document.addEventListener('DOMContentLoaded',()=>{
   const box=$('cropbox');let drag=null;
@@ -55,8 +54,7 @@ const profName=c=>c.api_profiles_id_fk?(' · '+(profs.find(p=>p.id===c.api_profi
 async function loadProfs(){
   const {profiles}=await get('profiles');
   profs=profiles||[];
-  $('ed_profile').innerHTML='<option value="">default</option>'+
-    profs.filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('ed_profile').innerHTML=connOpts(profs,{none:'default'});
 }
 
 function editIdx(i){edit(allCards[i])}
@@ -199,7 +197,7 @@ async function importCard(input){
   if(f.name.endsWith('.json')){
     r=await api('cards/import',{card:await f.text()});
   }else{
-    const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result.split(',')[1]);fr.readAsDataURL(f)});
+    const b64=await fileToB64(f);
     r=await api('cards/import',{png_b64:b64});
   }
   if(r.error)return alert(r.error);
