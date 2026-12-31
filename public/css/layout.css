@@ -775,10 +775,10 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 .member .frem:hover{background:var(--danger);color:var(--white);border-color:var(--danger)}
 .member .fgen:disabled,.member .frem:disabled{opacity:.3;cursor:default}
 .member .mname{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 100px}
-.member input.talk{appearance:none;-webkit-appearance:none;flex:1;min-width:40px;margin:0;padding:0;height:4px;background:var(--track);border:none;border-radius:2px}
-.member input.talk::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ok);cursor:pointer}
-.member input.talk::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ok);border:none;cursor:pointer}
-.member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
+.pg-chat .member input.talk{appearance:none;-webkit-appearance:none;flex:1;min-width:40px;margin:0;padding:0;height:4px;background:var(--track);border:none;border-radius:2px}
+.pg-chat .member input.talk::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ok);cursor:pointer}
+.pg-chat .member input.talk::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ok);border:none;cursor:pointer}
+.pg-chat .member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
 .member .tv{font-size:.7em;color:var(--dim);width:30px;text-align:right;flex:none}
 .pg-chat #sidebar input:not([type=checkbox]):not([type=radio]):not([type=range]){width:100%}
 .pg-chat #sidebar .member input{width:auto}
@@ -803,11 +803,11 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
   /* talkativeness slider + % drop to their own line — avatar/name/✕ stay
      on the first. basis leaves room for .tv (30px) + gap (6px). */
   .pg-chat .member{flex-wrap:wrap}
-  .member input.talk{order:5;flex:1 0 calc(100% - 40px);height:20px;background:transparent}
+  .pg-chat .member input.talk{order:5;flex:1 0 calc(100% - 40px);height:20px;background:transparent}
   .member .tv{order:6}
-  .member input.talk::-webkit-slider-runnable-track{height:4px;background:var(--track);border-radius:2px}
-  .member input.talk::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
-  .member input.talk::-moz-range-thumb{width:16px;height:16px}
+  .pg-chat .member input.talk::-webkit-slider-runnable-track{height:4px;background:var(--track);border-radius:2px}
+  .pg-chat .member input.talk::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
+  .pg-chat .member input.talk::-moz-range-thumb{width:16px;height:16px}
 }
 .pg-chat #in{resize:none;overflow:hidden;padding:10px;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:6px;flex:1;font:inherit}
 
