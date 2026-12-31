@@ -18,16 +18,19 @@
   <div id="editor" class="panel">
     <div class="edhead" data-save="saveAgent" data-cancel="cancelEd"><h3 id="edtitle">New agent</h3></div>
     <input type="hidden" id="ed_id">
-    <div class="frow mb6" id="ed_avrow" hidden>
-      <img id="ed_av" class="aimg w140" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')">
+    <div class="pgroup">
+      <div class="pgt">Basics</div>
+      <span class="hint">How the room sees it.</span>
+      <div class="frow mb6" id="ed_avrow" hidden>
+        <img id="ed_av" class="aimg w140" src="" onload="this.classList.remove('voff')" onerror="this.classList.add('voff')">
+      </div>
+      <label class="cap">Name <small>— its transcript handle ("Name: text") and trigger name</small></label>
+      <input id="ed_name">
+      <label class="cap">Description <small>— shown in member lists and card views</small></label>
+      <textarea class="ta-xl" id="ed_desc"></textarea>
+      <label class="cap">Personality</label>
+      <textarea class="ta-xl" id="ed_personality"></textarea>
     </div>
-    <h4>Basics</h4>
-    <label class="cap">Name <small>— its transcript handle ("Name: text") and trigger name</small></label>
-    <input id="ed_name">
-    <label class="cap">Description <small>— shown in member lists and card views</small></label>
-    <textarea class="ta-xl" id="ed_desc"></textarea>
-    <label class="cap">Personality</label>
-    <textarea class="ta-xl" id="ed_personality"></textarea>
     <div class="pgroup">
       <div class="pgt">Connection</div>
       <span class="hint">How the server reaches the agent's process.</span>
