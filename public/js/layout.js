@@ -63,6 +63,7 @@ function setTheme(name) {
     const NAV = [
         ['Chat', '/'],
         ['Characters', '/characters.html'],
+        ['Agents', '/agents.html'],
         ['World', '/world.html'],
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],

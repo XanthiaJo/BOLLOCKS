@@ -164,6 +164,32 @@ describe('acp agent cards', () => {
         assert.equal(r.status, 200);
     });
 
+    test('the agents endpoint lists cards with session state; wake/stop work (#500)', async () => {
+        const r = await s.get('agents');
+        const a = r.json.agents.find(x => x.id === card);
+        assert.ok(a, 'agent card listed');
+        assert.match(a.acp_command, /fake-acp-agent/);
+        assert.ok(a.rooms.some(x => x.id === room), 'room membership listed');
+        // The zombie test left a live session — it shows with state fields.
+        const sess = a.sessions.find(x => x.roomId === room);
+        assert.ok(sess && !sess.dead, 'live session listed for the room');
+        assert.ok('turnActive' in sess && 'permsPending' in sess && 'lastActivity' in sess);
+        // Wake is idempotent on a live session; stop drops it.
+        const w = await s.post('agents/session', { cardId: card, room, action: 'wake' });
+        assert.equal(w.status, 200);
+        const st = await s.post('agents/session', { cardId: card, room, action: 'stop' });
+        assert.equal(st.status, 200);
+        const r2 = await s.get('agents');
+        assert.ok(!r2.json.agents.find(x => x.id === card).sessions.some(x => x.roomId === room),
+            'stopped session gone from the list');
+        // Waking a card that isn't seated in the room is refused.
+        const alien = (await s.post('cards', { name: 'Alien', acp_command: 'true' })).json.id;
+        const w2 = await s.post('agents/session', { cardId: alien, room, action: 'wake' });
+        assert.equal(w2.status, 400);
+        assert.match(w2.json.error, /not in that room/);
+        await s.post('cards/delete', { id: alien });
+    });
+
     test('non-acp commands are untouched', async () => {
         const r = await s.post('say', { room, text: '/bogus' });
         assert.equal(r.status, 400);

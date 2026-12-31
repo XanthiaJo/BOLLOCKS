@@ -9,7 +9,10 @@ same host or over SSH.
 
 ## Setup
 
-Characters page → edit (or create) a card → **Agent** section:
+Agents page → **+ New agent** (or pick an existing agent). The page is the
+process view for `acp_command` cards — spawn fields, live session state,
+wake/stop. Character fields (name, avatar, nicknames, description) stay on
+the Characters page; persona/prompt fields don't apply to agents at all.
 
 - **Agent command** — the spawn line, run through `sh -c` on the BOLLOCKS
   host. `devin acp` for a Devin CLI installed next to the server;
@@ -20,11 +23,10 @@ Characters page → edit (or create) a card → **Agent** section:
   For a remote command (`nc`/`ssh`) this dir only has to exist where the
   agent runs — the local spawn ignores it when it doesn't exist here.
   Empty = the server's own cwd.
-- **Permissions** — `auto` (approves everything without asking) is the
-  only selectable option right now. `ask` (each `session/request_permission`
-  posts a sys line answered with `/allow` or `/deny`; unanswered for 5
-  minutes = denied) is disabled in the editor — a hung `session/prompt`
-  wedges the session's serialised queue permanently (#481).
+- **Permissions** — `auto` approves everything without asking. `ask`
+  posts each `session/request_permission` as a sys line answered with
+  `/allow` or `/deny`; unanswered for 5 minutes = denied. Both are
+  selectable on the Agents page.
 
 Seat the card in a room like any other member. `ai_trigger: named` +
 mentioning its name is the usual trigger; `all` and `roundrobin` work
