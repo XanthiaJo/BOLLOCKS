@@ -27,7 +27,7 @@ initSidebar({
         [
             { label: 'Interface', onclick: 'chatTab(2)' },
             { label: 'System', onclick: 'chatTab(3)' },
-            { label: 'Log', onclick: 'chatTab(4)' },
+            { label: 'Log', id: 'logtab', onclick: 'chatTab(4)' },
         ],
     ],
     sections: [
@@ -211,6 +211,12 @@ async function loadRoom() {
     roomHasAgent = roomMembers.some(m => m.acp);
     document.querySelectorAll('#optbox [data-acpoff]').forEach(el => el.hidden = roomHasAgent);
     const ah = $('acphint'); if (ah) ah.hidden = !roomHasAgent;
+    // Log tab is all prompt machinery — off in agent rooms until agent
+    // sessions have something worth logging there.
+    const lt = $('logtab');
+    lt.disabled = roomHasAgent;
+    lt.title = roomHasAgent ? 'Agent rooms build no prompt — nothing to log' : '';
+    if (roomHasAgent && chatTabCur === LOG_TAB) chatTab(0);
     $('npcmenu').hidden = true;
     memberCur = new Set((r.members || []).flatMap(m => [m.cards_id_fk ? 'c' + m.cards_id_fk : null, m.users_id_fk ? 'u' + m.users_id_fk : null]).filter(Boolean));
     allUsers = users || []; allCards = cards || [];

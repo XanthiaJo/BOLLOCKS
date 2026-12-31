@@ -41,7 +41,8 @@ default memory profile (agents never read its output — #500) and
 re-binds it when the last agent leaves; deliberately binding a
 different profile to an agent room keeps it. The room Options tab
 dims the prompt-only controls (world, smart memory, chat profile,
-max prompt tokens) while an agent is seated — none of them feed the
+max prompt tokens) while an agent is seated, and the Log tab
+(prompt use/log, last saved memory) disables — none of them feed the
 agent, which builds no prompt; the members list marks agent rows
 with an `acp` flag so the client can render them as such (agent tag
 + Agents-page link, no talkativeness slider). The spontaneous chat
