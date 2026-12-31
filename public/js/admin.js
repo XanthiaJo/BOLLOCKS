@@ -8,9 +8,9 @@ initHead($('pagehead'),{
 function row(u){
     if(editId===u.id) return `<div class="rprof db">
         <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit ${esc(u.handle)}</h3></div>
-        <div class="lbl mt10">Handle</div><input id="edhandle" value="${esc(u.handle)}" class="wfull">
-        <div class="lbl mt10">Email</div><input id="edemail" value="${esc(u.email)}" type="email" class="wfull">
-        <div class="lbl mt10">New password <small>(blank = unchanged)</small></div><input id="edpass" type="password" placeholder="leave blank to keep" class="wfull">
+        ${epField({id:'edhandle',type:'text',label:'Handle',val:u.handle})}
+        ${epField({id:'edemail',type:'text',input:'email',label:'Email',val:u.email})}
+        ${epField({id:'edpass',type:'text',input:'password',label:'New password',note:'(blank = unchanged)',ph:'leave blank to keep'})}
     </div>`;
     const soleAdmin=u.admin&&users.filter(x=>x.admin).length===1;
     return `<div class="rprof"><div class="txt"><div class="n">${esc(u.handle)}${u.admin?' <small class="txa">admin</small>':''}</div>
