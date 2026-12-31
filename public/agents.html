@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BOLLOCKS · Agents</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOLLOCKS">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/layout.css">
+</head>
+<body class="pg-agents">
+<div id="content">
+<main>
+  <div id="pagehead"></div>
+  <div class="panel" id="aform" hidden>
+    <h3>New agent</h3>
+    <label class="cap">Name <small>— its transcript handle ("Name: text") and trigger name</small></label>
+    <input id="af_name">
+    <label class="cap">Agent command <small>— spawned through <code>sh -c</code> on the server: <code>devin acp</code>, <code>ssh tablet devin acp</code>, <code>nc host 7777</code></small></label>
+    <input id="af_cmd" placeholder="devin acp">
+    <label class="cap">Working directory <small>— the agent's workspace on ITS host; remote commands only need it to exist there</small></label>
+    <input id="af_cwd" placeholder="/work">
+    <label class="cap">Permissions <small>— when the agent asks to run or write something</small></label>
+    <select id="af_perms" class="wfull">
+      <option value="ask">Ask in chat — /allow or /deny</option>
+      <option value="auto" selected>Auto-approve everything</option>
+    </select>
+    <div class="mt10">
+      <button class="act" onclick="createAgent()">Create agent</button>
+      <button class="sec" onclick="$('aform').hidden=true">Cancel</button>
+    </div>
+  </div>
+  <div id="alist"></div>
+</main>
+</div>
+<script src="js/layout.js"></script>
+<script src="js/update.js"></script>
+<script src="js/badge.js"></script>
+<script src="js/agents.js"></script>
+</body>
+</html>
