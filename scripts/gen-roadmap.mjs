@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Regenerate the issue-tracked regions of docs/roadmap.md from GitHub
 // issues. The doc is hand-curated prose with generated regions — an
-// issue joins it by carrying the `roadmap` label plus one
-// `roadmap:<section>` placement label:
+// issue joins it by carrying a `roadmap:<section>` placement label:
 //
 //   <!-- roadmap:chat -->…<!-- /roadmap:chat -->        → open issues
 //   <!-- roadmap-done:chat -->…<!-- /roadmap-done:chat --> → closed-
@@ -16,7 +15,7 @@
 //
 // `node scripts/gen-roadmap.mjs` rewrites the file; `--check` exits 1
 // when the doc is stale (the Roadmap PR check runs it). Issues closed
-// as not-planned render nowhere — remove the labels to keep them out.
+// as not-planned render nowhere — remove the label to keep them out.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,10 +25,13 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOC = path.join(ROOT, 'docs/roadmap.md');
 const CHECK = process.argv.includes('--check');
 
+// gh has no label-prefix filter — fetch the tracker and keep the
+// `roadmap:<section>` carriers.
 const issues = JSON.parse(execFileSync('gh', [
-    'issue', 'list', '--label', 'roadmap', '--state', 'all', '--limit', '300',
+    'issue', 'list', '--state', 'all', '--limit', '500',
     '--json', 'number,title,state,stateReason,closedAt,url,body,labels',
-], { encoding: 'utf8' }).toString());
+], { encoding: 'utf8' }).toString())
+    .filter(i => i.labels.some(l => l.name.startsWith('roadmap:')));
 
 // body conventions → { blurb, tasks }
 const parseBody = body => {
@@ -48,7 +50,6 @@ const parseBody = body => {
 const open = {}, done = {};
 for (const i of issues) {
     const sec = i.labels.map(l => l.name).find(n => n.startsWith('roadmap:'));
-    if (!sec) { console.error(`::warning::#${i.number} "${i.title}" has roadmap but no roadmap:<section> label — skipped`); continue; }
     const key = sec.slice('roadmap:'.length);
     if (i.labels.filter(l => l.name.startsWith('roadmap:')).length > 1)
         console.error(`::warning::#${i.number} "${i.title}" has several roadmap:<section> labels — using ${sec}`);

@@ -8,12 +8,12 @@ what's still missing; bold the lead point of every row. Shipped rows sit
 collapsed in a `<details>` block so open work stays visible.
 
 **Open items are generated from GitHub issues** — an issue joins the
-roadmap with the `roadmap` label + one `roadmap:<section>` placement
-label; its title is the row, a `Roadmap:` line in the body is the blurb,
-and `- [ ]`/`- [x]` body tasks render as sub-bullets. Closing the issue
-moves the row to Shipped. `scripts/gen-roadmap.mjs` rewrites the marked
-regions (`npm run roadmap`); a PR check fails on drift — don't hand-edit
-inside `<!-- roadmap -->` markers.
+roadmap by carrying a `roadmap:<section>` label; its title is the row,
+a `Roadmap:` line in the body is the blurb, and `- [ ]`/`- [x]` body
+tasks render as sub-bullets. Closing the issue moves the row to Shipped.
+`scripts/gen-roadmap.mjs` rewrites the marked regions (`npm run
+roadmap`); a PR check fails on drift — don't hand-edit inside
+`<!-- roadmap -->` markers.
 
 ## Chat — `index.html`
 
