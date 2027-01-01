@@ -317,14 +317,14 @@ button.imp{background:var(--violet);border-color:color-mix(in srgb,var(--violet)
 #cardssec{margin-top:14px}
 small{color:var(--dim)}
 /* shared card theme — item lists + editor panels */
-.card{display:grid;grid-template-columns:1fr 92px;gap:10px;padding:12px;border:2px solid var(--line);border-radius:6px;margin-bottom:10px;background:var(--accent-bg)}
+.card{display:grid;grid-template-columns:1fr 92px;gap:10px;padding:12px;border:1px solid var(--accent);border-radius:8px;margin-bottom:10px;background:var(--accent-bg);box-shadow:0 2px 6px var(--shadow)}
 .card[draggable]{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .card.dragging{opacity:.4}
 .card.drop-tgt{outline:2px dashed var(--accent);outline-offset:2px}
 .drag-ghost{position:fixed;z-index:100;pointer-events:none;transform:translate(-50%,-110%);background:var(--accent-bg);border:1px solid var(--accent);border-radius:6px;padding:6px 10px;font-size:.85em;max-width:70vw}
 .card .name{font-weight:700}
 .card .desc{color:var(--desc);font-size:.9em;white-space:pre-wrap;margin-top:4px}
-.card .meta{color:var(--faint);font-size:.8em;margin-top:4px}
+.card .meta{color:color-mix(in srgb,var(--muted) 70%,var(--faint));font-size:.8em;margin-top:4px}
 .card .btns{display:flex;flex-direction:column;gap:6px}
 .card .btns button{width:auto}
 /* in-place editing — a card that has become its edit form */
@@ -478,7 +478,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .settings .row .qtips{grid-column:1/-1;grid-row:auto;justify-self:stretch}
 
 /* accordion — setupAcc() wraps <h4> sections; usable on any page */
-.acc{background:var(--accent-bg);border:1px solid var(--accent);border-radius:8px;margin:10px 0;overflow:hidden;box-shadow:0 2px 6px var(--shadow)}
+.acc{background:var(--panel);border:1px solid var(--accent);border-radius:8px;margin:10px 0;overflow:hidden;box-shadow:0 2px 6px var(--shadow)}
 .acc-h{background:var(--accent);padding:7px 10px;cursor:pointer;font-size:.9em;font-weight:700;color:var(--text);display:flex;justify-content:space-between;align-items:flex-start;user-select:none;gap:10px}
 /* buttons + arrow anchor to the title line, not the block's vertical middle */
 .acc-h .accedit,.acc-h .arrow{align-self:flex-start;margin-top:2px}
@@ -496,6 +496,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 /* the ✕ glyph is a fallback-font symbol — a fixed square keeps it centered */
 .acc-h .accedit button.del{width:22px;padding:0}
 .acc-b{padding:8px 10px;display:none}
+.acc-b>:last-child,.acc-b .card:last-child{margin-bottom:0}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
 /* Tools page — tool names are headings; connections under them are .acc panels */
@@ -920,3 +921,7 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 /* the disk-usage bar on the Storage section — inline fill width */
 .pg-info .dbar{height:8px;border-radius:4px;background:var(--input);overflow:hidden;margin:2px 0 10px}
 .pg-info .dbar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+
+/* ===== admin.html ===== */
+/* Panel keeps the accordion-body tone the Users section had. */
+#userpanel{background:var(--surface3)}

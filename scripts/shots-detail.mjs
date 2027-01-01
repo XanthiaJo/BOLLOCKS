@@ -6,7 +6,7 @@
 // Expects the same seeded instance screenshots.mjs runs against.
 /* global $, allCards, chatTab, cmdFilter, document, editArc, editIdx,
    editMsg, emojiMenu, localStorage, newMem, newPlace, npcMenu, openWizard,
-   pickTool, setPMode, showPlaces, tab, toolsTab */
+   pickTool, setPMode, showPlaces, toolsTab */
 import { chromium } from './lib/pw.mjs';
 import fs from 'node:fs';
 
@@ -83,7 +83,7 @@ await shot('character-wizard', '/characters.html', () => openWizard());
 const { profiles: injProfs = [] } = await get('promptprofiles');
 await shot('budgets-prompt-layout', '/budgets.html?tab=inj',
     `bpick(${injProfs[0]?.prompt_profiles_id_pk || 0})`, 1100);
-await shot('memories-smart', '/memories.html?room=1', () => { $('memsw').checked = true; tab('smart'); }, 1100);
+await shot('memories-smart', '/memories.html?room=1&tab=smart', undefined, 1100);
 await shot('memory-new', '/memories.html?room=1', () => newMem(), 1100);
 
 // --- memsettings accordions ---

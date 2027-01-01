@@ -1,13 +1,16 @@
 let ROOM=Number(localStorage.mp_room||0);
+let cardId=0,scopeName='',curTab=new URLSearchParams(location.search).get('tab')||localStorage.mp_memtab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 initHead($('pagehead'),{
-  title:'Memories',  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
-  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>'
-    +'<label class="cb nomargin"><input type="checkbox" id="memsw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart memories</label>',
+  title:'Memories',
+  tabs:[{id:'memtab_user',label:'Manual',onclick:"tab('user')",on:curTab==='user'},
+    {id:'memtab_smart',label:'Smart',onclick:"tab('smart')",on:curTab==='smart'}],
+  select:{id:'roomsel',onchange:'pickRoom(this.value)'},
+  actions:[{id:'btn_new',label:'+ New memory',cls:'act',onclick:'newMem()'}],
 });
-let cardId=0,scopeName='',curTab=localStorage.mp_memtab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allMems=[],roomCards=[],memProfiles=[],editId=0,permPickId=0,histId=0,delPickId=0,retQ='',roomName='';
 const TYPE_ORDER=['state','fact','event','relationship','preference'];
 function tab(t){curTab=t;editId=0;permPickId=0;localStorage.mp_memtab=t;
+  for(const k of['user','smart'])$(`memtab_${k}`).classList.toggle('on',k===t);
   if(t==='smart'&&cardId!==0){cardId=0;scopeName='';}// smart memories are room-scoped
   load();
 }
@@ -18,7 +21,6 @@ const stateVal=m=>{if(!m.state_key)return m.content;
   return m.content.toLowerCase().startsWith(p)?m.content.slice(p.length).replace(/^\s*[—–:-]\s*/,''):m.content;};
 
 function renderList(){
-  $('memsw').checked=curTab==='smart';
   $('smartbar').hidden=curTab!=='smart';
   $('btn_new').hidden=curTab!=='user';
   if(curTab!=='user')$('newbox').hidden=true;
