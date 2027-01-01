@@ -136,7 +136,7 @@ function fillBook(b){
 }
 function pickBook(v){const id=Number(v)||0;if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
 function renameBook(id){fillBook(books.find(b=>b.id===id));showPanel('book')}
-function newBookPanel(){setSelBook(0);if($('booksel'))$('booksel').value='__new';fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
+function newBookPanel(){setSelBook(0);renderHead();fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
 function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null);restoreTab()}
 async function saveBook(){
   const name=$('book_name').value.trim();if(!name)return;
