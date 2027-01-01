@@ -334,12 +334,12 @@ small{color:var(--dim)}
 .cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
 .cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
-.crumbs{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0}
-.crumbs .clink{color:var(--dim);text-decoration:none;font-size:.8em;font-weight:600;letter-spacing:.02em}
+.crumbs{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;font-size:1.05em}
+.crumbs .clink{color:var(--dim);text-decoration:none}
 .crumbs .clink:hover{color:var(--text)}
-.crumbs .csep{color:var(--faint);font-size:.8em}
-.crumb-cur .navgrp-tgl,.crumbs .cur-txt{font-size:1.25em;font-weight:700;color:var(--white)}
-.crumb-cur .navgrp-tgl{padding:0;gap:6px}
+.crumbs .csep{color:var(--faint)}
+.crumb-cur .navgrp-tgl,.crumbs .cur-txt{color:var(--text);font-weight:600}
+.crumb-cur .navgrp-tgl{padding:0;gap:5px}
 .crumbs .cur-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
 .cvhead>.hd-top:empty{display:none}
