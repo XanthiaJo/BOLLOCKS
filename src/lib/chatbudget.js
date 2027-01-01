@@ -1,11 +1,11 @@
 // Per-connection chat-reply budgets. Stored in users.settings.conn_chat
-// as {profileId: {context, response}} — what a chat reply through that
-// connection may ask for. The connection's Token ceilings
+// as {profileId: {context, response, thinking}} — what a chat reply
+// through that connection may ask for. The connection's Token ceilings
 // (context_size/max_response) still cap everything in llmFetch; an unset
 // budget simply rides the ceiling.
 import { userSettings, setUserSetting } from '../db.js';
 
-export const CHAT_BUDGET_FIELDS = new Set(['context', 'response']);
+export const CHAT_BUDGET_FIELDS = new Set(['context', 'response', 'thinking']);
 
 const int = (key, value) => {
     const n = Number(value);

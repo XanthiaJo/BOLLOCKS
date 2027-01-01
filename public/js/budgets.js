@@ -1,16 +1,21 @@
 // --- Budgets: the token dials gathered in one place. Chat = a connection's
-// ceilings + chat-reply caps; Injection/Memories = a memory profile's spend.
+// chat-reply + thinking caps; Injection = the prompt-assembly layout;
+// Memories = a memory profile's injection + extraction spend.
 // Numbers-only view — the full editors stay on their own pages (linked).
-let conns = [], memProfs = [];
+let conns = [], memProfs = [], injProfs = [], promptBlocks = [];
 let curTab = new URLSearchParams(location.search).get('tab') || localStorage.mp_budgettab || 'chat';
 if (!['chat', 'inj', 'mem'].includes(curTab)) curTab = 'chat';
-let curConn = Number(localStorage.mp_budgetconn) || 0, curMem = Number(localStorage.mp_budgetmem) || 0;
+let curConn = Number(localStorage.mp_budgetconn) || 0,
+    curInj = Number(localStorage.mp_budgetinj) || 0,
+    curMem = Number(localStorage.mp_budgetmem) || 0;
 
 const TABS = [['chat', 'Chat'], ['inj', 'Injection'], ['mem', 'Memories']];
 initHead($('pagehead'), {
     title: 'Budgets',
     tabs: TABS.map(([id, l]) => ({ id: `bt_${id}`, label: l, on: id === curTab, onclick: `btab('${id}')` })),
     select: { id: 'budsel', onchange: 'bpick(this.value)' },
+    actions: [{ id: 'budactive', label: 'Make active', onclick: 'budActivate()', hidden: true }],
+    newBtn: { id: 'budnew', label: '+ New profile', onclick: 'budNew()' },
 });
 
 window.btab = t => {
@@ -21,8 +26,24 @@ window.btab = t => {
 window.bpick = v => {
     const id = Number(v) || 0;
     if (curTab === 'chat') { curConn = id; localStorage.mp_budgetconn = id || ''; }
+    else if (curTab === 'inj') { curInj = id; localStorage.mp_budgetinj = id || ''; }
     else { curMem = id; localStorage.mp_budgetmem = id || ''; }
     render();
+};
+window.budNew = async () => {
+    const name = await mpPrompt('New profile', { label: 'Name' });
+    if (!name?.trim()) return;
+    const route = curTab === 'inj' ? 'promptprofiles' : 'memprofiles';
+    const r = await api(route, { name: name.trim() });
+    if (r?.error) return mpAlert(r.error);
+    if (curTab === 'inj') { curInj = r.id; localStorage.mp_budgetinj = r.id; }
+    else { curMem = r.id; localStorage.mp_budgetmem = r.id; }
+    await load();
+};
+window.budActivate = async () => {
+    const r = await api('promptprofiles/activate', { id: curInj });
+    if (r?.error) return mpAlert(r.error);
+    await load();
 };
 
 // memprofiles/update is a full-row write (memArgs maps every column, camelCase
@@ -58,56 +79,91 @@ const memBody = (row, ov) => {
 };
 
 const INTRO = {
-    chat: 'Token ceilings and chat-reply caps per connection — endpoint, model and keys live on the <a class="txm" href="/connection.html">Connections</a> page; sampling dials on <a class="txm" href="/chat.html">Chat settings</a>.',
-    inj: 'What stored memory may add to each reply\'s prompt, per memory profile — the rest of the profile lives on <a class="txm" href="/memsettings.html">Memory profiles</a>.',
-    mem: 'What the memory-writer may spend per extraction run, per memory profile — intervals, prompts and pruning live on <a class="txm" href="/memsettings.html">Memory profiles</a>.',
+    chat: 'What a chat reply through this connection may ask for — prompt, reply and thinking spend. Endpoint, keys and the hard ceilings live on the <a class="txm" href="/connection.html">Connections</a> page; sampling dials on <a class="txm" href="/chat.html">Chat settings</a>.',
+    inj: 'The prompt layout every reply is assembled with — which sections it carries and in what order. The active profile applies to all your generations.',
+    mem: 'A memory profile\'s token spend — what gets injected into each turn\'s prompt and what extraction runs may burn. The rest of the profile lives on <a class="txm" href="/memsettings.html">Memory profiles</a>.',
+};
+
+const PICKERS = {
+    chat: { items: () => conns, cur: () => curConn, find: id => conns.find(x => x.id === id), ph: '— pick a connection —', empty: 'Connection', noun: 'a connection' },
+    inj: { items: () => injProfs.map(p => ({ id: p.prompt_profiles_id_pk, name: p.name + (p.active ? ' ★' : '') })), cur: () => curInj, find: id => injProfs.find(x => x.prompt_profiles_id_pk === id), ph: '— pick an injection profile —', empty: 'Injection profile', noun: 'an injection profile' },
+    mem: { items: () => memProfs.map(p => ({ id: p.mem_profiles_id_pk, name: p.name })), cur: () => curMem, find: id => memProfs.find(x => x.mem_profiles_id_pk === id), ph: '— pick a memory profile —', empty: 'Memory profile', noun: 'a memory profile' },
 };
 
 function render() {
-    const isChat = curTab === 'chat';
-    const items = isChat ? conns : memProfs.map(p => ({ id: p.mem_profiles_id_pk, name: p.name }));
-    const cur = isChat ? curConn : curMem;
-    fillSel('budsel', items, cur, isChat ? '— pick a connection —' : '— pick a memory profile —');
-    const p = isChat ? conns.find(x => x.id === cur) : memProfs.find(x => x.mem_profiles_id_pk === cur);
-    $('budtitle').textContent = p ? p.name : (isChat ? 'Connection' : 'Memory profile');
+    const P = PICKERS[curTab];
+    const items = P.items();
+    const p = P.find(P.cur());
+    fillSel('budsel', items, P.cur(), P.ph);
+    $('budtitle').textContent = p ? (p.name || P.empty) : P.empty;
     $('budintro').innerHTML = INTRO[curTab];
+    $('budnew').hidden = curTab === 'chat';
+    $('budactive').hidden = !(curTab === 'inj' && p && !p.active);
     if (!items.length) {
-        $('budbody').innerHTML = `<span class="hint">${isChat ? 'No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.' : 'No memory profiles yet — add one on the <a href="/memsettings.html" class="txm">Memory profiles</a> page.'}</span>`;
+        $('budbody').innerHTML = `<span class="hint">No ${P.noun === 'a connection' ? 'connections' : 'profiles'} yet${curTab === 'chat' ? ' — add one on the <a href="/connection.html" class="txm">Connections</a> page' : ' — hit + New profile'}.</span>`;
     } else if (!p) {
-        $('budbody').innerHTML = `<span class="hint">Pick ${isChat ? 'a connection' : 'a memory profile'} in the bar above.</span>`;
+        $('budbody').innerHTML = `<span class="hint">Pick ${P.noun} in the bar above.</span>`;
     } else {
         $('budbody').innerHTML = curTab === 'chat' ? chatHtml(p) : (curTab === 'inj' ? injHtml(p) : memHtml(p));
         collapseGroups($('budbody'), `mp_bud_${curTab}_`);
-        if (curTab === 'inj') updTotals();
+        if (curTab === 'inj') { orderKeys = orderFrom(p.prompt_order); renderOrder(); }
+        if (curTab === 'mem') updTotals();
     }
     edLockView(!!p);
 }
 
-// --- Chat tab: api_profiles ceilings + the per-connection chat budget ---
+// --- Chat tab: the per-connection chat-reply + thinking budget ---
 function chatHtml(p) {
     return pgroupHtml({
-        title: 'Connection ceilings',
-        hint: 'The most any call through this connection may use — chat replies, memory passes, recaps: whatever a job\'s budget asks, these cap it.',
-        fields: [
-            { id: 'bd_ctx', type: 'number', label: 'Context size (input)', min: 0, step: 512,
-              hint: 'Total prompt cap for this model — every call kind, not just replies. 0 = unlimited.', val: p.context_size || 0 },
-            { id: 'bd_maxr', type: 'number', label: 'Max response length (output)', min: 0, step: 128,
-              hint: 'Max tokens the model may write per call — the output cap for every call kind. 0 = no cap.', val: p.max_response ?? 2048 },
-        ],
-    }) + pgroupHtml({
         title: 'Chat reply budgets',
-        hint: 'What a chat reply through this connection may ask for — blank fields ride the ceilings above.',
+        hint: 'What a chat reply through this connection may ask for — blank fields ride the connection\'s Token ceilings.',
         fields: [
             { id: 'bd_cctx', type: 'number', label: 'Max prompt tokens (input)', title: 'Prompt cap for chat replies',
-              hint: `What a reply may spend on its prompt. (ceiling: ${p.context_size || 'unlimited'})`, attrs: 'min="0" step="512"', ph: p.context_size || 'ceiling', val: p.chat?.context ?? '' },
+              hint: `What a reply may spend on its prompt. (ceiling: ${p.context_size || 'unlimited'})`, min: 0, step: 512, ph: p.context_size || 'ceiling', val: p.chat?.context ?? '' },
             { id: 'bd_cmax', type: 'number', label: 'Max response length (output)', title: 'Max tokens a reply may write',
-              hint: `What a reply may write. (ceiling: ${p.max_response || 'unlimited'})`, attrs: 'min="0" step="128"', ph: p.max_response || 'ceiling', val: p.chat?.response ?? '' },
+              hint: `What a reply may write. (ceiling: ${p.max_response || 'unlimited'})`, min: 0, step: 128, ph: p.max_response || 'ceiling', val: p.chat?.response ?? '' },
+            { id: 'bd_cthink', type: 'number', label: 'Max thinking tokens', title: 'Cap on hidden reasoning tokens a reply may burn',
+              hint: 'Cap on the model\'s hidden reasoning — sent as reasoning.max_tokens (OpenRouter-style; providers that don\'t know it ignore it). Blank = uncapped.', min: 0, step: 256, ph: 'uncapped', val: p.chat?.thinking ?? '' },
         ],
     });
 }
 
-// --- Injection tab: mem_profiles' per-turn prompt-injection caps ---
+// --- Injection tab: prompt_profiles — the prompt-assembly layout ---
+// Order list: stored order wins; unknown keys dropped, missing appended so
+// new blocks can't silently vanish. Same shape as connection.js's editor.
+let orderKeys = [], openBlocks = new Set();
+function orderFrom(raw) { const keys = promptBlocks.map(b => b.key); let a = null; try { a = JSON.parse(raw); } catch {}
+    if (!Array.isArray(a)) return keys;
+    a = a.filter(k => keys.includes(k));
+    return [...a, ...keys.filter(k => !a.includes(k))]; }
+window.budTgl = k => { openBlocks.has(k) ? openBlocks.delete(k) : openBlocks.add(k); renderOrder(); };
+window.budMove = (i, d) => { const j = i + d; if (j < 0 || j >= orderKeys.length) return;
+    [orderKeys[i], orderKeys[j]] = [orderKeys[j], orderKeys[i]]; renderOrder(); };
+function renderOrder() { const el = $('order_list'); if (!el) return;
+    el.innerHTML = orderKeys.map((k, i) => { const b = promptBlocks.find(x => x.key === k); const open = openBlocks.has(k);
+        return `<li class="gchip fcol wfull mb3"><div class="frow wfull">` +
+            `<span class="grow fs90 ptr" onclick="budTgl('${k}')">${open ? '▾' : '▸'} ${b ? esc(b.label) : k}</span>` +
+            `<button onclick="budMove(${i},-1)"${i ? '' : ' disabled'}>&uarr;</button>` +
+            `<button onclick="budMove(${i},1)"${i < orderKeys.length - 1 ? '' : ' disabled'}>&darr;</button></div>` +
+            (open ? `<pre class="defpre">${esc(b?.example || '(no example)')}</pre>` : '') +
+            `</li>`; }).join(''); }
+
 function injHtml(p) {
+    return pgroupHtml({
+        title: 'Prompt injection',
+        hint: 'How each reply\'s prompt is assembled — which sections it carries, and where each lands.',
+        fields: [
+            { id: 'bd_itime', type: 'check', label: 'Current time',
+              title: 'Adds the current date/time and how long ago the last message was, right before the AI\'s reply.',
+              hint: 'Include current date, time and time since last message.', val: !!p.include_time },
+            { id: '_order', type: 'custom',
+              html: () => `<div class="lbl" title="Order the prompt sections are assembled in — earlier sections are more likely to stay in the provider's prompt cache.">Prompt order</div><span class="hint">Where each section lands in the AI's prompt. The default order is cache-friendly: stable card text first, sections that change often last. Move a section below Chat history to inject it after the conversation — right before the AI's reply. Click a name to see what it injects.</span><ol id="order_list" class="nolist mt4 mb10"></ol>` },
+        ],
+    });
+}
+
+// --- Memories tab: a mem_profile's injection budgets + extraction spend ---
+function injBudHtml(p) {
     return pgroupHtml({
         title: 'Injection budgets',
         hint: 'Token caps on each block of memory text added to a reply\'s prompt — the totals are the worst case and the average per turn.',
@@ -142,10 +198,9 @@ function updTotals() {
     if ($('bd_avg')) $('bd_avg').textContent = Math.max(0, Math.round(peak - mem + mem / refresh));
 }
 
-// --- Memories tab: what a profile's extraction runs may spend ---
 function memHtml(p) {
     const ceil = conns.find(c => c.id === p.extraction_api_profiles_id_fk)?.max_response || 'unlimited';
-    return pgroupHtml({
+    return injBudHtml(p) + pgroupHtml({
         title: 'Extraction spend',
         hint: `Per-run caps for the memory-writer — the extraction connection's Max response length caps all of these (ceiling: ${ceil}).`,
         fields: [
@@ -169,26 +224,23 @@ window.budSave = async () => {
         if (!conns.find(x => x.id === curConn)) return mpAlert('Pick a connection first');
         r = await api('profiles/update', {
             id: curConn,
-            contextSize: numIn('bd_ctx', 0, 0),
-            maxResponse: numIn('bd_maxr', 0, 0),
-            chat: { context: $('bd_cctx').value, response: $('bd_cmax').value },
+            chat: { context: $('bd_cctx').value, response: $('bd_cmax').value, thinking: $('bd_cthink').value },
         });
+    } else if (curTab === 'inj') {
+        const p = injProfs.find(x => x.prompt_profiles_id_pk === curInj);
+        if (!p) return mpAlert('Pick an injection profile first');
+        r = await api('promptprofiles/update', { id: p.prompt_profiles_id_pk, order: orderKeys, includeTime: $('bd_itime').checked ? 1 : 0 });
     } else {
         const p = memProfs.find(x => x.mem_profiles_id_pk === curMem);
         if (!p) return mpAlert('Pick a memory profile first');
-        const b = curTab === 'inj'
-            ? memBody(p, {
-                budget: numIn('bd_memb', 800, 50), canonBudget: numIn('bd_canon', 800, 0),
-                arcBudget: numIn('bd_arcb', 700, 0), stateBudget: numIn('bd_stateb', 400, 0),
-            })
-            : (() => {
-                const gb = numIn('bd_genb', 0, 0);
-                return memBody(p, {
-                    genBudget: gb > 0 ? gb : 0, unlimited: gb > 0 ? 0 : 1,
-                    responseLength: numIn('bd_resplen', 2000, 256),
-                    contextThreshold: numIn('bd_ctxth', 80, 10),
-                });
-            })();
+        const gb = numIn('bd_genb', 0, 0);
+        const b = memBody(p, {
+            budget: numIn('bd_memb', 800, 50), canonBudget: numIn('bd_canon', 800, 0),
+            arcBudget: numIn('bd_arcb', 700, 0), stateBudget: numIn('bd_stateb', 400, 0),
+            genBudget: gb > 0 ? gb : 0, unlimited: gb > 0 ? 0 : 1,
+            responseLength: numIn('bd_resplen', 2000, 256),
+            contextThreshold: numIn('bd_ctxth', 80, 10),
+        });
         r = await api('memprofiles/update', { id: p.mem_profiles_id_pk, ...b });
     }
     if (r?.error) return mpAlert(r.error);
@@ -198,9 +250,11 @@ window.budSave = async () => {
 window.budCancel = () => render();
 
 async function load() {
-    const [pr, mr] = await Promise.all([get('profiles'), get('memprofiles')]);
+    const [pr, mr, pp] = await Promise.all([get('profiles'), get('memprofiles'), get('promptprofiles')]);
     conns = pr?.profiles || [];
     memProfs = mr?.profiles || [];
+    injProfs = pp?.profiles || [];
+    promptBlocks = pp?.promptBlocks || [];
     render();
 }
 load();
