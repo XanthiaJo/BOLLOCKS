@@ -226,7 +226,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // headline is the latest note; prior advance notes ride as dated
     // sub-lines — the beats timeline (#145) keeps a long thread's
     // development instead of losing it to each summary overwrite.
-    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content,
+        (SELECT GROUP_CONCAT(x, char(10)) FROM (
+            SELECT CASE WHEN day!='' THEN day || ': ' ELSE '' END || text AS x
+            FROM arc_beats WHERE room_arcs_id_fk=room_arcs.room_arcs_id_pk ORDER BY arc_beats_id_pk)) AS beats
         FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
         .map(a => ({ id: a.id, content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
         mem?.mem_arc_budget ?? 700);

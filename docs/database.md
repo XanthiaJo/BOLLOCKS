@@ -59,14 +59,19 @@ erDiagram
         int messages_id_pk PK
         int rooms_id_fk FK
         int cards_id_fk FK "null = system"
-        string text
-        int supersedes_messages_id_fk FK
-        string swipes "JSON variants"
-        int swipe_idx
-        string mem_ctx "reply-context pin {m,a}"
+        string text "active variant"
+        int swipe_idx "points at message_swipes"
         int sys "0 speech, 1 mechanical, 2 adjudication"
         string image "msgimg <room>/<file>"
         string image_desc "cached caption"
+    }
+    MESSAGE_SWIPES {
+        int messages_id_fk PK,FK
+        int swipe_idx PK "variant slot"
+        string text
+        string sys_fold "JSON folded sys texts"
+        string mem_ids "JSON pin {m}"
+        string arc_ids "JSON pin {a}"
     }
 
     USERS ||--o{ SESSIONS : has
@@ -77,7 +82,7 @@ erDiagram
     CARDS ||--o{ ROOM_MEMBERS : "sits in"
     ROOMS ||--o{ MESSAGES : holds
     CARDS ||--o{ MESSAGES : speaks
-    MESSAGES }o--o| MESSAGES : supersedes
+    MESSAGES ||--o{ MESSAGE_SWIPES : variants
 
     USER_TLDR {
         int users_id_fk PK,FK
@@ -165,6 +170,17 @@ erDiagram
         int opened_messages_id_fk FK
         int closed_messages_id_fk FK
     }
+    ARC_BEATS {
+        int arc_beats_id_pk PK
+        int room_arcs_id_fk FK
+        string day
+        string text "outgoing summary"
+    }
+    TOOL_CONNS {
+        int users_id_fk PK,FK
+        string tool_name PK
+        int api_profiles_id_fk PK,FK
+    }
     ROOMS {
         int mem_profiles_id_fk FK
     }
@@ -181,6 +197,9 @@ erDiagram
     CARDS ||--o{ MEMORY_CARDS : scoped
     ROOM_ARCS }o--o| MESSAGES : anchors
     ROOM_ARCS ||--o{ MEMORIES : "consolidates"
+    ROOM_ARCS ||--o{ ARC_BEATS : "beat history"
+    USERS ||--o{ TOOL_CONNS : "binds tools"
+    API_PROFILES ||--o{ TOOL_CONNS : "may call"
     MEMORIES }o--o| MEMORIES : supersedes
     MEM_RUNS ||--o{ MEMORIES : "extracted by"
 ```
@@ -255,11 +274,12 @@ erDiagram
 
 - **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key,spec?}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt, proc_append}}` — built-in result processing on a cheap model; `POST /api/tools/config`) and `tool_direct` (`[api_profile ids]` — connections whose request ships the real function defs instead of the `use_tool` catalog, minus the function-level description prose; Tools → call style settings, `POST /api/tools/style`)
 - **sessions** — bearer tokens (`sessions_token_pk`; `shell` marks the `/api/shell/login`-minted ones — it's what `roomViewer` reads, so monitor scope rides the session, not the admin user)
-- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles. `tools`/`is_vision` are dormant (superseded by `users.settings.tool_conns`/`img_worker` — the `tool-conns` migration ported existing values)
+- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles. Which tools a connection may call is the `tool_conns` table; the image/caption worker is `users.settings.img_worker`)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `img_keep` per-room chat-image retention count (0 = keep everything; files past it unlink and `messages.image` clears so the row degrades to plain text — purge runs on each new attach and when the cap drops), `tool_msgs` (legacy — posting gate removed, kept for schema compat), `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
-- **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text`, `supersedes_messages_id_fk` edit chain, `swipes` JSON + `swipe_idx` ST-style alternative replies — each variant object is `{t}` text, `{s}` folded sys rowids, `{m}`/`{a}` the injected memory/arc ids the variant generated against; `mem_ctx` carries the same `{m,a}` pin for the original reply so the context claim survives without a swipe; `text` is always the active variant; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept); `image` is a `data/msgimg/<roomId>/` relative path (`<roomId>/<file>`; `msgimg/_/` holds orphaned strays — `msgimgPath` resolves it, confined) for a chat attachment and `image_desc` its cached caption — written once by the uploader's vision profile on first need, then shared by every text model and the memory-writer; `for_users_id_fk` targets a sys line at one user — NULL broadcasts, a value restricts room view/paging/SSE/unread to that user and drops the line from generation history). `stype` is the stored sys subtype the chat page's per-type visibility toggles read (#491 — producers declare it at write time; the `Name → x` text shape is just the display convention now): `dice` (sys=2 rolls/rulings), `tldr` (catch-up recaps), `image` (caption lines), `mem_*` (mem_activity notices, sub-classed by leading word — extraction → `mem_extract`, scene state → `mem_state`, state audit → `mem_audit`, sweep → `mem_sweep`, arc → `mem_arc`, anything else `mem`), `tool` (echoes/markers/notices), `thinking` (provider reasoning), else `sys`; NULL on say/ai rows
+- **messages** — chat log (`rooms_id_fk`, `cards_id_fk` sender, `text` (always the active variant — a cache of the pointed `message_swipes` row's text for display + FTS), `swipe_idx` ST-style alternative-reply pointer into `message_swipes`; `sys` marks system lines — 0 speech, 1 mechanical (tool echoes, notices — extraction windows skip these), 2 adjudication (rolls/rulings — kept); `image` is a `data/msgimg/<roomId>/` relative path (`<roomId>/<file>`; `msgimg/_/` holds orphaned strays — `msgimgPath` resolves it, confined) for a chat attachment and `image_desc` its cached caption — written once by the uploader's vision profile on first need, then shared by every text model and the memory-writer; `for_users_id_fk` targets a sys line at one user — NULL broadcasts, a value restricts room view/paging/SSE/unread to that user and drops the line from generation history). `stype` is the stored sys subtype the chat page's per-type visibility toggles read (#491 — producers declare it at write time; the `Name → x` text shape is just the display convention now): `dice` (sys=2 rolls/rulings), `tldr` (catch-up recaps), `image` (caption lines), `mem_*` (mem_activity notices, sub-classed by leading word — extraction → `mem_extract`, scene state → `mem_state`, state audit → `mem_audit`, sweep → `mem_sweep`, arc → `mem_arc`, anything else `mem`), `tool` (echoes/markers/notices), `thinking` (provider reasoning), else `sys`; NULL on say/ai rows
+- **message_swipes** — ST-style reply variants (#531 — was the `swipes` JSON array + `mem_ctx` pin on `messages`). One row per `(messages_id_fk, swipe_idx)`: `text` the variant's reply, `sys_fold` the pass's folded sys-line texts (JSON — folded rows delete out of `messages`, the texts replay before the variant), `mem_ids`/`arc_ids` the injected memory/arc ids the variant generated against (provenance pins — variant 0 is the original generation's pin, created at reply time when the gen carried context or lazily on first swipe). The `swipes` JSON on the API is computed in `MSG_SQL` — wire shape unchanged
 - **memories** — facts shared via junctions, not room/card columns: `type` (fact/event/relationship/preference), `origin` (`user` manual vs `smart` extracted); no `memory_triggers` rows = canon (always injected). Lifecycle columns: `state_key` (scene-state slot, replaced values supersede), `superseded_by_memories_id_fk` (replacement chain — NULL = live; self-reference = retired), `last_fired_*` (dormancy watermarks), `user_sorted` (drag-arranged rows exempt from dedupe), `mem_runs_id_fk` → the extraction pass that wrote it + `retracted` (bookkeeping for regen-withdrawn rows — the hiding itself is self-supersede, so a flip-back restore never revives lifecycle tombstones), `invalidated_at_msg` — the story position where a retired claim stopped being true: the newest room message id at supersede time, stamped by the `memories_inv_set` trigger on every supersede path (extraction, dedupe, sweeps, state diffs, retraction, manual link) and cleared by `memories_inv_clr` on reactivation — world-time, vs `updated` which is system-time
 - **mem_runs** — extraction-pass provenance: the `(lo, hi]` message window a pass read + `texts_hash` of those texts. Swipe/flip/edit canon changes rehash containing windows — match reactivates, mismatch retracts + re-reads
 - **room_memories** — junction: which memories a room can inject
@@ -268,6 +288,8 @@ erDiagram
 - **memories_fts** — FTS5 (porter) shadow of `memories.content` for `memory_search` recall + `bm25()` ranking; kept in sync by `memories_fts_a{i,d,u}` triggers on `memories`, so every write path indexes automatically
 - **messages_fts** — the same FTS5 shadow over `messages.text` for `history`'s `search` (term matching + stemming where `LIKE %q%` missed inflected forms); `messages_fts_a{i,d,u}` triggers sync it
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
+- **arc_beats** — the dated beat history under each arc (#531 — was the `beats` newline-packed column). When a write replaces an arc's `summary`, `arcBeatPush` files the outgoing note as `(day, text)` — newest last, capped at `ARC_BEATS_MAX`; rendered as sub-lines under open-arc headlines and on the Stories page (the `beats` field on `GET /api/arcs` + the prompt block is a `GROUP_CONCAT` rebuild — wire shape unchanged)
+- **tool_conns** — the tool↔connection invocation gate (#531 — was `users.settings.tool_conns`). One row per `(user, tool_name, api_profile)` triple; profile/user deletes cascade bindings away. `toolConns(uid)`/`setToolConns` in `lib/toolcfg.js` keep the `{name:[ids]}` map shape for callers
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers, per-pass prompt overrides (extraction/state/sweep/thread-close/member-selection), per-pass `mem_act_*` activity levels (`off`/`summary`/`diffs`/`detail` — mutes or details each pass's `memory →` lines). `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a subscriber-targeted system line

@@ -1,8 +1,8 @@
 // Tool settings plumbing — the per-user knobs the Tools page edits and
-// the reply path reads. Everything is a users.settings JSON bag: search
-// backends, the tool→profile invocation gate, parameter overrides, and
-// per-tool processor config.
-import { userSettings, setUserSetting } from '../db.js';
+// the reply path reads. Everything is a users.settings JSON bag (search
+// backends, parameter overrides, per-tool processor config) except the
+// tool→profile invocation gate, which is the tool_conns table.
+import { db, userSettings, setUserSetting } from '../db.js';
 
 // Search backends live in users.settings.search_backends — an ordered
 // [{name,url,key,spec?}] list managed on the Tools page (same pattern as
@@ -16,15 +16,21 @@ export function setSearchBackends(uid, list) {
     setUserSetting(uid, 'search_backends', list);
 }
 
-// Invocation gate: which api_profiles may call which tool —
-// users.settings.tool_conns is {toolName: [profileId,…]} for built-ins
-// AND custom tools (keyed by name), edited on the Tools page.
+// Invocation gate: which api_profiles may call which tool — the
+// tool_conns table (one row per user+tool+profile) for built-ins AND
+// custom tools (keyed by name), edited on the Tools page. toolConns
+// keeps the legacy {toolName: [profileId,…]} shape for its callers.
 export function toolConns(uid) {
-    const m = userSettings(uid).tool_conns;
-    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+    const m = {};
+    for (const r of db.prepare('SELECT tool_name AS n, api_profiles_id_fk AS p FROM tool_conns WHERE users_id_fk=? ORDER BY tool_name, api_profiles_id_fk').all(uid))
+        (m[r.n] ||= []).push(r.p);
+    return m;
 }
 export function setToolConns(uid, map) {
-    setUserSetting(uid, 'tool_conns', map);
+    db.prepare('DELETE FROM tool_conns WHERE users_id_fk=?').run(uid);
+    const ins = db.prepare('INSERT OR IGNORE INTO tool_conns (users_id_fk,tool_name,api_profiles_id_fk) VALUES (?,?,?)');
+    for (const [name, ids] of Object.entries(map || {}))
+        if (Array.isArray(ids)) for (const id of ids) ins.run(uid, name, id);
 }
 
 // Tool call style per connection — users.settings.tool_direct is a list

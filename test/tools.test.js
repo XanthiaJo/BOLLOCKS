@@ -12,8 +12,11 @@ import { setParamOverrides, setToolConns, setSearchBackends, setToolDirect, isTo
 import { db, createUser, migrateSchema } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
-// builds — the gate reads users_id_fk + api_profiles_id_pk off it.
+// builds — the gate reads users_id_fk + api_profiles_id_pk off it. The
+// tool_conns table FK-references api_profiles, so the pid needs a row.
 const boundConn = (uid, pid, tools) => {
+    db.prepare('INSERT OR IGNORE INTO api_profiles (api_profiles_id_pk,users_id_fk,name) VALUES (?,?,?)')
+        .run(pid, uid, 'bound' + pid);
     setToolConns(uid, tools);
     return { users_id_fk: uid, api_profiles_id_pk: pid };
 };
@@ -47,6 +50,9 @@ describe('tool registry', () => {
 
     test('direct call style ships the real defs alongside use_tool', () => {
         const uid = createUser('direct_' + Date.now(), 'pw');
+        for (const pid of [2, 9])
+            db.prepare('INSERT OR IGNORE INTO api_profiles (api_profiles_id_pk,users_id_fk,name) VALUES (?,?,?)')
+                .run(pid, uid, 'bound' + pid);
         setToolConns(uid, { get_time: [2, 9], web_search: [2] });
         const conn = { users_id_fk: uid, api_profiles_id_pk: 2 };
         // Default stays catalog.

@@ -1,7 +1,7 @@
 // Tool functions offered to tool-capable models on the reply path.
 // The owner binds a tool to the connections that may call it on the
-// Tools page — users.settings.tool_conns is {toolName: [api_profile
-// ids]}; extraction/state/sweep calls never see tools.
+// Tools page — the tool_conns table ({toolName: [api_profile ids]}
+// via lib/toolcfg.js); extraction/state/sweep calls never see tools.
 //
 // web_search backends: the connection owner's search_backends
 // (users.settings — managed on the Tools page), first hit wins on
