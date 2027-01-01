@@ -110,6 +110,8 @@ export default [
       // Browser page scripts expose top-level functions for inline handlers.
       "no-unused-vars": "off",
       "no-empty": ["error", { allowEmptyCatch: true }],
+      // Dialogs render through mpDialog/mpPrompt/mpConfirm/mpAlert — never native.
+      "no-alert": "error",
     },
   },
   {
