@@ -88,8 +88,7 @@ $('optbox').innerHTML = `
 // Interface tab — everything below is per-device (localStorage-backed), same
 // room settings unaffected.
 $('devbox').innerHTML =
-    epField({ id: 'themesel', label: 'Theme', note: 'per-device', type: 'select', options: Object.entries(THEMES).map(([v, label]) => ({ v, label })), val: localStorage.mp_theme || '', onchange: 'setTheme(this.value)' })
-    + `<h4>Composer</h4>`
+    `<h4>Composer</h4>`
     + epField({ id: 'entersend', label: 'Enter key sends', type: 'check', onchange: "localStorage.mp_entersend=this.checked?'1':'0'" })
     + epField({ id: 'tool_emoji', label: 'Emoji picker', type: 'check', title: 'Desktop only — touch keyboards have their own emoji', onchange: "setTool('emoji',this.checked)" })
     + epField({ id: 'tool_tts', label: 'Read-aloud button', type: 'check', onchange: "setTool('tts',this.checked)" })
