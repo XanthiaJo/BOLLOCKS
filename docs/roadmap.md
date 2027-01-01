@@ -250,6 +250,11 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 ## Admin — `admin.html`
 
 <!-- roadmap:admin -->
+- [ ] **Info page — server status + project links** ([#528](https://github.com/XanthiaJo/BOLLOCKS/issues/528)) — admin-facing Info settings page — server status (version, uptime, disk + data sizes, table counts) and project links; lives in the editor-template stack.
+  - [x] `GET /api/sysinfo` — admin-gated: disk free/total (`statfsSync`), `data/` + db + msgimg byte sizes, table counts, version/SHA, runtime
+  - [x] `info.html` + `js/info.js` — Settings subtab, `.row` readouts in accordion sections, links panel (GitHub / wiki / releases — follows `BOLLOCKS_REPO`)
+  - [x] Storage reframed to app footprint (#524) — 'Data folder' leads, drive space labeled 'Free space — not used by BOLLOCKS'
+  - [ ] merge to dev via #518
 - [ ] **Invite/reset links** ([#511](https://github.com/XanthiaJo/BOLLOCKS/issues/511)) — optional — manual account creation covers the private-server case for now.
 <!-- /roadmap:admin -->
 
@@ -334,6 +339,21 @@ would promote it (retag `roadmap:ideas` → its real section label).
 ## Internals
 
 <!-- roadmap:internals -->
+- [ ] **UI design system — one shared component vocabulary across every page** ([#529](https://github.com/XanthiaJo/BOLLOCKS/issues/529))
+  - [x] **`initEditorPage` + `epField`/`pgroupHtml`** — pages declare field specs, never hand-write editor markup; every settings/editor page renders through one labeled-control anatomy (#518)
+  - [x] **Token centralization** — colors only via `var(--*)`; enforced by the style-contract CI check (fails on color literals outside `:root`, `style=` attrs, unscoped page rules)
+  - [x] **One view/edit mechanism** — `edview`/`aced` + `.edhead` + banner `.accedit` chips across all editors (#518)
+  - [x] **Nav** — `NAV` single source: dropdown groups + auto-derived `Group › Page▾` breadcrumbs replace per-page tab rows (#517)
+  - [x] **Modal shell** — `.veil`/`.vcard` for `mpDialog`/`mpPrompt`/`mpConfirm`/`mpAlert` (~50 native `alert`/`prompt`/`confirm` gone) + `.veil.top` tier for content cards (toolpick, partview) (#520, #523)
+  - [x] **Popovers** — `.menu`+`.opt` everywhere incl. the message-delete popover; `.opt.del` marks destructive rows (#523)
+  - [x] **Sidebar** — chat Options/Interface/System tabs render `epField` specs via `initSidebar`'s `settings:true` scope (#520)
+  - [x] **Caption split** — `.lbl` labels controls, `.cap` captions data (member groups, log sections, review steps); all field-label `.cap`s migrated incl. wizard + guided builder (#520, #523)
+  - [x] **`.q` help chips wired** — the `.qtips` click-to-expand tip strip was designed but never connected (#523)
+  - [x] **Dead-code hygiene** — `mpOpenEditor`, `.trow`, `.fend`, unused width rungs removed; styleguide demos now cover only real classes (#523)
+  - [ ] **Wizard stepper** — `.wzsteps` is a one-off; extract a shared `.steps` component if a second multi-step flow appears
+  - [ ] **Message anatomy depth** — `.mes` is single-sourced already; open question is whether `.macts`/`.sw` deserve extraction for reuse
+  - [ ] **`label.cb` inline toggles** — two checkbox anatomies remain (`label.cb` compact vs `.cbrow` settings row) by design; revisit if a third shape ever appears
+  - [ ] **Any new page** inherits for free — rule of thumb: fields via `epField`, questions via `mpDialog`, popovers via `.menu`, rows via `.card`/`.rprof`/`.member` — nothing bespoke without a named anatomy + a styleguide demo
 - [ ] **Split generate.js — prompt assembly vs reply/tool-loop flow** ([#492](https://github.com/XanthiaJo/BOLLOCKS/issues/492))
 - [ ] **Test coverage gaps (deliberate, from docs/tests.md)** ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
   - [x] threshold/watermark/cap + `typing`/`mem` SSE fan-out *(2026-12-19, #216)*
