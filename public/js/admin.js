@@ -1,7 +1,7 @@
 let me={},users=[],editId=0;
 initHead($('pagehead'),{
   title:'User management',
-  newBtn:{id:'btn_new',label:'+ New user',onclick:'newUser()'},
+  actions:[{id:'btn_new',label:'+ New user',cls:'act',onclick:'newUser()'}],
 });
 setupAcc($('userpanel'),'mp_admin_acc',['Users'],{ph:false});
 

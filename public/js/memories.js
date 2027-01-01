@@ -4,8 +4,8 @@ initHead($('pagehead'),{
   title:'Memories',
   tabs:[{id:'memtab_user',label:'Manual',onclick:"tab('user')",on:curTab==='user'},
     {id:'memtab_smart',label:'Smart',onclick:"tab('smart')",on:curTab==='smart'}],
-  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
-  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>',
+  select:{id:'roomsel',onchange:'pickRoom(this.value)'},
+  actions:[{id:'btn_new',label:'+ New memory',cls:'act',onclick:'newMem()'}],
 });
 let allMems=[],roomCards=[],memProfiles=[],editId=0,permPickId=0,histId=0,delPickId=0,retQ='',roomName='';
 const TYPE_ORDER=['state','fact','event','relationship','preference'];

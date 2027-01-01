@@ -5,8 +5,8 @@ initHead($('pagehead'),{
   title:'Stories',
   tabs:[{id:'storytab_user',label:'Manual',onclick:"tab('user')",on:curTab==='user'},
     {id:'storytab_smart',label:'Smart',onclick:"tab('smart')",on:curTab==='smart'}],
-  newBtn:{id:'btn_new',label:'+ New thread',onclick:'newArc()'},
-  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>',
+  select:{id:'roomsel',onchange:'pickRoom(this.value)'},
+  actions:[{id:'btn_new',label:'+ New thread',cls:'act',onclick:'newArc()'}],
 });
 setupAcc($('smartbar'),'mp_story_acc_prof',['Memory profile for this chat']);
 let allArcs=[],memProfiles=[],editId=0,extId=0,roomName='';

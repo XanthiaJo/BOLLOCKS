@@ -600,8 +600,7 @@ function fillSel(el, items, selId, ph) {
               when omitted; the crumb line replaces the bare h2 as the heading
      tabs:    [{id?,label,on?,onclick}]           pill row
      select:  {id,onchange}                       dropdown (row 4)
-     newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
-     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
+     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item + child-create buttons (row 4)
      barHtml: raw html                            controls (row 4) */
 // mpCrumbHtml — the 'Home▾ › Group▾ › Page' row shared by initHead and
 // pages with custom headers (chat). The Home and Group segments drop
@@ -625,7 +624,7 @@ function mpCrumbHtml(cr, { cur = '', curId = '', curSwitch = true, tabs = [] } =
         + '</div>';
 }
 
-function initHead(root, { title = '', crumbs, tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+function initHead(root, { title = '', crumbs, tabs = [], select = null, actions = [], barHtml = '' } = {}) {
     const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''}${b['data-kind'] ? ` data-kind="${b['data-kind']}"` : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
@@ -638,8 +637,7 @@ function initHead(root, { title = '', crumbs, tabs = [], select = null, actions 
     const crumbRow = mpCrumbHtml(cr, { cur, tabs });
     // The crumb row lives on the page backdrop (#pgcrumb, above the
     // cards) — the cvhead keeps only the controls rows.
-    $('pgcrumb').innerHTML = crumbRow
-        + (newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : '');
+    $('pgcrumb').innerHTML = crumbRow;
     const bar = `${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}`;
     root.innerHTML = '<div class="cvhead">'
         + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
