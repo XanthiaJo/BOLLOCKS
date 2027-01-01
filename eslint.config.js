@@ -53,6 +53,13 @@ export default [
         setTheme: "readonly",
         mpFlashSaved: "readonly",
         mpSettingsTabs: "readonly",
+        mpCrumbs: "readonly",
+        epOpts: "readonly",
+        epField: "readonly",
+        pgroupHtml: "readonly",
+        initEditorPage: "readonly",
+        collapseGroups: "readonly",
+        collapsePanel: "readonly",
         mpOpenEditor: "readonly",
         mpScrollTo: "readonly",
         mpCloseEditor: "readonly",
@@ -85,6 +92,16 @@ export default [
         mpPaintUnread: "readonly",
         initHead: "readonly",
         fillSel: "readonly",
+        // Defined in characters.js — persona/merge mode toggles + wizard.
+        setPMode: "readonly",
+        setMMode: "readonly",
+        openWizard: "readonly",
+        wzCancel: "readonly",
+        // Defined in connection.js — the model pick + endpoint list fetch.
+        fetchModels: "readonly",
+        pickModel: "readonly",
+        // Defined in tldr.js — the picked connection's ceiling readout.
+        ceilTxt: "readonly",
       },
     },
     rules: {

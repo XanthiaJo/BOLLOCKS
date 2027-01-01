@@ -310,7 +310,7 @@ function fillAddPick() {
     cards = cards.filter(c => !(roomHasAgent || (roomHasAi && (c.acp_command || '').trim())));
     sel.innerHTML =
         users.filter(x => !memberCur.has('u' + x.id)).map(x => `<option value="u${x.id}">${x.handle}</option>`).join('') +
-        cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (${(c.acp_command || '').trim() ? 'agent' : 'ai'})</option>`).join('') || '<option>— everyone\'s in —</option>';
+        cards.filter(x => !memberCur.has('c' + x.id)).map(x => `<option value="c${x.id}">${x.name} (${(x.acp_command || '').trim() ? 'agent' : 'ai'})</option>`).join('') || '<option>— everyone\'s in —</option>';
 }
 function pick(id) { room = id; localStorage.mp_room = id; imgClear(); loadRoom(); }
 // Coming back to the tab counts as having seen the room's tail — without

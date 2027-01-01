@@ -1057,7 +1057,7 @@ window.initEditorPage = cfg => {
                 im.classList.toggle('voff', !v[f.id]);
                 $(fid(f) + '_del').hidden = !v[f.id];
             } else if (f.type === 'custom') { f.write?.(v); }
-            else if (f.type === 'info') {}
+            else if (f.type === 'info') { /* label+hint row — nothing to set */ }
             else if (f.type === 'prompt') {
                 const ta = $(fid(f)), cb = $(fid(f) + '_app');
                 ta.value = v[f.id] || ''; cb.checked = !!v[f.id + '_app'];
