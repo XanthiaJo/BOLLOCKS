@@ -63,9 +63,9 @@ export default {
         // Shell-scoped auth monitors every room; everyone else only the
         // ones their cards sit in (an admin web login is not a monitor).
         const rooms = u.shell
-            ? db.prepare(`${cols} ORDER BY r.rooms_id_pk`).all(u.users_id_pk)
+            ? db.prepare(`${cols} ORDER BY r.name COLLATE NOCASE`).all(u.users_id_pk)
             : db.prepare(`${cols} JOIN room_members rm ON rm.rooms_id_fk=r.rooms_id_pk JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
-                WHERE c.owner_users_id_fk=? ORDER BY r.rooms_id_pk`).all(u.users_id_pk, u.users_id_pk);
+                WHERE c.owner_users_id_fk=? ORDER BY r.name COLLATE NOCASE`).all(u.users_id_pk, u.users_id_pk);
         send(res, 200, { rooms });
     },
     // Per-room unread counts behind the home-screen app badge and the sidebar
