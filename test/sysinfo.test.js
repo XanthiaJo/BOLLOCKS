@@ -13,7 +13,7 @@ describe('sysinfo', () => {
         assert.equal(r.status, 200);
         assert.match(r.json.version, /^\d+\.\d+\.\d+/);
         assert.ok(r.json.repo.includes('/'));
-        assert.ok(r.json.sizes.db > 0);
+        assert.ok(r.json.sizes.data >= r.json.sizes.db && r.json.sizes.db > 0);
         if (r.json.disk) assert.ok(r.json.disk.total > r.json.disk.free);
         for (const k of ['users', 'rooms', 'cards', 'messages', 'memories'])
             assert.ok(Number.isInteger(r.json.counts[k]), k);

@@ -18,24 +18,28 @@ const row = (l, v, sub) => `<div class="row"><span class="lbl">${esc(l)}</span>$
     if (d?.error) {
         stat.innerHTML = `<div class="panel"><p class="cap">Server status is admin-only — the links below work for everyone.</p></div>`;
     } else {
-        const used = d.disk ? d.disk.total - d.disk.free : 0;
-        const pct = d.disk ? Math.round(100 * used / d.disk.total) : 0;
+        // The disk bar shows the app's share of the whole drive (usually a
+        // sliver) — a usage-% bar reads as "the app is eating my disk".
+        const share = d.disk ? Math.min(100, 100 * d.sizes.data / d.disk.total) : 0;
+        const shareTxt = share < 0.1 ? 'under 0.1%' : `${share < 1 ? share.toFixed(1) : Math.round(share)}%`;
         stat.innerHTML = `<div class="panel settings"><h4>Server</h4>`
             + row('Version', d.sha ? `v${d.version} · ${d.sha.slice(0, 7)}` : `v${d.version}`)
             + row('Uptime', fmtUp(d.uptime))
             + row('Runtime', `Node ${d.node} · ${d.platform}`)
             + row('Process memory', fmtB(d.rss), 'resident set of the bollocks process')
             + `<h4>Storage</h4>`
-            + (d.disk ? row('Disk free', `${fmtB(d.disk.free)} of ${fmtB(d.disk.total)}`, `${pct}% used by the volume holding data/`)
-                + `<div class="dbar" title="${pct}% used"><i id="dbar"></i></div>`
-                : '')
-            + row('Database', fmtB(d.sizes.db), 'data/app.db')
+            + row('Data folder', fmtB(d.sizes.data), 'everything BOLLOCKS stores on this device')
+            + row('Database', fmtB(d.sizes.db), 'data/app.db — the largest piece of it')
             + row('Chat images', fmtB(d.sizes.msgimg), 'data/msgimg')
+            + (d.disk ? row('Free space', fmtB(d.disk.free), `left on this device's ${fmtB(d.disk.total)} drive — free space, not used by BOLLOCKS`)
+                + `<div class="dbar" title="BOLLOCKS uses ${shareTxt} of the drive"><i id="dbar"></i></div>`
+                : '')
             + (d.hostMem ? row('Host memory', `${fmtB(d.hostMem.total - d.hostMem.free)} of ${fmtB(d.hostMem.total)}`, 'used on the machine the server runs on') : '')
             + `<h4>Data</h4>`
             + Object.entries(d.counts).map(([k, n]) => row(k[0].toUpperCase() + k.slice(1), String(n))).join('')
             + `</div>`;
-        if (d.disk) $('dbar').style.width = `${pct}%`; // no style= attrs — style-contract
+        // Min 2px so a sliver still shows; no style= attrs — style-contract.
+        if (d.disk) $('dbar').style.width = `max(2px, ${share}%)`;
         setupAcc(stat.querySelector('.panel'), 'info', ['Server', 'Storage', 'Data'], { ph: false });
     }
 
