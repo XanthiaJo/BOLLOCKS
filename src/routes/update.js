@@ -15,7 +15,7 @@ import { VERSION, SHA } from '../lib/version.js';
 import { unzipEntry } from '../lib/unzip.mjs';
 import { untarGz } from '../lib/untar.mjs';
 
-const REPO = process.env.BOLLOCKS_REPO || 'XanthiaJo/BOLLOCKS';
+export const REPO = process.env.BOLLOCKS_REPO || 'XanthiaJo/BOLLOCKS';
 const GH = process.env.BOLLOCKS_GH_API || 'https://api.github.com';
 const CHANNELS = ['stable', 'beta', 'nightly'];
 // Which ref each channel pulls: stable tracks master, beta the beta branch,
