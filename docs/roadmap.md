@@ -220,7 +220,6 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- roadmap:tools -->
 - [ ] **Room AIs can't see the physical room — zigbee sensor state via a JSON bridge** ([#486](https://github.com/XanthiaJo/BOLLOCKS/issues/486))
 - [ ] **Catalog call style still burns reply-loop hops on index/describe round-trips** ([#478](https://github.com/XanthiaJo/BOLLOCKS/issues/478))
-- [ ] **AI self-edit: a card tool to update its own card fields** ([#436](https://github.com/XanthiaJo/BOLLOCKS/issues/436))
 <!-- /roadmap:tools -->
 
 <details>
@@ -329,6 +328,7 @@ would promote it (retag `roadmap:ideas` → its real section label).
 
 <!-- roadmap:ideas -->
 - [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490)) — instant push alerts — the held option if ~15-min polling starts to annoy.
+- [ ] **AI self-edit: a card tool to update its own card fields** ([#436](https://github.com/XanthiaJo/BOLLOCKS/issues/436)) — a card edits its own fields — held until the trust question (what's safe for a character to rewrite) is answered.
 <!-- /roadmap:ideas -->
 
 ## Internals
