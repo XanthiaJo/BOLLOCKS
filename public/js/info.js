@@ -1,6 +1,6 @@
 // Info page — read-only server status + project links. Data comes from
 // GET /api/sysinfo (admin-gated); the Links panel renders regardless.
-initHead($('pagehead'), { title: 'Info', nav: mpSettingsTabs() });
+initHead($('pagehead'), { title: 'Info' });
 
 const fmtB = n => n == null ? '—'
     : n < 1048576 ? `${(n / 1024).toFixed(1)} KB`

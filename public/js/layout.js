@@ -66,7 +66,6 @@ function setTheme(name) {
     const SETTINGS = [
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
-        ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Info', '/info.html', 'Server status — version, storage, data sizes, project links', 1],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
@@ -107,7 +106,11 @@ function setTheme(name) {
             const hit = links.find(([, h]) => h === here);
             if (hit) return { grp: { l: g, h: links[0][1] }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
         }
-        if (here === '/admin.html') return { grp: { l: 'Settings', h: SETTINGS[0][1] }, page: 'Admin', sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
+        // Admin-flagged SETTINGS entries (Admin, Info) are filtered out of
+        // `links` above — they get the same Settings crumb via this fallback
+        // (admin siblings join the switcher + nav group after /api/me).
+        const adm = SETTINGS.find(([, h, , a]) => h === here && a);
+        if (adm) return { grp: { l: 'Settings', h: SETTINGS[0][1] }, page: adm[0], sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
         return null;
     };
 
@@ -127,7 +130,9 @@ function setTheme(name) {
         NAV.map(itemHtml).join('') +
         '</div>' +
         '<div class="mp-navmenu" id="mpnavmenu">' +
-        NAV.map(([label, kids]) => typeof kids === 'string' ? leafHtml([label, kids]) : kids.filter(k => !k[3]).map(leafHtml).join('')).join('') +
+        NAV.map(([label, kids]) => typeof kids === 'string' ? leafHtml([label, kids]) :
+            `<div class="mp-navgrp" data-grp="${label}"><div class="mp-navgrp-h">${label}</div>` +
+            kids.filter(k => !k[3]).map(leafHtml).join('') + '</div>').join('') +
         '</div>' +
         '<span class="grow"></span>' +
         // Header search — field/page index (SEARCH below), autosuggest
@@ -462,7 +467,7 @@ function setTheme(name) {
                 // …and into the Settings nav group + mobile menu.
                 const admLinks = SETTINGS.filter(s => s[3]).map(leafHtml).join('');
                 nav.querySelector('.navdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
-                nav.querySelector('#mpnavmenu')?.insertAdjacentHTML('beforeend', admLinks);
+                nav.querySelector('#mpnavmenu .mp-navgrp[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
             }
         }).catch(() => {});
 })();

@@ -589,6 +589,9 @@ textarea:is(.ta-xs,.ta-s,.ta-m,.ta-l,.ta-xl,.ta-2xl,.ta-3xl):not(:placeholder-sh
 .mp-navmenu a{display:block;padding:12px 15px 12px 18px;color:var(--muted);text-decoration:none;font-size:.95em;border-left:3px solid transparent}
 .mp-navmenu a:hover{background:var(--surface2);color:var(--text)}
 .mp-navmenu a.on{color:var(--white);border-left-color:var(--accent);background:var(--accent-bg)}
+.mp-navgrp+.mp-navgrp{border-top:1px solid var(--edge)}
+.mp-navgrp-h{padding:10px 15px 4px 18px;font-size:.75em;color:var(--faint);letter-spacing:.05em;text-transform:uppercase}
+.mp-navmenu .mp-navgrp a{padding-left:32px}
 
 /* Mobile drawer rules — MUST stay after the base #sidebar rules:
    same-specificity selectors, so source order is what lets display:none
