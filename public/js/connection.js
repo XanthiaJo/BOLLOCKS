@@ -231,7 +231,7 @@ initEditorPage({
                 save: async (id, v) => {
                     const b = { name: v.name.trim(), apiUrl: v.api_url.trim(), model: v.model.trim(), key: v.api_key.trim(),
                         headers: headersJson(v.headers), extraBody: v.extra_body.trim(),
-                        contextSize: Number(v.context_size) || 0, maxResponse: Math.max(0, Number(v.max_response) || 2048),
+                        contextSize: Number(v.context_size) || 0, maxResponse: Math.max(0, Number(v.max_response) || 0),
                         grp: v.grp.trim() };
                     const r = id ? await api('profiles/update', { id, ...b }) : await api('profiles', b);
                     const pid = id || r?.id;
