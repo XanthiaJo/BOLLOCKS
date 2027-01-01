@@ -1,59 +1,82 @@
 // Tool settings plumbing — the per-user knobs the Tools page edits and
-// the reply path reads. Everything is a users.settings JSON bag: search
-// backends, the tool→profile invocation gate, parameter overrides, and
-// per-tool processor config.
-import { userSettings, setUserSetting } from '../db.js';
+// the reply path reads. Scalar prefs live in users.settings; the
+// entity-shaped bags are tables: search_backends, tool_cfg, tool_params,
+// tool_conns (and per-connection knobs on api_profiles itself).
+import { db, userSettings, setUserSetting } from '../db.js';
 
-// Search backends live in users.settings.search_backends — an ordered
-// [{name,url,key,spec?}] list managed on the Tools page (same pattern as
-// conn_groups). A spec picks the generic JSON runner; without one the
-// entry is a SearXNG base url.
+// Search backends — the search_backends table (ordered {name,url,key,spec?}
+// rows managed on the Tools page). A spec picks the generic JSON runner;
+// without one the entry is a SearXNG base url.
 export function searchBackends(uid) {
-    const b = userSettings(uid).search_backends;
-    return Array.isArray(b) ? b : [];
+    if (!uid) return [];
+    return db.prepare('SELECT name,url,key,spec FROM search_backends WHERE users_id_fk=? ORDER BY ord').all(uid)
+        .map(r => ({ name: r.name, url: r.url, key: r.key, ...(r.spec ? { spec: JSON.parse(r.spec) } : {}) }));
 }
 export function setSearchBackends(uid, list) {
-    setUserSetting(uid, 'search_backends', list);
+    db.prepare('DELETE FROM search_backends WHERE users_id_fk=?').run(uid);
+    const ins = db.prepare('INSERT INTO search_backends (users_id_fk,ord,name,url,key,spec) VALUES (?,?,?,?,?,?)');
+    (Array.isArray(list) ? list : []).forEach((b, i) =>
+        ins.run(uid, i, String(b?.name || ''), String(b?.url || ''), String(b?.key || ''), b?.spec ? JSON.stringify(b.spec) : ''));
 }
 
-// Invocation gate: which api_profiles may call which tool —
-// users.settings.tool_conns is {toolName: [profileId,…]} for built-ins
-// AND custom tools (keyed by name), edited on the Tools page.
+// Invocation gate: which api_profiles may call which tool — the
+// tool_conns table (one row per user+tool+profile) for built-ins AND
+// custom tools (keyed by name), edited on the Tools page. toolConns
+// keeps the legacy {toolName: [profileId,…]} shape for its callers.
 export function toolConns(uid) {
-    const m = userSettings(uid).tool_conns;
-    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+    const m = {};
+    if (!uid) return m;
+    for (const r of db.prepare('SELECT tool_name AS n, api_profiles_id_fk AS p FROM tool_conns WHERE users_id_fk=? ORDER BY tool_name, api_profiles_id_fk').all(uid))
+        (m[r.n] ||= []).push(r.p);
+    return m;
 }
 export function setToolConns(uid, map) {
-    setUserSetting(uid, 'tool_conns', map);
+    db.prepare('DELETE FROM tool_conns WHERE users_id_fk=?').run(uid);
+    const ins = db.prepare('INSERT OR IGNORE INTO tool_conns (users_id_fk,tool_name,api_profiles_id_fk) VALUES (?,?,?)');
+    for (const [name, ids] of Object.entries(map || {}))
+        if (Array.isArray(ids)) for (const id of ids) ins.run(uid, name, id);
 }
 
-// Tool call style per connection — users.settings.tool_direct is a list
-// of api_profile ids. A flagged connection gets the real function defs in
-// the request's tools field (the model emits e.g. github({…}) directly —
-// one hop, no envelope); unflagged ones get the single use_tool catalog
-// def. Direct suits models trained on native tool calls and small models
-// that fumble the envelope; catalog keeps schemas out of every prompt.
+// Tool call style per connection — the api_profiles.tool_direct flag.
+// A flagged connection gets the real function defs in the request's
+// tools field (the model emits e.g. github({…}) directly — one hop, no
+// envelope); unflagged ones get the single use_tool catalog def. Direct
+// suits models trained on native tool calls and small models that fumble
+// the envelope; catalog keeps schemas out of every prompt.
 export function toolDirect(uid) {
-    const l = userSettings(uid).tool_direct;
-    return Array.isArray(l) ? l : [];
+    if (!uid) return [];
+    return db.prepare('SELECT api_profiles_id_pk AS p FROM api_profiles WHERE users_id_fk=? AND tool_direct=1').all(uid).map(r => r.p);
 }
 export function setToolDirect(uid, pids) {
-    setUserSetting(uid, 'tool_direct', Array.isArray(pids) ? pids : []);
+    db.prepare('UPDATE api_profiles SET tool_direct=0 WHERE users_id_fk=?').run(uid);
+    const on = db.prepare('UPDATE api_profiles SET tool_direct=1 WHERE api_profiles_id_pk=? AND users_id_fk=?');
+    for (const p of Array.isArray(pids) ? pids : []) on.run(p, uid);
 }
 export function isToolDirect(conn) {
+    if (conn?.tool_direct !== undefined) return !!conn.tool_direct;
     return !!(conn?.users_id_fk && conn?.api_profiles_id_pk
-        && toolDirect(conn.users_id_fk).includes(conn.api_profiles_id_pk));
+        && db.prepare('SELECT tool_direct FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?')
+            .get(conn.api_profiles_id_pk, conn.users_id_fk)?.tool_direct);
 }
 
-// Per-user parameter overrides for built-in tools, stored in
-// users.settings.tool_params as {toolName: [{name,type,required,description}]}.
-// Names are locked — run() destructures them — so overrides only retune
-// type/required/description. Same settings-JSON pattern as search_backends.
+// Per-user parameter overrides for built-in tools — the tool_params
+// table as {toolName: [{name,type,required,description}]}. Names are
+// locked — run() destructures them — so overrides only retune
+// type/required/description.
 export function paramOverrides(uid) {
-    return userSettings(uid).tool_params || {};
+    const m = {};
+    if (!uid) return m;
+    for (const r of db.prepare('SELECT tool_name AS t, param_name AS n, type, required, description FROM tool_params WHERE users_id_fk=? ORDER BY tool_name, ord').all(uid))
+        (m[r.t] ||= []).push({ name: r.n, type: r.type, required: !!r.required, description: r.description });
+    return m;
 }
 export function setParamOverrides(uid, map) {
-    setUserSetting(uid, 'tool_params', map);
+    db.prepare('DELETE FROM tool_params WHERE users_id_fk=?').run(uid);
+    const ins = db.prepare('INSERT OR REPLACE INTO tool_params (users_id_fk,tool_name,param_name,ord,type,required,description) VALUES (?,?,?,?,?,?,?)');
+    for (const [tool, params] of Object.entries(map || {}))
+        if (Array.isArray(params))
+            params.forEach((p, i) => p?.name && ins.run(uid, tool, String(p.name), i,
+                String(p.type || 'string'), p.required ? 1 : 0, String(p.description || '')));
 }
 
 // The built-in tool-use instruction (the `tool_use` prompt block's body
@@ -79,14 +102,25 @@ export function setToolSystemPrompt(uid, prompt) {
 // prompt is written.
 export const PROC_DEFAULT = 'Distill this tool output for the calling AI — keep the facts that answer the call, preserving specifics (dates, times, names, numbers, urls); drop boilerplate, navigation and unrelated sections. Prefer a compact list over tables.';
 
-// Per-tool processor config for built-in tools, stored in
-// users.settings.tool_cfg as {toolName: {proc_profile_id, proc_prompt}} —
-// a cheap model distills the raw tool result before the calling AI sees it.
+// Per-tool processor config for built-in tools — the tool_cfg table as
+// {toolName: {proc_profile_id, proc_prompt, proc_append}} — a cheap model
+// distills the raw tool result before the calling AI sees it.
 export function toolCfg(uid) {
-    return userSettings(uid).tool_cfg || {};
+    const m = {};
+    if (!uid) return m;
+    for (const r of db.prepare('SELECT tool_name AS t, proc_api_profiles_id_fk AS p, proc_prompt, proc_append FROM tool_cfg WHERE users_id_fk=?').all(uid))
+        m[r.t] = { proc_profile_id: r.p, proc_prompt: r.proc_prompt, proc_append: !!r.proc_append };
+    return m;
 }
 export function setToolCfg(uid, map) {
-    setUserSetting(uid, 'tool_cfg', map);
+    db.prepare('DELETE FROM tool_cfg WHERE users_id_fk=?').run(uid);
+    const owns = db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
+    const ins = db.prepare('INSERT OR REPLACE INTO tool_cfg (users_id_fk,tool_name,proc_api_profiles_id_fk,proc_prompt,proc_append) VALUES (?,?,?,?,?)');
+    for (const [name, c] of Object.entries(map || {}))
+        if (c && typeof c === 'object')
+            ins.run(uid, name,
+                c.proc_profile_id && owns.get(c.proc_profile_id, uid) ? c.proc_profile_id : null,
+                String(c.proc_prompt || ''), c.proc_append ? 1 : 0);
 }
 
 // Reply-loop tool budget — users.settings.tool_max_hops controls how many

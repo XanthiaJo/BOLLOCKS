@@ -359,6 +359,10 @@ function renderLastMem(m) {
     $('lastmem').innerHTML = m ? `<div class="txm">${esc(m.text)}</div>` : '<div class="txn">none yet</div>';
 }
 async function start() {
+    // The chat header uses the shared crumb row on the page backdrop —
+    // the room name fills the current segment (chatname), plain text
+    // rather than a page switcher.
+    $('pgcrumb').innerHTML = mpCrumbHtml(mpCrumbs(), { cur: 'Chat', curId: 'chatname', curSwitch: false });
     $('entersend').checked = localStorage.mp_entersend === undefined
         ? !matchMedia('(pointer:coarse)').matches
         : localStorage.mp_entersend === '1';

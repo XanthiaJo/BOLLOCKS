@@ -128,6 +128,64 @@ describe('api and memory profiles', () => {
         assert.deepEqual(remaining, []);
     });
 
+    test('chat thinking budget caps reasoning tokens on the wire', async () => {
+        const prevActive = (await s.get('profiles')).json.profiles.find(q => q.active)?.id;
+        // extra_body carries its own reasoning object — the chat cap must
+        // merge INTO it, not replace it.
+        const p = (await s.post('profiles', { name: 'Thinker', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('profiles/update', { id: p, extraBody: '{"reasoning":{"effort":"high"}}' });
+        await s.post('profiles/activate', { id: p });
+        assert.equal((await s.post('profiles/update', { id: p, chat: { context: 4096, response: 700, thinking: 500 } })).status, 200);
+        assert.deepEqual((await s.get('profiles')).json.profiles.find(q => q.id === p).chat, { context: 4096, response: 700, thinking: 500 });
+        // Validation: unknown budget keys and bad values refuse.
+        assert.equal((await s.post('profiles/update', { id: p, chat: { bogus: 1 } })).status, 400);
+        assert.equal((await s.post('profiles/update', { id: p, chat: { thinking: -5 } })).status, 400);
+
+        // A real generate call: thinking → reasoning.max_tokens, merged over
+        // extra_body's reasoning; response → max_tokens.
+        const room = (await s.post('rooms', { name: 'ThinkRoom' })).json.id;
+        const card = (await s.post('cards', { name: 'T', description: 'T is {{char}}.' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'hi' });
+        llm.requests.length = 0;
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        let body = JSON.parse(llm.requests.find(r => r.url.endsWith('/chat/completions')).body);
+        assert.equal(body.reasoning.max_tokens, 500);
+        assert.equal(body.reasoning.effort, 'high');   // extra_body's reasoning survives the merge
+        assert.equal(body.max_tokens, 700);            // chat.response still caps output
+
+        // Cleared budget → no injected reasoning cap, extra_body's stays.
+        await s.post('profiles/update', { id: p, chat: {} });
+        assert.deepEqual((await s.get('profiles')).json.profiles.find(q => q.id === p).chat, {});
+        llm.requests.length = 0;
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        body = JSON.parse(llm.requests.find(r => r.url.endsWith('/chat/completions')).body);
+        assert.equal(body.reasoning.max_tokens, undefined);
+        assert.equal(body.reasoning.effort, 'high');
+
+        await s.post('rooms/delete', { id: room });
+        await s.post('cards/delete', { id: card });
+        await s.post('profiles/delete', { id: p });
+        if (prevActive) await s.post('profiles/activate', { id: prevActive });
+    });
+
+    test('name-only creates fill defaults — the budgets-page draft path', async () => {
+        // The budgets-page draft saves a bare {name, ...fields} — the create
+        // routes fill every column the form doesn't carry.
+        const inj = (await s.post('promptprofiles', { name: 'Draft inj' })).json.id;
+        const pp = (await s.get('promptprofiles')).json.profiles.find(q => q.prompt_profiles_id_pk === inj);
+        assert.equal(pp.name, 'Draft inj');
+        assert.equal(pp.prompt_order, null);   // null → canonical order downstream
+        assert.equal(pp.include_time, 0);
+        const mp = (await s.post('memprofiles', { name: 'Draft mem' })).json.id;
+        const mprof = (await s.get('memprofiles')).json.profiles.find(q => q.mem_profiles_id_pk === mp);
+        assert.equal(mprof.mem_budget, 800);
+        assert.equal(mprof.mem_gen_budget, 2000);
+        assert.equal(mprof.mem_recent, 3);
+        await s.post('promptprofiles/delete', { id: inj });
+        await s.post('memprofiles/delete', { id: mp });
+    });
+
     test('connection groups: add/rename/delete cascade onto members', async () => {
         // grp assigned freehand registers the group automatically.
         const p = (await s.post('profiles', { name: 'G1', apiUrl: 'http://x/v1', grp: 'Alpha' })).json.id;

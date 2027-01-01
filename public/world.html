@@ -18,21 +18,22 @@
   <div id="pagehead"></div>
   <div class="panel settings" id="bookPanel" hidden>
     <div class="edhead" data-save="saveBook" data-cancel="cancelBook"><h3 id="booktitle">New book</h3></div>
+    <input type="hidden" id="book_id">
     <div class="lbl mt10">Book name</div><input id="book_name" class="wfull" placeholder="e.g. Fantasy realms">
     <small class="hint" id="book_meta"></small>
     <div class="frow mt10">
       <button class="imp" id="book_impbtn" onclick="document.getElementById('imp').click()">Import ST book…</button>
-      <button class="del" id="book_del" onclick="delBook(selBook)" hidden>Delete book</button>
+      <button class="del" id="book_del" onclick="delBook(Number($('book_id').value))" hidden>Delete book</button>
     </div>
     <input type="file" id="imp" accept=".json" hidden onchange="importBook(this)">
   </div>
   <div id="bookView" hidden>
     <div class="panel settings" id="editor" hidden></div>
-    <div class="panel" id="elist"></div>
+    <div class="panel" id="elistwrap"><div id="elist"></div></div>
   </div>
   <div id="placesView" hidden>
     <div class="panel settings" id="placeEditor" hidden></div>
-    <div class="panel" id="plist"></div>
+    <div class="panel" id="plistwrap"><div id="plist"></div></div>
   </div>
 </main>
 </div>
@@ -55,23 +56,29 @@ function renderHead(){
   const mine=!!b&&(!b.owner||b.owner===me);
   const tabs=[{id:'tabBooks',label:'Books',on:!inPlaces,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',on:inPlaces,onclick:'showPlaces()'}];
   if(inPlaces){
+    // The select filters by book; + New place is the bar's child-create
+    // action (like + New entry). Book-level Rename/Delete stay on the
+    // Books tab; each place's Edit/Delete live inside its accordion.
     initHead($('pagehead'),{tabs,title:'Lorebooks',
       select:{id:'placesel',onchange:'pickPlaceBook(Number(this.value))'},
-      newBtn:{id:'btnNewPlace',label:'+ New place',onclick:'newPlace()'}});
+      actions:[{id:'btnNewPlace',label:'+ New place',cls:'act',hidden:!books.some(b=>!b.owner||b.owner===me),onclick:'newPlace()'}]});
     fillSel('placesel',books,selPlaceBook,'— all books —');
     return;
   }
   initHead($('pagehead'),{
     tabs,
     title:'Lorebooks',
-    select:{id:'booksel',onchange:'pickBook(Number(this.value))'},
+    select:{id:'booksel',onchange:'pickBook(this.value)'},
     actions:[
       {id:'viewdel',label:'Delete',cls:'del',hidden:!mine,onclick:'delBook(selBook)'},
-      {id:'btnRename',label:'Rename book',cls:'sec',hidden:!selBook,onclick:'renameBook()'},
+      {id:'btnRename',label:'Rename book',cls:'sec',hidden:!selBook,onclick:'renameBook(selBook)'},
       {id:'btnNewEntry',label:'+ New entry',cls:'act',hidden:!selBook,onclick:'newEntry()'}],
-    newBtn:{id:'btnNewBook',label:'+ New book',onclick:'newBookPanel()'},
   });
-  fillSel('booksel',books,selBook,'— pick a book —');
+  fillSel('booksel',books,selBook,null);
+  // The picker's + New option is the create path (the initEditorPage
+  // newLabel convention) — nothing picked IS the draft.
+  $('booksel').insertAdjacentHTML('afterbegin','<option value="__new">+ New book</option>');
+  if(!selBook)$('booksel').value='__new';
 }
 
 async function load(){
@@ -109,29 +116,39 @@ async function load(){
   const ed=allEntries.find(x=>x.id===selEntry);if(ed){fillEnt(ed);if(draft)fillFields(draft)}
 }
 
-function showPanel(p){$('bookPanel').hidden=p!=='book';$('bookView').hidden=p!=='view'}
-function showBooks(){localStorage.mp_worldtab='books';$('placesView').hidden=true;renderHead();showPanel(selBook?'view':'book')}
-function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;load()}
+function showPanel(p){$('bookPanel').hidden=p!=='book';$('bookView').hidden=p!=='view';$('placesView').hidden=p!=='places'}
+function showBooks(){localStorage.mp_worldtab='books';renderHead();if(!selBook)fillBook(null);showPanel(selBook?'view':'book')}
+function showPlaces(){localStorage.mp_worldtab='places';showPanel('places');load()}
+function restoreTab(){showPanel(localStorage.mp_worldtab==='places'?'places':selBook?'view':'book')}
 
 /* books */
 function fillBook(b){
+  $('book_id').value=b?.id||'';
   $('booktitle').textContent=b?'Edit book: '+b.name:'New book';
   $('book_name').value=b?.name||'';
   $('book_meta').textContent=b?`#${b.id} · ${b.cnt||0} entries · ${b.owner||'shared'}`:'';
   $('book_del').hidden=!b;
   $('book_impbtn').hidden=!!b;
 }
-function pickBook(id){if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
-function renameBook(){fillBook(books.find(b=>b.id===selBook));showPanel('book')}
-function newBookPanel(){setSelBook(0);$('booksel').value=0;fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
-function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null)}
+function pickBook(v){const id=Number(v)||0;if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
+function renameBook(id){fillBook(books.find(b=>b.id===id));showPanel('book')}
+function newBookPanel(){setSelBook(0);renderHead();fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
+function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null);restoreTab()}
 async function saveBook(){
   const name=$('book_name').value.trim();if(!name)return;
-  if(selBook)await api('world/books/update',{id:selBook,name});
+  const id=Number($('book_id').value)||0;
+  if(id)await api('world/books/update',{id,name});
   else{const r=await api('world/books',{name});if(r?.id)setSelBook(r.id);}
-  await load();fillBook(books.find(b=>b.id===selBook));mpFlashSaved();
+  await load();mpFlashSaved();restoreTab();
 }
-async function delBook(id){if(await mpConfirm('Delete this book and all its entries?')){if(selBook===id)newBookPanel();await api('world/books/delete',{id});load()}}
+async function delBook(id){
+  if(!await mpConfirm('Delete this book and all its entries?'))return;
+  if(selBook===id)setSelBook(0);
+  if(selPlaceBook===id){selPlaceBook=0;localStorage.mp_worldplacebook=0}
+  await api('world/books/delete',{id});
+  await load();
+  localStorage.mp_worldtab==='places'?showPlaces():showBooks();
+}
 async function importBook(input){
   const f=input.files[0];input.value='';if(!f)return;
   const r=await api('world/import',{book:await f.text(),name:f.name.replace(/\.json$/,'')});
@@ -264,6 +281,7 @@ async function savePlace(){
   mpFlashSaved();load();
 }
 async function delPlace(id){if(await mpConfirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
+
 load().then(()=>{
   if(localStorage.mp_worldtab==='places')return showPlaces();
   showBooks();selBook?pickBook(selBook):newBookPanel();

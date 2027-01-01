@@ -16,6 +16,10 @@ initEditorPage({
             { id: 'desc', label: 'Description', hint: 'Shown in member lists and card views.', type: 'textarea' },
             { id: 'personality', label: 'Personality', type: 'textarea' },
         ]},
+        { title: 'Prompting', hint: 'Steering sent with every room turn — not just on session start.', fields: [
+            { id: 'sysp', label: 'System prompt', hint: 'How the agent should carry itself in the room — sent before each batch of new lines.', type: 'textarea' },
+            { id: 'phist', label: 'Post-history note', hint: 'A reminder tacked on after the new lines — e.g. stay casual, keep it short.', type: 'textarea' },
+        ]},
         { title: 'Connection', hint: 'How the server reaches the agent\'s process.', fields: [
             { id: 'cmd', label: 'Command', hint: 'Spawned through sh -c on the server — devin acp, ssh tablet devin acp, nc host 7777.', ph: 'devin acp' },
             { id: 'cwd', label: 'Working directory', hint: 'The agent\'s workspace on ITS host — remote commands only need it to exist there.', ph: '/work' },
@@ -31,6 +35,7 @@ initEditorPage({
     titleOf: a => a.name,
     values: a => ({
         name: a.name, desc: a.description || '', personality: a.personality || '',
+        sysp: a.system_prompt || '', phist: a.post_history_instructions || '',
         cmd: a.acp_command || '', cwd: a.acp_cwd || '', perms: a.acp_perms === 'ask' ? 'ask' : 'auto',
         avatar: a.avatar ? `/api/avatar?id=${a.id}&t=${Date.now()}` : '',
     }),
@@ -38,6 +43,7 @@ initEditorPage({
     save: (id, v) => {
         const body = {
             name: v.name.trim(), description: v.desc.trim(), personality: v.personality.trim(),
+            system_prompt: v.sysp.trim(), post_history_instructions: v.phist.trim(),
             acp_command: v.cmd.trim(), acp_cwd: v.cwd.trim(), acp_perms: v.perms,
         };
         return id ? api('cards/update', { id, ...body }) : api('cards', body);

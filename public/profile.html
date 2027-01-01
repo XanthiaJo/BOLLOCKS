@@ -15,16 +15,15 @@
 <body class="pg-profile">
 <div id="content">
 <main class="narrow">
-  <div class="panel settings">
-    <h3>Profile settings</h3>
+  <div id="pagehead"></div>
+  <div class="panel settings" id="profpanel">
+    <h4>Profile settings</h4>
     <div class="lbl">Username</div>
     <input id="p_handle" autocomplete="username">
     <div class="lbl">Email</div>
     <input id="p_email" type="email" autocomplete="email">
     <button onclick="saveProfile()" class="mt12">Save</button>
-  </div>
-  <div class="panel settings">
-    <h3>Change password</h3>
+    <h4>Change password</h4>
     <div class="lbl">Current password</div>
     <input id="pw_cur" type="password" autocomplete="current-password">
     <div class="lbl">New password</div>
@@ -39,6 +38,8 @@
 <script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script>
+
+initHead($('pagehead'),{title:'Profile'});
 
 async function load(){
   const m=await get('me');
@@ -58,6 +59,7 @@ async function savePw(){
   $('pw_cur').value=$('pw_new').value=$('pw_new2').value='';
   mpFlashSaved('Password changed');
 }
+setupAcc($('profpanel'),'mp_profile_acc',['Profile settings','Change password']);
 load();
 </script>
 </body>

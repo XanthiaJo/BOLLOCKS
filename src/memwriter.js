@@ -8,7 +8,7 @@ import { db, MSG_SQL, HAS_TRIG, LIVE_MEMS } from './db.js';
 import { push } from './lib/sse.js';
 import { dedupeNew, dedupeRoom, normContent } from './lib/memdedupe.js';
 import { llmCall, tok, logPrompt } from './lib/llm.js';
-import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatShift, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
+import { arcNames, arcWords, arcTitleSplit, arcVariant, arcBeatPush, arcSentence, ARC_TITLE_MAX } from './lib/arcmatch.js';
 import {
     MEM_EXTRACT_PROMPT, MEM_ARCS_SUFFIX,
     MEM_ARC_MEMBERS_PROMPT, MEM_CLOSE_PROMPT, memProfileFor, memPrompt,
@@ -172,7 +172,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // A closed thread revived by an [arc] beat re-anchors its span at the
     // current message — same rule as the reopen route, so a second close
     // consolidates only the continuation.
-    const upArc = db.prepare(`UPDATE room_arcs SET summary=?, beats=COALESCE(?,beats), status='open', updated=datetime('now'),
+    const upArc = db.prepare(`UPDATE room_arcs SET summary=?, status='open', updated=datetime('now'),
         opened_messages_id_fk=CASE WHEN status<>'open' THEN ? ELSE opened_messages_id_fk END,
         closed_messages_id_fk=CASE WHEN status<>'open' THEN NULL ELSE closed_messages_id_fk END
         WHERE room_arcs_id_pk=?`);
@@ -180,7 +180,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // without it a failed/empty close pass leaves the last advance's
     // note as the chapter summary forever.
     const closeArc = db.prepare(`UPDATE room_arcs SET status='resolved', closed_messages_id_fk=?,
-        summary=COALESCE(NULLIF(?,''),summary), beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?`);
+        summary=COALESCE(NULLIF(?,''),summary), updated=datetime('now') WHERE room_arcs_id_pk=?`);
     const closedArcs = [];
     // A memory's matching arc line immediately follows it in model output.
     // Also accept an arc line immediately before its memory for older/custom
@@ -221,8 +221,8 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
             if (!title || (mem.mem_max_arcs ?? 10) <= 0) continue;
             const ex = findArcFuzzy(title);
             let arcId = null;
-            if (arc === 'arc-close') { if (ex) { closeArc.run(hiId, summary, arcBeatShift(ex.id, summary), ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
-            else if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), hiId, ex.id); arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
+            if (arc === 'arc-close') { if (ex) { arcBeatPush(ex.id, summary); closeArc.run(hiId, summary, ex.id); closedArcs.push(ex.id); arcId = ex.id; ops.push(`closed arc ${ex.id} "${title}"`); } }
+            else if (ex) { if (summary) { arcBeatPush(ex.id, summary); upArc.run(summary, hiId, ex.id); } arcId = ex.id; ops.push(`advanced arc ${ex.id} "${title}"`); }
             else { arcId = insArc.run(roomId, title, summary, hiId).lastInsertRowid; ops.push(`opened arc ${arcId} "${title}"`); }
             if (arcId && pendingMemoryId) {
                 db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?").run(arcId, pendingMemoryId);
@@ -494,8 +494,9 @@ export async function consolidateArc(roomId, arcId) {
             const tm = r.text.match(/(?:^|\n)\s*Title:\s*["'“”]?(.+?)["'“”]?\s*(?=\n|$)/m);
             const summary = arcSentence(r.text.replace(/(?:^|\n)\s*Title:.*$/m, '').trim());
             const title = tm ? tm[1].trim().slice(0, ARC_TITLE_MAX) : null;
-            db.prepare("UPDATE room_arcs SET summary=?, title=COALESCE(?,title), beats=COALESCE(?,beats), updated=datetime('now') WHERE room_arcs_id_pk=?")
-                .run(summary, title && title.toLowerCase() !== arc.title.toLowerCase() ? title : null, arcBeatShift(arcId, summary), arcId);
+            arcBeatPush(arcId, summary);
+            db.prepare("UPDATE room_arcs SET summary=?, title=COALESCE(?,title), updated=datetime('now') WHERE room_arcs_id_pk=?")
+                .run(summary, title && title.toLowerCase() !== arc.title.toLowerCase() ? title : null, arcId);
         }
     }
     // Fold the memories the model identifies as beats of THIS thread.
