@@ -924,5 +924,5 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 /* ===== world.html — page rules carry the .pg-world scope ===== */
 
 /* world-page cards wear the darker blue (the banner accent's shade) */
-.pg-world #elist .card:not(.editing),
-.pg-world #plist .card:not(.editing){background:var(--accent-bg)}
+.pg-world #elist .card,
+.pg-world #plist .card{background:var(--accent-bg)}
