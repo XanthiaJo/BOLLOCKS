@@ -54,6 +54,7 @@ export default [
         mpFlashSaved: "readonly",
         mpSettingsTabs: "readonly",
         mpCrumbs: "readonly",
+        mpCrumbHtml: "readonly",
         epOpts: "readonly",
         epField: "readonly",
         mpDialog: "readonly",
