@@ -581,7 +581,13 @@ textarea:is(.ta-xs,.ta-s,.ta-m,.ta-l,.ta-xl,.ta-2xl,.ta-3xl):not(:placeholder-sh
 /* Nav link strip — transparent wrapper on desktop (display:contents keeps
    nav's gap applying to the links); on mobile it hides and the ☰ menu's
    .mp-navmenu dropdown takes over. */
-.navlinks{display:contents}
+.navlinks{display:flex;gap:14px}
+/* Optically centred on the bar — absolute so the 270px brand and the
+   slimmer search/user cluster don't pull the midpoint off-centre.
+   Narrow desktops keep it in flow to dodge a brand collision. */
+@media (min-width:951px){
+  .navlinks{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+}
 /* Hamburger — never on desktop, where the links show inline. */
 .mp-menutgl{display:none}
 .mp-navmenu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--panel);border-bottom:1px solid var(--edge);padding:6px 0;z-index:60;box-shadow:0 12px 28px var(--veil-soft)}
