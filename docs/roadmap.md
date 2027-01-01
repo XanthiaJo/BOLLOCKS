@@ -19,7 +19,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 ## Chat — `index.html`
 
 <!-- roadmap:chat -->
-- [ ] **feat(chat): thumbs up/down on AI replies — a taste signal that steers future replies** ([#557](https://github.com/XanthiaJo/BOLLOCKS/issues/557))
+- [ ] **feat(chat): thumbs up/down on AI replies — encourage/discourage behavior, not regen** ([#557](https://github.com/XanthiaJo/BOLLOCKS/issues/557))
 - [ ] **Chat: replies retread injected context instead of drifting — tune the anchor/momentum balance** ([#541](https://github.com/XanthiaJo/BOLLOCKS/issues/541))
 - [ ] **Prompt inspector: group injected memories by section** ([#508](https://github.com/XanthiaJo/BOLLOCKS/issues/508)) — show smart memories grouped by section (per type and per character) so it's clear what the AI is carrying into each generation.
   - [x] per-section token inspector + click-to-view section text (Log tab) *(2026-12-12)*
