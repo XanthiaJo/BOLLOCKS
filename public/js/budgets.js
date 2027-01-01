@@ -15,7 +15,6 @@ initHead($('pagehead'), {
     tabs: TABS.map(([id, l]) => ({ id: `bt_${id}`, label: l, on: id === curTab, onclick: `btab('${id}')` })),
     select: { id: 'budsel', onchange: 'bpick(this.value)' },
     actions: [{ id: 'budactive', label: 'Make active', onclick: 'budActivate()', hidden: true }],
-    newBtn: { id: 'budnew', label: '+ New profile', onclick: 'budNew()' },
 });
 
 window.btab = t => {
@@ -24,6 +23,7 @@ window.btab = t => {
     render();
 };
 window.bpick = v => {
+    if (v === '__new') { budNew(); return; }
     const id = Number(v) || 0;
     if (curTab === 'chat') { curConn = id; localStorage.mp_budgetconn = id || ''; }
     else if (curTab === 'inj') { curInj = id; localStorage.mp_budgetinj = id || ''; }
@@ -32,7 +32,7 @@ window.bpick = v => {
 };
 window.budNew = async () => {
     const name = await mpPrompt('New profile', { label: 'Name' });
-    if (!name?.trim()) return;
+    if (!name?.trim()) { render(); return; }
     const route = curTab === 'inj' ? 'promptprofiles' : 'memprofiles';
     const r = await api(route, { name: name.trim() });
     if (r?.error) return mpAlert(r.error);
@@ -95,9 +95,11 @@ function render() {
     const items = P.items();
     const p = P.find(P.cur());
     fillSel('budsel', items, P.cur(), P.ph);
+    // Creation lives in the picker — the + New option, like initEditorPage's
+    // newLabel. Chat's connections are made on the Connections page.
+    if (curTab !== 'chat') $('budsel').insertAdjacentHTML('afterbegin', '<option value="__new">+ New profile</option>');
     $('budtitle').textContent = p ? (p.name || P.empty) : P.empty;
     $('budintro').innerHTML = INTRO[curTab];
-    $('budnew').hidden = curTab === 'chat';
     $('budactive').hidden = !(curTab === 'inj' && p && !p.active);
     if (!items.length) {
         $('budbody').innerHTML = `<span class="hint">No ${P.noun === 'a connection' ? 'connections' : 'profiles'} yet${curTab === 'chat' ? ' — add one on the <a href="/connection.html" class="txm">Connections</a> page' : ' — hit + New profile'}.</span>`;
