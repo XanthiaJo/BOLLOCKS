@@ -27,7 +27,8 @@ function renderConns(){
       hint:'What a chat reply through this connection may ask for — blank fields ride the connection\'s Token ceilings.',
       fields:[
         {id:'cctx',type:'number',label:'Max prompt tokens (input)',title:'Prompt cap for chat replies',hint:`What a reply may spend on its prompt. (ceiling: ${p.context_size||'unlimited'})`,attrs:'min="0" step="512"',ph:p.context_size||'ceiling',val:p.chat?.context??''},
-        {id:'cmax',type:'number',label:'Max response length (output)',title:'Max tokens a reply may write',hint:`What a reply may write. (ceiling: ${p.max_response||'unlimited'})`,attrs:'min="0" step="128"',ph:p.max_response||'ceiling',val:p.chat?.response??''}]})+
+        {id:'cmax',type:'number',label:'Max response length (output)',title:'Max tokens a reply may write',hint:`What a reply may write. (ceiling: ${p.max_response||'unlimited'})`,attrs:'min="0" step="128"',ph:p.max_response||'ceiling',val:p.chat?.response??''},
+        {id:'cthk',type:'number',label:'Max thinking tokens',title:'Cap on the model\'s hidden reasoning',hint:'Cap on the model\'s hidden reasoning — sent as reasoning.max_tokens (OpenRouter-style; providers that don\'t know it ignore it). Blank = uncapped.',attrs:'min="0" step="256"',ph:'uncapped',val:p.chat?.thinking??''}]})+
     pgroupHtml({title:'Sampling',
       hint:'Reply-generation dials — blank fields use the provider default. Chat replies only; memory, tool and vision calls keep tuned fixed values (their output is parsed). Same fields as the connection editor\'s Sampling group.',
       fields:[
@@ -67,7 +68,7 @@ function render(){
 window.chatSaveConns=async()=>{
   if(!conns.find(x=>x.id===curConn)){mpAlert('Pick a connection first');return;}
   const sampling=samplingBody();if(!sampling)return;
-  const r=await api('profiles/update',{id:curConn,chat:{context:$('cctx').value,response:$('cmax').value},sampling});
+  const r=await api('profiles/update',{id:curConn,chat:{context:$('cctx').value,response:$('cmax').value,thinking:$('cthk').value},sampling});
   if(r?.error){mpAlert(r.error);return;}
   mpFlashSaved?.();
   await load();
