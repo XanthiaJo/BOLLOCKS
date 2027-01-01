@@ -93,7 +93,7 @@ may use. Needing more than a couple on one element = a named class.
 | `.nolist` | `list-style:none;margin:0;padding:0` — stripped lists (add `.mt*`/`.mb*` for rhythm) |
 | `.narrow` | `max-width:520px` — a content column narrower than `main`'s 860px |
 | `.memsec` + `.cardtools` | relative anchor + absolute top-right action overlay on cards (delete-confirm swaps) |
-| `.defpre` | collapsed "show the built-in prompt" reveal block |
+| `.defpre` | view-mode "Built-in default" fact block — an empty prompt field shows the default it falls back to |
 | `.subh` | muted section divider heading inside a list |
 
 Number inputs inside `.settings` are 80px by convention — no class
