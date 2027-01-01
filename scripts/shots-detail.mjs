@@ -6,7 +6,7 @@
 // Expects the same seeded instance screenshots.mjs runs against.
 /* global $, allCards, chatTab, cmdFilter, document, editArc, editIdx,
    editMsg, emojiMenu, localStorage, newMem, newPlace, npcMenu, openWizard,
-   setPMode, showPlaces, tab, __ep_char_pick, __ep_conn_tab */
+   pickTool, setPMode, showPlaces, tab, toolsTab, __ep_conn_tab */
 import { chromium } from './lib/pw.mjs';
 import path from 'node:path';
 import os from 'node:os';
