@@ -31,31 +31,31 @@ function newUser(){$('newbox').hidden=!$('newbox').hidden}
 function cancelNew(){$('newbox').hidden=true;for(const i of['newhandle','newemail','newpass'])$(i).value=''}
 async function saveNew(){
     const handle=$('newhandle').value.trim(),password=$('newpass').value,email=$('newemail').value.trim();
-    if(!handle||!password)return alert('handle and password required');
+    if(!handle||!password)return mpAlert('handle and password required');
     const r=await api('register',{handle,password});
-    if(r.error)return alert(r.error);
+    if(r.error)return mpAlert(r.error);
     if(email)await api('admin/users/update',{id:r.id,email});
     cancelNew();mpFlashSaved();load();
 }
 function editUser(id){editId=id;load()}
 async function setAdmin(id,v){
     const r=await api('admin/users/update',{id,admin:v});
-    if(r.error)alert(r.error); // e.g. demoting the only admin — server refuses
+    if(r.error)mpAlert(r.error); // e.g. demoting the only admin — server refuses
     load();
 }
 function cancelEdit(){editId=0;load()}
 async function saveEdit(){
     const u=users.find(x=>x.id===editId);if(!u)return;
     const r=await api('admin/users/update',{id:u.id,handle:$('edhandle').value,email:$('edemail').value});
-    if(r.error)return alert(r.error);
+    if(r.error)return mpAlert(r.error);
     const p=$('edpass').value;
-    if(p){const r2=await api('admin/users/password',{id:u.id,password:p});if(r2.error)return alert(r2.error)}
+    if(p){const r2=await api('admin/users/password',{id:u.id,password:p});if(r2.error)return mpAlert(r2.error)}
     editId=0;mpFlashSaved();load();
 }
 async function delUser(id,handle){
-    if(!confirm(`Delete ${handle}? Their cards, rooms, profiles and sessions all go with them.`))return;
+    if(!await mpConfirm(`Delete ${handle}? Their cards, rooms, profiles and sessions all go with them.`,{danger:true,ok:'Delete'}))return;
     const r=await api('users/delete',{id});
-    if(r.error)return alert(r.error);
+    if(r.error)return mpAlert(r.error);
     load();
 }
 (async()=>{

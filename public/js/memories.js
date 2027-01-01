@@ -80,12 +80,12 @@ function editForm(m){
   return `<div class="card editing settings">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
     <div class="frow fwrap mb6">
-      ${m.type==='state'?`<span class="grow"><span class="cap mt0">Subject</span><input id="em_key_${m.id}" placeholder="what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates"></span>`:''}
-      <span><span class="cap mt0">Type</span><select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select></span>
-      ${curTab==='user'?`<span><span class="cap mt0">Scope</span><select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select></span>`:''}
+      ${m.type==='state'?`<span class="grow"><span class="lbl mt0">Subject</span><input id="em_key_${m.id}" placeholder="what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates"></span>`:''}
+      <span><span class="lbl mt0">Type</span><select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select></span>
+      ${curTab==='user'?`<span><span class="lbl mt0">Scope</span><select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select></span>`:''}
     </div>
     <textarea id="em_content_${m.id}" class="ta-l wfull"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
-    <span class="cap">Trigger keywords</span><span class="hint">empty = canon (always in the prompt)</span>
+    <span class="lbl">Trigger keywords</span><span class="hint">empty = canon (always in the prompt)</span>
     <input id="em_trig_${m.id}" placeholder="e.g. green, colour" value="${esc(trigList(m.triggers))}" class="wfull mt4 fs85">
   </div>`;
 }
@@ -169,12 +169,12 @@ $('list').addEventListener('drop',async e=>{if(!dragMem)return;e.preventDefault(
   else if(tgt)await linkMem(d.id,tgt)});
 async function linkMem(id,target){
   const r=await api('memories/link',{id,target});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   mpFlashSaved('Linked — newest telling stays live');load();
 }
 async function unlinkMem(id,target){
   const r=await api('memories/unlink',{id,target});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   mpFlashSaved(target?'Moved under that telling':'Restored to the live set');load();
 }
 // Touch fallback — drag events never fire on touch browsers, so a

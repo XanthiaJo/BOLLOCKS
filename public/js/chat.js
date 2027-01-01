@@ -44,17 +44,17 @@ function samplingBody(){
   for(const [id,key,min,max,integer] of fields){
     const raw=$(id).value.trim();if(raw==='')continue;
     const n=Number(raw);
-    if(!Number.isFinite(n)||(integer&&!Number.isInteger(n))||(min!=null&&n<min)||(max!=null&&n>max)){alert(`${key} must be ${integer?'an integer':'a number'}${min!=null?` >= ${min}`:''}${max!=null?` and <= ${max}`:''}`);return null}
+    if(!Number.isFinite(n)||(integer&&!Number.isInteger(n))||(min!=null&&n<min)||(max!=null&&n>max)){mpAlert(`${key} must be ${integer?'an integer':'a number'}${min!=null?` >= ${min}`:''}${max!=null?` and <= ${max}`:''}`);return null}
     out[key]=n;
   }
-  if(out.repetition_penalty!==undefined&&out.repetition_penalty<=0){alert('repetition_penalty must be > 0');return null}
+  if(out.repetition_penalty!==undefined&&out.repetition_penalty<=0){mpAlert('repetition_penalty must be > 0');return null}
   const raw=$('s_logit').value.trim();
   if(raw){
     let bias;
-    try{bias=JSON.parse(raw)}catch{alert('Logit bias must be a JSON object');return null}
-    if(!bias||typeof bias!=='object'||Array.isArray(bias)){alert('Logit bias must be a JSON object');return null}
+    try{bias=JSON.parse(raw)}catch{mpAlert('Logit bias must be a JSON object');return null}
+    if(!bias||typeof bias!=='object'||Array.isArray(bias)){mpAlert('Logit bias must be a JSON object');return null}
     for(const [k,v] of Object.entries(bias))
-      if(!/^\d+$/.test(k)||typeof v!=='number'||!Number.isFinite(v)){alert('Logit bias must map token ids to numbers');return null}
+      if(!/^\d+$/.test(k)||typeof v!=='number'||!Number.isFinite(v)){mpAlert('Logit bias must map token ids to numbers');return null}
     out.logit_bias=bias;
   }
   return out;
@@ -65,10 +65,10 @@ function render(){
 }
 
 window.chatSaveConns=async()=>{
-  if(!conns.find(x=>x.id===curConn)){alert('Pick a connection first');return;}
+  if(!conns.find(x=>x.id===curConn)){mpAlert('Pick a connection first');return;}
   const sampling=samplingBody();if(!sampling)return;
   const r=await api('profiles/update',{id:curConn,chat:{context:$('cctx').value,response:$('cmax').value},sampling});
-  if(r?.error){alert(r.error);return;}
+  if(r?.error){mpAlert(r.error);return;}
   mpFlashSaved?.();
   await load();
 };

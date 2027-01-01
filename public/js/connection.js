@@ -25,11 +25,11 @@ window.fetchModels = async quiet => {
             apiUrl: $('ep_conn_f_api_url').value.trim(), key: $('ep_conn_f_api_key').value.trim(), headers: $('ep_conn_f_headers').value.trim() || '{}' });
     } catch (e) {
         if (quiet) { $('modelmenu').innerHTML = '<div class="opt note">model list failed — ' + esc(String(e?.message || e)) + '</div>'; return; }
-        $('modelmenu').hidden = true; return alert('Model list failed: ' + (e?.message || e));
+        $('modelmenu').hidden = true; return mpAlert('Model list failed: ' + (e?.message || e));
     }
     if (r?.error) {
         if (quiet) { $('modelmenu').innerHTML = '<div class="opt note">' + esc(r.error) + '</div>'; return; }
-        $('modelmenu').hidden = true; return alert(r.error);
+        $('modelmenu').hidden = true; return mpAlert(r.error);
     }
     modelList = r?.models || [];
     if (!modelList.length) { $('modelmenu').innerHTML = '<div class="opt note">endpoint returned no models</div>'; return; }
@@ -45,7 +45,7 @@ window.reasonApply = on => {
     let x = {};
     try { x = JSON.parse($('ep_conn_f_extra_body').value || '{}'); } catch {
         if (on) return true;
-        alert('Extra body must be JSON — fix it before toggling reasoning');
+        mpAlert('Extra body must be JSON — fix it before toggling reasoning');
         return false;
     }
     if (on) {
@@ -103,8 +103,8 @@ function headersJson(raw) {
 window.testConn = async () => {
     const el = $('conn_testres');
     const headers = headersJson($('ep_conn_f_headers').value);
-    if (headers === null) return alert('Headers must be JSON or "name: value" lines');
-    if ($('ep_conn_f_extra_body').value.trim()) { try { JSON.parse($('ep_conn_f_extra_body').value); } catch { return alert('Extra body must be JSON'); } }
+    if (headers === null) return mpAlert('Headers must be JSON or "name: value" lines');
+    if ($('ep_conn_f_extra_body').value.trim()) { try { JSON.parse($('ep_conn_f_extra_body').value); } catch { return mpAlert('Extra body must be JSON'); } }
     el.className = 'tres'; el.textContent = 'testing…';
     const r = await api('profiles/test', { profileId: window.__ep_conn_cur().item?.id || null,
         apiUrl: $('ep_conn_f_api_url').value.trim(), model: $('ep_conn_f_model').value.trim(), key: $('ep_conn_f_api_key').value.trim(),
@@ -114,17 +114,27 @@ window.testConn = async () => {
     else { el.className = 'tres terr'; el.textContent = '✗ ' + (r?.error || 'test failed') + (r?.status ? ` (http ${r.status})` : ''); }
 };
 
-// Group management — prompt-driven since the picker is a <select> now
+// Group management — modal-driven since the picker is a <select> now
 // (optgroups can't host buttons). The server keeps the name list; rename
 // moves member profiles, delete ungroups them (profiles are never deleted).
 window.manageGroups = async () => {
-    const names = connGroups.join(', ') || '(none)';
-    const op = prompt(`Groups: ${names}\n\nadd / rename / delete`, 'add')?.trim().toLowerCase();
-    if (op === 'add') { const g = prompt('Group name:'); if (g?.trim()) await api('profiles/groups', { op: 'add', name: g.trim() }); }
-    else if (op === 'rename' || op === 'delete') {
-        const g = prompt(`Group (${connGroups.join(', ')}):`); if (!g) return;
-        if (op === 'rename') { const to = prompt(`Rename "${g}" to:`); if (to?.trim() && to.trim() !== g) await api('profiles/groups', { op: 'rename', name: g, to: to.trim() }); }
-        else if (confirm(`Delete group "${g}"? Its members become ungrouped — no profiles are deleted.`)) await api('profiles/groups', { op: 'delete', name: g });
+    const op = await mpDialog({
+        title: 'Groups',
+        html: `<p class="mt0 hint">${esc(connGroups.join(', ') || '(none)')}</p>`,
+        buttons: [{ label: 'Add', val: 'add' }, { label: 'Rename', val: 'rename' }, { label: 'Delete', val: 'delete', cls: 'del' }, { label: 'Cancel', cls: 'sec' }],
+    });
+    if (!op) return;
+    if (op === 'add') {
+        const g = await mpPrompt('New group', { label: 'Name' });
+        if (g?.trim()) await api('profiles/groups', { op: 'add', name: g.trim() });
+    } else {
+        const g = await mpDialog({ title: `${op === 'rename' ? 'Rename' : 'Delete'} group`, input: { label: 'Group', type: 'select', options: connGroups.map(x => ({ v: x, label: x })) }, buttons: [{ label: 'OK', input: true }, { label: 'Cancel', cls: 'sec' }] });
+        if (!g) return;
+        if (op === 'rename') {
+            const to = await mpPrompt(`Rename "${g}"`, { label: 'New name', def: g });
+            if (to?.trim() && to.trim() !== g) await api('profiles/groups', { op: 'rename', name: g, to: to.trim() });
+        }
+        else if (await mpConfirm(`Delete group "${g}"? Its members become ungrouped — no profiles are deleted.`, { danger: true, ok: 'Delete' })) await api('profiles/groups', { op: 'delete', name: g });
     }
     window.__ep_conn_cur().reload();
 };
@@ -226,7 +236,7 @@ initEditorPage({
                         grp: v.grp.trim() };
                     const r = id ? await api('profiles/update', { id, ...b }) : await api('profiles', b);
                     const pid = id || r?.id;
-                    if (pid) { const rc = await api('tools/connTools', { conn: pid, tools: v._tools }); if (rc?.error) return alert(rc.error); }
+                    if (pid) { const rc = await api('tools/connTools', { conn: pid, tools: v._tools }); if (rc?.error) return mpAlert(rc.error); }
                     return r;
                 },
                 del: p => api('profiles/delete', { id: p.id }),

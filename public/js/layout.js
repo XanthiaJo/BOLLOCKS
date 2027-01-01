@@ -746,11 +746,11 @@ let mpAvImg = null, mpAvScale = 1, mpAvSize = 0, mpAvX = 0, mpAvY = 0, mpAvDrag 
 function mpEnsureCrop() {
     if ($('mpavcrop')) return;
     document.body.insertAdjacentHTML('beforeend',
-        `<div id="mpavcrop" class="cropv" hidden><div class="cropc">
-          <div class="cap mt0 mb8">Drag to crop — confirm keeps the square</div>
+        `<div id="mpavcrop" class="veil" hidden><div class="vcard cent">
+          <div class="lbl mb8">Drag to crop — confirm keeps the square</div>
           <div class="rel ib"><img id="mpavimg" draggable="false"><div id="mpavbox"></div></div>
           <div class="mt10">
-            <label class="cap ib">Size</label>
+            <label class="lbl ib">Size</label>
             <input type="range" id="mpavsize" class="w160" min="30" max="100" value="90">
             <button id="mpavok">Use crop</button>
             <button class="sec" id="mpavcancel">Cancel</button>
@@ -789,7 +789,7 @@ function mpEnsureCrop() {
     $('mpavpick').onchange = e => {
         const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         const img = new Image();
-        img.onerror = () => alert('Could not read that image — HEIC phone photos are not supported, save as JPG or PNG first');
+        img.onerror = () => mpAlert('Could not read that image — HEIC phone photos are not supported, save as JPG or PNG first');
         img.onload = () => {
             mpAvImg = img;
             mpAvScale = Math.min(1, 400 / Math.max(img.width, img.height));
@@ -804,6 +804,43 @@ function mpEnsureCrop() {
     };
 }
 window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click(); };
+
+/* Shared modal — one generated .veil/.vcard for every prompt, confirm
+   and alert, so native prompt()/confirm()/alert() never appear. Esc,
+   backdrop click and Cancel resolve null; Enter hits the first button.
+   buttons: [{label, cls?, val?, input?}] — input:true resolves the
+   input's value, val wins otherwise (absent val → null). The card is
+   .settings-scoped so mpDialog's input renders through epField. */
+let mpDlgRes = null;
+const mpDlgDone = v => { const r = mpDlgRes; mpDlgRes = null; $('mpdlg').hidden = true; r?.(v); };
+function mpEnsureDlg() {
+    if ($('mpdlg')) return;
+    document.body.insertAdjacentHTML('beforeend', '<div id="mpdlg" class="veil" hidden><div class="vcard settings" id="mpdlgc"></div></div>');
+    $('mpdlg').addEventListener('mousedown', e => { if (e.target.id === 'mpdlg') mpDlgDone(null); });
+    document.addEventListener('keydown', e => { if (!$('mpdlg').hidden && e.key === 'Escape') mpDlgDone(null); });
+}
+window.mpDialog = ({ title = '', html = '', input = null, buttons = [{ label: 'OK', val: true }] } = {}) => {
+    mpEnsureDlg();
+    return new Promise(res => {
+        mpDlgRes = res;
+        const c = $('mpdlgc');
+        c.innerHTML =
+            (title ? `<h4 class="mt0">${esc(title)}</h4>` : '')
+            + html
+            + (input ? epField({ id: 'mpdlg_in', label: input.label || '', hint: input.hint, val: input.def, ph: input.ph, type: input.type || 'text', options: input.options }) : '')
+            + `<div class="frow right g12 mt10">${buttons.map((b, i) => `<button id="mpdlg_b${i}"${b.cls ? ` class="${b.cls}"` : ''}>${esc(b.label)}</button>`).join('')}</div>`;
+        buttons.forEach((b, i) => { $(`mpdlg_b${i}`).onclick = () => mpDlgDone(b.input ? $('mpdlg_in').value : (b.val ?? null)); });
+        const inp = $('mpdlg_in');
+        if (inp) { inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('mpdlg_b0').click(); } }; inp.focus(); inp.select?.(); }
+        else $('mpdlg_b0').focus();
+        $('mpdlg').hidden = false;
+    });
+};
+window.mpConfirm = (text, { ok = 'OK', danger = false } = {}) =>
+    mpDialog({ html: `<p class="mt0">${esc(text)}</p>`, buttons: [{ label: ok, cls: danger ? 'del' : '', val: true }, { label: 'Cancel', cls: 'sec', val: false }] }).then(v => v === true);
+window.mpPrompt = (title, input = {}) =>
+    mpDialog({ title, input, buttons: [{ label: input.ok || 'OK', input: true }, { label: 'Cancel', cls: 'sec' }] });
+window.mpAlert = text => mpDialog({ html: `<p class="mt0">${esc(text)}</p>` });
 
 /* Panel anatomy — the ONE place group panels and spec-field markup are
    built, shared by initEditorPage and any page rendering a panel by hand
@@ -1023,7 +1060,7 @@ window.initEditorPage = cfg => {
         const fld = FL().find(x => x.id === fId), im = $(fid(fld));
         const id = selId();
         if (!id) { pending[fId] = b64; im.src = url; im.classList.remove('voff'); $(fid(fld) + '_del').hidden = false; return; }
-        api(avApi, { id, png_b64: b64 }).then(r => r.error ? alert(r.error) : load());
+        api(avApi, { id, png_b64: b64 }).then(r => r.error ? mpAlert(r.error) : load());
     });
     window[`__ep_${K}_avstage`] = (fId, b64, url) => {
         const fld = FL().find(x => x.id === fId), im = $(fid(fld));
@@ -1034,7 +1071,7 @@ window.initEditorPage = cfg => {
         const fld = FL().find(x => x.id === fId), im = $(fid(fld));
         const id = selId();
         if (!id) { pending[fId] = null; im.src = ''; im.classList.add('voff'); $(fid(fld) + '_del').hidden = true; return; }
-        api(avApi, { id, del: true }).then(r => r.error ? alert(r.error) : load());
+        api(avApi, { id, del: true }).then(r => r.error ? mpAlert(r.error) : load());
     };
 
     const selId = () => Number($(`ep_${K}_id`).value) || 0;
@@ -1165,9 +1202,9 @@ window.initEditorPage = cfg => {
         const id = selId();
         const v = readVals();
         const sp = spec();
-        const bad = sp.validate?.(v); if (bad) return alert(bad);
+        const bad = sp.validate?.(v); if (bad) return mpAlert(bad);
         const r = await sp.save(id || null, v);
-        if (r?.error) return alert(r.error);
+        if (r?.error) return mpAlert(r.error);
         const newId = id || r?.[PK()] || r?.id;
         for (const [fId, b64] of Object.entries(pending))
             if (b64 && newId) await api(avApi, { id: newId, png_b64: b64 });
@@ -1178,8 +1215,8 @@ window.initEditorPage = cfg => {
     window[`__ep_${K}_cancel`] = () => { const a = item(); a ? edit(a) : draft(); };
     window[`__ep_${K}_del`] = async () => {
         const a = item(), sp = spec(); if (!a || !sp.del) return;
-        if (sp.delConfirm && !confirm(sp.delConfirm(a))) return;
-        const r = await sp.del(a); if (r?.error) return alert(r.error);
+        if (sp.delConfirm && !await mpConfirm(sp.delConfirm(a), { danger: true, ok: 'Delete' })) return;
+        const r = await sp.del(a); if (r?.error) return mpAlert(r.error);
         localStorage[lsKey()] = 0; load();
     };
     load();

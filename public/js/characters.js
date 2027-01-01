@@ -69,8 +69,8 @@ window.importCard = async input => {
     let r;
     if (f.name.endsWith('.json')) r = await api('cards/import', { card: await f.text() });
     else { const b64 = await fileToB64(f); r = await api('cards/import', { png_b64: b64 }); }
-    if (r.error) return alert(r.error);
-    alert('imported ' + r.name); window.__ep_char_cur().reload();
+    if (r.error) return mpAlert(r.error);
+    mpAlert('imported ' + r.name); window.__ep_char_cur().reload();
 };
 
 initEditorPage({
@@ -177,7 +177,7 @@ window.openWizard = () => {
 };
 window.wzCancel = () => { $('wizard').hidden = true; wz = null; clearDirty(); window.__ep_char_blank(); };
 window.wzStep = d => {
-    if (d > 0 && wz.step === 0 && !wz.name.trim()) return alert('needs a name');
+    if (d > 0 && wz.step === 0 && !wz.name.trim()) return mpAlert('needs a name');
     if (d > 0 && wz.step === WZ_STEPS.length - 1) return wzFinish();
     wz.step += d; wzRender();
 };
@@ -190,7 +190,7 @@ function wzRender() {
         s.className = i === wz.step ? 'on' : i < wz.step ? 'done' : '';
         s.textContent = `${i + 1} ${t}`;
         s.onclick = () => {
-            if (i > wz.step && wz.step === 0 && !wz.name.trim()) return alert('needs a name');
+            if (i > wz.step && wz.step === 0 && !wz.name.trim()) return mpAlert('needs a name');
             wz.step = i; wzRender();
         };
         $('wzsteps').append(s);
@@ -200,16 +200,15 @@ function wzRender() {
     const b = $('wzbody');
     if (wz.step === 0) {
         b.innerHTML = `
-      <div class="frow mb6">
+      <div class="frow mb6 avrow">
         <img id="wz_av" src="" class="aimg w120 voff">
-        <div><div class="cap mt0">Picture <small>— optional</small></div>
+        <div><div class="lbl">Picture <small>— optional</small></div>
         <button onclick="wzPickAv()">Choose image</button></div>
-      </div>
-      <label class="cap">Name</label><input id="wz_name" value="${esc(wz.name)}">
-      <label class="cap">Nicknames <small>— comma separated; other names they answer to — mentioning one can trigger them in 'named' rooms</small></label><input id="wz_nicks" value="${esc(wz.nicks)}">
-      <label class="cap">API profile <small>— uses default unless changed</small></label>
-      <select id="wz_profile" class="wfull">${connOpts(profs, { none: 'default' })}</select>
-      <div class="hint mt10">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
+      </div>`
+        + epField({ id: 'wz_name', label: 'Name', val: wz.name })
+        + epField({ id: 'wz_nicks', label: 'Nicknames', note: '— comma separated; names they also answer to, and mentioning one can trigger them in named rooms', val: wz.nicks })
+        + epField({ id: 'wz_profile', label: 'API profile', note: '— uses default unless changed', type: 'select', options: connOpts(profs, { none: 'default' }) })
+        + `<div class="hint mt10">Have a SillyTavern card already? <button class="sec" onclick="document.getElementById('imp').click()">Import it instead</button></div>`;
         if (wz.pendingAv) { $('wz_av').src = 'data:image/png;base64,' + wz.pendingAv; $('wz_av').classList.remove('voff'); }
         $('wz_profile').value = wz.profileId;
         $('wz_name').oninput = e => wz.name = e.target.value;
@@ -217,21 +216,18 @@ function wzRender() {
         $('wz_profile').onchange = e => wz.profileId = e.target.value;
         $('wz_name').focus({ preventScroll: true });
     } else if (wz.step === 1) {
-        b.innerHTML = `
-      <label class="cap">Description — who they are, how they look, their place in the world</label>
-      <textarea id="wz_desc" class="ta-xl">${esc(wz.desc)}</textarea>
-      <label class="cap">Scenario <small>— optional; the situation the chat starts in</small></label>
-      <textarea id="wz_scen" class="ta-m">${esc(wz.scenario)}</textarea>`;
+        b.innerHTML =
+        epField({ id: 'wz_desc', label: 'Description', note: '— who they are, how they look, their place in the world', type: 'textarea', cls: 'ta-xl', val: wz.desc })
+        + epField({ id: 'wz_scen', label: 'Scenario', note: '— optional; the situation the chat starts in', type: 'textarea', cls: 'ta-m', val: wz.scenario });
         $('wz_desc').oninput = e => wz.desc = e.target.value;
         $('wz_scen').oninput = e => wz.scenario = e.target.value;
     } else if (wz.step === 2) {
         b.innerHTML = '<div id="wz_gp"></div>';
         buildPersonalityUI($('wz_gp'), wz.gp);
     } else if (wz.step === 3) {
-        b.innerHTML = `
-      <label class="cap">First message — what they say when the chat opens</label>
-      <textarea id="wz_first" class="ta-xl">${esc(wz.first)}</textarea>
-      <label class="cap db mt10">Example dialogue — short exchanges that show their voice</label>
+        b.innerHTML =
+        epField({ id: 'wz_first', label: 'First message', note: '— what they say when the chat opens', type: 'textarea', cls: 'ta-xl', val: wz.first })
+        + `<div class="lbl mt10">Example dialogue <small>— short exchanges that show their voice</small></div>
       <div id="wz_gm"></div>
       <div class="hint">Speaker can be {{char}} (this character), {{user}} (the human), or a name.</div>`;
         $('wz_first').oninput = e => wz.first = e.target.value;
@@ -285,9 +281,9 @@ window.wzAdvanced = () => {
 };
 async function wzFinish() {
     const b = { name: wz.name.trim(), description: wz.desc, personality: gpCompile(wz.gp), scenario: wz.scenario, first_message: wz.first, mes_example: gmCompile(wz.gm), nicknames: wz.nicks, creator: me, profileId: Number(wz.profileId) || null };
-    if (!b.name) return alert('needs a name');
+    if (!b.name) return mpAlert('needs a name');
     const r = await api('cards', b);
-    if (r.error) return alert(r.error);
+    if (r.error) return mpAlert(r.error);
     if (wz.pendingAv && r.id) await api('cards/avatar', { id: r.id, png_b64: wz.pendingAv });
     $('wizard').hidden = true; wz = null;
     localStorage.mp_char = r.id;

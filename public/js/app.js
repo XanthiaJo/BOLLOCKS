@@ -321,13 +321,13 @@ setInterval(() => {
     if (!document.hidden && es?.readyState === EventSource.OPEN && Date.now() - esLastSeen > 75e3) loadRoom();
 }, 30000);
 async function renameRoom(id) {
-    const n = prompt('Rename chat:', '');
+    const n = await mpPrompt('Rename chat', { label: 'Name' });
     if (!n) return;
     await api('rooms/update', { id, name: n });
     loadRoom();
 }
 async function delRoom(id) {
-    if (!confirm('Delete this chat and all its messages?')) return;
+    if (!await mpConfirm('Delete this chat and all its messages?', { danger: true, ok: 'Delete' })) return;
     await api('rooms/delete', { id });
     if (room === id) { room = 0; localStorage.mp_room = 0; }
     loadRoom();
@@ -338,7 +338,7 @@ async function addMember() {
     if (!v) return;
     const [kind, id] = [v[0], Number(v.slice(1))];
     const r = await api('members', kind === 'c' ? { room, cardId: id } : { room, userId: id });
-    if (r.error) alert(r.error);
+    if (r.error) mpAlert(r.error);
     loadRoom();
 }
 async function remMember(cardId, userId, btn) {
@@ -347,7 +347,7 @@ async function remMember(cardId, userId, btn) {
     loadRoom();
 }
 async function newRoom() {
-    const name = prompt('New chat name:');
+    const name = await mpPrompt('New chat', { label: 'Name', ph: 'Chat name' });
     if (!name?.trim()) return;
     const r = await api('rooms', { name: name.trim() });
     if (r.id) pick(r.id);
