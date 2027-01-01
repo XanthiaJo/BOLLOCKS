@@ -75,9 +75,9 @@ const INTRO = {
 };
 
 const PICKERS = {
-    chat: { items: () => conns, cur: () => curConn, find: id => conns.find(x => x.id === id), ph: '— pick a connection —', empty: 'Connection', noun: 'a connection' },
-    inj: { items: () => injProfs.map(p => ({ id: p.prompt_profiles_id_pk, name: p.name + (p.active ? ' ★' : '') })), cur: () => curInj, find: id => injProfs.find(x => x.prompt_profiles_id_pk === id), ph: '— pick an injection profile —', empty: 'Injection profile', noun: 'an injection profile' },
-    mem: { items: () => memProfs.map(p => ({ id: p.mem_profiles_id_pk, name: p.name })), cur: () => curMem, find: id => memProfs.find(x => x.mem_profiles_id_pk === id), ph: '— pick a memory profile —', empty: 'Memory profile', noun: 'a memory profile' },
+    chat: { items: () => conns, cur: () => curConn, find: id => conns.find(x => x.id === id), pk: p => p.id, ph: '— pick a connection —', empty: 'Connection', noun: 'a connection' },
+    inj: { items: () => injProfs.map(p => ({ id: p.prompt_profiles_id_pk, name: p.name + (p.active ? ' ★' : '') })), cur: () => curInj, find: id => injProfs.find(x => x.prompt_profiles_id_pk === id), pk: p => p.prompt_profiles_id_pk, ph: '— pick an injection profile —', empty: 'Injection profile', noun: 'an injection profile' },
+    mem: { items: () => memProfs.map(p => ({ id: p.mem_profiles_id_pk, name: p.name })), cur: () => curMem, find: id => memProfs.find(x => x.mem_profiles_id_pk === id), pk: p => p.mem_profiles_id_pk, ph: '— pick a memory profile —', empty: 'Memory profile', noun: 'a memory profile' },
 };
 
 // The profile name lives in the edhead — view shows the h3 title, edit
@@ -98,6 +98,10 @@ function render() {
     // + New option leads and the blank form opens editing, per the
     // initEditorPage convention. Chat keeps picker-only empties.
     const draft = curTab !== 'chat' && !p;
+    // The accordion banners' isDraft check reads this hidden id (the
+    // initEditorPage marker) — empty means 'new' form, so their Edit
+    // chips hide: the edhead's Save is enough.
+    $('bud_id').value = p ? P.pk(p) : '';
     fillSel('budsel', items, P.cur(), curTab === 'chat' ? P.ph : null);
     if (curTab !== 'chat') {
         $('budsel').insertAdjacentHTML('afterbegin', '<option value="__new">+ New profile</option>');
