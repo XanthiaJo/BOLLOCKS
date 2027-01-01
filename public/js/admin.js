@@ -1,8 +1,5 @@
 let me={},users=[],editId=0;
-initHead($('pagehead'),{
-  title:'User management',
-  actions:[{id:'btn_new',label:'+ New user',cls:'act',onclick:'newUser()'}],
-});
+initHead($('pagehead'),{title:'User management'});
 setupAcc($('userpanel'),'mp_admin_acc',['Users'],{ph:false});
 
 function row(u){
@@ -24,7 +21,10 @@ function row(u){
 }
 async function load(){
     users=(await get('admin/users')).users||[];
-    $('list').innerHTML=users.map(row).join('')||'<div class="hint">no users</div>';
+    // No picker on this page — the create action trails the list inside
+    // the Users accordion (the initSidebar buttons shape).
+    $('list').innerHTML=(users.map(row).join('')||'<div class="hint">no users</div>')
+        +'<button class="act wfull mt6" id="btn_new" onclick="newUser()">+ New user</button>';
     initEdHeads($('list'));
 }
 function newUser(){$('newbox').hidden=!$('newbox').hidden}
