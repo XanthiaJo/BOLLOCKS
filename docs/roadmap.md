@@ -216,6 +216,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 ## Tools — `tools.html`
 
 <!-- roadmap:tools -->
+- [ ] **history tool: bounded windows should select oldest-first — count=N grabs the tail, not the start** ([#513](https://github.com/XanthiaJo/BOLLOCKS/issues/513)) — windowed reads page forward from the start of the span.
 - [ ] **Room AIs can't see the physical room — zigbee sensor state via a JSON bridge** ([#486](https://github.com/XanthiaJo/BOLLOCKS/issues/486))
 - [ ] **Catalog call style still burns reply-loop hops on index/describe round-trips** ([#478](https://github.com/XanthiaJo/BOLLOCKS/issues/478))
 <!-- /roadmap:tools -->
