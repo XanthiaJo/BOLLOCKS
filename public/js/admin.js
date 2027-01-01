@@ -1,6 +1,5 @@
 let me={},users=[],editId=0,newOpen=false;
 initHead($('pagehead'),{title:'User management'});
-setupAcc($('userpanel'),'mp_admin_acc',['Users'],{ph:false});
 
 function row(u){
     if(editId===u.id) return `<div class="rprof db">
