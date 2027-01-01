@@ -69,7 +69,6 @@ function setTheme(name) {
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
-        ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     // Top nav — [label, href] leaves and [label, children] groups; a group
@@ -81,9 +80,12 @@ function setTheme(name) {
             ['Chat', '/'],
             ['Chat settings', '/chat.html'],
             ['Idle chat', '/chatsettings.html'],
+            ['TLDR', '/tldr.html'],
         ]],
-        ['Characters', '/characters.html'],
-        ['Agents', '/agents.html'],
+        ['Cast', [
+            ['Characters', '/characters.html'],
+            ['Agents', '/agents.html'],
+        ]],
         ['Library', [
             ['Memories', '/memories.html'],
             ['Profiles', '/memsettings.html'],
@@ -262,7 +264,7 @@ function setTheme(name) {
         { l: 'Memory profiles', pg: 'Library', p: '/memsettings.html', k: 'extraction injection memory profile' },
         { l: 'Idle chat', pg: 'Chat', p: '/chatsettings.html', k: 'banter profile behaviour' },
         { l: 'Tools', pg: 'Settings', p: '/tools.html', k: 'functions web search calling' },
-        { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
+        { l: 'Catch-up recaps', pg: 'Chat', p: '/tldr.html', k: 'tldr summary missed catchup' },
         { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
         { l: 'Admin · user management', pg: 'Admin', p: '/admin.html', k: 'users create promote delete', adm: 1 },
         // Characters
@@ -348,8 +350,8 @@ function setTheme(name) {
         { l: 'Custom tools', pg: 'Tools', p: '/tools.html', k: 'new tool http webhook' },
         { l: 'Result processing', pg: 'Tools', p: '/tools.html', k: 'proc distill cheap model' },
         // Settings · Catch-up
-        { l: 'Recap length', pg: 'Catch-up', p: '/tldr.html', k: 'tldr tokens brief detailed' },
-        { l: 'Min missed lines', pg: 'Catch-up', p: '/tldr.html', k: 'tldr threshold' },
+        { l: 'Recap length', pg: 'Chat', p: '/tldr.html', k: 'tldr tokens brief detailed' },
+        { l: 'Min missed lines', pg: 'Chat', p: '/tldr.html', k: 'tldr threshold' },
         // Account
         { l: 'Username / handle', pg: 'Account', p: '/profile.html', a: 'p_handle', k: 'name display' },
         { l: 'Email', pg: 'Account', p: '/profile.html', a: 'p_email', k: 'contact' },
