@@ -78,7 +78,6 @@ function setTheme(name) {
     const SETTINGS = [
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
-        ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['Chat', '/chat.html', 'Per-connection reply budgets — token ceilings and sampling dials'],
         ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
@@ -90,6 +89,13 @@ function setTheme(name) {
     // Settings pages render these as the header card's section-tab row
     // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
     window.mpSettingsTabs = () => SETTINGS.filter(s => !s[3]).map(([label, href]) => ({ label, href, on: href === here }));
+    // Domain pages co-locate their config as sibling tabs — the memory
+    // domain pairs the data page with its profiles, and a page living
+    // under a top-nav entry it doesn't share a URL with still highlights
+    // it (NAV_ALIAS).
+    const MEM_TABS = [['Memories', '/memories.html'], ['Profiles', '/memsettings.html']];
+    window.mpMemTabs = () => MEM_TABS.map(([label, href]) => ({ label, href, on: href === here }));
+    const NAV_ALIAS = { '/memsettings.html': '/memories.html' };
     // The Overview index page renders the same list (blurbs + admin flag).
     window.mpSettingsIndex = () => SETTINGS;
     // The version badge sits right of the brand name in the nav on every
@@ -98,11 +104,11 @@ function setTheme(name) {
     nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span><a class="ver" id="mpver" href="#"></a></span></span>' +
         '<div class="navlinks">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
+            `<a href="${href}"${(href === (NAV_ALIAS[here]||here) || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<div class="mp-navmenu" id="mpnavmenu">' +
         NAV.map(([label, href]) =>
-            `<a href="${href}"${(href === here || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
+            `<a href="${href}"${(href === (NAV_ALIAS[here]||here) || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
         '</div>' +
         '<span class="grow"></span>' +
         // Header search — field/page index (SEARCH below), autosuggest
@@ -273,26 +279,26 @@ function setTheme(name) {
         { l: 'Current time injection', pg: 'Connections', p: '/connection.html', a: 'inj_time', k: 'clock prompt' },
         { l: 'Prompt order', pg: 'Connections', p: '/connection.html', a: 'order_list', k: 'block order injection' },
         // Settings · Memory
-        { l: 'Extraction profile', pg: 'Memory settings', p: '/memsettings.html', a: 'set_profile', k: 'which llm extracts' },
-        { l: 'Extract after every N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_every', k: 'extraction cadence' },
-        { l: 'Always inject newest N memories', pg: 'Memory settings', p: '/memsettings.html', a: 'set_recent', k: 'pinned recency' },
-        { l: 'Memory injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_budget', k: 'tokens' },
-        { l: 'Max stored smart memories', pg: 'Memory settings', p: '/memsettings.html', a: 'set_max', k: 'cap total prune' },
-        { l: 'Extraction prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prompt', k: 'template override' },
-        { l: 'Sweep prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweepprompt', k: 'template override' },
-        { l: 'Sweep with the LLM', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweep', k: 'dedupe retrospective' },
-        { l: 'Sweep every N extractions', pg: 'Memory settings', p: '/memsettings.html', a: 'set_sweep_every', k: 'cadence' },
-        { l: 'Track scene state', pg: 'Memory settings', p: '/memsettings.html', a: 'set_state', k: 'snapshot' },
-        { l: 'Scene-state prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_stateprompt', k: 'template override' },
-        { l: 'Max tracked arcs', pg: 'Memory settings', p: '/memsettings.html', a: 'set_max_arcs', k: 'active threads' },
-        { l: 'Thread close prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_closeprompt', k: 'arc template' },
-        { l: 'Thread members prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_arcmembersprompt', k: 'arc template' },
-        { l: 'Prune dormant after N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
-        { l: 'Unified injection', pg: 'Memory settings', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
+        { l: 'Extraction profile', pg: 'Memories', p: '/memsettings.html', a: 'set_profile', k: 'which llm extracts' },
+        { l: 'Extract after every N messages', pg: 'Memories', p: '/memsettings.html', a: 'set_every', k: 'extraction cadence' },
+        { l: 'Always inject newest N memories', pg: 'Memories', p: '/memsettings.html', a: 'set_recent', k: 'pinned recency' },
+        { l: 'Memory injection budget', pg: 'Memories', p: '/memsettings.html', a: 'set_budget', k: 'tokens' },
+        { l: 'Max stored smart memories', pg: 'Memories', p: '/memsettings.html', a: 'set_max', k: 'cap total prune' },
+        { l: 'Extraction prompt', pg: 'Memories', p: '/memsettings.html', a: 'set_prompt', k: 'template override' },
+        { l: 'Sweep prompt', pg: 'Memories', p: '/memsettings.html', a: 'set_sweepprompt', k: 'template override' },
+        { l: 'Sweep with the LLM', pg: 'Memories', p: '/memsettings.html', a: 'set_sweep', k: 'dedupe retrospective' },
+        { l: 'Sweep every N extractions', pg: 'Memories', p: '/memsettings.html', a: 'set_sweep_every', k: 'cadence' },
+        { l: 'Track scene state', pg: 'Memories', p: '/memsettings.html', a: 'set_state', k: 'snapshot' },
+        { l: 'Scene-state prompt', pg: 'Memories', p: '/memsettings.html', a: 'set_stateprompt', k: 'template override' },
+        { l: 'Max tracked arcs', pg: 'Memories', p: '/memsettings.html', a: 'set_max_arcs', k: 'active threads' },
+        { l: 'Thread close prompt', pg: 'Memories', p: '/memsettings.html', a: 'set_closeprompt', k: 'arc template' },
+        { l: 'Thread members prompt', pg: 'Memories', p: '/memsettings.html', a: 'set_arcmembersprompt', k: 'arc template' },
+        { l: 'Prune dormant after N messages', pg: 'Memories', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
+        { l: 'Unified injection', pg: 'Memories', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
         { l: 'Memory activity lines', pg: 'Chat', p: '/', a: 'memact', k: 'per pass levels verbose detail off mute indicator' },
-        { l: 'Read-only mode', pg: 'Memory settings', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
-        { l: 'Auto-tune budgets', pg: 'Memory settings', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
-        { l: 'Canon injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },
+        { l: 'Read-only mode', pg: 'Memories', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
+        { l: 'Auto-tune budgets', pg: 'Memories', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
+        { l: 'Canon injection budget', pg: 'Memories', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },
         // Settings · Idle chat
         { l: 'Spontaneous speech', pg: 'Idle chat', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
         { l: 'Speak up after', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
