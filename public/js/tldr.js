@@ -5,8 +5,7 @@ const ceilOf = id => { const p = tldrProfiles.find(x => x.id === id); return p ?
 window.ceilTxt = el => { const c = $('ep_tl_ceil'); if (c) c.textContent = ` (ceiling: ${ceilOf(Number(el.value))})`; };
 
 initEditorPage({
-    key: 'tldrroom', title: 'Catch-up recaps', crumbs:mpCrumbs(),
-    placeholder: '— pick a room —',
+    key: 'tldrroom', title: 'Catch-up recaps',    placeholder: '— pick a room —',
     draft: false, emptyTitle: 'Room', empty: '<span class="hint">Pick a room in the bar above.</span>',
     intro: 'Catch-up recaps summarize what you missed when you open a chat — everything since you last spoke, told as a "Catch-up for you" system line. Each recap runs on a cheap connection of yours, picked per room.',
     groups: [{

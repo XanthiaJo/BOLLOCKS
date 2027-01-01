@@ -92,12 +92,14 @@ function setTheme(name) {
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
-    // Breadcrumbs — initHead crumbs: renders 'Group › Page' under the nav;
-    // the current segment opens a sibling-switcher navdrop. Derived from
-    // NAV so top nav and crumbs share one source of hierarchy.
+    // Breadcrumbs — initHead renders 'Group › Page' in place of a bare
+    // title; the current segment opens a sibling-switcher navdrop.
+    // Derived from NAV so top nav and crumbs share one source of
+    // hierarchy; leaf pages get a bare current segment, pages outside
+    // NAV get nothing (their initHead title still carries them).
     window.mpCrumbs = () => {
         for (const [g, kids] of NAV) {
-            if (typeof kids === 'string') continue;
+            if (typeof kids === 'string') { if (kids === here) return { grp: null, page: g, sibs: [] }; continue; }
             const links = kids.filter(k => !k[3]);
             const hit = links.find(([, h]) => h === here);
             if (hit) return { grp: { l: g, h: links[0][1] }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
@@ -594,22 +596,31 @@ function fillSel(el, items, selId, ph) {
    Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
    initHead(root,{...}).
      title:   page title                          (every page)
-     crumbs:  mpCrumbs() result                    'Group › Page▾' path + sibling switcher
+ result                    'Group › Page▾' path — auto-derived
+              when omitted; the crumb line replaces the bare h2 as the heading
      tabs:    [{id?,label,on?,onclick}]           pill row
      select:  {id,onchange}                       dropdown (row 4)
      newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
      actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
      barHtml: raw html                            controls (row 4) */
-function initHead(root, { title = '', crumbs = null, tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+function initHead(root, { title = '', crumbs, tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
     const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''}${b['data-kind'] ? ` data-kind="${b['data-kind']}"` : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
         : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;
+    const cr = crumbs === undefined ? (window.mpCrumbs?.() || null) : crumbs;
+    // The crumb line is the heading — current segment takes the full page
+    // title when it's more descriptive than the nav label (and isn't the
+    // group name itself, e.g. settings.html's title 'Settings').
+    const cur = (cr?.grp && title && title !== cr.grp.l) ? title : (cr?.page || title);
+    const crumbRow = (cr || cur) ? '<div class="crumbs">'
+        + (cr?.grp ? `<a class="clink" href="${cr.grp.h}">${cr.grp.l}</a><span class="csep">›</span>` : '')
+        + (cr?.sibs?.length
+            ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp?.l || ''}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span>`
+            : `<span class="cur-txt">${cur}</span>`)
+        + '</div>' : '';
     root.innerHTML = '<div class="cvhead">'
-        + (crumbs ? `<div class="crumbs"><a class="clink" href="${crumbs.grp.h}">${crumbs.grp.l}</a><span class="csep">›</span>` +
-            `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${crumbs.page}<span class="garrow">▾</span></a>` +
-            `<div class="navdrop crumbdrop" data-grp="${crumbs.grp.l}">${crumbs.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span></div>` : '')
-        + `<div class="hd-top">${title ? `<h2>${title}</h2>` : ''}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
+        + `<div class="hd-top">${crumbRow}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
         + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
         + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
         + '</div>';
