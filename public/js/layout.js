@@ -69,8 +69,6 @@ function setTheme(name) {
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
-        ['Chat', '/chat.html', 'Per-connection reply budgets — token ceilings and sampling dials'],
-        ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
@@ -79,7 +77,11 @@ function setTheme(name) {
     // current page. Children are [label, href(, …)] — rows may carry extra
     // data (SETTINGS' blurb/admin flag).
     const NAV = [
-        ['Chat', '/'],
+        ['Chat', [
+            ['Chat', '/'],
+            ['Chat settings', '/chat.html'],
+            ['Idle chat', '/chatsettings.html'],
+        ]],
         ['Characters', '/characters.html'],
         ['Agents', '/agents.html'],
         ['Library', [
@@ -256,9 +258,9 @@ function setTheme(name) {
         { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
         { l: 'Settings · Overview', pg: 'Settings', p: '/settings.html', k: 'settings index sections' },
         { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
-        { l: 'Chat', pg: 'Settings', p: '/chat.html', k: 'reply budgets token ceilings sampling' },
-        { l: 'Memory settings', pg: 'Settings', p: '/memsettings.html', k: 'extraction injection memory profile' },
-        { l: 'Idle chat', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
+        { l: 'Chat settings', pg: 'Chat', p: '/chat.html', k: 'reply budgets token ceilings sampling' },
+        { l: 'Memory profiles', pg: 'Library', p: '/memsettings.html', k: 'extraction injection memory profile' },
+        { l: 'Idle chat', pg: 'Chat', p: '/chatsettings.html', k: 'banter profile behaviour' },
         { l: 'Tools', pg: 'Settings', p: '/tools.html', k: 'functions web search calling' },
         { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
         { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
