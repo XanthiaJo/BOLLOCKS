@@ -1,6 +1,6 @@
 // --- Budgets: the token dials gathered in one place. Chat = a connection's
-// chat-reply + thinking caps; Injection = the prompt-assembly layout;
-// Memories = a memory profile's injection + extraction spend.
+// chat-reply + thinking caps; Prompt layout = the prompt-assembly layout;
+// Memory profiles = a memory profile's injection + extraction spend.
 // Numbers-only view — the full editors stay on their own pages (linked).
 let conns = [], memProfs = [], injProfs = [], promptBlocks = [];
 let curTab = new URLSearchParams(location.search).get('tab') || localStorage.mp_budgettab || 'chat';
@@ -9,7 +9,7 @@ let curConn = Number(localStorage.mp_budgetconn) || 0,
     curInj = Number(localStorage.mp_budgetinj) || 0,
     curMem = Number(localStorage.mp_budgetmem) || 0;
 
-const TABS = [['chat', 'Chat'], ['inj', 'Injection'], ['mem', 'Memories']];
+const TABS = [['chat', 'Chat'], ['inj', 'Prompt layout'], ['mem', 'Memory profiles']];
 initHead($('pagehead'), {
     title: 'Budgets',
     tabs: TABS.map(([id, l]) => ({ id: `bt_${id}`, label: l, on: id === curTab, onclick: `btab('${id}')` })),
@@ -141,7 +141,7 @@ function chatHtml(p) {
     });
 }
 
-// --- Injection tab: prompt_profiles — the prompt-assembly layout ---
+// --- Prompt layout tab: prompt_profiles — the prompt-assembly layout ---
 // Order list: stored order wins; unknown keys dropped, missing appended so
 // new blocks can't silently vanish. Same shape as connection.js's editor.
 let orderKeys = [], openBlocks = new Set();
@@ -175,7 +175,7 @@ function injHtml(p) {
     });
 }
 
-// --- Memories tab: a mem_profile's injection budgets + extraction spend ---
+// --- Memory profiles tab: a mem_profile's injection budgets + extraction spend ---
 function injBudHtml(p) {
     return pgroupHtml({
         title: 'Injection budgets',
