@@ -53,7 +53,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         : null;
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
-    // Chat-specific budgets for this connection (users.settings.conn_chat) —
+    // Chat-specific budgets for this connection (api_profiles.chat) —
     // what a reply may ask for; the connection's Token ceilings still clamp
     // the final request in llmFetch.
     const chatB = chatBudget(conn.users_id_fk, conn.id);
@@ -226,7 +226,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // headline is the latest note; prior advance notes ride as dated
     // sub-lines — the beats timeline (#145) keeps a long thread's
     // development instead of losing it to each summary overwrite.
-    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content,
+        (SELECT GROUP_CONCAT(x, char(10)) FROM (
+            SELECT CASE WHEN day!='' THEN day || ': ' ELSE '' END || text AS x
+            FROM arc_beats WHERE room_arcs_id_fk=room_arcs.room_arcs_id_pk ORDER BY arc_beats_id_pk)) AS beats
         FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
         .map(a => ({ id: a.id, content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
         mem?.mem_arc_budget ?? 700);
@@ -496,6 +499,14 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         // and connection ceiling); applyCeilings drops it from the wire.
         max_tokens: chatB.response ?? conn.max_response ?? 2048,
     };
+    // A chat-level thinking cap rides the OpenRouter-style reasoning object —
+    // merged over extra_body's own reasoning (llmFetch's top-level spread
+    // would replace the whole object otherwise).
+    if (chatB.thinking > 0) {
+        let exR = {};
+        try { const r = JSON.parse(conn.extra_body || '{}').reasoning; if (r && typeof r === 'object' && !Array.isArray(r)) exR = r; } catch {}
+        reqBody.reasoning = { ...exR, max_tokens: chatB.thinking };
+    }
     // Tool calling: connections the owner bound tools to (tool_conns)
     // get the registry's defs; the loop executes the model's tool_calls, feeds the
     // results back as role:'tool' messages, and re-asks — capped so a model

@@ -208,8 +208,16 @@ test('fresh DB boots with the canonical schema', async () => {
             assert.ok(rooms.includes(c), `rooms.${c}`);
         assert.ok(!rooms.includes('mem_last_messages_id'), 'legacy pointer dropped');
         const msgs = cols('messages');
-        assert.ok(msgs.includes('supersedes_messages_id_fk'));
-        for (const t of ['room_arcs', 'memory_triggers', 'prompt_logs', 'prompt_profiles'])
+        for (const dead of ['supersedes_messages_id_fk', 'swipes', 'mem_ctx'])
+            assert.ok(!msgs.includes(dead), `messages.${dead} normalized away (#531)`);
+        const arcs = cols('room_arcs');
+        assert.ok(!arcs.includes('beats'), 'room_arcs.beats normalized away (#531)');
+        const aps = cols('api_profiles');
+        for (const dead of ['tools', 'is_vision'])
+            assert.ok(!aps.includes(dead), `api_profiles.${dead} dropped (#531)`);
+        assert.ok(!mp.includes('mem_activity_detail'), 'mem_profiles.mem_activity_detail dropped');
+        for (const t of ['room_arcs', 'memory_triggers', 'prompt_logs', 'prompt_profiles',
+            'message_swipes', 'arc_beats', 'tool_conns'])
             assert.ok(check.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`).get(t), t);
         assert.equal(check.prepare('PRAGMA user_version').get().user_version, 8);
         check.close();

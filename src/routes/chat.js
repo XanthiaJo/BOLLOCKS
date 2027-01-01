@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, activeProfile, AI_MEMBERS, aiMembers, personaCard, profileConn } from '../db.js';
+import { db, activeProfile, AI_MEMBERS, ACP_JOIN, ACP_COLS, aiMembers, personaCard, profileConn } from '../db.js';
 import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push, pushMsg, msgById, aiTyping, sayAs } from '../lib/sse.js';
@@ -25,7 +25,6 @@ export const genBusy = new Set(); // rooms mid-generation — say() chains and t
 // rows delete — otherwise they'd pile up at the room tail, after the
 // reply they belong to. Variant 0 folds the ORIGINAL pass's sys rows the
 // same way on the first regen, so every variant is self-contained.
-const swipeText = s => (typeof s === 'string' ? s : s?.t ?? '');
 const foldSys = (roomId, ids) => {
     if (!ids?.length) return [];
     const texts = [];
@@ -49,16 +48,32 @@ function foldOrigSys(roomId, msgId, cardName) {
         ORDER BY m.messages_id_pk`).all(roomId, msgId, `${cardName} → `, roomId, msgId);
     return rows.length ? foldSys(roomId, rows.map(r => r.id)) : [];
 }
-// Convert a plain-string variant 0 to the payload form, absorbing the
-// original generation's sys rows and its reply-context pin (mem_ctx —
-// the memory/arc ids the original prompt carried). Object variants are
-// already folded.
-function v0Fold(roomId, msgId, cardName, swipes, memCtx) {
-    if (typeof swipes[0] !== 'string') return;
-    swipes[0] = { t: swipes[0], s: foldOrigSys(roomId, msgId, cardName), ...(memCtx ? JSON.parse(memCtx) : {}) };
+// Variant 0 is the original generation — it may have no row yet (replies
+// without context pins stay row-less until first swiped). On the first
+// new variant, its pass's sys rows fold in so every variant is
+// self-contained; '[]' marks never-folded, and re-folding is a no-op
+// (the live rows are already gone) so the fill is safely idempotent.
+function foldV0(roomId, msgId, cardName) {
+    const v0 = db.prepare('SELECT sys_fold FROM message_swipes WHERE messages_id_fk=? AND swipe_idx=0').get(msgId);
+    if (v0?.sys_fold && v0.sys_fold !== '[]') return;
+    const s = JSON.stringify(foldOrigSys(roomId, msgId, cardName));
+    if (v0) db.prepare('UPDATE message_swipes SET sys_fold=? WHERE messages_id_fk=? AND swipe_idx=0').run(s, msgId);
+    else db.prepare(`INSERT INTO message_swipes (messages_id_fk,swipe_idx,text,sys_fold)
+        SELECT ?,0,text,? FROM messages WHERE messages_id_pk=?`).run(msgId, s, msgId);
 }
-// Stored per-message (mem_ctx column) and per-variant (m/a keys) — the
-// m/a pair names the memory/arc rows the generating prompt injected.
+// A new variant lands at the next free slot and becomes the live one —
+// messages.text caches its text (display + FTS read the pointer target).
+function pushVariant(roomId, msgId, cardName, text, gen) {
+    foldV0(roomId, msgId, cardName);
+    const idx = db.prepare('SELECT COALESCE(MAX(swipe_idx),-1)+1 AS i FROM message_swipes WHERE messages_id_fk=?').get(msgId).i;
+    db.prepare(`INSERT INTO message_swipes (messages_id_fk,swipe_idx,text,sys_fold,mem_ids,arc_ids) VALUES (?,?,?,?,?,?)`)
+        .run(msgId, idx, text, JSON.stringify(foldSys(roomId, gen?.sysIds)),
+            JSON.stringify(gen?.memIds || []), JSON.stringify(gen?.arcIds || []));
+    db.prepare('UPDATE messages SET swipe_idx=?, text=? WHERE messages_id_pk=?').run(idx, text, msgId);
+    return idx;
+}
+// Stored per-variant (m/a cols) — the pair names the memory/arc rows the
+// generating prompt injected.
 const memCtx = memCtxJson;
 
 // Regenerate the run of AI replies after `afterId`, in original speaking
@@ -79,19 +94,14 @@ async function regenChain(roomId, afterId) {
         run.push(r);
     }
     for (const r of run) {
-        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS} AND c.cards_id_pk=?`).get(roomId, r.cid);
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} ${AI_MEMBERS} AND c.cards_id_pk=?`).get(roomId, r.cid);
         if (!card) continue; // member left since — leave the reply be
         aiTyping(roomId, card.name);
         try {
             const gen = { sysIds: [] };
             const text = await generateReply(roomId, card, r.id, undefined, true, gen);
             if (text?.trim()) {
-                const m = db.prepare('SELECT swipes, text, mem_ctx FROM messages WHERE messages_id_pk=?').get(r.id);
-                const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
-                v0Fold(roomId, r.id, card.name, swipes, m.mem_ctx);
-                swipes.push({ t: text, s: foldSys(roomId, gen.sysIds), m: gen.memIds || [], a: gen.arcIds || [] });
-                db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
-                    .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
+                pushVariant(roomId, r.id, card.name, text, gen);
                 pushMsg(roomId, r.id, 'update');
                 // Canon rewrite, awaited: the next speaker in the chain must
                 // generate against memories distilled from the new text.
@@ -274,7 +284,7 @@ export default {
                 // speak (a couldn't-reply line counts), else the last AI
                 // message's speaker. A marker line posts first so the
                 // model reads the nudge in its history, like tool echoes.
-                const aisql = `SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS}`;
+                const aisql = `SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} ${AI_MEMBERS}`;
                 let cont;
                 if (cmd[2]?.trim()) {
                     cont = db.prepare(`${aisql} AND c.name=?`).get(roomId, cmd[2].trim());
@@ -365,7 +375,7 @@ export default {
         // the chain to finish so it sees all the replies.
         const roomRow = db.prepare('SELECT ai_trigger FROM rooms WHERE rooms_id_pk=?').get(msg.rooms_id_fk);
         if (roomRow?.ai_trigger && roomRow.ai_trigger !== 'manual' && !genBusy.has(msg.rooms_id_fk)) {
-            const ais = aiMembers(msg.rooms_id_fk, 'c.*, c.cards_id_pk AS id, rm.talkativeness', 'ORDER BY rm.cards_id_fk');
+            const ais = aiMembers(msg.rooms_id_fk, `c.*, c.cards_id_pk AS id, rm.talkativeness, ${ACP_COLS}`, 'ORDER BY rm.cards_id_fk');
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
@@ -431,7 +441,6 @@ export default {
             ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
             : [{ messages_id_pk: id, image: m.image }];
         const ids = rows.map(r => r.messages_id_pk), q = ids.map(() => '?').join(',');
-        db.prepare(`UPDATE messages SET supersedes_messages_id_fk=NULL WHERE supersedes_messages_id_fk IN (${q})`).run(...ids);
         db.prepare(`DELETE FROM messages WHERE messages_id_pk IN (${q})`).run(...ids);
         for (const r of rows) { const p = r.image && msgimgPath(r.image); if (p) try { fs.unlinkSync(p); } catch { /* already gone */ } }
         push(m.rooms_id_fk, b.after ? { type: 'delete', after: id } : { type: 'delete', id });
@@ -445,13 +454,11 @@ export default {
         const text = String(b.text ?? '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
         // Keep the active swipe's stored text in sync — editing must not fork it.
-        const swipes = m.swipes ? JSON.parse(m.swipes) : null;
-        if (swipes?.length) {
-            const i = Math.min(m.swipe_idx || 0, swipes.length - 1);
-            swipes[i] = typeof swipes[i] === 'string' ? text : { ...swipes[i], t: text };
-        }
-        db.prepare('UPDATE messages SET text=?, swipes=? WHERE messages_id_pk=?')
-            .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
+        db.prepare(`UPDATE message_swipes SET text=? WHERE messages_id_fk=? AND swipe_idx=
+            (SELECT MIN(?, (SELECT MAX(swipe_idx) FROM message_swipes WHERE messages_id_fk=?)))`)
+            .run(text, m.messages_id_pk, m.swipe_idx || 0, m.messages_id_pk);
+        db.prepare('UPDATE messages SET text=? WHERE messages_id_pk=?')
+            .run(text, m.messages_id_pk);
         const msg = msgById(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
         // Canon rewrite: an edited line can sit inside an extraction run's
@@ -477,30 +484,29 @@ export default {
         const b = await readBody(req);
         const m = memberMsg(res, b.id, u);
         if (!m) return;
-        const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
+        const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} FROM cards c
             JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
+            ${ACP_JOIN}
             WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(m.rooms_id_fk, m.cards_id_fk);
         if (!card) return send(res, 400, { error: 'only AI member messages can be swiped' });
-        const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
-        const ni = Math.min(m.swipe_idx || 0, swipes.length - 1) + (Number(b.dir) < 0 ? -1 : 1);
+        const n = Math.max(db.prepare('SELECT COUNT(*) c FROM message_swipes WHERE messages_id_fk=?').get(m.messages_id_pk).c, 1);
+        const ni = Math.min(m.swipe_idx || 0, n - 1) + (Number(b.dir) < 0 ? -1 : 1);
         if (ni < 0) return send(res, 400, { error: 'already at the first swipe' });
         const apply = (text, gen) => {
-            if (text !== undefined) {
-                v0Fold(m.rooms_id_fk, m.messages_id_pk, card.name, swipes, m.mem_ctx);
-                swipes.push({ t: text, s: foldSys(m.rooms_id_fk, gen?.sysIds), m: gen?.memIds || [], a: gen?.arcIds || [] });
-            }
-            db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
-                .run(JSON.stringify(swipes), ni, swipeText(swipes[ni]), m.messages_id_pk);
+            const idx = text !== undefined ? pushVariant(m.rooms_id_fk, m.messages_id_pk, card.name, text, gen) : ni;
+            const t = db.prepare('SELECT text FROM message_swipes WHERE messages_id_fk=? AND swipe_idx=?').get(m.messages_id_pk, idx)?.text ?? m.text;
+            db.prepare('UPDATE messages SET swipe_idx=?, text=? WHERE messages_id_pk=?')
+                .run(idx, t, m.messages_id_pk);
             const msg = msgById(m.messages_id_pk);
             push(m.rooms_id_fk, { type: 'update', message: msg });
             // Canon rewrite: the reply being replaced may already be
             // extracted — retract the run that read it and re-read the
             // window (a flip back to extracted text restores it instead).
-            if (swipeText(swipes[ni]) !== m.text)
+            if (t !== m.text)
                 reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
             send(res, 200, msg);
         };
-        if (ni < swipes.length) return apply();
+        if (ni < n) return apply();
         if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
         genBusy.add(m.rooms_id_fk);
         aiTyping(m.rooms_id_fk, card.name);
@@ -533,7 +539,8 @@ export default {
         const b = await readBody(req);
         const roomId = b.room || 1;
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        const npc = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+        const npc = db.prepare(`SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+            ${ACP_JOIN}
             WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 ${b.card ? 'AND c.cards_id_pk=?' : ''} ORDER BY rm.cards_id_fk`).all(roomId, ...(b.card ? [b.card] : []))[0];
         if (!npc) return send(res, 404, { error: 'no AI member' });
         aiTyping(roomId, npc.name);
@@ -541,7 +548,7 @@ export default {
             const rg = {};
             const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
             const msg = text?.trim() ? sayAs(roomId, npc.id, text, memCtx(rg)) : null;
-            send(res, 200, msg || { ok: true });
+            send(res, 200, { ...(msg || { ok: true }), mem_ctx: memCtxJson(rg) });
             kickSummarize(roomId);
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });

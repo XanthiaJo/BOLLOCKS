@@ -56,6 +56,43 @@ function toolSpec(b, uid) {
     return { parameters, config };
 }
 
+// Search-backend body → {url, U, spec} or {error}. The url is a template
+// for spec-backed backends ({{query}} etc.) — validate the *shape*, not
+// literal parseability of a template. spec opts the entry out of
+// host-sniffing into the generic JSON runner — see lib/tools.js
+// jsonBackend; results path is the one required key.
+function backendSpec(b) {
+    const url = String(b.apiUrl || b.url || '').trim();
+    const { u: U, err: uerr } = validHttpUrl(url.replace(/\{\{\w+\}\}/g, 'x'));
+    if (uerr === 'bad url') return { error: 'apiUrl must be a valid http(s) URL' };
+    if (uerr) return { error: 'apiUrl must be http(s)' };
+    let spec = null;
+    if (b.spec !== undefined && b.spec !== null) {
+        if (typeof b.spec !== 'object' || Array.isArray(b.spec))
+            return { error: 'spec must be an object' };
+        if (typeof b.spec.results !== 'string' || !/^[\w.]+$/.test(b.spec.results))
+            return { error: 'spec.results must be a dotted path like "web.results"' };
+        spec = {};
+        for (const k of ['header', 'param', 'results', 'title', 'desc', 'link'])
+            if (b.spec[k] !== undefined) {
+                if (typeof b.spec[k] !== 'string' || !/^[\w.-]*$/.test(b.spec[k]))
+                    return { error: `spec.${k} must be a plain name` };
+                if (b.spec[k]) spec[k] = b.spec[k];
+            }
+        if (b.spec.method !== undefined) {
+            const m = String(b.spec.method).toUpperCase();
+            if (m !== 'GET' && m !== 'POST') return { error: 'spec.method must be GET or POST' };
+            spec.method = m;
+        }
+        if (b.spec.body !== undefined) {
+            if (typeof b.spec.body !== 'string' || !b.spec.body.trim())
+                return { error: 'spec.body must be a non-empty template string' };
+            spec.body = b.spec.body;
+        }
+    }
+    return { url, U, spec };
+}
+
 export default {
     // Tools settings tab — built-in registry, the user's custom tools, and
     // which web_search backends are configured (search conns, env fallbacks).
@@ -209,7 +246,7 @@ export default {
     },
     // Call style — {conn, style:'catalog'|'direct'} flags/unflags a
     // connection for real function defs in the request
-    // (users.settings.tool_direct); the Tools page's per-connection rows.
+    // (api_profiles.tool_direct); the Tools page's per-connection rows.
     'POST /api/tools/style': async (req, res, u) => {
         const b = await readBody(req);
         const pid = Number(b.conn);
@@ -253,44 +290,31 @@ export default {
         db.prepare('DELETE FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
-    // web_search backends — users.settings.search_backends [{name,url,key}].
+    // web_search backends — the search_backends table [{name,url,key,spec?}].
     'POST /api/tools/backend': async (req, res, u) => {
         const b = await readBody(req);
-        // The url is a template for spec-backed backends ({{query}} etc.)
-        // — validate the *shape*, not literal parseability of a template.
-        const url = String(b.apiUrl || b.url || '').trim();
-        const { u: U, err: uerr } = validHttpUrl(url.replace(/\{\{\w+\}\}/g, 'x'));
-        if (uerr === 'bad url') return send(res, 400, { error: 'apiUrl must be a valid http(s) URL' });
-        if (uerr) return send(res, 400, { error: 'apiUrl must be http(s)' });
-        // spec opts the entry out of host-sniffing into the generic JSON
-        // runner — see lib/tools.js jsonBackend. results path is the one
-        // required key; every field must be a plain string.
-        let spec = null;
-        if (b.spec !== undefined) {
-            if (typeof b.spec !== 'object' || b.spec === null || Array.isArray(b.spec))
-                return send(res, 400, { error: 'spec must be an object' });
-            if (typeof b.spec.results !== 'string' || !/^[\w.]+$/.test(b.spec.results))
-                return send(res, 400, { error: 'spec.results must be a dotted path like "web.results"' });
-            spec = {};
-            for (const k of ['header', 'param', 'results', 'title', 'desc', 'link'])
-                if (b.spec[k] !== undefined) {
-                    if (typeof b.spec[k] !== 'string' || !/^[\w.-]*$/.test(b.spec[k]))
-                        return send(res, 400, { error: `spec.${k} must be a plain name` });
-                    if (b.spec[k]) spec[k] = b.spec[k];
-                }
-            if (b.spec.method !== undefined) {
-                const m = String(b.spec.method).toUpperCase();
-                if (m !== 'GET' && m !== 'POST') return send(res, 400, { error: 'spec.method must be GET or POST' });
-                spec.method = m;
-            }
-            if (b.spec.body !== undefined) {
-                if (typeof b.spec.body !== 'string' || !b.spec.body.trim())
-                    return send(res, 400, { error: 'spec.body must be a non-empty template string' });
-                spec.body = b.spec.body;
-            }
-        }
+        const v = backendSpec(b);
+        if (v.error) return send(res, 400, { error: v.error });
         const list = searchBackends(u.users_id_pk);
-        list.push({ name: String(b.name || '').trim() || U.host, url, key: String(b.key || ''), ...(spec ? { spec } : {}) });
+        list.push({ name: String(b.name || '').trim() || v.U.host, url: v.url, key: String(b.key || ''), ...(v.spec ? { spec: v.spec } : {}) });
+        setSearchBackends(u.users_id_pk, list);
+        send(res, 200, { ok: true });
+    },
+    // In-place edit — index-addressed like delete. name/url are always
+    // replaced; key omitted keeps the stored one ('' clears it);
+    // spec omitted keeps it, null removes it (back to host-sniffing).
+    'POST /api/tools/backend/update': async (req, res, u) => {
+        const b = await readBody(req);
+        const list = searchBackends(u.users_id_pk);
+        if (!Number.isInteger(b.index) || b.index < 0 || b.index >= list.length) return send(res, 404, { error: 'not found' });
+        const v = backendSpec(b);
+        if (v.error) return send(res, 400, { error: v.error });
+        const cur = list[b.index];
+        list[b.index] = {
+            name: String(b.name || '').trim() || v.U.host, url: v.url,
+            key: b.key === undefined ? (cur.key || '') : String(b.key),
+            ...(b.spec === undefined ? (cur.spec ? { spec: cur.spec } : {}) : (v.spec ? { spec: v.spec } : {})),
+        };
         setSearchBackends(u.users_id_pk, list);
         send(res, 200, { ok: true });
     },

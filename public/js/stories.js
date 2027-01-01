@@ -6,6 +6,7 @@ initHead($('pagehead'),{
   barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>'
     +'<label class="cb nomargin"><input type="checkbox" id="storysw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart threads</label>',
 });
+setupAcc($('smartbar'),'mp_story_acc_prof',['Memory profile for this chat']);
 let curTab=localStorage.mp_storytab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allArcs=[],memProfiles=[],editId=0,extId=0,roomName='';
 function tab(t){curTab=t;editId=0;localStorage.mp_storytab=t;renderList()}
@@ -26,8 +27,10 @@ function renderList(){
     `<span class="hint db mb8">${curTab==='smart'
       ?'Threads the memory-writer opened on its own — it keeps them in the prompt and closes them when the storyline resolves.'
       :'Open storylines the AI keeps in the prompt until resolved — open them here, or let extraction track them on the Smart tab.'}</span>`+
-    (arcs.length?open.map(card).join('')+(closed.length?`<h4 class="subh">Closed (${closed.length})</h4>`+closed.map(card).join(''):'')
+    (arcs.length?`<h4>Open</h4><span class="hint">${open.length}</span>`+(open.length?open.map(card).join(''):'<small>None</small>')
+      +(closed.length?`<h4>Closed</h4><span class="hint">${closed.length}</span>`+closed.map(card).join(''):'')
       :`<small>No ${curTab==='smart'?'smart':'manual'} threads yet${curTab==='smart'?' — extraction opens them as storylines emerge':' — open one to track an unfolding storyline'}.</small>`);
+  setupAcc($('list'),'mp_stories_acc',['Open','Closed'],{ph:false});
   initEdHeads($('list'));if(draft&&editId)fillFields(draft);
 }
 function arcForm(a){

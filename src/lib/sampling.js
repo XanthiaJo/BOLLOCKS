@@ -1,7 +1,7 @@
-// Per-connection chat-completion sampling knobs. Stored in
-// users.settings.conn_sampling as {profileId: {requestField: value}} so the
-// schema stays unchanged; generate.js lifts them into reply requests only.
-import { userSettings, setUserSetting } from '../db.js';
+// Per-connection chat-completion sampling knobs — the api_profiles.sampling
+// column ({requestField: value}); generate.js lifts them into reply
+// requests only.
+import { db } from '../db.js';
 
 export const SAMPLING_FIELDS = new Set([
     'temperature', 'frequency_penalty', 'presence_penalty', 'repetition_penalty',
@@ -54,33 +54,19 @@ export function validateSampling(raw = {}) {
     return out;
 }
 
-export function connSampling(uid) {
-    const map = userSettings(uid).conn_sampling;
-    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
-}
-export function setConnSampling(uid, map) {
-    setUserSetting(uid, 'conn_sampling', map);
-}
-
-/** Stored value for one profile — tolerant of stale/corrupt settings. */
+/** Stored value for one profile — tolerant of stale/corrupt JSON. */
 export function storedSampling(uid, profileId) {
-    try { return validateSampling(connSampling(uid)[String(profileId)] || {}); }
-    catch { return {}; }
+    try {
+        const raw = db.prepare('SELECT sampling FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(profileId, uid)?.sampling;
+        return validateSampling(JSON.parse(raw || '{}'));
+    } catch { return {}; }
 }
 
 export function saveProfileSampling(uid, profileId, raw) {
     const sampling = validateSampling(raw);
-    const map = { ...connSampling(uid) };
-    if (Object.keys(sampling).length) map[String(profileId)] = sampling;
-    else delete map[String(profileId)];
-    setConnSampling(uid, map);
+    db.prepare('UPDATE api_profiles SET sampling=? WHERE api_profiles_id_pk=? AND users_id_fk=?')
+        .run(JSON.stringify(sampling), profileId, uid);
     return sampling;
-}
-
-export function deleteProfileSampling(uid, profileId) {
-    const map = { ...connSampling(uid) };
-    delete map[String(profileId)];
-    setConnSampling(uid, map);
 }
 
 /** Request-ready fields for generate.js; seed -1 is the ST "random" sentinel. */

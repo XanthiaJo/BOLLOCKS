@@ -15,7 +15,6 @@ export function deleteRoomCascade(rid) {
     // The room's whole image dir goes with it — the messages DELETE
     // below can't reach the files once the rows are gone.
     try { fs.rmSync(path.join(MSGIMG_DIR, String(rid)), { recursive: true, force: true }); } catch { /* fs cleanup is best-effort */ }
-    db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM messages WHERE rooms_id_fk=?').run(rid);
     db.prepare('DELETE FROM room_members WHERE rooms_id_fk=?').run(rid);
     db.prepare(`DELETE FROM memory_cards WHERE memories_id_fk IN (${memIds})`).run(rid);
@@ -31,7 +30,6 @@ export function deleteRoomCascade(rid) {
 export function deleteCardCascade(cid) {
     killCardSessions(cid); // ACP agent subprocesses bound to the card
     db.prepare('DELETE FROM prompt_logs WHERE cards_id_fk=?').run(cid);
-    db.prepare('UPDATE messages SET supersedes_messages_id_fk=NULL WHERE cards_id_fk=? OR supersedes_messages_id_fk IN (SELECT messages_id_pk FROM messages WHERE cards_id_fk=?)').run(cid, cid);
     db.prepare('DELETE FROM messages WHERE cards_id_fk=?').run(cid);
     db.prepare('DELETE FROM room_members WHERE cards_id_fk=?').run(cid);
     db.prepare('DELETE FROM memory_cards WHERE cards_id_fk=?').run(cid);

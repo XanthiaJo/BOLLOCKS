@@ -6,7 +6,7 @@
 
 import { db, MSG_SQL, LIVE_MEMS } from '../db.js';
 import { llmCall } from './llm.js';
-import { arcTitleSplit, arcVariant, arcBeatShift } from './arcmatch.js';
+import { arcTitleSplit, arcVariant, arcBeatPush } from './arcmatch.js';
 import { MEM_SWEEP_PROMPT, MEM_SWEEP_ARCS_SUFFIX, MEM_STATE_AUDIT_PROMPT, memPrompt } from './memprompts.js';
 import { memNote, sweepGate, sweepConn, chatReq, excerptText, stripTriggers, memStore } from './mempass.js';
 import { liveStateRows } from './memstate.js';
@@ -45,7 +45,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
         // [arc-done N,M] names a completed one — it lands as a resolved
         // chapter with the cited members folded under it.
         const findArc = db.prepare('SELECT room_arcs_id_pk AS id, status FROM room_arcs WHERE rooms_id_fk=? AND LOWER(title)=LOWER(?)');
-        const upArc = db.prepare(`UPDATE room_arcs SET summary=?, beats=COALESCE(?,beats), status='open', updated=datetime('now'),
+        const upArc = db.prepare(`UPDATE room_arcs SET summary=?, status='open', updated=datetime('now'),
             opened_messages_id_fk=CASE WHEN status<>'open' THEN ? ELSE opened_messages_id_fk END,
             closed_messages_id_fk=CASE WHEN status<>'open' THEN NULL ELSE closed_messages_id_fk END
             WHERE room_arcs_id_pk=?`);
@@ -54,7 +54,7 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
         // [arc-done] naming an open thread resolves it in place: close anchor
         // = first message at/after the last cited beat, members fold under it.
         const doneArc = db.prepare(`UPDATE room_arcs SET status='resolved',
-            summary=COALESCE(NULLIF(?,''),summary), beats=COALESCE(?,beats), closed_messages_id_fk=?,
+            summary=COALESCE(NULLIF(?,''),summary), closed_messages_id_fk=?,
             updated=datetime('now') WHERE room_arcs_id_pk=?`);
         const foldMem = db.prepare("UPDATE memories SET room_arcs_id_fk=?, updated=datetime('now') WHERE memories_id_pk=?");
         const retired = new Set();
@@ -94,14 +94,15 @@ export async function maybeLlmSweep(roomId, mem, fallbackConn) {
                     const anchorAfter = db.prepare('SELECT messages_id_pk AS id FROM messages WHERE rooms_id_fk=? AND send_date>=? ORDER BY messages_id_pk LIMIT 1').get(roomId, dates.at(-1))?.id
                         ?? db.prepare('SELECT MAX(messages_id_pk) AS id FROM messages WHERE rooms_id_fk=?').get(roomId).id;
                     if (arcKind === 'open') {
-                        if (ex) { if (summary) upArc.run(summary, arcBeatShift(ex.id, summary), anchorBefore, ex.id); }
+                        if (ex) { if (summary) { arcBeatPush(ex.id, summary); upArc.run(summary, anchorBefore, ex.id); } }
                         else insArc.run(roomId, title, summary, anchorBefore);
                     } else if (ex) {
                         // Done names an existing thread: open → resolve it
                         // in place + fold the cited beats; already closed →
                         // a stale proposal, leave the chapter alone.
                         if (ex.status === 'open') {
-                            doneArc.run(summary, arcBeatShift(ex.id, summary), anchorAfter, ex.id);
+                            arcBeatPush(ex.id, summary);
+                            doneArc.run(summary, anchorAfter, ex.id);
                             for (const r of members) { foldMem.run(ex.id, r.id); retired.add(r.id); }
                         }
                     } else {

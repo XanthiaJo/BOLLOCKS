@@ -27,6 +27,43 @@ section breakdown. Reproduce in tests with `mockLLM` + inspect
 
 ---
 
+## 2027-01-01 — replies retread injected context instead of drifting (the "penguin" report)
+
+**Observed (live, reported):** ~90% of replies replay memories and open
+story threads already in context rather than moving the conversation.
+The target dynamic is small spontaneous bits — little shared silly
+threads a plain chat model does unprompted ("the penguin is trying his
+best").
+
+**Suspected mechanism:** the unconditional injectors hand every reply a
+standing script — open arcs ("keep advancing this thread"), canon
+memories (always in), scene state, trigger re-fires — and the loop
+self-feeds: retreads land in history as the card's own assistant turns
+*and* get extracted as fresh memories that re-inject. Same family as
+the jigsaw fixation (#358) and the Buddy subject-arc loop (2026-12-29
+below) — those were single-topic fixations; this is the diffuse
+everyday version: not one dead topic, just "the injected context is the
+material."
+
+**Levers (reported for later exploration — config first, code maybe;
+issue #541):** close stale arcs · `presence_penalty` ~0.4–0.8 on the
+connection sampling (the literal anti-retread knob;
+`frequency_penalty`/`repetition_penalty` at the phrasing level) ·
+post-history instructions naming the retread ("recalled notes are
+background, not your script") · canon-memory trigger audit ·
+temperature ~1.0 · example-dialogue banter · chat-profile spontaneity
+for unprompted new material.
+
+**Open:** which side dominates for this user — injection pressure or
+assistant-turn momentum (Log tab → Prompt use shows which blocks carry
+the tokens); whether a code lever from the Buddy entry earns its keep
+(subject-arc exclusion from the subject's own prompt, arc aging), or a
+new one (e.g. a per-room "drift" dial that trims canon/triggered
+injection when the human isn't steering). Nothing shipped — tuning
+exploration, not a bugfix pass.
+
+---
+
 ## 2026-12-29 — the tool-use fight: catalog dance, one fatal blank hop, abandon-on-retry
 
 Live in room2 (msgs 7558-7567): Karima had to push Rackington twice
@@ -52,7 +89,7 @@ Three compounding mechanisms, not one:
   message" to the model — the echoes were in history but unmarked.
 
 Shipped (#470): per-connection **direct call style**
-(`users.settings.tool_direct`, Tools → call style settings)
+(`api_profiles.tool_direct`, Tools → call style settings)
 ships the real defs (name + schema, prose stripped) so calls fire in
 one hop; the loop re-asks once on a no-calls/no-content response
 (warn `empty — retrying`); a mid-loop empty posts `…mid tool-call`,
@@ -225,7 +262,7 @@ answered the replaced variant.
 **Shipped:** two knobs surfacing existing behavior rather than fixing a
 bug — `users.settings.tool_max_hops` (Tools page → "reply loop", 1–20,
 default 5) controls how many tool-result rounds a reply may run before
-the PR #391 forced wrap-up fires; and `users.settings.conn_sampling`
+the PR #391 forced wrap-up fires; and `api_profiles.sampling`
 (Connection page — temperature, top_p/top_k/min_p, freq/presence/
 repetition penalties, seed, logit_bias) spreads into reply request
 bodies per connection profile (default temperature stays 0.8; seed -1

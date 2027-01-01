@@ -50,4 +50,5 @@ const row = (l, v, sub) => `<div class="row"><span class="lbl">${esc(l)}</span>$
         ['User guide', 'https://bollocks.structuredchaos.dev/', 'guides and documentation'],
         ['Releases', `${gh}/releases`, 'stable builds + Android APKs'],
     ].map(([n, h, m]) => `<a class="rprof" href="${h}" target="_blank" rel="noopener"><div class="txt"><div class="n">${n}</div><div class="m">${m}</div></div></a>`).join('');
+    setupAcc($('linkpanel'), 'mp_info_acc_links', ['Links'], { ph: false });
 })();
