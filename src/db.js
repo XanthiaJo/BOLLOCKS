@@ -1177,6 +1177,17 @@ export function migrateSchema() {
         catch (e) { db.exec('ROLLBACK'); throw e; }
         console.log(`[db] migrated: ${name}`);
     }
+    // Prune ledger rows for steps no longer in the chain (squashed or from a
+    // diverged branch) — what ran stays applied; the ledger just reflects the
+    // current chain so `SELECT name FROM schema_migrations` reads true.
+    const stale = db.prepare(`SELECT name FROM schema_migrations
+        WHERE name NOT IN (${MIGRATIONS.map(() => '?').join(',')})`)
+        .all(...MIGRATIONS.map(([n]) => n));
+    if (stale.length) {
+        const del = db.prepare('DELETE FROM schema_migrations WHERE name=?');
+        for (const r of stale) del.run(r.name);
+        console.log(`[db] pruned ${stale.length} stale migration row(s)`);
+    }
 }
 
 // Deterministic identicon avatar for a card — files land in data/cards and
