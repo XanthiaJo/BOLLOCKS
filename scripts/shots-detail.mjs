@@ -1,19 +1,17 @@
-// Refresh the wiki's posed detail shots (docs aren't the target — these
-// output to SHOTS_OUT and get copied into the wiki's shots/ dir).
+// Refresh the posed detail shots — output lands alongside the page
+// shots in docs/screenshots (override with SHOTS_OUT).
 //   node scripts/shots-detail.mjs
 // Env: BASE_URL (default http://localhost:8998), SHOTS_USER/SHOTS_PASS
-// (default admin/changeme), SHOTS_OUT (default <temp>/shots-detail).
+// (default admin/changeme), SHOTS_OUT (default docs/screenshots).
 // Expects the same seeded instance screenshots.mjs runs against.
 /* global $, allCards, chatTab, cmdFilter, document, editArc, editIdx,
    editMsg, emojiMenu, localStorage, newMem, newPlace, npcMenu, openWizard,
    pickTool, setPMode, showPlaces, tab, toolsTab, __ep_conn_tab */
 import { chromium } from './lib/pw.mjs';
-import path from 'node:path';
-import os from 'node:os';
 import fs from 'node:fs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:8998';
-const OUT = process.env.SHOTS_OUT || path.join(os.tmpdir(), 'shots-detail');
+const OUT = process.env.SHOTS_OUT || new URL('../docs/screenshots', import.meta.url).pathname;
 fs.mkdirSync(OUT, { recursive: true });
 const USER = process.env.SHOTS_USER || 'admin';
 const PASS = process.env.SHOTS_PASS || 'changeme';
