@@ -130,7 +130,7 @@ function render() {
         $('budbody').innerHTML = curTab === 'chat' ? chatHtml(p) : (curTab === 'inj' ? injHtml(p || {}) : memHtml(p || {}));
         collapseGroups($('budbody'), `mp_bud_${curTab}_`);
         if (curTab === 'inj') { orderKeys = orderFrom(p?.prompt_order); renderOrder(); }
-        if (curTab === 'mem') { updTotals(); updExtCeil(); }
+        if (curTab === 'mem') { updTotals(); window.updExtCeil(); }
     }
     initEdHeads();
     edSetEditing($('budpanel'), draft);
