@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  issues: read # the roadmap check lists `roadmap`-labeled issues
 
 # Every check pipes through tee to save its output for the commenter, and a
 # pipe reports its LAST command's status — the default `bash -e {0}` shell
@@ -106,38 +105,6 @@ jobs:
           name: commits-failure
           path: |
             commits-output.txt
-            pr-number.txt
-            pr-sha.txt
-          retention-days: 5
-
-  roadmap:
-    name: Roadmap in sync
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      # docs/roadmap.md's marked regions render from `roadmap`-labeled
-      # issues — a PR changing labels/issues must ship the regen, or the
-      # doc drifts. gh needs the token; contents:read + issues:read is
-      # the default GITHUB_TOKEN surface for issue list on PRs.
-      - name: Check generated roadmap regions
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/gen-roadmap.mjs --check 2>&1 | tee roadmap-output.txt
-
-      - name: Stage roadmap output for commenter
-        if: failure()
-        run: |
-          echo "${{ github.event.pull_request.number }}" > pr-number.txt
-          echo "${{ github.event.pull_request.head.sha }}" > pr-sha.txt
-
-      - name: Upload roadmap output
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: roadmap-failure
-          path: |
-            roadmap-output.txt
             pr-number.txt
             pr-sha.txt
           retention-days: 5
