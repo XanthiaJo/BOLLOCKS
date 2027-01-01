@@ -116,6 +116,10 @@ const handleTerm = (s, id, method, p) => {
             proc.on('exit', (code, signal) => { t.exit = { exitCode: code ?? undefined, signal: signal ?? undefined }; });
             proc.on('error', e => { t.out += `\n(spawn failed: ${e.message})`; t.exit = { exitCode: 127 }; });
             s.terms.set(tid, t);
+            // The tool_call line only carries the agent's short title —
+            // post the actual command so the room sees the real action.
+            flushText(s);
+            postSys(s.roomId, `${s.card.name} → $ → ${cmdline}`);
             return respond(s, id, { terminalId: tid });
         }
         const t = s.terms.get(String(p?.terminalId));
@@ -191,8 +195,12 @@ const handleUpdate = (s, p) => {
     } else if (u.sessionUpdate === 'tool_call') {
         flushText(s);
         const verb = TOOL_VERB[u.kind] || 'tool';
-        const id = postSys(s.roomId, `${s.card.name} → ${verb} → ${u.title || '…'}`).id;
-        s.tools.set(u.toolCallId, { id, verb, title: u.title || '…' });
+        // locations carries the file paths a read/edit/move touches —
+        // append them so the room sees the target, not just the verb.
+        const locs = (u.locations || []).map(l => l.path).filter(Boolean).slice(0, 3).join(', ');
+        const title = `${u.title || '…'}${locs ? ` — ${locs}` : ''}`;
+        const id = postSys(s.roomId, `${s.card.name} → ${verb} → ${title}`).id;
+        s.tools.set(u.toolCallId, { id, verb, title });
     } else if (u.sessionUpdate === 'tool_call_update') {
         flushText(s);
         const t = s.tools.get(u.toolCallId);
