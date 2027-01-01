@@ -18,7 +18,9 @@ export default {
         const sessions = acpSessions();
         const agents = agentCards(u).map(c => ({
             id: c.id, name: c.name, avatar: c.avatar, owner: c.owner,
-            description: c.description, acp_command: c.acp_command,
+            description: c.description, personality: c.personality,
+            system_prompt: c.system_prompt, post_history_instructions: c.post_history_instructions,
+            acp_command: c.acp_command,
             acp_cwd: c.acp_cwd, acp_perms: c.acp_perms,
             rooms: db.prepare(`SELECT r.rooms_id_pk AS id, r.name FROM room_members rm
                 JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.cards_id_fk=?`).all(c.id),

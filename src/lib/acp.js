@@ -332,7 +332,13 @@ export async function acpReply(roomId, card, beforeId) {
                   `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
                   `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
             s.greeted = true;
-            text = intro + (lines.join('\n') || `(Say hello — you're ${card.name}.)`);
+            // The card's prompt overrides wrap the lines on every turn —
+            // system_prompt goes first, post_history_instructions last.
+            const sysp = (card.system_prompt || '').trim();
+            const phist = (card.post_history_instructions || '').trim();
+            text = (sysp ? `[${sysp}]\n\n` : '') + intro +
+                (lines.join('\n') || `(Say hello — you're ${card.name}.)`) +
+                (phist ? `\n\n[${phist}]` : '');
         }
         s.replyBuf = ''; s.thoughtBuf = ''; s.tools.clear();
         // Turn watchdog, two stages: on timeout a session/cancel first — a
