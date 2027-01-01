@@ -27,6 +27,7 @@ const { token } = await res.json();
 await page.addInitScript(t => {
     globalThis.localStorage.mp_token = t;
     globalThis.localStorage.mp_room = '1'; // the seeded room — chat shot always lands inside it
+    globalThis.localStorage.mp_toolsel = 'b:web_search'; // a saved tool, not the draft — shows the view/Edit anatomy
 }, token);
 const auth = { Authorization: 'Bearer ' + token };
 const api = (path, data) => page.request.post(BASE + '/api/' + path, { data, headers: auth });
@@ -65,12 +66,13 @@ await shot('characters', '/characters.html');
 await shot('world', '/world.html?id=1');
 await shot('memories', '/memories.html?room=1', 1000);
 await shot('stories', '/stories.html?room=1', 1000);
-await shot('settings', '/settings.html');
+await shot('agents', '/agents.html');
 await shot('connection', '/connection.html', 1000);
 await shot('memsettings', '/memsettings.html', 1200);
 await shot('chatsettings', '/chatsettings.html', 1000);
 await shot('tools', '/tools.html', 1200);
 await shot('tldr', '/tldr.html');
+await shot('info', '/info.html');
 await shot('admin', '/admin.html');
 await browser.close();
 console.log('done →', OUT);
