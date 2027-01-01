@@ -287,7 +287,12 @@ public class MainActivity extends Activity {
     // n>0 posts/updates the carrier notification (badge count on supporting
     // launchers — Pixel, Samsung); n<=0 cancels it. Static so the background
     // BadgeJobService posts the same way while the activity is dead.
-    static void postBadge(Context ctx, int n) {
+    static void postBadge(Context ctx, int n) { postBadge(ctx, n, null, 0); }
+
+    // roomName set → one room alone is responsible for the tray, so the
+    // collapsed group summary names it and counts it (you'd otherwise
+    // have to expand to learn which room); n stays the badge total.
+    static void postBadge(Context ctx, int n, String roomName, int roomCount) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (n <= 0) { nm.cancel(NOTIF_UNREAD); return; } // cancelling needs no permission
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -295,7 +300,7 @@ public class MainActivity extends Activity {
             if (ctx instanceof MainActivity) ((MainActivity) ctx).askNotify(n);
             return;
         }
-        postBadgeNotif(ctx, nm, n);
+        postBadgeNotif(ctx, nm, n, roomName, roomCount);
     }
 
     private void askNotify(int n) {
@@ -306,14 +311,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static void postBadgeNotif(Context ctx, NotificationManager nm, int n) {
+    private static void postBadgeNotif(Context ctx, NotificationManager nm, int n, String roomName, int roomCount) {
         try {
             nm.createNotificationChannel(new NotificationChannel(
                     CHAN_UNREAD, "Unread messages", NotificationManager.IMPORTANCE_LOW));
+            int c = roomName != null ? roomCount : n;
             Notification notif = new Notification.Builder(ctx, CHAN_UNREAD)
                     .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle("BOLLOCKS")
-                    .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
+                    .setContentTitle(roomName != null ? roomName : "BOLLOCKS")
+                    .setContentText(c + " unread message" + (c == 1 ? "" : "s"))
                     .setNumber(n)
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
