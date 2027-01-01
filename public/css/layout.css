@@ -926,4 +926,4 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
    transparent and read as a dark card on --panel. Panel keeps the
    accordion-body tone the section had. */
 #userpanel{background:var(--surface3)}
-#list .rprof{background:var(--accent-bg);border-width:2px}
+#list .rprof{background:var(--accent-bg);border-width:2px;border-radius:6px;padding:12px;margin-bottom:10px}
