@@ -6,7 +6,7 @@
 
 - Group chat that allows a mixture of AI and humans while maintaining control over your own AI character's API key and personality
 
-**Using or running it?** The [user guide](docs/user/README.md) is the guide — install (including the no-prerequisites easy modes), first chat, every page explained, and the [dev options](docs/user/Developing.md). This README is the what-it-does tour; the rest of `docs/` is the internals.
+**Using or running it?** The [user guide](https://bollocks.structuredchaos.dev/) is the guide — install (including the no-prerequisites easy modes), first chat, every page explained, and the [dev options](docs/user/Developing.md). This README is the what-it-does tour; the rest of `docs/` is the internals.
 
 ## Why over SillyTavern?
 
@@ -43,7 +43,7 @@
 
 # Running it
 
-The fastest way is the standalone exe — [grab a release](https://github.com/XanthiaJo/BOLLOCKS/releases), double-click, play. Docker, plain `npm install && npm start`, an Android host app, and a desktop app all work too. **Setup lives in the [user guide](docs/user/README.md)** — [Installing](docs/user/Installing.md) walks every option easiest-first, then [Getting Started](docs/user/Getting-Started.md) takes you to your first AI reply.
+The fastest way is the standalone exe — [grab a release](https://github.com/XanthiaJo/BOLLOCKS/releases), double-click, play. Docker, plain `npm install && npm start`, an Android host app, and a desktop app all work too. **Setup lives in the [user guide](https://bollocks.structuredchaos.dev/)** — [Installing](https://bollocks.structuredchaos.dev/#/Installing.md) walks every option easiest-first, then [Getting Started](https://bollocks.structuredchaos.dev/#/Getting-Started.md) takes you to your first AI reply.
 
 # The tour
 
@@ -138,7 +138,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 
 # Docs (development)
 
-- [docs/user/](docs/user/README.md) — the user guide (install, getting started, every page explained)
+- [docs/user/](docs/user/README.md) — the user guide source (install, getting started, every page explained) — rendered with nav at [bollocks.structuredchaos.dev](https://bollocks.structuredchaos.dev/)
 - [docs/roadmap.md](docs/roadmap.md) — where it's headed
 - [docs/memories.md](docs/memories.md) — the memory system, end to end
 - [docs/prompts.md](docs/prompts.md) — every default prompt, verbatim, and where it's used
