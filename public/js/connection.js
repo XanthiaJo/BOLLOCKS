@@ -132,7 +132,7 @@ window.connAct = () => { const { item, kind, reload } = window.__ep_conn_cur(); 
 window.connDup = () => { const { item, reload } = window.__ep_conn_cur(); if (item) api('profiles/duplicate', { id: item.id }).then(reload); };
 
 initEditorPage({
-    key: 'conn', title: 'Connection', nav: mpSettingsTabs(),
+    key: 'conn', title: 'Connection', crumbs:mpCrumbs(),
     placeholder: '— pick a profile —', newLabel: '+ New profile',
     draftTitle: 'New profile',
     delConfirm: () => 'Delete this profile?',

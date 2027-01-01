@@ -55,13 +55,14 @@ function renderHead(){
   const mine=!!b&&(!b.owner||b.owner===me);
   const tabs=[{id:'tabBooks',label:'Books',on:!inPlaces,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',on:inPlaces,onclick:'showPlaces()'}];
   if(inPlaces){
-    initHead($('pagehead'),{tabs,title:'Lorebooks',
+    initHead($('pagehead'),{crumbs:mpCrumbs(),tabs,title:'Lorebooks',
       select:{id:'placesel',onchange:'pickPlaceBook(Number(this.value))'},
       newBtn:{id:'btnNewPlace',label:'+ New place',onclick:'newPlace()'}});
     fillSel('placesel',books,selPlaceBook,'— all books —');
     return;
   }
   initHead($('pagehead'),{
+    crumbs:mpCrumbs(),
     tabs,
     title:'Lorebooks',
     select:{id:'booksel',onchange:'pickBook(Number(this.value))'},

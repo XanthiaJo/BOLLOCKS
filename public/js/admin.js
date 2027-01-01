@@ -1,7 +1,7 @@
 let me={},users=[],editId=0;
 initHead($('pagehead'),{
   title:'User management',
-  nav:mpSettingsTabs(),
+  crumbs:mpCrumbs(),
   newBtn:{id:'btn_new',label:'+ New user',onclick:'newUser()'},
 });
 

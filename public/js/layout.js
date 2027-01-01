@@ -60,12 +60,10 @@ function setTheme(name) {
     document.documentElement.dataset.theme = name || '';
 }
 (() => {
-    // Settings sections — every settings page renders these as the header
-    // card's section-tab row via initHead nav:mpSettingsTabs(); 'Admin' is
-    // appended for admins only once /api/me answers.
-    // [label, href, index-page blurb, admin-only] — the same list drives
-    // the header tab row (mpSettingsTabs, admin entries deferred until
-    // /api/me confirms), the Settings nav group and the Overview index
+    // Settings sections — the same list drives the Settings nav group,
+    // the Overview index page (mpSettingsIndex), and breadcrumb crumbs
+    // (mpCrumbs); 'Admin' entries join for admins once /api/me answers.
+    // [label, href, index-page blurb, admin-only]
     // page (mpSettingsIndex).
     const SETTINGS = [
         ['Overview', '/settings.html'],
@@ -94,13 +92,19 @@ function setTheme(name) {
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
-    // Settings pages render these as the header card's section-tab row
-    // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
-    window.mpSettingsTabs = () => SETTINGS.filter(s => !s[3]).map(([label, href]) => ({ label, href, on: href === here }));
-    // Domain pages co-locate their config as sibling tabs — the memory
-    // domain pairs the data page with its profiles.
-    const MEM_TABS = [['Memories', '/memories.html'], ['Profiles', '/memsettings.html']];
-    window.mpMemTabs = () => MEM_TABS.map(([label, href]) => ({ label, href, on: href === here }));
+    // Breadcrumbs — initHead crumbs: renders 'Group › Page' under the nav;
+    // the current segment opens a sibling-switcher navdrop. Derived from
+    // NAV so top nav and crumbs share one source of hierarchy.
+    window.mpCrumbs = () => {
+        for (const [g, kids] of NAV) {
+            if (typeof kids === 'string') continue;
+            const links = kids.filter(k => !k[3]);
+            const hit = links.find(([, h]) => h === here);
+            if (hit) return { grp: { l: g, h: links[0][1] }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
+        }
+        if (here === '/admin.html') return { grp: { l: 'Settings', h: '/settings.html' }, page: 'Admin', sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
+        return null;
+    };
     // The Overview index page renders the same list (blurbs + admin flag).
     window.mpSettingsIndex = () => SETTINGS;
     // The version badge sits right of the brand name in the nav on every
@@ -213,18 +217,18 @@ function setTheme(name) {
     document.addEventListener('click', e => {
         if (!e.target.closest('.mp-navmenu,.mp-menutgl')) navmenu.classList.remove('open');
     });
-    // Nav group dropdowns — same open/outside-close pattern as userdrop.
-    nav.querySelectorAll('.navgrp').forEach(g => {
-        const tgl = g.querySelector('.navgrp-tgl'), drop = g.querySelector('.navdrop');
-        tgl.onclick = e => {
-            e.stopPropagation();
-            const open = !drop.classList.contains('open');
-            nav.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open'));
-            drop.classList.toggle('open', open);
-        };
-    });
+    // Nav group + breadcrumb-switcher dropdowns — delegated so late-rendered
+    // crumbs (initHead runs after this) get the same open/outside-close.
     document.addEventListener('click', e => {
-        if (!e.target.closest('.navgrp')) nav.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open'));
+        const tgl = e.target.closest('.navgrp-tgl');
+        if (tgl) {
+            const drop = tgl.closest('.navgrp')?.querySelector('.navdrop');
+            const open = drop && !drop.classList.contains('open');
+            document.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open'));
+            if (drop) drop.classList.toggle('open', open);
+            return;
+        }
+        if (!e.target.closest('.navgrp')) document.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open'));
     });
     const shell = document.createElement('div');
     shell.id = 'shell';
@@ -448,9 +452,8 @@ function setTheme(name) {
         .then(d => {
             if (d?.admin) {
                 isAdmin = true;
-                document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
-                    SETTINGS.filter(s => s[3])
-                        .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));
+                document.querySelector('.crumbdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend',
+                    SETTINGS.filter(s => s[3]).map(leafHtml).join(''));
                 // …and into the Settings nav group + mobile menu.
                 const admLinks = SETTINGS.filter(s => s[3]).map(leafHtml).join('');
                 nav.querySelector('.navdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
@@ -583,29 +586,30 @@ function fillSel(el, items, selId, ph) {
 /* initHead — the one place every page's header card is assembled. Its shape
    is fixed and follows Stories' header, top to bottom:
      row 1  .hd-top   page title (h2) + the page-level "+ New X" action
-     row 2  .tabs     section tabs — cross-page links (settings pages only,
-                      via nav:mpSettingsTabs()); marked data-pages so the
-                      Admin tab can join after /api/me resolves
+     row 2  .crumbs   'Group › Page▾' path — current segment opens the
+                      sibling-switcher navdrop (admin entries join after /api/me)
      row 3  .tabs     mode/kind pills (optional)
      row 4  .hd-bar   the dropdown (select, optional), the picked item's
                       actions, then controls (scope selects, toggles)
    Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
    initHead(root,{...}).
      title:   page title                          (every page)
-     nav:     [{label,href,on?}]                  section tabs (settings pages)
+     crumbs:  mpCrumbs() result                    'Group › Page▾' path + sibling switcher
      tabs:    [{id?,label,on?,onclick}]           pill row
      select:  {id,onchange}                       dropdown (row 4)
      newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
      actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
      barHtml: raw html                            controls (row 4) */
-function initHead(root, { title = '', nav = [], tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+function initHead(root, { title = '', crumbs = null, tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
     const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''}${b['data-kind'] ? ` data-kind="${b['data-kind']}"` : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
         : `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''} onclick="${t.onclick}">${t.label}</button>`;
     root.innerHTML = '<div class="cvhead">'
+        + (crumbs ? `<div class="crumbs"><a class="clink" href="${crumbs.grp.h}">${crumbs.grp.l}</a><span class="csep">›</span>` +
+            `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${crumbs.page}<span class="garrow">▾</span></a>` +
+            `<div class="navdrop crumbdrop" data-grp="${crumbs.grp.l}">${crumbs.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span></div>` : '')
         + `<div class="hd-top">${title ? `<h2>${title}</h2>` : ''}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
-        + (nav.length ? `<div class="tabs hd-tabs" data-pages>${nav.map(tab).join('')}</div>` : '')
         + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
         + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
         + '</div>';
@@ -998,7 +1002,7 @@ window.initEditorPage = cfg => {
 
     initHead($('pagehead'), {
         title: cfg.title,
-        nav: cfg.nav,
+        crumbs: cfg.crumbs,
         tabs: KINDS ? Object.entries(KINDS.kinds).map(([k, g]) => ({ id: `ep_${K}_t_${k}`, label: g.label || k, onclick: `window.__ep_${K}_tab('${k}')` })) : cfg.tabs,
         select: { id: `ep_${K}_sel`, onchange: `window.__ep_${K}_pick(this.value)` },
         actions: [
