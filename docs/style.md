@@ -136,7 +136,8 @@ Every page = `js/layout.js` shell + page markup:
 
 ```css
 .card{display:grid;grid-template-columns:1fr 92px;gap:10px;padding:12px;
-border:2px solid var(--line);border-radius:6px;background:var(--accent-bg)}
+border:2px solid var(--accent);border-radius:8px;background:var(--accent-bg);
+box-shadow:0 2px 6px var(--shadow)}
 ```
 
 - Col 1: content cell — `.comment`/`.name` (title), `.keys` (tag line),
