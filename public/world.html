@@ -244,15 +244,13 @@ function renderPlaces(){
   const shown=places.filter(p=>!selPlaceBook||p.book===selPlaceBook);
   $('plist').innerHTML=shown.map(p=>{
     const h4=`<h4>${esc(p.comment||'Place #'+p.id)}</h4>`;
-    if(p.id===selPlace)return h4+`<div class="card editing settings">${placeForm()}</div>`;
+    if(p.id===selPlace)return h4+`<div class="editing settings">${placeForm()}</div>`;
     const items=placeItems(p);
-    return h4+`<div class="card${p.enabled?'':' off'}">
-      <div>
-        <div class="keys">${esc(items.join(', ')||'(no items)')}</div>
-        <div class="desc">${esc(p.content)}</div>
-        <div class="meta">in ${esc(p.book_name||'?')}${(()=>{const rr=rooms.filter(r=>r.world_books_id_fk===p.book).map(r=>r.name);return rr.length?` · reaches ${esc(rr.join(', '))}`:''})()}${p.enabled?'':' · disabled'}</div>
-      </div>
-      <div class="btns">
+    return h4+`<div class="plist${p.enabled?'':' off'}">
+      ${items.length?items.map(i=>`<div class="pli">${esc(i)}</div>`).join(''):'<div class="pli txf">(no items)</div>'}
+      <div class="pdesc">${esc(p.content)}</div>
+      <div class="pmeta">in ${esc(p.book_name||'?')}${(()=>{const rr=rooms.filter(r=>r.world_books_id_fk===p.book).map(r=>r.name);return rr.length?` · reaches ${esc(rr.join(', '))}`:''})()}${p.enabled?'':' · disabled'}</div>
+      <div class="frow mt6">
         <button onclick="pickPlace(${p.id})">Edit</button>
         <button class="sec" onclick="toggle(${p.id},${p.enabled?0:1})">${p.enabled?'Disable':'Enable'}</button>
         <button class="del" onclick="delPlace(${p.id})">Delete</button>
