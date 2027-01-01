@@ -40,7 +40,9 @@ jobs:
       - name: Regen and commit if changed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          WHAT: ${{ github.event.issue && format(' — issue #{0}', github.event.issue.number) || format(' — {0}', github.event_name) }}
+          # No `#` in the expression — inside a plain YAML scalar it would
+          # start a comment and truncate the ${{ }} mid-string.
+          WHAT: ${{ github.event.issue && format(' — issue {0}', github.event.issue.number) || format(' — {0}', github.event_name) }}
         run: |
           node scripts/gen-roadmap.mjs
           if git diff --quiet docs/roadmap.md; then
