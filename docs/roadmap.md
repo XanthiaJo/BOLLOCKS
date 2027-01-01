@@ -276,6 +276,7 @@ block at the bottom of its section.
 ## Misc
 
 <!-- roadmap:misc -->
+- [ ] **Wiki site: mobile readability — TOC drops below the doc, unbroken strings overflow** ([#562](https://github.com/XanthiaJo/BOLLOCKS/issues/562))
 <!-- /roadmap:misc -->
 
 <details>
