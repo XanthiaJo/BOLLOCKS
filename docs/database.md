@@ -32,7 +32,10 @@ erDiagram
         string model
         string key
         int active
-        int is_vision "dormant — superseded by settings.img_worker"
+        string sampling "per-conn knobs JSON (was settings.conn_sampling)"
+        string chat "reply budgets JSON (was settings.conn_chat)"
+        int tool_direct "ships real defs (was settings.tool_direct)"
+        int img_worker "caption worker flag (was settings.img_worker)"
     }
     CARDS {
         int cards_id_pk PK
@@ -181,6 +184,28 @@ erDiagram
         string tool_name PK
         int api_profiles_id_fk PK,FK
     }
+    SEARCH_BACKENDS {
+        int search_backends_id_pk PK
+        int users_id_fk FK
+        int ord "fallback order"
+        string name
+        string url
+        string key
+        string spec "generic JSON-API map"
+    }
+    TOOL_CFG {
+        int users_id_fk PK,FK
+        string tool_name PK
+        int proc_api_profiles_id_fk FK "distiller conn"
+        string proc_prompt
+        int proc_append
+    }
+    TOOL_PARAMS {
+        int users_id_fk PK,FK
+        string tool_name PK
+        int ord PK
+        string params "param override JSON"
+    }
     ROOMS {
         int mem_profiles_id_fk FK
     }
@@ -200,6 +225,10 @@ erDiagram
     ROOM_ARCS ||--o{ ARC_BEATS : "beat history"
     USERS ||--o{ TOOL_CONNS : "binds tools"
     API_PROFILES ||--o{ TOOL_CONNS : "may call"
+    USERS ||--o{ SEARCH_BACKENDS : "search chain"
+    USERS ||--o{ TOOL_CFG : "tool processors"
+    API_PROFILES ||--o{ TOOL_CFG : "distills"
+    USERS ||--o{ TOOL_PARAMS : "param overrides"
     MEMORIES }o--o| MEMORIES : supersedes
     MEM_RUNS ||--o{ MEMORIES : "extracted by"
 ```
@@ -272,9 +301,9 @@ erDiagram
 ```
 ## Table guide
 
-- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names) and `search_backends` (ordered `{name,url,key,spec?}` web_search backends; managed via `POST /api/tools/backend` + `backend/delete` on the Tools page) and `tool_params` (per-user built-in tool parameter overrides `{tool: [{name,type,required,description}]}` — names locked, merged into defs by `toolsFor`; `POST /api/tools/params`, `reset:true` restores) and `tool_cfg` (`{tool: {proc_profile_id, proc_prompt, proc_append}}` — built-in result processing on a cheap model; `POST /api/tools/config`) and `tool_direct` (`[api_profile ids]` — connections whose request ships the real function defs instead of the `use_tool` catalog, minus the function-level description prose; Tools → call style settings, `POST /api/tools/style`)
+- **users** — accounts (`handle`, `password_hash`/`salt`, `email`, `admin` flag). `settings` JSON also carries `conn_groups` (connection-profile group names), `tool_max_hops` (user-wide reply-loop budget), `tool_system_prompt` (per-user `tool_use` block replacement) and `img_prompt`/`img_prompt_append` (describe-prompt overrides) — the profile/tool-keyed bags that used to live here are tables + `api_profiles` columns now
 - **sessions** — bearer tokens (`sessions_token_pk`; `shell` marks the `/api/shell/login`-minted ones — it's what `roomViewer` reads, so monitor scope rides the session, not the admin user)
-- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles. Which tools a connection may call is the `tool_conns` table; the image/caption worker is `users.settings.img_worker`)
+- **api_profiles** — connections (`api_url`, `model`, `key`, `active`, `headers`, `context_size`, `max_response`, `extra_body`, `grp` — optional sidebar grouping label; group names persist per user in `users.settings.conn_groups` so empty groups can exist — managed via `POST /api/profiles/groups` `add`/`rename`/`delete`, where rename/delete cascade onto member profiles. Per-connection config rides the row: `sampling` (JSON sampling knobs — `lib/sampling.js`, applied to chat replies + `profiles/test`), `chat` (JSON `{context,response}` reply budgets — `lib/chatbudget.js`), `tool_direct` (ship real function defs instead of the `use_tool` catalog, minus the function-level description prose; Tools → call style, `POST /api/tools/style`), `img_worker` (this user's caption/vision worker — uploads refuse without one). Which tools a connection may call is the `tool_conns` table)
 - **cards** — characters (owner, ST fields, `is_persona`, `api_profiles_id_fk` override, `avatar`)
 - **room_members** — junction: which cards sit in which rooms, with per-room `talkativeness` (persona card = human)
 - **rooms** — chats (`ai_trigger`, `max_context`, `img_keep` per-room chat-image retention count (0 = keep everything; files past it unlink and `messages.image` clears so the row degrades to plain text — purge runs on each new attach and when the cap drops), `tool_msgs` (legacy — posting gate removed, kept for schema compat), `bg`, `mem_profiles_id_fk` → the memory profile it follows, `chat_profiles_id_fk` → the chat-behavior preset it follows (spontaneous speech on/off), `owner_users_id_fk`, `mem_last_messages_id_fk` extraction watermark, `mem_refresh_count` + `mem_extract_count` cadence counters)
@@ -290,6 +319,9 @@ erDiagram
 - **room_arcs** — story threads (`status` open/resolved/dropped, `origin` user/smart, message anchors); open threads inject on every reply; on close the arc's span is summarized and its smart memories fold under it (`memories.room_arcs_id_fk`), re-emerging via `Earlier events:` when re-evoked
 - **arc_beats** — the dated beat history under each arc (#531 — was the `beats` newline-packed column). When a write replaces an arc's `summary`, `arcBeatPush` files the outgoing note as `(day, text)` — newest last, capped at `ARC_BEATS_MAX`; rendered as sub-lines under open-arc headlines and on the Stories page (the `beats` field on `GET /api/arcs` + the prompt block is a `GROUP_CONCAT` rebuild — wire shape unchanged)
 - **tool_conns** — the tool↔connection invocation gate (#531 — was `users.settings.tool_conns`). One row per `(user, tool_name, api_profile)` triple; profile/user deletes cascade bindings away. `toolConns(uid)`/`setToolConns` in `lib/toolcfg.js` keep the `{name:[ids]}` map shape for callers
+- **search_backends** — a user's ordered web_search backends (#531 — was `users.settings.search_backends`). `(name, url, key, spec)` per row, `ord` the fallback order; `spec` is the generic JSON-API map (url/body templates + auth + results-path/field map — no spec → SearXNG base). Managed via `POST /api/tools/backend` + `backend/delete`; `searchBackends`/`setSearchBackends` in `lib/toolcfg.js`
+- **tool_cfg** — built-in tool result processing (#531 — was `users.settings.tool_cfg`). One row per `(user, tool_name)`: `proc_api_profiles_id_fk` the cheap connection that distills the raw result (FK → `api_profiles`), `proc_prompt` the distill instruction, `proc_append` append-after-default flag. `POST /api/tools/config`; `toolCfg`/`setToolCfg` in `lib/toolcfg.js` keep the `{tool:{…}}` shape
+- **tool_params** — per-user built-in tool parameter overrides (#531 — was `users.settings.tool_params`). One row per `(user, tool_name, ord)` — `params` is the override JSON `{name,type,required,description}`; names locked, merged into defs by `toolsFor`. `POST /api/tools/params` (`reset:true` restores); `paramOverrides`/`setParamOverrides` in `lib/toolcfg.js` keep the `{tool:[…]}` shape
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers, per-pass prompt overrides (extraction/state/sweep/thread-close/member-selection), per-pass `mem_act_*` activity levels (`off`/`summary`/`diffs`/`detail` — mutes or details each pass's `memory →` lines). `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a subscriber-targeted system line

@@ -53,7 +53,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         : null;
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
-    // Chat-specific budgets for this connection (users.settings.conn_chat) —
+    // Chat-specific budgets for this connection (api_profiles.chat) —
     // what a reply may ask for; the connection's Token ceilings still clamp
     // the final request in llmFetch.
     const chatB = chatBudget(conn.users_id_fk, conn.id);

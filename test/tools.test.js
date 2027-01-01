@@ -50,17 +50,17 @@ describe('tool registry', () => {
 
     test('direct call style ships the real defs alongside use_tool', () => {
         const uid = createUser('direct_' + Date.now(), 'pw');
-        for (const pid of [2, 9])
-            db.prepare('INSERT OR IGNORE INTO api_profiles (api_profiles_id_pk,users_id_fk,name) VALUES (?,?,?)')
-                .run(pid, uid, 'bound' + pid);
-        setToolConns(uid, { get_time: [2, 9], web_search: [2] });
-        const conn = { users_id_fk: uid, api_profiles_id_pk: 2 };
+        const mkp = name => db.prepare('INSERT INTO api_profiles (users_id_fk,name) VALUES (?,?)')
+            .run(uid, name).lastInsertRowid;
+        const [p2, p9] = [mkp('boundA'), mkp('boundB')];
+        setToolConns(uid, { get_time: [p2, p9], web_search: [p2] });
+        const conn = { users_id_fk: uid, api_profiles_id_pk: p2 };
         // Default stays catalog.
         assert.deepEqual(toolsFor(conn).map(d => d.function.name), ['use_tool']);
         assert.equal(isToolDirect(conn), false);
         // Flagged: real defs ship (schemas included — no describe hop)
         // with use_tool kept as the index fallback.
-        setToolDirect(uid, [2]);
+        setToolDirect(uid, [p2]);
         assert.equal(isToolDirect(conn), true);
         const defs = toolsFor(conn);
         assert.deepEqual(defs.map(d => d.function.name).sort(), ['get_time', 'use_tool', 'web_search']);
@@ -71,7 +71,7 @@ describe('tool registry', () => {
         assert.ok(gt.function.parameters);
         assert.ok(defs.find(d => d.function.name === 'use_tool').function.description);
         // A bound-but-unflagged connection on the same owner stays catalog.
-        assert.deepEqual(toolsFor({ users_id_fk: uid, api_profiles_id_pk: 9 }).map(d => d.function.name), ['use_tool']);
+        assert.deepEqual(toolsFor({ users_id_fk: uid, api_profiles_id_pk: p9 }).map(d => d.function.name), ['use_tool']);
     });
 
     test('runTool reports unknown tools and bad args instead of throwing', async () => {
@@ -86,8 +86,7 @@ describe('tool registry', () => {
         const conn = boundConn(uid, 3, { web_search: [3] });
         assert.match(await runTool('web_search', '{"query":"x"}', conn), /not set up/);
         // A dead backend reports itself by name.
-        db.prepare(`UPDATE users SET settings=json_set(COALESCE(settings,'{}'),'$.search_backends',json(?)) WHERE users_id_pk=?`)
-            .run(JSON.stringify([{ name: 'broken-searx', url: 'http://127.0.0.1:1/', key: '' }]), uid);
+        setSearchBackends(uid, [{ name: 'broken-searx', url: 'http://127.0.0.1:1/', key: '' }]);
         const out = await runTool('web_search', '{"query":"x"}', conn);
         assert.match(out, /every search backend failed/);
         assert.match(out, /broken-searx/);
@@ -552,7 +551,7 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
     });
 });
 
-describe('search backends (users.settings)', () => {
+describe('search backends (search_backends table)', () => {
     let s, llm, searx;
     before(async () => {
         searx = http.createServer((req, res) => {

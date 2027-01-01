@@ -49,7 +49,7 @@ blocks are literal prompt text; the rest are assembled from your data.
 
 **Tool-use override** — the `tool_use` row is the built-in (`TOOL_USE_DEFAULT`
 in `src/lib/toolcfg.js`, or `TOOL_USE_DIRECT` on connections flagged in
-`users.settings.tool_direct` — Tools → call style settings);
+`api_profiles.tool_direct` — Tools → call style settings);
 `users.settings.tool_system_prompt` replaces either per user (Tools →
 *tool system prompt*; `POST /api/tools/prompt`, at most 12,000 characters —
 blank restores the built-in). The recall pointer
@@ -333,7 +333,7 @@ the processor connection (required — unset means no processing, and it
 must be owned by the calling connection's owner), `proc_prompt`
 overrides the default below, `proc_append` rides it after instead of
 replacing. Custom tools carry the same fields in their `config` JSON;
-built-ins live in `users.settings.tool_cfg` (Tools → per-tool rows):
+built-ins live in the `tool_cfg` table (Tools → per-tool rows):
 
 <!-- prompt:PROC_DEFAULT -->
 ```text

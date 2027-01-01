@@ -113,7 +113,7 @@ const USE_TOOL = {
 // Defs a connection may call: the owner's tool_conns bindings resolved
 // against the registry + their custom tools. Catalog mode collapses them
 // into the single use_tool def (schemas via describe:true); a direct-mode
-// connection (users.settings.tool_direct) gets the real defs so the model
+// connection (api_profiles.tool_direct) gets the real defs so the model
 // emits e.g. github({…}) in one hop — use_tool stays offered as the index
 // fallback, and the shipped defs drop their function-level description:
 // the names and per-param docs carry the meaning, the prose is billable
@@ -131,7 +131,7 @@ export function toolsFor(conn) {
 }
 
 // Processor config for a tool call: custom tools carry it in config
-// (proc_profile_id + proc_prompt), built-ins in users.settings.tool_cfg.
+// (proc_profile_id + proc_prompt), built-ins in the tool_cfg table.
 // Only the profile is required — a blank prompt falls back to PROC_DEFAULT;
 // proc_append rides the stored prompt after the default instead of
 // replacing it.
