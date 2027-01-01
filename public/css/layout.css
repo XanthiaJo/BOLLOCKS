@@ -923,17 +923,6 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 
 /* ===== world.html — page rules carry the .pg-world scope ===== */
 
-/* a place accordion body — the place as a list (items as rows), not a card */
-.pg-world .plist .pli{padding:5px 2px;border-bottom:1px solid var(--line);font-size:.9em;color:var(--ai);font-weight:600}
-.pg-world .plist .pli:last-of-type{border-bottom:0}
-.pg-world .plist .pdesc{color:var(--desc);font-size:.9em;white-space:pre-wrap;margin-top:6px}
-.pg-world .plist .pmeta{color:var(--faint);font-size:.8em;margin-top:4px}
-.pg-world .plist.off{opacity:.5}
-/* the Entries list — same treatment: slim rows, no card chrome */
-.pg-world .eli{display:flex;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);align-items:flex-start}
-.pg-world .eli:last-of-type{border-bottom:0}
-.pg-world .eli .ecom{font-weight:700}
-.pg-world .eli .ekeys{color:var(--ai);font-size:.85em;font-weight:600;margin-top:2px}
-.pg-world .eli .edesc{color:var(--desc);font-size:.9em;white-space:pre-wrap;margin-top:4px}
-.pg-world .eli .emeta{color:var(--faint);font-size:.8em;margin-top:4px}
-.pg-world .eli.off{opacity:.5}
+/* world-page cards wear the accordion banner colour */
+.pg-world #elist .card:not(.editing),
+.pg-world #plist .card:not(.editing){background:var(--accent)}

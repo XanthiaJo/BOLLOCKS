@@ -96,16 +96,16 @@ async function load(){
   if(!selBook)return;
   const draft=$('ed_id')&&$('ed_id').closest('#elist')?draftFields(ED_FIELDS):null;
   $('elist').innerHTML=allEntries.map((e,i)=>{
-    if(e.id===selEntry)return `<div class="editing settings">${entryForm()}</div>`;
+    if(e.id===selEntry)return `<div class="card editing settings">${entryForm()}</div>`;
     const keys=JSON.parse(e.keys||'[]'),sec=JSON.parse(e.keysecondary||'[]');
-    return `<div class="eli${e.enabled?'':' off'}">
-      <div class="grow">
-        ${e.comment?`<div class="ecom">${esc(e.comment)}</div>`:''}
-        <div class="ekeys">${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
-        <div class="edesc">${esc(e.content)}</div>
-        <div class="emeta">#${e.id} · order ${e.ord}${e.enabled?'':' · disabled'}</div>
+    return `<div class="card${e.enabled?'':' off'}">
+      <div>
+        ${e.comment?`<div class="comment">${esc(e.comment)}</div>`:''}
+        <div class="keys">${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
+        <div class="desc">${esc(e.content)}</div>
+        <div class="meta">#${e.id} · order ${e.ord}${e.enabled?'':' · disabled'}</div>
       </div>
-      <div class="fcol shrink0">
+      <div class="btns">
         <button onclick="editIdx(${i})">Edit</button>
         <button class="sec" onclick="toggle(${e.id},${e.enabled?0:1})">${e.enabled?'Disable':'Enable'}</button>
         <button class="del" onclick="del(${e.id})">Delete</button>
@@ -243,23 +243,22 @@ function fillPlace(p){
 function renderPlaces(){
   const shown=places.filter(p=>!selPlaceBook||p.book===selPlaceBook);
   $('plist').innerHTML=shown.map(p=>{
-    const h4=`<h4>${esc(p.comment||'Place #'+p.id)}</h4>`;
-    if(p.id===selPlace)return h4+`<div class="editing settings">${placeForm()}</div>`;
+    if(p.id===selPlace)return `<div class="card editing settings">${placeForm()}</div>`;
     const items=placeItems(p);
-    return h4+`<div class="plist${p.enabled?'':' off'}">
-      ${items.length?items.map(i=>`<div class="pli">${esc(i)}</div>`).join(''):'<div class="pli txf">(no items)</div>'}
-      <div class="pdesc">${esc(p.content)}</div>
-      <div class="pmeta">in ${esc(p.book_name||'?')}${(()=>{const rr=rooms.filter(r=>r.world_books_id_fk===p.book).map(r=>r.name);return rr.length?` · reaches ${esc(rr.join(', '))}`:''})()}${p.enabled?'':' · disabled'}</div>
-      <div class="frow mt6">
+    return `<div class="card${p.enabled?'':' off'}">
+      <div>
+        <div class="comment">${esc(p.comment||'Place #'+p.id)}</div>
+        <div class="keys">${esc(items.join(', ')||'(no items)')}</div>
+        <div class="desc">${esc(p.content)}</div>
+        <div class="meta">in ${esc(p.book_name||'?')}${(()=>{const rr=rooms.filter(r=>r.world_books_id_fk===p.book).map(r=>r.name);return rr.length?` · reaches ${esc(rr.join(', '))}`:''})()}${p.enabled?'':' · disabled'}</div>
+      </div>
+      <div class="btns">
         <button onclick="pickPlace(${p.id})">Edit</button>
         <button class="sec" onclick="toggle(${p.id},${p.enabled?0:1})">${p.enabled?'Disable':'Enable'}</button>
         <button class="del" onclick="delPlace(${p.id})">Delete</button>
       </div>
     </div>`;
   }).join('')||'<small>No places yet — "+ New place".</small>';
-  // One accordion per place — the h4 name becomes its banner (the
-  // 'kitchen' convention); open state persists per place name.
-  setupAcc($('plist'),'mp_world_acc_places',[],{ph:false});
   initEdHeads($('plist'));
   const p=places.find(x=>x.id===selPlace);if(p)fillPlace(p);
 }
