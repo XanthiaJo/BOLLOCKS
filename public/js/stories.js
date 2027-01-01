@@ -31,10 +31,12 @@ function renderList(){
   initEdHeads($('list'));if(draft&&editId)fillFields(draft);
 }
 function arcForm(a){
-  return `<div class="card editing">
+  return `<div class="card editing settings">
     <div class="edhead" data-save="saveArc" data-cancel="cancelArc"><h3>Edit thread #${a.id}</h3></div>
-    <input id="ea_title_${a.id}" value="${esc(a.title)}" placeholder="Thread title" class="wfull">
-    <textarea id="ea_summary_${a.id}" placeholder="Current beat" class="ta-m wfull mt4">${esc(a.summary||'')}</textarea>
+    <span class="cap mt0">Title</span>
+    <input id="ea_title_${a.id}" value="${esc(a.title)}" placeholder="e.g. The missing map" class="wfull">
+    <span class="cap">Current beat</span>
+    <textarea id="ea_summary_${a.id}" placeholder="What is underway" class="ta-m wfull mt4">${esc(a.summary||'')}</textarea>
   </div>`;
 }
 function arcToggle(id){extId=extId===id?0:id;renderList()}

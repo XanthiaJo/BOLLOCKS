@@ -77,15 +77,16 @@ function editForm(m){
   const types=[...new Set(['fact','event','relationship','preference',m.type||'fact'])]; // keep exotic types (state) selectable so editing can't clobber them
   const scopeOpts=`<option value="0"${!m.cards_id_fk?' selected':''}>${esc(roomName||'This chat')} (shared)</option>`+
     roomCards.map(c=>`<option value="${c.id}"${m.cards_id_fk===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
-  return `<div class="card editing">
+  return `<div class="card editing settings">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
     <div class="frow fwrap mb6">
-      ${m.type==='state'?`<input id="em_key_${m.id}" placeholder="subject — what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates">`:''}
-      <select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
-      ${curTab==='user'?`<select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select>`:''}
+      ${m.type==='state'?`<span class="grow"><span class="cap mt0">Subject</span><input id="em_key_${m.id}" placeholder="what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates"></span>`:''}
+      <span><span class="cap mt0">Type</span><select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select></span>
+      ${curTab==='user'?`<span><span class="cap mt0">Scope</span><select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select></span>`:''}
     </div>
     <textarea id="em_content_${m.id}" class="ta-l wfull"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
-    <input id="em_trig_${m.id}" placeholder="trigger keywords — empty = canon (always in the prompt)" value="${esc(trigList(m.triggers))}" class="wfull mt6 fs85">
+    <span class="cap">Trigger keywords</span><span class="hint">empty = canon (always in the prompt)</span>
+    <input id="em_trig_${m.id}" placeholder="e.g. green, colour" value="${esc(trigList(m.triggers))}" class="wfull mt4 fs85">
   </div>`;
 }
 function cancelEdit(){editId=0;renderList()}
