@@ -60,13 +60,10 @@ function setTheme(name) {
     document.documentElement.dataset.theme = name || '';
 }
 (() => {
-    // Settings sections — the same list drives the Settings nav group,
-    // the Overview index page (mpSettingsIndex), and breadcrumb crumbs
-    // (mpCrumbs); 'Admin' entries join for admins once /api/me answers.
-    // [label, href, index-page blurb, admin-only]
-    // page (mpSettingsIndex).
+    // Settings sections — the same list drives the Settings nav group
+    // and breadcrumb crumbs (mpCrumbs); 'Admin' entries join for admins
+    // once /api/me answers. [label, href, blurb, admin-only]
     const SETTINGS = [
-        ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
@@ -108,11 +105,10 @@ function setTheme(name) {
             const hit = links.find(([, h]) => h === here);
             if (hit) return { grp: { l: g, h: links[0][1] }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
         }
-        if (here === '/admin.html') return { grp: { l: 'Settings', h: '/settings.html' }, page: 'Admin', sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
+        if (here === '/admin.html') return { grp: { l: 'Settings', h: SETTINGS[0][1] }, page: 'Admin', sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
         return null;
     };
-    // The Overview index page renders the same list (blurbs + admin flag).
-    window.mpSettingsIndex = () => SETTINGS;
+
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
     const leafHtml = ([label, h]) => `<a href="${h}"${h === here ? ' class="on"' : ''}>${label}</a>`;
@@ -258,7 +254,7 @@ function setTheme(name) {
         { l: 'World', pg: 'World', p: '/world.html', k: 'lorebook books places world info' },
         { l: 'Stories', pg: 'Stories', p: '/stories.html', k: 'arcs threads timeline beats' },
         { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
-        { l: 'Settings · Overview', pg: 'Settings', p: '/settings.html', k: 'settings index sections' },
+        { l: 'Settings · Connections', pg: 'Settings', p: '/connection.html', k: 'settings index sections' },
         { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
         { l: 'Chat settings', pg: 'Chat', p: '/chat.html', k: 'reply budgets token ceilings sampling' },
         { l: 'Memory profiles', pg: 'Library', p: '/memsettings.html', k: 'extraction injection memory profile' },
@@ -464,10 +460,6 @@ function setTheme(name) {
                 const admLinks = SETTINGS.filter(s => s[3]).map(leafHtml).join('');
                 nav.querySelector('.navdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
                 nav.querySelector('#mpnavmenu')?.insertAdjacentHTML('beforeend', admLinks);
-                // …and the matching index rows on the Overview page.
-                document.getElementById('links')?.insertAdjacentHTML('beforeend',
-                    SETTINGS.filter(s => s[3])
-                        .map(([label, href, desc]) => `<a class="rprof" href="${href}"><div class="txt"><div class="n">${label}</div><div class="m">${desc}</div></div></a>`).join(''));
             }
         }).catch(() => {});
 })();
