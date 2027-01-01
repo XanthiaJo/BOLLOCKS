@@ -62,7 +62,12 @@ async function mpBadgeRefresh() {
             else await navigator.clearAppBadge?.();
             // The Android shell: setAppBadge doesn't exist in a WebView — the
             // bridge posts a carrier notification for the launcher badge.
-            window.BOLLOCKS?.setBadge?.(d.total || 0);
+            // The per-room map + names ride along so the shell can apply its
+            // tray acknowledgments — a room you're ignoring mustn't keep a
+            // notification alive even though its count is still nonzero.
+            const rsel = document.getElementById('roomsel');
+            window.BOLLOCKS?.setBadge?.(d.total || 0,
+                JSON.stringify(d.rooms || {}), JSON.stringify(rsel?._names || {}));
             // …and mirrors the session + read map so the shell's background
             // job can keep refreshing the badge while the page is dead.
             window.BOLLOCKS?.syncSession?.(localStorage.mp_token || '', JSON.stringify(mpSeen));

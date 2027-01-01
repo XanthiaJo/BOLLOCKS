@@ -109,24 +109,14 @@ public class BadgeJobService extends JobService {
         // The summary rides the same acknowledgment as the children:
         // every room at-or-below its acknowledged count means the tray
         // stays empty — it returns when a room grows past its ack.
-        // A missing rooms map can't be judged, so the old unconditional
-        // carrier stands in that case. Exactly one fresh room → the
-        // summary names it, so the collapsed tray says where the mail is.
-        boolean fresh = total > 0;
-        String freshRoom = null;
-        int freshCount = 0, freshRooms = 0;
-        if (rooms != null) {
-            fresh = false;
-            for (Iterator<String> it = rooms.keys(); it.hasNext();) {
-                String id = it.next();
-                int c = rooms.optInt(id);
-                if (c > ack.optInt(id)) { fresh = true; freshRooms++; freshRoom = id; freshCount = c; }
-            }
-        }
+        // Exactly one fresh room → the summary names it, so the collapsed
+        // tray says where the mail is.
+        MainActivity.FreshScan f = MainActivity.scanFresh(rooms, ack);
+        boolean fresh = f.any && total > 0;
         JSONObject names = fresh ? roomNames(url, token) : null; // one GET, shared with the children
-        String singleName = freshRooms == 1 && names != null ? names.optString(freshRoom, "") : null;
+        String singleName = f.rooms == 1 && names != null ? names.optString(f.roomId, "") : null;
         if (singleName != null && singleName.isEmpty()) singleName = null;
-        MainActivity.postBadge(this, fresh ? total : 0, singleName, freshCount);
+        MainActivity.postBadge(this, fresh ? total : 0, singleName, f.roomCount);
 
         // Per-room children — the unread map IS the tray.
         if (rooms != null && !p.getBoolean(MainActivity.KEY_FG, false)) {

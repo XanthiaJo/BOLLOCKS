@@ -254,6 +254,34 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface
             public void setBadge(double n) { runOnUiThread(() -> postBadge(MainActivity.this, (int) n)); }
 
+            // Same call with the per-room counts + names the page already
+            // has — the shell applies its tray acknowledgments so a room
+            // you're ignoring (nonzero count, but acknowledged) doesn't
+            // keep a carrier notification alive while you're in the app.
+            @android.webkit.JavascriptInterface
+            public void setBadge(double n, String roomsJson, String namesJson) {
+                runOnUiThread(() -> {
+                    try {
+                        JSONObject rooms = roomsJson != null ? new JSONObject(roomsJson) : null;
+                        JSONObject names = namesJson != null ? new JSONObject(namesJson) : null;
+                        JSONObject ack = new JSONObject(prefs().getString(KEY_ACK, "{}"));
+                        // The page's map is fresher than the job's: a room
+                        // read to zero sheds its acknowledgment so the next
+                        // message notifies rather than hiding under a stale
+                        // high-water mark.
+                        for (Iterator<String> it = ack.keys(); it.hasNext();) {
+                            String id = it.next();
+                            if (rooms == null || rooms.optInt(id) <= 0) it.remove();
+                        }
+                        prefs().edit().putString(KEY_ACK, ack.toString()).apply();
+                        FreshScan f = scanFresh(rooms, ack);
+                        String single = f.rooms == 1 && names != null ? names.optString(f.roomId, "") : "";
+                        if (single.isEmpty()) single = null;
+                        postBadge(MainActivity.this, f.any ? (int) n : 0, single, f.roomCount);
+                    } catch (Exception e) { postBadge(MainActivity.this, (int) n); }
+                });
+            }
+
             // badge.js mirrors the session token + mp_seen map so the
             // background job can ask /api/rooms/unread while the page is dead.
             @android.webkit.JavascriptInterface
@@ -282,6 +310,22 @@ public class MainActivity extends Activity {
         Uri data = intent.getData();
         if (web != null && data != null && data.getQueryParameter("room") != null)
             web.loadUrl(prefs().getString(KEY_URL, "") + "/?room=" + data.getQueryParameter("room"));
+    }
+
+    // Which rooms in an unread map sit above their acknowledged count?
+    // any = at least one fresh room; rooms/freshRoom/roomCount describe
+    // the single-fresh-room case for the named summary. A null rooms map
+    // can't be judged — counts as fresh so nothing gets suppressed.
+    static class FreshScan { boolean any; String roomId; int roomCount; int rooms; }
+    static FreshScan scanFresh(JSONObject rooms, JSONObject ack) {
+        FreshScan f = new FreshScan();
+        if (rooms == null) { f.any = true; return f; }
+        for (Iterator<String> it = rooms.keys(); it.hasNext();) {
+            String id = it.next();
+            int c = rooms.optInt(id);
+            if (c > ack.optInt(id)) { f.any = true; f.rooms++; f.roomId = id; f.roomCount = c; }
+        }
+        return f;
     }
 
     // n>0 posts/updates the carrier notification (badge count on supporting
