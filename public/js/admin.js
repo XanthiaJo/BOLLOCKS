@@ -1,4 +1,4 @@
-let me={},users=[],editId=0;
+let me={},users=[],editId=0,newOpen=false;
 initHead($('pagehead'),{title:'User management'});
 setupAcc($('userpanel'),'mp_admin_acc',['Users'],{ph:false});
 
@@ -22,13 +22,20 @@ function row(u){
 async function load(){
     users=(await get('admin/users')).users||[];
     // No picker on this page — the create action trails the list inside
-    // the Users accordion (the initSidebar buttons shape).
+    // the Users accordion (the initSidebar buttons shape); clicked, it
+    // swaps for the new-user form row in place (the editUser row shape).
     $('list').innerHTML=(users.map(row).join('')||'<div class="hint">no users</div>')
-        +'<button class="act wfull mt6" id="btn_new" onclick="newUser()">+ New user</button>';
+        +(newOpen
+            ?`<div class="rprof db"><div class="edhead" data-save="saveNew" data-cancel="cancelNew"><h3>New user</h3></div>
+                ${epField({id:'newhandle',type:'text',label:'Handle',ph:'handle'})}
+                ${epField({id:'newemail',type:'text',input:'email',label:'Email',note:'(optional)',ph:'email'})}
+                ${epField({id:'newpass',type:'password',label:'Password',ph:'password'})}
+                <div class="hint">They can change their handle, email and password under Profile settings.</div></div>`
+            :'<button class="act wfull mt6" id="btn_new" onclick="newUser()">+ New user</button>');
     initEdHeads($('list'));
 }
-function newUser(){$('newbox').hidden=!$('newbox').hidden}
-function cancelNew(){$('newbox').hidden=true;for(const i of['newhandle','newemail','newpass'])$(i).value=''}
+function newUser(){newOpen=true;load();$('newhandle').focus({preventScroll:true})}
+function cancelNew(){newOpen=false;load()}
 async function saveNew(){
     const handle=$('newhandle').value.trim(),password=$('newpass').value,email=$('newemail').value.trim();
     if(!handle||!password)return mpAlert('handle and password required');
