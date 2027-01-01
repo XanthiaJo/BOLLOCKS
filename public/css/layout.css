@@ -324,7 +324,7 @@ small{color:var(--dim)}
 .drag-ghost{position:fixed;z-index:100;pointer-events:none;transform:translate(-50%,-110%);background:var(--accent-bg);border:1px solid var(--accent);border-radius:6px;padding:6px 10px;font-size:.85em;max-width:70vw}
 .card .name{font-weight:700}
 .card .desc{color:var(--desc);font-size:.9em;white-space:pre-wrap;margin-top:4px}
-.card .meta{color:var(--faint);font-size:.8em;margin-top:4px}
+.card .meta{color:color-mix(in srgb,var(--muted) 70%,var(--faint));font-size:.8em;margin-top:4px}
 .card .btns{display:flex;flex-direction:column;gap:6px}
 .card .btns button{width:auto}
 /* in-place editing — a card that has become its edit form */
