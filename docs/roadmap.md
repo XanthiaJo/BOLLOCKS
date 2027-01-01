@@ -232,15 +232,15 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 ## Agents — `agents.html`
 
 <!-- roadmap:agents -->
-- [ ] **feat(acp): flush agent text between tool calls — reply/thought lands as one end-of-turn chunk** ([#497](https://github.com/XanthiaJo/BOLLOCKS/issues/497))
 <!-- /roadmap:agents -->
 
 <details>
-<summary>Shipped (2)</summary>
+<summary>Shipped (3)</summary>
 
 <!-- roadmap-done:agents -->
 - [x] **ACP session wedge: hung session/prompt permanently mutes the card** ([#481](https://github.com/XanthiaJo/BOLLOCKS/issues/481)) *(2026-12-31)*
 - [x] **Default agent-irrelevant features off for ACP members; dedicated ACP page** ([#500](https://github.com/XanthiaJo/BOLLOCKS/issues/500)) *(2026-12-31)*
+- [x] **feat(acp): flush agent text between tool calls — reply/thought lands as one end-of-turn chunk** ([#497](https://github.com/XanthiaJo/BOLLOCKS/issues/497)) *(2027-01-01)*
 <!-- /roadmap-done:agents -->
 
 </details>
