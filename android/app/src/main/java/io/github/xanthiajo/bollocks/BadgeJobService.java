@@ -8,6 +8,7 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,7 +37,8 @@ import java.util.Iterator;
  * channel. Children update silently while their count holds, re-ping
  * when it grows, and each can be swiped away or tapped open on its room.
  * A swipe (DismissReceiver) or app-open (onResume) acknowledges a room
- * at its current count — children return only when it grows past that.
+ * at its current count — it returns only when it grows past that, and
+ * the summary rides the same rule so a wiped tray stays wiped.
  * Children don't post while the app is foreground (you're watching them
  * land) and the first poll is baseline state, not news.
  */
@@ -48,17 +50,21 @@ public class BadgeJobService extends JobService {
     static void schedule(Context ctx) {
         // Unguarded JobScheduler calls can kill the launch — schedule()
         // throws SecurityException/IllegalArgumentException on some ROMs
-        // and the service itself can be null — so the badge job is
-        // best-effort; the foreground setBadge path still works without it.
+        // (a missing manifest permission is one) and the service itself
+        // can be null — so the badge job is best-effort; the foreground
+        // setBadge path still works without it. Failures are logged, not
+        // rethrown — a swallowed SecurityException once hid a dead job.
         try {
             JobScheduler js = ctx.getSystemService(JobScheduler.class);
             if (js == null) return;
-            js.schedule(new JobInfo.Builder(JOB_BADGE, new ComponentName(ctx, BadgeJobService.class))
+            int r = js.schedule(new JobInfo.Builder(JOB_BADGE, new ComponentName(ctx, BadgeJobService.class))
                     .setPeriodic(PERIOD_MS)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setPersisted(true) // rescheduled by the system after reboot
                     .build());
-        } catch (Exception ignored) { /* ROM refused the job — badge is cosmetic */ }
+            if (r != JobScheduler.RESULT_SUCCESS)
+                Log.e("BadgeJobService", "schedule refused: " + r);
+        } catch (Exception e) { Log.e("BadgeJobService", "schedule failed", e); }
     }
 
     @Override
@@ -84,11 +90,6 @@ public class BadgeJobService extends JobService {
         if (resp == null) return;
         JSONObject unread = new JSONObject(resp);
         int total = unread.optInt("total", 0);
-        MainActivity.postBadge(this, total);
-
-        // Per-room children — the unread map IS the tray. Store last poll
-        // first so a later failure still re-baselines rather than
-        // re-alerting the same batch forever.
         JSONObject rooms = unread.optJSONObject("rooms");
         String lastJson = p.getString(MainActivity.KEY_LAST, null);
         p.edit().putString(MainActivity.KEY_LAST, rooms != null ? rooms.toString() : "{}").apply();
@@ -105,6 +106,22 @@ public class BadgeJobService extends JobService {
             }
         }
 
+        // The summary rides the same acknowledgment as the children:
+        // every room at-or-below its acknowledged count means the tray
+        // stays empty — it returns when a room grows past its ack.
+        // A missing rooms map can't be judged, so the old unconditional
+        // carrier stands in that case.
+        boolean fresh = total > 0;
+        if (rooms != null) {
+            fresh = false;
+            for (Iterator<String> it = rooms.keys(); it.hasNext();) {
+                String id = it.next();
+                if (rooms.optInt(id) > ack.optInt(id)) { fresh = true; break; }
+            }
+        }
+        MainActivity.postBadge(this, fresh ? total : 0);
+
+        // Per-room children — the unread map IS the tray.
         if (rooms != null && !p.getBoolean(MainActivity.KEY_FG, false)) {
             JSONObject last = lastJson != null ? new JSONObject(lastJson) : new JSONObject();
             JSONObject names = roomNames(url, token); // one GET shared by all children
