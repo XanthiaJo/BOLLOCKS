@@ -117,7 +117,7 @@ function render() {
         $('budbody').innerHTML = curTab === 'chat' ? chatHtml(p) : (curTab === 'inj' ? injHtml(p || {}) : memHtml(p || {}));
         collapseGroups($('budbody'), `mp_bud_${curTab}_`);
         if (curTab === 'inj') { orderKeys = orderFrom(p?.prompt_order); renderOrder(); }
-        if (curTab === 'mem') updTotals();
+        if (curTab === 'mem') { updTotals(); updExtCeil(); }
     }
     initEdHeads();
     edSetEditing($('budpanel'), draft);
@@ -210,13 +210,21 @@ function updTotals() {
     if ($('bd_total')) $('bd_total').textContent = Math.max(0, peak);
     if ($('bd_avg')) $('bd_avg').textContent = Math.max(0, Math.round(peak - mem + mem / refresh));
 }
+window.updExtCeil = () => {
+    const c = conns.find(x => x.id === Number($('bd_extconn')?.value));
+    if ($('bd_ceil')) $('bd_ceil').textContent = c ? (c.max_response || 'unlimited') : 'no connection picked';
+};
 
 function memHtml(p) {
-    const ceil = conns.find(c => c.id === p.extraction_api_profiles_id_fk)?.max_response || 'unlimited';
     return injBudHtml(p) + pgroupHtml({
         title: 'Extraction spend',
-        hint: `Per-run caps for the memory-writer — the extraction connection's Max response length caps all of these (ceiling: ${ceil}).`,
+        hintHtml: `<span class="hint">Per-run caps for the memory-writer — the extraction connection's Max response length caps all of these (ceiling: <output id="bd_ceil"></output>).</span>`,
         fields: [
+            { id: 'bd_extconn', type: 'select', label: 'Extraction profile (required)',
+              title: 'Which API profile runs memory extraction — smart memories stay off until you pick one.',
+              hint: 'Which connection the memory-writer uses (set up under Connections). A small/cheap model is usually plenty.',
+              options: () => connOpts(conns, { none: '— none (extraction off) —', noneVal: '0', sel: p.extraction_api_profiles_id_fk || 0 }),
+              onchange: 'updExtCeil()' },
             { id: 'bd_genb', type: 'number', label: 'Extraction reply cap (tokens)', min: 0, max: 32768,
               title: 'Max tokens the memory LLM may use per extraction call. Unlimited (0) warns it may be slow/costly.',
               hint: 'How much the memory-writer may write per run — ~4 characters ≈ 1 token. Default: 2000. 0 = unlimited (within the ceiling).', val: p.mem_unlimited ? 0 : (p.mem_gen_budget ?? 2000) },
@@ -258,6 +266,7 @@ window.budSave = async () => {
             genBudget: gb > 0 ? gb : 0, unlimited: gb > 0 ? 0 : 1,
             responseLength: numIn('bd_resplen', 2000, 256),
             contextThreshold: numIn('bd_ctxth', 80, 10),
+            profileId: Number($('bd_extconn')?.value) || 0,
         };
         if (p) r = await api('memprofiles/update', { id: p.mem_profiles_id_pk, ...memBody(p, { name: nm || p.name, ...ov }) });
         else {
