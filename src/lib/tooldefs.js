@@ -193,7 +193,7 @@ export const TOOLS = {
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
                         search: { type: 'string', description: 'Only messages matching this text — word forms count ("fell" finds "falling"); skips sys lines except image captions' },
-                        count: { type: 'integer', description: 'Limit to the newest N in range — omit to get everything' },
+                        count: { type: 'integer', description: 'Limit to N results — pages from the range\'s anchor: oldest-first with days/since/after, newest-first with before/until or no bound — omit to get everything' },
                     },
                 },
             },
@@ -233,8 +233,15 @@ export const TOOLS = {
                 wh.push(`(NOT (m.sys>0 OR m.cards_id_fk IS NULL)
                     OR m.stype='image')`);
             }
-            const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
-                .all(...args, n || -1).reverse();
+            // Selection anchors: `before` pages backwards (newest N in
+            // range); a start bound (days/since/after — a bounded window
+            // without before) pages forwards, so count takes the OLDEST
+            // N — "the last week" starts at its first day. until-only or
+            // no bound stays newest-N (the natural "latest" read).
+            const asc = !Number(before) && !!(d || sD || Number(after));
+            const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk ${asc ? 'ASC' : 'DESC'} LIMIT ?`)
+                .all(...args, n || -1);
+            if (!asc) rows.reverse();
             const window = parts.join(' ');
             if (!rows.length)
                 return `No messages${q ? ` containing "${q}"` : ''}${window ? ` ${window}` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
@@ -265,7 +272,7 @@ export const TOOLS = {
                         days: { type: 'integer', description: 'Only memories stored in the last N days — use for "yesterday", "last week", "a month ago"' },
                         since: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/after this date' },
                         until: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/before this date' },
-                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query, newest-N on a bare window — default 50' },
+                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query; on a bare window, oldest-N from a start bound (newest-N for until-only) — default 50' },
                     },
                 },
             },
@@ -304,17 +311,20 @@ export const TOOLS = {
             // words heavy, so a name used constantly can't flood the
             // tail. Trigger words and arc titles aren't in the index —
             // rows matching only there join as extras after ranked hits.
-            // A date-window-only call lists the window newest-first.
+            // A date-window-only call pages from the window's bound like
+            // history does: days/since take the oldest N (forward page);
+            // until-only stays newest-N.
             const terms = ftsTerms(q);
             const rank = new Map(ftsIds('memories_fts', q ? terms : [], 300).map((id, i) => [id, i]));
+            const fwd = !q && (d || sD);
             const scored = q
                 ? rows.filter(m => rank.has(m.id)
                         || terms.some(w => wordHit(`${m.triggers || ''} ${m.arc || ''}`.toLowerCase(), w)))
                     .map(m => ({ m }))
                     .sort((a, b) => (rank.get(a.m.id) ?? 1e9) - (rank.get(b.m.id) ?? 1e9) || b.m.id - a.m.id)
-                : rows.map(m => ({ m })).sort((a, b) => b.m.id - a.m.id);
+                : rows.map(m => ({ m })).sort((a, b) => fwd ? a.m.id - b.m.id : b.m.id - a.m.id);
             const hits = scored.slice(0, n || 50);
-            if (!q) hits.reverse(); // window browse reads oldest → newest
+            if (!q && !fwd) hits.reverse(); // window browse reads oldest → newest
             const window = parts.join(', ');
             if (!hits.length) return `No memories${q ? ` matching "${q}"` : ''}${window ? ` ${window}` : ''} in this chat.`;
             // Anchor each hit to the transcript: the newest message at or

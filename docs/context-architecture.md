@@ -86,8 +86,10 @@ flowchart TB
 
 - **`history`** — pages/searches the transcript itself:
   `days`/`since`/`until` (date windows on `send_date`), `before`/`after`
-  (message-id paging), `search` (text), `count` (newest-N limiter, off
-  by default). Output is `#id`-tagged so results can be paged again.
+  (message-id paging), `search` (text), `count` (N limiter, off
+  by default — anchored at the range's bound: oldest-N paging forward
+  from `days`/`since`/`after`, newest-N back from `before`/`until`).
+  Output is `#id`-tagged so results can be paged again.
 - **`memory_search`** — the replying card's accessible set (room-shared
   + its own card-scoped rows + folded arc beats, retired/superseded
   marked). Whole-word scoring on content + triggers + arc title; same
