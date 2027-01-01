@@ -312,8 +312,10 @@ export default {
                     const cg = {};
                     const ctext = await generateReply(roomId, cont, undefined,
                         `(${who} asked you to carry on — continue where you left off, in character.${midTool ? ' Your last attempt was cut off mid function-call — resume it, or answer with what it already gave you.' : ''})`, true, cg);
-                    msg = sayAs(roomId, cont.id, ctext, memCtx(cg));
-                    send(res, 200, msg);
+                    // An agent turn that flushed its whole reply mid-turn
+                    // returns '' — its messages are already in the room.
+                    if (ctext?.trim()) msg = sayAs(roomId, cont.id, ctext, memCtx(cg));
+                    send(res, 200, msg || { ok: true });
                     kickSummarize(roomId);
                 } catch (err) {
                     send(res, 500, { error: String(err?.message || err) });
@@ -538,8 +540,8 @@ export default {
         try {
             const rg = {};
             const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
-            const msg = sayAs(roomId, npc.id, text, memCtx(rg));
-            send(res, 200, msg);
+            const msg = text?.trim() ? sayAs(roomId, npc.id, text, memCtx(rg)) : null;
+            send(res, 200, msg || { ok: true });
             kickSummarize(roomId);
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });

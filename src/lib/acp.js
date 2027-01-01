@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MSG_SQL } from '../db.js';
-import { pushMsg, msgById, sysSay } from './sse.js';
+import { pushMsg, msgById, sysSay, sayAs } from './sse.js';
 import { VERSION } from './version.js';
 
 const sessions = new Map(); // `${roomId}:${cardId}` -> session state
@@ -150,6 +150,7 @@ const handlePermission = (s, id, p) => {
             : { outcome: { outcome: 'cancelled' } });
     }
     const labels = options.map(o => o.name || OPTION_LABEL[o.kind] || o.optionId).join(' / ');
+    flushText(s);
     const m = postSys(s.roomId, `${s.card.name} → permission → ${title} — reply /allow or /deny (${labels})`);
     // Concurrent requests coexist keyed by their request id — an agent can
     // legitimately ask twice at once (parallel tool calls) and a single
@@ -162,6 +163,24 @@ const handlePermission = (s, id, p) => {
 };
 
 const TOOL_VERB = { execute: 'run', read: 'read', edit: 'edit', delete: 'delete', move: 'move', search: 'search', fetch: 'fetch', think: 'think', switch_mode: 'mode', other: 'tool' };
+
+// Post whatever text the agent has said so far, in order — called before
+// each non-text update so tool/plan/permission lines keep chronology
+// instead of every word landing as one chunk at turn end (#497). The reply
+// buffer only interleaves on normal turns — a swipe regen must return the
+// whole reply to store as a variant.
+const flushText = (s) => {
+    if (s.thoughtBuf.trim()) {
+        postSys(s.roomId, `${s.card.name} → thought → ${s.thoughtBuf.trim().slice(0, 800)}`);
+        s.thoughtBuf = '';
+    }
+    if (!s.regenTurn && s.replyBuf.trim()) {
+        sayAs(s.roomId, s.card.cards_id_pk ?? s.card.id, s.replyBuf.trim());
+        s.flushedReply = true;
+        s.replyBuf = '';
+    }
+};
+
 const handleUpdate = (s, p) => {
     const u = p?.update;
     if (!u) return;
@@ -170,14 +189,17 @@ const handleUpdate = (s, p) => {
     } else if (u.sessionUpdate === 'agent_thought_chunk') {
         if (u.content?.type === 'text') s.thoughtBuf += u.content.text || '';
     } else if (u.sessionUpdate === 'tool_call') {
+        flushText(s);
         const verb = TOOL_VERB[u.kind] || 'tool';
         const id = postSys(s.roomId, `${s.card.name} → ${verb} → ${u.title || '…'}`).id;
         s.tools.set(u.toolCallId, { id, verb, title: u.title || '…' });
     } else if (u.sessionUpdate === 'tool_call_update') {
+        flushText(s);
         const t = s.tools.get(u.toolCallId);
         if (t && u.status && u.status !== 'in_progress' && u.status !== 'pending')
             updateSys(s.roomId, t.id, `${s.card.name} → ${t.verb} → ${u.title || t.title} → ${u.status}`);
     } else if (u.sessionUpdate === 'plan') {
+        flushText(s);
         const lines = (u.entries || []).map(e => `${e.status === 'completed' ? '☑' : e.status === 'in_progress' ? '▸' : '☐'} ${e.content}`);
         if (lines.length) postSys(s.roomId, `${s.card.name} → plan → ${lines.join('\n')}`);
     }
@@ -341,6 +363,7 @@ export async function acpReply(roomId, card, beforeId) {
                 (phist ? `\n\n[${phist}]` : '');
         }
         s.replyBuf = ''; s.thoughtBuf = ''; s.tools.clear();
+        s.regenTurn = !!beforeId; s.flushedReply = false;
         // Turn watchdog, two stages: on timeout a session/cancel first — a
         // wedged turn that still has a live scheduler aborts gracefully and
         // keeps the session (and its context) alive. A turn that ignores the
@@ -370,11 +393,14 @@ export async function acpReply(roomId, card, beforeId) {
             });
         } finally { s.turnActive = false; clearTimeout(watchdog); clearTimeout(killTimer); }
         const reply = s.replyBuf.trim();
-        if (s.thoughtBuf.trim())
+        if (s.thoughtBuf.trim()) {
             postSys(roomId, `${card.name} → thought → ${s.thoughtBuf.trim().slice(0, 800)}`);
-        // Same contract as the LLM path — an empty turn throws rather than
-        // landing a blank message; the sys line records what happened.
-        if (!reply) {
+            s.thoughtBuf = '';
+        }
+        // Same contract as the LLM path — a turn that said nothing at all
+        // throws rather than landing a blank message; text already posted
+        // mid-turn by flushText counts as having spoken.
+        if (!reply && !s.flushedReply) {
             postSys(roomId, `${card.name} → finished ${result?.stopReason ? `(${result.stopReason}) ` : ''}with nothing to say`);
             throw new Error('agent returned nothing');
         }
