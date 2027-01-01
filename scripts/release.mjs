@@ -10,7 +10,9 @@
  *   - feat -> minor, BREAKING CHANGE / `!` -> major
  *   - every other commit -> patch (any commit bumps at least patch)
  *   - the single highest bump across commits since the latest vX.Y.Z tag
- *     is applied once
+ *     is applied once — "latest" = newest stable tag in the repo,
+ *     reachable from the planned head or not (a dispatch from a branch
+ *     that doesn't contain the tag still numbers off it)
  *   - if no tag exists the first release is always v0.1.0
  *
  * Side-effect-light: writes a JSON plan and a markdown release body, and
@@ -212,8 +214,13 @@ function cleanCommitDescription(subject, body) {
 }
 
 
-function findLatestTag(root, headRef) {
-  const output = git(root, 'tag', '--merged', headRef, '--list', 'v*');
+function findLatestTag(root) {
+  // Baseline is the newest stable tag in the repo, not just tags merged
+  // into the dispatched branch: a beta run from a stale/feature branch
+  // must still number off the latest release, or it re-uses its version
+  // (v0.11.0-beta.6 was cut after v0.11.0 shipped for exactly that
+  // reason — the dispatch branch didn't contain the tag yet).
+  const output = git(root, 'tag', '--list', 'v*');
   const tags = [];
   for (const line of output.split('\n')) {
     const version = parseSemverTag(line);
@@ -256,7 +263,7 @@ function getCommitsSince(root, latestTag, headRef) {
 }
 
 function buildPlan(root, headRef, notesPath, jsonPath) {
-  const latestTag = findLatestTag(root, headRef);
+  const latestTag = findLatestTag(root);
   const commits = getCommitsSince(root, latestTag ? latestTag.tag : null, headRef);
 
   // Single-bump semantics: the highest bump across all commits since the
