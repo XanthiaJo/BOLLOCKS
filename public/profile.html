@@ -15,6 +15,7 @@
 <body class="pg-profile">
 <div id="content">
 <main class="narrow">
+  <div id="pagehead"></div>
   <div class="panel settings">
     <h3>Profile settings</h3>
     <div class="lbl">Username</div>
@@ -39,6 +40,8 @@
 <script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script>
+
+initHead($('pagehead'),{title:'Profile'});
 
 async function load(){
   const m=await get('me');
