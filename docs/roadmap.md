@@ -1,20 +1,8 @@
 # Roadmap
 
-Where BOLLOCKS is headed. Each `##` section is one page (or surface) of the
-app — the page itself is a checkmark row — unchecked while
-planned, folded into the Shipped block once it exists. Directions, not commitments —
-reorder freely. Open items get sub-bullets for what's already landed vs
-what's still missing; bold the lead point of every row. Shipped rows sit
-collapsed in a `<details>` block so open work stays visible.
-
-**Open items are generated from GitHub issues** — an issue joins the
-roadmap by carrying a `roadmap:<section>` label; its title is the row,
-a `Roadmap:` line in the body is the blurb, and `- [ ]`/`- [x]` body
-tasks render as sub-bullets. Closing the issue moves the row to Shipped.
-`scripts/gen-roadmap.mjs` rewrites the marked regions; the Roadmap regen
-workflow runs it on every issue event and push to dev and commits the
-result — nobody runs it by hand (`npm run roadmap` only previews a
-change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
+Where BOLLOCKS is headed — directions, not commitments. Each `##` section
+is one page (or surface) of the app; finished work folds into the Shipped
+block at the bottom of its section.
 
 ## Chat — `index.html`
 
