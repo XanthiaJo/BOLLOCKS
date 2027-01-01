@@ -40,7 +40,7 @@ export default {
             rss: process.memoryUsage().rss,
             hostMem: { total: os.totalmem(), free: os.freemem() },
             disk,
-            sizes: { db: fileBytes(path.join(DATA_DIR, 'app.db')), msgimg: dirBytes(MSGIMG_DIR) },
+            sizes: { data: dirBytes(DATA_DIR), db: fileBytes(path.join(DATA_DIR, 'app.db')), msgimg: dirBytes(MSGIMG_DIR) },
             counts: {
                 users: count('users'), rooms: count('rooms'), cards: count('cards'),
                 messages: count('messages'), memories: count('memories'),
