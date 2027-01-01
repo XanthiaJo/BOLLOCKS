@@ -553,6 +553,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 /* textarea depths — small / medium / large; not a per-page px value */
 .ta-xs{min-height:56px}.ta-s{min-height:84px}.ta-m{min-height:130px}
 .ta-l{min-height:180px}.ta-xl{min-height:240px}.ta-2xl{min-height:300px}.ta-3xl{min-height:360px}
+/* boxes with real content grow to fit it (capped) — tiers are floors, not ceilings */
+textarea:is(.ta-xs,.ta-s,.ta-m,.ta-l,.ta-xl,.ta-2xl,.ta-3xl):not(:placeholder-shown){field-sizing:content;max-height:70dvh}
 
 /* list reset + narrow content column (profile page's main) */
 .nolist{list-style:none;margin:0;padding:0}
