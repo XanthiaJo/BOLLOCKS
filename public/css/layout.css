@@ -334,7 +334,7 @@ small{color:var(--dim)}
 .cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
 .cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
-.crumbs{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;font-size:1.05em}
+.crumbs{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;font-size:1.05em;padding-bottom:8px;border-bottom:1px solid var(--edge)}
 .crumb-par .navgrp-tgl{color:var(--dim);text-decoration:none;padding:0;gap:5px}
 .crumb-par .navgrp-tgl:hover{color:var(--text)}
 .crumbs .csep{color:var(--faint)}
