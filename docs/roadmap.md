@@ -250,6 +250,11 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 ## Admin — `admin.html`
 
 <!-- roadmap:admin -->
+- [ ] **Info page — server status + project links** ([#528](https://github.com/XanthiaJo/BOLLOCKS/issues/528)) — admin-facing Info settings page — server status (version, uptime, disk + data sizes, table counts) and project links; lives in the editor-template stack.
+  - [x] `GET /api/sysinfo` — admin-gated: disk free/total (`statfsSync`), `data/` + db + msgimg byte sizes, table counts, version/SHA, runtime
+  - [x] `info.html` + `js/info.js` — Settings subtab, `.row` readouts in accordion sections, links panel (GitHub / wiki / releases — follows `BOLLOCKS_REPO`)
+  - [x] Storage reframed to app footprint (#524) — 'Data folder' leads, drive space labeled 'Free space — not used by BOLLOCKS'
+  - [ ] merge to dev via #518
 - [ ] **Invite/reset links** ([#511](https://github.com/XanthiaJo/BOLLOCKS/issues/511)) — optional — manual account creation covers the private-server case for now.
 <!-- /roadmap:admin -->
 
