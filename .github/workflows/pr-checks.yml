@@ -3,6 +3,9 @@ name: PR checks
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # release/beta sync PRs (dev→master, dev→beta) merge within seconds —
+    # their runs die as "workflow file issue" on the deleted merge ref
+    branches-ignore: [master, beta]
 
 permissions:
   contents: read
