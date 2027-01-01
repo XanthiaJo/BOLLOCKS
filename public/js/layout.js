@@ -1125,7 +1125,7 @@ window.initEditorPage = cfg => {
         barHtml: cfg.barHtml,
     });
     $('pagehead').insertAdjacentHTML('afterend',
-        `<div id="ep_${K}_editor" class="settings" hidden>` +
+        `<div id="ep_${K}_editor" class="panel settings" hidden>` +
         `<div class="edhead" data-edlock data-save="__ep_${K}_save" data-cancel="__ep_${K}_cancel"><h3 id="ep_${K}_title"></h3><input id="ep_${K}_f_name" class="edname" hidden></div>` +
         `<input type="hidden" id="ep_${K}_id">` +
         (cfg.intro ? `<span class="hint">${esc(cfg.intro)}</span>` : '') +
