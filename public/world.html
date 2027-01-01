@@ -131,11 +131,11 @@ async function saveBook(){
   else{const r=await api('world/books',{name});if(r?.id)setSelBook(r.id);}
   await load();fillBook(books.find(b=>b.id===selBook));mpFlashSaved();
 }
-async function delBook(id){if(confirm('Delete this book and all its entries?')){if(selBook===id)newBookPanel();await api('world/books/delete',{id});load()}}
+async function delBook(id){if(await mpConfirm('Delete this book and all its entries?')){if(selBook===id)newBookPanel();await api('world/books/delete',{id});load()}}
 async function importBook(input){
   const f=input.files[0];input.value='';if(!f)return;
   const r=await api('world/import',{book:await f.text(),name:f.name.replace(/\.json$/,'')});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   if(r?.id)pickBook(r.id);
 }
 
@@ -163,14 +163,14 @@ function cancelEd(){selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;
 async function saveEnt(){
   const id=$('ed_id').value;
   const b={book:selBook,comment:$('ed_comment').value.trim(),keys:$('ed_keys').value,keysecondary:$('ed_keys2').value,content:$('ed_content').value,constant:$('ed_const').checked,enabled:$('ed_enabled').checked,ord:Number($('ed_ord').value)||0};
-  if(!b.content.trim())return alert('needs content');
+  if(!b.content.trim())return mpAlert('needs content');
   if(id)await api('world/update',{id:Number(id),...b});
   else await api('world',b);
   selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;
   mpFlashSaved();load();
 }
 async function toggle(id,en){await api('world/update',{id,enabled:!!en});load()}
-async function del(id){if(confirm('Delete this entry?')){await api('world/delete',{id});if(selEntry===id)selEntry=0;load()}}
+async function del(id){if(await mpConfirm('Delete this entry?')){await api('world/delete',{id});if(selEntry===id)selEntry=0;load()}}
 
 /* places — guided entries for things that don't move. A place compiles to a
    normal world entry: comment = place name, content = "The X contains …",
@@ -250,12 +250,12 @@ function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHead
 function cancelPlace(){selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;load()}
 async function savePlace(){
   const id=$('pl_id').value,name=$('pl_name').value.trim();
-  if(!name)return alert('needs a place name');
+  if(!name)return mpAlert('needs a place name');
   const items=[...document.querySelectorAll('#pl_items .plitem')].map(i=>i.value.trim()).filter(Boolean);
   const book=Number($('pl_book').value);
-  if(!book)return alert('create a book first — places live inside books');
+  if(!book)return mpAlert('create a book first — places live inside books');
   const content=items.length?compilePlace(name,items):'';
-  if(!content)return alert('add at least one item');
+  if(!content)return mpAlert('add at least one item');
   const keys=[name,...items].join(', ');
   const b={book,comment:name,content,keys,place:true,enabled:true};
   if(id)await api('world/update',{id:Number(id),...b});
@@ -263,7 +263,7 @@ async function savePlace(){
   selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;
   mpFlashSaved();load();
 }
-async function delPlace(id){if(confirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
+async function delPlace(id){if(await mpConfirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
 load().then(()=>{
   if(localStorage.mp_worldtab==='places')return showPlaces();
   showBooks();selBook?pickBook(selBook):newBookPanel();
