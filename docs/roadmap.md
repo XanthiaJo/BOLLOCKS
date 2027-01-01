@@ -339,13 +339,7 @@ would promote it (retag `roadmap:ideas` → its real section label).
 ## Internals
 
 <!-- roadmap:internals -->
-- [ ] **DB table review — indexes, cascades, dead columns** ([#531](https://github.com/XanthiaJo/BOLLOCKS/issues/531))
-  - [ ] **FK index coverage** — EXPLAIN QUERY PLAN the hot routes (room view, memory triggers, history/messages pages, prompt_log reads); add indexes where scans show
-  - [ ] **Cascade correctness** — every REFERENCES has the right `ON DELETE` and app-level cascades actually cover orphans (e.g. card delete → scoped memories, room delete → arcs/beats/img rows)
-  - [ ] **Dead tables/columns** — `block`, `prompt_profiles`, `meta`: still read anywhere? Unused trigger/state leftovers from refactors
-  - [ ] **Column type/JSON drift** — TEXT-vs-INTEGER checks, `users.settings` keys that graduated into real columns elsewhere, duplicated data across tables
-  - [ ] **FTS table parity** — `messages_fts`/`memories_fts` trigger coverage vs. every write path (including swipe flip + message edit)
-  - [ ] **Naming consistency** — `_id_pk`/`_id_fk` conventions, any strays
+- [ ] **DB 3NF review — normalize the schema** ([#531](https://github.com/XanthiaJo/BOLLOCKS/issues/531))
 - [ ] **UI design system — one shared component vocabulary across every page** ([#529](https://github.com/XanthiaJo/BOLLOCKS/issues/529))
   - [x] **`initEditorPage` + `epField`/`pgroupHtml`** — pages declare field specs, never hand-write editor markup; every settings/editor page renders through one labeled-control anatomy (#518)
   - [x] **Token centralization** — colors only via `var(--*)`; enforced by the style-contract CI check (fails on color literals outside `:root`, `style=` attrs, unscoped page rules)
