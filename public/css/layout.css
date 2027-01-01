@@ -551,8 +551,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .btn-xs{padding:2px 8px}
 
 /* textarea depths — small / medium / large; not a per-page px value */
-.ta-xs{min-height:50px}.ta-s{min-height:70px}.ta-m{min-height:110px}
-.ta-l{min-height:140px}.ta-xl{min-height:200px}.ta-2xl{min-height:250px}.ta-3xl{min-height:320px}
+.ta-xs{min-height:56px}.ta-s{min-height:84px}.ta-m{min-height:130px}
+.ta-l{min-height:180px}.ta-xl{min-height:240px}.ta-2xl{min-height:300px}.ta-3xl{min-height:360px}
 
 /* list reset + narrow content column (profile page's main) */
 .nolist{list-style:none;margin:0;padding:0}
