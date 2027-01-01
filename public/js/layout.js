@@ -378,7 +378,7 @@ function setTheme(name) {
             if (h.e.a) { history.replaceState(null, '', '#' + h.e.a); seekField(h.e.a); }
             return;
         }
-        location = h.e.p + (h.e.a ? '#' + h.e.a : '');
+        mpDirtyAsk(() => { location = h.e.p + (h.e.a ? '#' + h.e.a : ''); });
     };
     sinp.oninput = renderSearch;
     sinp.onfocus = renderSearch;
@@ -582,14 +582,46 @@ function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head
    [data-dirty] (the .edhead's parent is the form); any input/change inside
    sets the flag, the injected Save/Cancel clears it, and removing the form
    subtree clears it (tab switches, sidebar picks, re-rendered lists).
-   beforeunload covers nav links, drawer picks, tab close and refresh —
-   every page is a full document. Forms without an .edhead (the character
+   Forms without an .edhead (the character
    wizard) opt in by putting data-dirty on their root and calling
    clearDirty() on their own cancel path. */
 let formDirty = false;
-const clearDirty = () => { formDirty = false; };
-document.addEventListener('input', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
-document.addEventListener('change', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
+let dirtyTrap = false;
+const armDirtyTrap = () => { try { history.pushState({ mpDg: 1 }, ''); dirtyTrap = true; } catch {} };
+const clearDirty = () => {
+    formDirty = false;
+    if (dirtyTrap) { dirtyTrap = false; history.back(); } // consume the sentinel
+};
+/* The unsaved-changes warning is in-page (mpConfirm), because
+   beforeunload never surfaces inside an Android WebView. Three layers:
+   link clicks and history nav intercept + confirm; beforeunload stays
+   for desktop tab-close/external nav. The pushState sentinel is the only
+   way to catch back/forward in-page — popped, it bounces the user back
+   and asks; confirmed, clearDirty pops the sentinel and one more
+   history.back() carries them to the real prior entry. */
+const markDirty = () => { if (!formDirty) { formDirty = true; armDirtyTrap(); } };
+const mpDirtyAsk = go => {
+    if (!formDirty) return go();
+    mpConfirm('Leave this page? Your unsaved changes will be lost.', { ok: 'Leave', danger: true })
+        .then(ok => { if (ok) { clearDirty(); go(); } });
+};
+document.addEventListener('input', e => { if (e.target.closest('[data-dirty]')) markDirty(); });
+document.addEventListener('change', e => { if (e.target.closest('[data-dirty]')) markDirty(); });
+document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (!a || !formDirty || a.target === '_blank' || e.defaultPrevented) return;
+    const href = a.getAttribute('href');
+    if (!href || href.startsWith('#')) return;
+    e.preventDefault();
+    mpDirtyAsk(() => { location.href = a.href; });
+});
+window.addEventListener('popstate', () => {
+    if (!dirtyTrap) return;
+    dirtyTrap = false;
+    if (!formDirty) return;              // consumed sentinel, plain nav
+    armDirtyTrap();                       // bounce back — user stays put
+    mpDirtyAsk(() => history.back());     // clearDirty ate the sentinel; this pops the page entry
+});
 new MutationObserver(muts => {
     if (!formDirty) return;
     for (const m of muts) for (const n of m.removedNodes)
