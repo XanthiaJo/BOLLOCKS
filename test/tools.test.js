@@ -355,7 +355,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const room = (await s.post('rooms', { name: 'Hist sys room' })).json.id;
         await s.post('say', { room, text: 'needleword from a person' });
         await s.post('say', { room, text: '/sys Tester → web_search → needleword in a tool echo' });
-        await s.post('say', { room, text: '/sys image → needleword caption on the door' });
+        // Image-caption rows come only from the vision pass — producers
+        // write stype='image' now (#491), so seed the row the same way.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,'image → needleword caption on the door',1,'image')").run(room);
+        ldb.close();
         const found = await s.post('say', { room, text: '/tool history search=needleword' });
         assert.match(found.json.text, /: needleword from a person/);
         assert.match(found.json.text, /sys: image → needleword caption/);

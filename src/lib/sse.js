@@ -12,9 +12,11 @@ export const pushMsg = (roomId, id, type = 'message') => push(roomId, { type, me
 export const aiTyping = (roomId, name, off) => push(roomId, { type: 'typing', name, ai: 1, ...(off ? { off: 1 } : {}) });
 // A system line: card-less, sys-flagged — tool echoes, thinking lines,
 // couldn't-reply notices. `gen.sysIds` marks a pass's own sys rows so
-// swipe variants can replay them.
-export const sysSay = (roomId, text, gen) => {
-    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)').run(roomId, text);
+// swipe variants can replay them. `stype` is the stored sys subtype the
+// display toggles read — producers declare it, no text re-parse (#491).
+export const sysSay = (roomId, text, gen, stype = 'sys') => {
+    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,?)')
+        .run(roomId, text, stype);
     gen?.sysIds?.push(r.lastInsertRowid);
     pushMsg(roomId, r.lastInsertRowid);
     return r.lastInsertRowid;

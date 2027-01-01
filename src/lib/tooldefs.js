@@ -229,9 +229,9 @@ export const TOOLS = {
                 }
                 // Sys lines are display noise for search (dice rolls, tool
                 // echoes, catch-ups) — except image captions, which carry
-                // real content. Mirrors MSG_SQL's sys-kind + 'image' stype.
+                // real content.
                 wh.push(`(NOT (m.sys>0 OR m.cards_id_fk IS NULL)
-                    OR (m.sys<>2 AND m.text LIKE 'image →%'))`);
+                    OR m.stype='image')`);
             }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
                 .all(...args, n || -1).reverse();

@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MSG_SQL } from '../db.js';
-import { push, pushMsg, msgById } from './sse.js';
+import { pushMsg, msgById, sysSay } from './sse.js';
 import { VERSION } from './version.js';
 
 const sessions = new Map(); // `${roomId}:${cardId}` -> session state
@@ -35,13 +35,7 @@ const TURN_TIMEOUT_MS = Number(process.env.BOLLOCKS_ACP_TURN_TIMEOUT_MS) || 15 *
 // ignores the cancel gets the subprocess killed.
 const CANCEL_GRACE_MS = Number(process.env.BOLLOCKS_ACP_CANCEL_GRACE_MS) || 15 * 1000;
 
-const postSys = (roomId, text) => {
-    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-        .run(roomId, text);
-    const m = msgById(r.lastInsertRowid);
-    push(roomId, { type: 'message', message: m });
-    return m;
-};
+const postSys = (roomId, text) => msgById(sysSay(roomId, text, null, 'tool'));
 const updateSys = (roomId, id, text) => {
     db.prepare('UPDATE messages SET text=? WHERE messages_id_pk=?').run(text, id);
     pushMsg(roomId, id, 'update');

@@ -44,8 +44,8 @@ export async function maybeTldr(userId, roomId) {
     // No row cap — a catch-up must cover the whole missed span, and the
     // watermark only advances past what the model actually saw.
     const span = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>?
-        AND (m.sys!=1 OR m.text LIKE 'image →%')
-        AND NOT (m.cards_id_fk IS NULL AND m.text LIKE 'Catch-up for%')
+        AND (m.sys!=1 OR m.stype='image')
+        AND IFNULL(m.stype,'')<>'tldr'
         ORDER BY m.messages_id_pk`).all(roomId, since);
     // Below the room's min-lines threshold a missed tail isn't worth a
     // system line — you can just read those.
@@ -65,7 +65,7 @@ export async function maybeTldr(userId, roomId) {
     // User-targeted: the recap is only visible to the subscriber —
     // for_users_id_fk hides it from other members' views, streams and
     // unread counts, and from generation history.
-    const mid = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,for_users_id_fk) VALUES (?,NULL,?,1,?)')
+    const mid = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,for_users_id_fk,stype) VALUES (?,NULL,?,1,?,'tldr')")
         .run(roomId, `Catch-up for ${u.handle} — ${r.text}`, userId).lastInsertRowid;
     db.prepare('UPDATE user_tldr SET last_tldr_messages_id_fk=? WHERE users_id_fk=? AND rooms_id_fk=?').run(span.at(-1).messages_id_pk, userId, roomId);
     pushMsg(roomId, mid);

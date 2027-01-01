@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS messages (
     sys INTEGER DEFAULT 0,
     image TEXT,
     image_desc TEXT,
-    for_users_id_fk INTEGER REFERENCES users(users_id_pk)
+    for_users_id_fk INTEGER REFERENCES users(users_id_pk),
+    stype TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 -- FTS5 shadow of messages.text for history's search — term matching +
@@ -326,29 +327,13 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     CASE WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN 'sys'
          WHEN c.is_persona=1 THEN 'say'
          ELSE 'ai' END kind,
-    -- sys subtype for per-type display toggles on the chat page: dice
-    -- rolls carry sys=2; sys=1 lines are classified by their text prefix
-    -- ('Catch-up for', 'image →', 'memory →', '<card> → thinking → …',
-    -- '<card> → <tool> → …'), anything else is 'sys'. The named prefixes
-    -- precede the tool glob — each also matches '% → %'. memNote lines
-    -- sub-classify by their leading word (extraction / scene state /
-    -- state audit / sweep / arc — one stype per pass);
-    -- unqualified 'memory →' lines stay 'mem'.
-    CASE WHEN m.sys=2 THEN 'dice'
-         WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
-            WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
-            WHEN m.text LIKE 'image →%' THEN 'image'
-            WHEN m.text LIKE 'memory →%' THEN CASE
-               WHEN m.text LIKE 'memory → extraction%' THEN 'mem_extract'
-               WHEN m.text LIKE 'memory → scene state%' THEN 'mem_state'
-               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_audit'
-               WHEN m.text LIKE 'memory → sweep%' THEN 'mem_sweep'
-               WHEN m.text LIKE 'memory → arc%' THEN 'mem_arc'
-               ELSE 'mem' END
-            WHEN m.text LIKE '% → thinking →%' THEN 'thinking'
-            WHEN m.text LIKE '% → %' THEN 'tool'
-            ELSE 'sys' END
-    END stype
+    -- sys subtype for the chat page's per-type display toggles — stored
+    -- at write time (#491): dice rolls sys=2, sys lines carry
+    -- tldr/image/mem_*/thinking/tool/'sys' (plain). The 'Name → x → y'
+    -- text shape is still the display convention but is no longer the
+    -- type itself — a producer that forgets stype lands NULL, which the
+    -- frontend reads like 'sys'.
+    m.stype
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
@@ -566,8 +551,19 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-    ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
-    ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // room-chatprofile, room-tool-msgs. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.4-baseline', () => {
+        const squashed = [
+            // room-chatprofile
+            () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)'),
+            // room-tool-msgs
+            () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')
+        ];
+        for (const run of squashed) run();
+    }],
     // System lines get an explicit kind flag instead of being inferred from
     // the missing card: 0 = speech, 1 = mechanical (tool echoes, notices —
     // extraction skips them), 2 = adjudication (rolls/rulings — the docs rule
@@ -795,6 +791,29 @@ export const MIGRATIONS = [
     // flags its token so the desktop shell watches every room while a
     // plain web login as the same admin sees only their own (issue #498).
     ['shell-sessions', () => addCol('sessions', 'shell', 'INTEGER DEFAULT 0')],
+
+    // messages.stype (#491): the sys subtype stops being a text LIKE-parse
+    // in MSG_SQL and becomes a stored column producers write. Backfill
+    // runs the exact CASE it replaces — zero classification drift by
+    // construction (same precedent as the dice sys=2 backfill above).
+    ['messages-stype', () => {
+        addCol('messages', 'stype', 'TEXT');
+        db.exec(`UPDATE messages SET stype = CASE WHEN sys=2 THEN 'dice'
+            WHEN sys>0 OR cards_id_fk IS NULL THEN CASE
+                WHEN text LIKE 'Catch-up for%' THEN 'tldr'
+                WHEN text LIKE 'image →%' THEN 'image'
+                WHEN text LIKE 'memory →%' THEN CASE
+                    WHEN text LIKE 'memory → extraction%' THEN 'mem_extract'
+                    WHEN text LIKE 'memory → scene state%' THEN 'mem_state'
+                    WHEN text LIKE 'memory → state audit%' THEN 'mem_audit'
+                    WHEN text LIKE 'memory → sweep%' THEN 'mem_sweep'
+                    WHEN text LIKE 'memory → arc%' THEN 'mem_arc'
+                    ELSE 'mem' END
+                WHEN text LIKE '% → thinking →%' THEN 'thinking'
+                WHEN text LIKE '% → %' THEN 'tool'
+                ELSE 'sys' END
+            END WHERE stype IS NULL`);
+    }],
 ];
 
 export function migrateSchema() {
@@ -967,9 +986,9 @@ function seedExamples(room) {
     insTrig.run(folded, 'tin');
     db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(room, folded);
 
-    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,?,?,?)');
-    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1);
-    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0);
+    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,?,?,?,?)');
+    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1, 'sys');
+    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0, null);
 
     flag.run('examples_seeded', '1');
     console.log('[db] seeded example content (Wren, lorebook, memories)');
