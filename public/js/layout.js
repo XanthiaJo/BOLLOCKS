@@ -65,7 +65,7 @@ function setTheme(name) {
     // once /api/me answers. [label, href, blurb, admin-only]
     const SETTINGS = [
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
-        ['Budgets', '/budgets.html', 'Token budgets — connection ceilings, chat reply caps, memory injection + extraction spend'],
+        ['Budgets', '/budgets.html', 'Token budgets — chat reply caps + thinking, prompt layout, memory injection + extraction spend'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['Info', '/info.html', 'Server status — version, storage, data sizes, project links', 1],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],

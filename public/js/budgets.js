@@ -14,7 +14,8 @@ initHead($('pagehead'), {
     title: 'Budgets',
     tabs: TABS.map(([id, l]) => ({ id: `bt_${id}`, label: l, on: id === curTab, onclick: `btab('${id}')` })),
     select: { id: 'budsel', onchange: 'bpick(this.value)' },
-    actions: [{ id: 'budactive', label: 'Make active', onclick: 'budActivate()', hidden: true }],
+    actions: [{ id: 'budactive', label: 'Make active', onclick: 'budActivate()', hidden: true },
+              { id: 'buddel', label: 'Delete', cls: 'sec', onclick: 'budDel()', hidden: true }],
 });
 
 window.btab = t => {
@@ -29,6 +30,17 @@ window.bpick = v => {
     else { curMem = id; localStorage.mp_budgetmem = id || ''; }
     render();
     if (v === '__new') setTimeout(() => $('bd_name').focus(), 0);
+};
+window.budDel = async () => {
+    const p = curTab === 'inj' ? injProfs.find(x => x.prompt_profiles_id_pk === curInj)
+        : memProfs.find(x => x.mem_profiles_id_pk === curMem);
+    if (!p || curTab === 'chat') return;
+    if (!await mpConfirm(`Delete ${p.name}?`, { danger: true, ok: 'Delete' })) return;
+    const r = await api(curTab === 'inj' ? 'promptprofiles/delete' : 'memprofiles/delete',
+        { id: curTab === 'inj' ? p.prompt_profiles_id_pk : p.mem_profiles_id_pk });
+    if (r?.error) return mpAlert(r.error);
+    if (curTab === 'inj') { curInj = 0; localStorage.mp_budgetinj = ''; } else { curMem = 0; localStorage.mp_budgetmem = ''; }
+    await load();
 };
 window.budActivate = async () => {
     const r = await api('promptprofiles/activate', { id: curInj });
@@ -111,6 +123,7 @@ function render() {
     $('bd_name').value = draft ? '' : (p?.name || '');
     $('budintro').innerHTML = INTRO[curTab];
     $('budactive').hidden = !(curTab === 'inj' && p && !p.active);
+    $('buddel').hidden = !(curTab !== 'chat' && p);
     if (!p && curTab === 'chat') {
         $('budbody').innerHTML = `<span class="hint">${items.length ? 'Pick a connection in the bar above.' : 'No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.'}</span>`;
     } else {
