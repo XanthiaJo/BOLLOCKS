@@ -323,10 +323,14 @@ export async function acpReply(roomId, card, beforeId) {
                 ORDER BY m.messages_id_pk LIMIT 30`).all(roomId, s.lastMsgId);
             if (rows.length) s.lastMsgId = rows.at(-1).id;
             const lines = rows.map(m => `${m.name}: ${m.text}${m.image ? ' [image]' : ''}`);
-            const intro = s.greeted ? '' :
-                `[This is the BOLLOCKS group chat "${db.prepare('SELECT name FROM rooms WHERE rooms_id_pk=?').get(roomId)?.name || roomId}" — you are ${card.name}. ` +
-                `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
-                `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
+            // Every turn gets a frame, not just the first — after idle or a
+            // run of task work, a bare "Name: text" line reads as noise in the
+            // task transcript rather than a new conversational turn.
+            const intro = s.greeted
+                ? `[New room messages — reply as ${card.name}, a member of this chat.]\n\n`
+                : `[This is the BOLLOCKS group chat "${db.prepare('SELECT name FROM rooms WHERE rooms_id_pk=?').get(roomId)?.name || roomId}" — you are ${card.name}. ` +
+                  `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
+                  `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
             s.greeted = true;
             text = intro + (lines.join('\n') || `(Say hello — you're ${card.name}.)`);
         }
