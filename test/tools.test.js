@@ -417,6 +417,42 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('history binding keeps followed chat lines in prompt history', async () => {
+        // Regression (2027-01-01 live): the canRecall clause's `m.stype
+        // IN ('tool','thinking')` is NULL for say/ai rows — NOT (NULL
+        // AND EXISTS follower) filtered them, so a bound connection's
+        // history held only the last line and a regen prompt held no
+        // chat at all (replies replayed a stale scene).
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Hist keep room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'first lantern line' });
+        await s.post('generate', { room, card }); // the reply arms the EXISTS follower
+        await s.post('say', { room, text: 'second lantern line' });
+
+        const at = llm.requests.length;
+        await s.post('generate', { room, card });
+        const req = llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions'))
+            .map(r => JSON.parse(r.body)).at(-1);
+        assert.match(JSON.stringify(req.messages), /first lantern line/);
+
+        // The swipe regen is the case that went fully chat-free on live:
+        // every chat row before beforeId has a follower.
+        const ai = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.kind === 'ai').at(-1);
+        const at2 = llm.requests.length;
+        assert.equal((await s.post('messages/swipe', { id: ai.id, dir: 1 })).status, 200);
+        const req2 = llm.requests.slice(at2).filter(r => r.url.endsWith('/chat/completions'))
+            .map(r => JSON.parse(r.body)).at(-1);
+        const tr2 = JSON.stringify(req2.messages);
+        assert.match(tr2, /first lantern line/);
+        assert.match(tr2, /second lantern line/);
+
+        await s.post('rooms/delete', { id: room });
+        await s.post('cards/delete', { id: card });
+    });
+
     test('tools/connTools rewrites one connection\'s whole tool set — the transposed gate', async () => {
         const profId = (await s.get('profiles')).json.profiles[0].id;
         const otherId = (await s.post('profiles', { name: 'Other', apiUrl: 'http://x/v1', model: 'm' })).json.id;
