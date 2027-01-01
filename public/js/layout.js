@@ -813,8 +813,8 @@ window.mpAvatarPick = cb => { mpEnsureCrop(); mpAvCb = cb; $('mpavpick').click()
    text(default)/select/number/check/textarea/duration/info/custom/
    prompt/avatar. pfx prefixes generated element ids (initEditorPage
    passes 'ep_<key>_f_'); ns prefixes the page's window hooks the wired
-   types call (window.<ns>_defp / _avpick / _avdel — initEditorPage wires
-   those, so prompt/avatar are template pages only unless a page wires
+   types call (window.<ns>_avpick / _avdel — initEditorPage wires
+   those, so avatar fields are template pages only unless a page wires
    the same hooks).
 
    pgroupHtml(g) — .pgt title + hint + inner HTML + spec fields +
@@ -850,7 +850,7 @@ window.epField = (f, pfx = '', ns = '') => {
         case 'info': return row(`${lbl}${hint}`);
         // prompt = a prompt-override textarea + its "append" checkbox +
         // the show-it reveal of the built-in text it replaces
-        case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)} — ` : ''}<a href="#" class="txm" onclick="window.${ns}_defp('${f.id}',this);return false">show it</a>.</span>` +
+        case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}` +
             `<div id="${fid}_defcap" class="hint" hidden>Built-in default:</div>` +
             `<pre id="${fid}_def" class="defpre" hidden></pre>` +
             `<textarea id="${fid}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>${esc(val)}</textarea>` +
@@ -1014,14 +1014,6 @@ window.initEditorPage = cfg => {
     renderBody();
     syncKindBar();
 
-    window[`__ep_${K}_defp`] = (fId, a) => {
-        const f = FL().find(x => x.id === fId), pre = $(fid(f) + '_def'), ta = $(fid(f));
-        const show = pre.hidden; pre.hidden = !show;
-        if (show) pre.textContent = (typeof f.def === 'function' ? f.def() : f.def) || '(built-in prompt unavailable)';
-        const cap = $(fid(f) + '_defcap'); if (cap) cap.hidden = pre.hidden;
-        if (ta && !ta.value.trim() && ta.closest('.edview')) ta.hidden = !pre.hidden;
-        a.textContent = show ? 'hide it' : 'show it';
-    };
 
     const pending = {};
     const avApi = cfg.avatarApi || 'cards/avatar';
