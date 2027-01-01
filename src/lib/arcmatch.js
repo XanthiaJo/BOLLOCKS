@@ -53,17 +53,19 @@ export function arcTitleSplit(fact) {
 }
 
 // Beats timeline (#145): when a write replaces an arc's summary, the
-// outgoing line becomes a dated beat — newline-separated, newest last,
-// capped. Returns the new beats text, or null when nothing should move
-// (no incoming note, or it re-asserts the current summary).
+// outgoing line becomes a dated beat row — newest last, capped. Call
+// before the UPDATE that overwrites summary; nothing moves when the
+// incoming note is empty or re-asserts the current summary.
 export const ARC_BEATS_MAX = 10;
-export function arcBeatShift(arcId, incoming) {
-    if (!incoming) return null;
-    const a = db.prepare('SELECT summary, beats FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId);
-    if (!a?.summary || a.summary === incoming) return null;
-    const list = a.beats ? a.beats.split('\n').filter(Boolean) : [];
-    list.push(`${new Date().toISOString().slice(0, 10)}: ${a.summary}`);
-    return list.slice(-ARC_BEATS_MAX).join('\n');
+export function arcBeatPush(arcId, incoming) {
+    if (!incoming) return;
+    const a = db.prepare('SELECT summary FROM room_arcs WHERE room_arcs_id_pk=?').get(arcId);
+    if (!a?.summary || a.summary === incoming) return;
+    db.prepare('INSERT INTO arc_beats (room_arcs_id_fk,day,text) VALUES (?,?,?)')
+        .run(arcId, new Date().toISOString().slice(0, 10), a.summary);
+    db.prepare(`DELETE FROM arc_beats WHERE room_arcs_id_fk=? AND arc_beats_id_pk NOT IN (
+        SELECT arc_beats_id_pk FROM arc_beats WHERE room_arcs_id_fk=? ORDER BY arc_beats_id_pk DESC LIMIT ?)`)
+        .run(arcId, arcId, ARC_BEATS_MAX);
 }
 
 /** Match a proposed arc title against the room's OPEN arcs: subset

@@ -53,7 +53,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
         : null;
     const conn = p ? { ...p, apiUrl: p.api_url } : activeProfile(card.owner_users_id_fk);
     if (!conn?.apiUrl) throw new Error('no API connection configured — set one on the Connection page');
-    // Chat-specific budgets for this connection (users.settings.conn_chat) —
+    // Chat-specific budgets for this connection (api_profiles.chat) —
     // what a reply may ask for; the connection's Token ceilings still clamp
     // the final request in llmFetch.
     const chatB = chatBudget(conn.users_id_fk, conn.id);
@@ -226,7 +226,10 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // headline is the latest note; prior advance notes ride as dated
     // sub-lines — the beats timeline (#145) keeps a long thread's
     // development instead of losing it to each summary overwrite.
-    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content, beats
+    const arcRows = cap(db.prepare(`SELECT room_arcs_id_pk AS id, title || CASE WHEN summary!='' THEN ' — ' || summary ELSE '' END AS content,
+        (SELECT GROUP_CONCAT(x, char(10)) FROM (
+            SELECT CASE WHEN day!='' THEN day || ': ' ELSE '' END || text AS x
+            FROM arc_beats WHERE room_arcs_id_fk=room_arcs.room_arcs_id_pk ORDER BY arc_beats_id_pk)) AS beats
         FROM room_arcs WHERE rooms_id_fk=? AND status='open' ORDER BY updated`).all(roomId)
         .map(a => ({ id: a.id, content: a.content + (a.beats ? '\n' + a.beats.split('\n').filter(Boolean).map(b => `  - ${b}`).join('\n') : '') })),
         mem?.mem_arc_budget ?? 700);

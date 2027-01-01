@@ -89,7 +89,7 @@ Three compounding mechanisms, not one:
   message" to the model — the echoes were in history but unmarked.
 
 Shipped (#470): per-connection **direct call style**
-(`users.settings.tool_direct`, Tools → call style settings)
+(`api_profiles.tool_direct`, Tools → call style settings)
 ships the real defs (name + schema, prose stripped) so calls fire in
 one hop; the loop re-asks once on a no-calls/no-content response
 (warn `empty — retrying`); a mid-loop empty posts `…mid tool-call`,
@@ -262,7 +262,7 @@ answered the replaced variant.
 **Shipped:** two knobs surfacing existing behavior rather than fixing a
 bug — `users.settings.tool_max_hops` (Tools page → "reply loop", 1–20,
 default 5) controls how many tool-result rounds a reply may run before
-the PR #391 forced wrap-up fires; and `users.settings.conn_sampling`
+the PR #391 forced wrap-up fires; and `api_profiles.sampling`
 (Connection page — temperature, top_p/top_k/min_p, freq/presence/
 repetition penalties, seed, logit_bias) spreads into reply request
 bodies per connection profile (default temperature stays 0.8; seed -1

@@ -49,13 +49,16 @@ export function purgeMsgImgs(roomId) {
 //   img_worker — the profile id that pays for describe calls
 //   img_prompt — override for the describe-call prompt (blank = DESCRIBE;
 //     img_prompt_append rides it after the default instead of replacing)
-// (replaces api_profiles.is_vision, migrated at boot).
+// The worker binding is the api_profiles.img_worker flag (one per user —
+// a flag on the row can't dangle the way the settings pointer could).
 export function imgPrefs(uid) {
     const s = userSettings(uid);
-    return { worker: s.img_worker || null, prompt: s.img_prompt || '', append: !!s.img_prompt_append };
+    const worker = db.prepare('SELECT api_profiles_id_pk AS p FROM api_profiles WHERE users_id_fk=? AND img_worker=1').get(uid)?.p ?? null;
+    return { worker, prompt: s.img_prompt || '', append: !!s.img_prompt_append };
 }
 export function setImgPrefs(uid, worker, prompt, append) {
-    setUserSetting(uid, 'img_worker', worker || null);
+    db.prepare('UPDATE api_profiles SET img_worker=0 WHERE users_id_fk=?').run(uid);
+    if (worker) db.prepare('UPDATE api_profiles SET img_worker=1 WHERE api_profiles_id_pk=? AND users_id_fk=?').run(worker, uid);
     setUserSetting(uid, 'img_prompt', String(prompt || '').slice(0, 2000));
     setUserSetting(uid, 'img_prompt_append', append ? 1 : 0);
 }
