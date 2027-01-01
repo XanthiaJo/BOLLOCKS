@@ -23,9 +23,6 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
   - [x] per-section token inspector + click-to-view section text (Log tab) *(2026-12-12)*
   - [ ] per-type grouping in the inspector
   - [ ] per-member memory views (only the generating card's scope shows today)
-- [ ] **Room list polish** ([#507](https://github.com/XanthiaJo/BOLLOCKS/issues/507)) — sidebar room-list presentation.
-  - [x] unread markers + member counts *(2026-12-12, app-badge work)*
-  - [x] alphabetical sort (chosen over last-activity)
 - [ ] **Room settings view — move room config off the sidebar** ([#506](https://github.com/XanthiaJo/BOLLOCKS/issues/506)) — a proper view for the room's configuration instead of an ever-growing sidebar section.
   - [x] all settings exist — in the sidebar's Options tab *(2026-11-07)*
   - [ ] dedicated settings view
@@ -34,7 +31,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 <!-- /roadmap:chat -->
 
 <details>
-<summary>Shipped (23)</summary>
+<summary>Shipped (24)</summary>
 
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
   Members / Options / Log tabs in the right sidebar. The room *owner*
@@ -71,6 +68,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 - [x] **UI tool picker — run bound tools from the composer without typing /tool** ([#344](https://github.com/XanthiaJo/BOLLOCKS/issues/344)) *(2026-12-26)*
 - [x] **Add multi-select for chat rows with a copy action** ([#359](https://github.com/XanthiaJo/BOLLOCKS/issues/359)) *(2026-12-26)*
 - [x] **Folder tree convention for stored images + per-room retention purge** ([#349](https://github.com/XanthiaJo/BOLLOCKS/issues/349)) *(2026-12-26)*
+- [x] **Room list polish** ([#507](https://github.com/XanthiaJo/BOLLOCKS/issues/507)) *(2027-01-01)*
 <!-- /roadmap-done:chat -->
 
 </details>
