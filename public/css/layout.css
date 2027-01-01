@@ -878,3 +878,9 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 .tres{font-size:.85em}
 .tres.tok{color:var(--ok)}
 .tres.terr{color:var(--err)}
+
+/* ===== info.html — page rules carry the .pg-info scope ===== */
+
+/* the disk-usage bar on the Storage section — inline fill width */
+.pg-info .dbar{height:8px;border-radius:4px;background:var(--input);overflow:hidden;margin:2px 0 10px}
+.pg-info .dbar i{display:block;height:100%;background:var(--accent);border-radius:4px}

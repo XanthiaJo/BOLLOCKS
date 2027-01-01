@@ -83,6 +83,7 @@ function setTheme(name) {
         ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
+        ['Info', '/info.html', 'Server status — version, storage, data sizes, project links', 1],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
@@ -227,6 +228,7 @@ function setTheme(name) {
         { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
         { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
         { l: 'Admin · user management', pg: 'Admin', p: '/admin.html', k: 'users create promote delete', adm: 1 },
+        { l: 'Info · server status', pg: 'Settings', p: '/info.html', k: 'about version storage disk space uptime links github wiki', adm: 1 },
         // Characters
         { l: 'Name', pg: 'Characters', p: '/characters.html', a: 'ed_name', k: 'card title' },
         { l: 'Avatar', pg: 'Characters', p: '/characters.html', a: 'ed_av', k: 'image picture icon' },
