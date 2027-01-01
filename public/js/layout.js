@@ -95,22 +95,23 @@ function setTheme(name) {
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
     // Breadcrumbs — initHead renders 'Group › Page' in place of a bare
-    // title; the current segment opens a sibling-switcher navdrop.
-    // Derived from NAV so top nav and crumbs share one source of
-    // hierarchy; leaf pages get a bare current segment, pages outside
-    // NAV get nothing (their initHead title still carries them).
+    // title; the group segment opens the full child list and the current
+    // segment opens a sibling-switcher navdrop. Derived from NAV so top
+    // nav and crumbs share one source of hierarchy; leaf pages get a bare
+    // current segment, pages outside NAV get nothing (their initHead
+    // title still carries them).
     window.mpCrumbs = () => {
         for (const [g, kids] of NAV) {
             if (typeof kids === 'string') { if (kids === here) return { grp: null, page: g, sibs: [] }; continue; }
             const links = kids.filter(k => !k[3]);
             const hit = links.find(([, h]) => h === here);
-            if (hit) return { grp: { l: g, h: links[0][1] }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
+            if (hit) return { grp: { l: g }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
         }
         // Admin-flagged SETTINGS entries (Admin, Info) are filtered out of
         // `links` above — they get the same Settings crumb via this fallback
         // (admin siblings join the switcher + nav group after /api/me).
         const adm = SETTINGS.find(([, h, , a]) => h === here && a);
-        if (adm) return { grp: { l: 'Settings', h: SETTINGS[0][1] }, page: adm[0], sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
+        if (adm) return { grp: { l: 'Settings' }, page: adm[0], sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
         return null;
     };
 
@@ -462,10 +463,10 @@ function setTheme(name) {
         .then(d => {
             if (d?.admin) {
                 isAdmin = true;
-                document.querySelector('.crumbdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend',
-                    SETTINGS.filter(s => s[3]).map(leafHtml).join(''));
-                // …and into the Settings nav group + mobile menu.
                 const admLinks = SETTINGS.filter(s => s[3]).map(leafHtml).join('');
+                document.querySelectorAll('.crumbdrop[data-grp="Settings"]').forEach(d =>
+                    d.insertAdjacentHTML('beforeend', admLinks));
+                // …and into the Settings nav group + mobile menu.
                 nav.querySelector('.navdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
                 nav.querySelector('#mpnavmenu .mp-navgrp[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
             }
@@ -596,7 +597,7 @@ function initHead(root, { title = '', crumbs, tabs = [], select = null, actions 
     // group name itself, e.g. settings.html's title 'Settings').
     const cur = (cr?.grp && title && title !== cr.grp.l) ? title : (cr?.page || title);
     const crumbRow = (cr || cur) ? '<div class="crumbs">'
-        + (cr?.grp ? `<a class="clink" href="${cr.grp.h}">${cr.grp.l}</a><span class="csep">›</span>` : '')
+        + (cr?.grp ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">${cr.grp.l}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp.l}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
         + (cr?.sibs?.length
             ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp?.l || ''}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span>`
             : `<span class="cur-txt">${cur}</span>`)
