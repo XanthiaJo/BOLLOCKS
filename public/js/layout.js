@@ -439,28 +439,6 @@ function activateProf(id) {
         el.classList.toggle('on', el.getAttribute('onclick') === `activateProf(${id})`)));
 }
 
-/* Centralized editor: pages keep their #editor markup; this wraps it in a
-   modal veil so editing always surfaces as a card — one place to restyle. */
-function mpOpenEditor(mode){
-  const ed = document.getElementById('editor'); if (!ed) return;
-  if (mode === 'inline') { ed.hidden = false; return; }
-  ed.hidden = false;
-  if (!document.getElementById('mpveil')) {
-    if (!ed._home) { ed._home = ed.parentNode; ed._next = ed.nextSibling; }
-    const v = document.createElement('div');
-    v.id = 'mpveil'; v.className = 'mp-veil';
-    v.addEventListener('click', e => { if (e.target === v) mpCloseEditor(); });
-    document.body.appendChild(v);
-    v.appendChild(ed);
-  }
-}
-function mpCloseEditor(){
-  const v = document.getElementById('mpveil'); if (!v) return;
-  const ed = document.getElementById('editor');
-  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); ed.hidden = true; }
-  v.remove();
-}
-
 // Transient "saved" toast — every explicit save flashes this so a write is
 // always acknowledged, whether the form stays open or collapses.
 function mpFlashSaved(msg = 'Saved') {

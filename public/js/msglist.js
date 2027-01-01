@@ -305,9 +305,10 @@ function delPopClose() { delPop?.remove(); delPop = null; }
 function delMsg(id, btn) {
     delPopClose();
     delPop = document.createElement('div');
-    delPop.className = 'delpop';
-    delPop.innerHTML = `<button onclick="delMsgGo(${id},0,this)">This message</button>` +
-        `<button class="del" onclick="delMsgGo(${id},1,this)">This + everything after</button>`;
+    delPop.className = 'menu';
+    delPop.style.position = 'fixed';
+    delPop.innerHTML = `<div class="opt" onclick="delMsgGo(${id},0)">This message</div>` +
+        `<div class="opt del" onclick="delMsgGo(${id},1)">This + everything after</div>`;
     document.body.appendChild(delPop);
     const r = btn.getBoundingClientRect();
     delPop.style.left = Math.max(8, Math.min(r.right - delPop.offsetWidth, innerWidth - delPop.offsetWidth - 8)) + 'px';
@@ -322,10 +323,9 @@ function delMsg(id, btn) {
         });
     }, 0);
 }
-async function delMsgGo(id, after, btn) {
-    btn.disabled = true;
-    await api('messages/delete', { id, ...(after ? { after: true } : {}) });
+async function delMsgGo(id, after) {
     delPopClose();
+    await api('messages/delete', { id, ...(after ? { after: true } : {}) });
 }
 // Multi-select (#359) — "☑ Select" puts the list in select mode: taps
 // toggle .msel on rows, the row-action buttons hide (CSS), and #selbar

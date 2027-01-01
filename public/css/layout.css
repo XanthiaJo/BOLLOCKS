@@ -243,8 +243,7 @@ input:not(:placeholder-shown)+.clrbtn{display:block}
 .mp-upd .updres button{width:100%;margin-top:8px;font-size:.85em}
 .mp-scrim{display:none;position:fixed;inset:0;background:var(--veil-soft);z-index:45}
 /* message-delete popover — anchored to the row's ✕, offers single vs tail delete */
-.delpop{position:fixed;z-index:60;display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:6px;box-shadow:0 8px 24px var(--veil-soft);font-size:.85em}
-.delpop button{margin:0;padding:5px 10px;font-size:.95em;text-align:left;background:var(--neutral);color:var(--white)}
+.menu .opt.del{color:var(--err)}
 .mp-scrim.on{display:block}
 /* sidebar picker row — one pattern for all selectable list items:
    .txt (name+caption) flexes, optional thumb <img> and .btns sit beside it.
@@ -387,8 +386,11 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
 main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;overscroll-behavior-y:contain}
 
 /* centralized editor — every page's #editor opens as a modal card */
-.mp-veil{position:fixed;inset:0;background:var(--veil);display:flex;align-items:flex-start;justify-content:center;padding:5vh 16px;z-index:50}
-.mp-veil #editor,.mp-veil .mp-card{display:block!important;width:min(720px,94vw);max-height:86vh;overflow-y:auto;border:1px solid var(--edge);border-radius:8px;padding:18px;background:var(--panel);box-shadow:0 12px 40px var(--veil)}
+/* .veil.top — the wide document-card tier of the shared veil shell:
+   top-anchored, scrollable, under dialogs (z-50 < .veil's 100) so an
+   mpConfirm fired from inside an editor still stacks above it */
+.veil.top{align-items:flex-start;padding:5vh 16px;z-index:50;background:var(--veil)}
+.veil.top .vcard{display:block;width:min(720px,94vw);max-width:none;max-height:86vh;overflow-y:auto;border:1px solid var(--edge);border-radius:8px;padding:18px;box-shadow:0 12px 40px var(--veil)}
 .mp-saved{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--toast-bg);color:var(--toast-text);border:1px solid var(--ok);padding:8px 20px;border-radius:20px;font-size:.9em;opacity:0;transition:opacity .25s;pointer-events:none;z-index:99}
 .mp-saved.show{opacity:1}
 

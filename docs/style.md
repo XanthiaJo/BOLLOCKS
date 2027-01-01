@@ -107,7 +107,8 @@ any page may use them, no `.pg-*` needed:
 | Class(es) | Purpose |
 |---|---|
 | `.ico` + `.i-<name>` | mono UI icon — vendored Lucide strokes in `public/icons/ui/` (ISC license), applied as a `currentColor` mask so they always match surrounding text. **Never use emoji for button/nav chrome** — they render colored and inconsistent across platforms. Text-safe dingbats (`×`, `↑`, `↓`, `✓`, `▸`) are fine as-is. Add an icon: drop the Lucide SVG in `icons/ui/` + one `.i-<name>` mask-image rule |
-| `.menu` + `.opt` (`.sel`, `.note`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` are all this + an id rule for position/size. `.opt code`/`.opt small` = usage + hint slots |
+| `.menu` + `.opt` (`.sel`, `.note`, `.del`, `.frow`, `.ellip` inside) | popover menu shell — `#cmdmenu`/`#npcmenu`/`#emojimenu`/`#modelmenu` and the message-delete popover are all this + per-instance position/size (absolute by default, `style.position='fixed'` when anchored to viewport coords). `.opt code`/`.opt small` = usage + hint slots, `.opt.del` = the destructive row |
+| `.veil` + `.vcard` (`.cent`, `.top`) | modal shell — `mpDialog` (dialogs) and `mpAvatarPick` (crop) use centered `.veil`/`.vcard` (z-100); `.veil.top` is the wide top-anchored tier for content cards (composer toolpick, debug partview — z-50 so dialogs still stack above) |
 | `.av` (+`.av20`, `.av60`) | the round avatar — 36/20/60px |
 | `.aimg` + `.w*` | square avatar image (rounded corner) — width sets both axes |
 | `.trow`/`.tcol`/`.ctlbtns` (`.trow.ftop`) | label+content left, button column right — the read/edit row pair |
@@ -276,7 +277,7 @@ row would crowd the layout.
 | `initEdHeads(root)` | wire `[Cancel][Save]` on `.edhead` blocks; marks the parent `[data-dirty]`; `data-edlock` heads open locked behind `[Edit]` |
 | `edSetEditing(el, on)` | flip a `data-edlock` editor between view and edit — pass its panel, the `.edhead`, or a container |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
-| `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |
+| `mpFlashSaved(msg)` | save toast — every explicit save flashes it |
 | `mpDialog({title,html,input,buttons})` / `mpPrompt(title,input)` / `mpConfirm(text,{ok,danger})` / `mpAlert(text)` | **the modal anatomy** — every prompt/confirm/alert renders through the shared `.veil`/`.vcard` shell (generated once, `Esc`/backdrop/Cancel → `null`, Enter → first button, the card is `.settings`-scoped so `input:` renders through `epField`). `buttons:[{label,cls?,val?,input?}]` — `input:true` resolves the input's value, `val` wins otherwise (absent → `null`). `mpConfirm` resolves `true`/`false` with a `danger` OK button; `mpPrompt` resolves the input string or `null`; `mpAlert` resolves after OK. Native `prompt()`/`confirm()`/`alert()` never appear — async/await the mp* wrappers instead |
 | `draftFields(ids)` / `fillFields(d)` | preserve unsaved inputs across re-renders (call before/after `renderList()`) |
 | `trigList(s)` | render a trigger string (`'a,b'` → `'a, b'`); always display triggers through it |

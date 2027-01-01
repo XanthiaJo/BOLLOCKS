@@ -153,11 +153,11 @@ async function toolPick() {
     let v = $('toolpop');
     if (!v) {
         v = document.createElement('div');
-        v.id = 'toolpop'; v.className = 'mp-veil';
+        v.id = 'toolpop'; v.className = 'veil top';
         v.addEventListener('click', e => { if (e.target === v) v.remove(); });
         document.body.appendChild(v);
     }
-    v.innerHTML = `<div class="mp-card">
+    v.innerHTML = `<div class="vcard">
         <h3 class="nomargin mb10">Run a tool</h3>
         <label class="lbl" for="tp_tool">Tool</label>
         <select id="tp_tool" class="wfull" onchange="tpAs()"></select>
