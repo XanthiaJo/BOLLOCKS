@@ -29,7 +29,7 @@
   </div>
   <div id="bookView" hidden>
     <div class="panel settings" id="editor" hidden></div>
-    <div class="panel" id="elistwrap"><h4>Entries</h4><div id="elist"></div></div>
+    <div class="panel" id="elistwrap"><div id="elist"></div></div>
   </div>
   <div id="placesView" hidden>
     <div class="panel settings" id="placeEditor" hidden></div>
@@ -281,7 +281,7 @@ async function savePlace(){
   mpFlashSaved();load();
 }
 async function delPlace(id){if(await mpConfirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
-setupAcc($('elistwrap'),'mp_world_acc_entries',['Entries'],{ph:false});
+
 load().then(()=>{
   if(localStorage.mp_worldtab==='places')return showPlaces();
   showBooks();selBook?pickBook(selBook):newBookPanel();
