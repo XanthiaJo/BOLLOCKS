@@ -61,10 +61,13 @@ for (const i of issues) {
         (open[key] ??= []).push(row);
     } else if (i.stateReason !== 'NOT_PLANNED') {
         const date = (i.closedAt || '').slice(0, 10);
-        (done[key] ??= []).push(`- [x] **${i.title}** ([#${i.number}](${i.url}))${date ? ` *(${date})*` : ''}`);
+        (done[key] ??= []).push({ at: i.closedAt || '', row: `- [x] **${i.title}** ([#${i.number}](${i.url}))${date ? ` *(${date})*` : ''}` });
     }
     // stateReason NOT_PLANNED → renders nowhere (closed without shipping)
 }
+// Shipped rows read as a timeline — close date order, oldest first.
+for (const key of Object.keys(done))
+    done[key] = done[key].sort((a, b) => a.at.localeCompare(b.at)).map(x => x.row);
 
 const join = rows => rows?.length ? rows.join('\n') + '\n' : '';
 

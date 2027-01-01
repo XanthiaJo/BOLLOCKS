@@ -33,7 +33,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:chat -->
 
 <details>
-<summary>Shipped (20)</summary>
+<summary>Shipped (23)</summary>
 
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
   Members / Options / Log tabs in the right sidebar. The room *owner*
@@ -51,25 +51,25 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 - [x] **Slash commands** — `/roll` dice + owner-only `/ruling`, resolved
   server-side in `say`; `/` palette over the composer *(2026-11-21)*
 - [x] **Read-aloud (TTS)** button via `speechSynthesis` *(2026-11-23)*
-- [x] **Dictation (STT)** mic — whisper sidecar, transcript into composer
-  *(2026-11-23)*
 - [x] **Swipes** — regenerate a reply and keep alternates *(2026-12-12)*
 - [x] **Message edit** — for humans and AI replies *(2026-12-12)*
 - [x] **Notification affordances** — unread markers per room +
   installed-PWA app badge *(2026-12-12)*
 - [x] **Chat sidebar tabs + composer tools + emoji picker** *(2026-12-12)*
-- [x] **Prompt-log inspector** in the Log tab *(2026-12-12)*
 - [x] **Message history paging** — newest-page room view, scroll-back
   fetches older pages *(2026-12-19)*
-- [x] **Tool picker** — schema-driven composer dialog for bound tools;
-  builds the `/tool` line and sends through `say` *(2026-12-26)*
-- [x] **Multi-select copy** — `☑ Select` mode, tap rows, `Copy` writes
-  `Name: text` lines in chat order *(2026-12-26)*
 - [x] **Multi-memory extraction** — a pass stores up to one memory per two
   excerpt messages, each filed under its own adjacent arc line *(2026-12-29)*
 <!-- roadmap-done:chat -->
+- [x] **Add time stamps to chat rows** ([#84](https://github.com/XanthiaJo/BOLLOCKS/issues/84)) *(2026-11-14)*
+- [x] **Speech-to-text input: mic button → Whisper transcript in the composer** ([#169](https://github.com/XanthiaJo/BOLLOCKS/issues/169)) *(2026-11-23)*
+- [x] **Prompt-log inspector UI (GET /api/promptlog has no caller)** ([#163](https://github.com/XanthiaJo/BOLLOCKS/issues/163)) *(2026-12-12)*
 - [x] **Spontaneous AI chat: let members speak without a human prompt** ([#231](https://github.com/XanthiaJo/BOLLOCKS/issues/231)) *(2026-12-20)*
 - [x] **Delete message: offer 'this message' vs 'this and everything after'** ([#226](https://github.com/XanthiaJo/BOLLOCKS/issues/226)) *(2026-12-24)*
+- [x] **Auto-reduce oversized image uploads instead of rejecting** ([#348](https://github.com/XanthiaJo/BOLLOCKS/issues/348)) *(2026-12-26)*
+- [x] **UI tool picker — run bound tools from the composer without typing /tool** ([#344](https://github.com/XanthiaJo/BOLLOCKS/issues/344)) *(2026-12-26)*
+- [x] **Add multi-select for chat rows with a copy action** ([#359](https://github.com/XanthiaJo/BOLLOCKS/issues/359)) *(2026-12-26)*
+- [x] **Folder tree convention for stored images + per-room retention purge** ([#349](https://github.com/XanthiaJo/BOLLOCKS/issues/349)) *(2026-12-26)*
 <!-- /roadmap-done:chat -->
 
 </details>
@@ -85,10 +85,8 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 
 - [x] **Characters page** — card list + editor, avatar upload with
   in-browser crop
-- [x] **Guided card authoring** — creation wizard + guided/raw editor
-  modes: trait sliders, labeled question boxes and dialogue rows that
-  compile to the same personality/mes_example fields *(2026-12-12)*
 <!-- roadmap-done:characters -->
+- [x] **Character editor: guided personality (sliders, question boxes, dialogue rows)** ([#152](https://github.com/XanthiaJo/BOLLOCKS/issues/152)) *(2026-12-19)*
 <!-- /roadmap-done:characters -->
 
 </details>
@@ -103,9 +101,8 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 
 - [x] **World page** — lorebooks with book + entry pickers; the guided
   Places tab compiles set-dressing to flagged world entries
-- [x] **Places editor** — guided set-dressing tab on the world page
-  *(2026-12-17)*
 <!-- roadmap-done:world -->
+- [x] **Places should be linked to a book** ([#255](https://github.com/XanthiaJo/BOLLOCKS/issues/255)) *(2026-12-25)*
 <!-- /roadmap-done:world -->
 
 </details>
@@ -121,7 +118,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:memories -->
 
 <details>
-<summary>Shipped (11)</summary>
+<summary>Shipped (12)</summary>
 
 - [x] **Memories page** — Manual/Smart browser: permanent vs extracted
   memories with scope picker, supersede chains, drag-drop merge/separate.
@@ -156,6 +153,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
   *(2026-11-22)*
 <!-- roadmap-done:memories -->
 - [x] **Audit columns on memories: updated timestamp + owner_users_id_fk** ([#150](https://github.com/XanthiaJo/BOLLOCKS/issues/150)) *(2026-12-24)*
+- [x] **Audit scene-state rows — check + repair contradictions** ([#303](https://github.com/XanthiaJo/BOLLOCKS/issues/303)) *(2026-12-26)*
 <!-- /roadmap-done:memories -->
 
 </details>
@@ -167,7 +165,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:stories -->
 
 <details>
-<summary>Shipped (3)</summary>
+<summary>Shipped (5)</summary>
 
 - [x] **Stories page** — arc browser, Manual/Smart tabs by
   `room_arcs.origin`, `extractions ▸` toggle
@@ -175,6 +173,8 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
   `consolidateArc` summarizes the span and folds its smart memories on
   close, reopen re-anchors to the latest message *(2026-11-22)*
 <!-- roadmap-done:stories -->
+- [x] **Arc candidate detection: propose threads from repeated-subject event clusters** ([#157](https://github.com/XanthiaJo/BOLLOCKS/issues/157)) *(2026-11-23)*
+- [x] **Dedicated LLM pass for arc extraction (if tag-folding proves unreliable)** ([#146](https://github.com/XanthiaJo/BOLLOCKS/issues/146)) *(2026-11-23)*
 - [x] **Arcs: beats timeline instead of single-line summary** ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145)) *(2026-12-26)*
 <!-- /roadmap-done:stories -->
 
@@ -186,12 +186,14 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:memory-profiles -->
 
 <details>
-<summary>Shipped (2)</summary>
+<summary>Shipped (4)</summary>
 
 - [x] **Memory profiles page** — named `mem_profiles` presets a room
   follows; accordion editor shared with the chat Options tab
 <!-- roadmap-done:memory-profiles -->
 - [x] **Complete smart memory settings** ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96)) *(2026-12-24)*
+- [x] **Split memory activity lines into per-pass toggles + per-pass verbosity** ([#439](https://github.com/XanthiaJo/BOLLOCKS/issues/439)) *(2026-12-29)*
+- [x] **Expose state-audit token budget in memory settings** ([#430](https://github.com/XanthiaJo/BOLLOCKS/issues/430)) *(2026-12-29)*
 <!-- /roadmap-done:memory-profiles -->
 
 </details>
@@ -202,11 +204,13 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:connection -->
 
 <details>
-<summary>Shipped (1)</summary>
+<summary>Shipped (3)</summary>
 
 - [x] **Connection page** — API profiles (OpenAI-compatible connections)
   + Injection presets (prompt-assembly profiles incl. prompt order)
 <!-- roadmap-done:connection -->
+- [x] **Reasoning toggle: expose extra_body's reasoning.enabled=false as a checkbox** ([#238](https://github.com/XanthiaJo/BOLLOCKS/issues/238)) *(2026-12-20)*
+- [x] **Clearer token budgets + prompt-order page should edit/link to block sources** ([#442](https://github.com/XanthiaJo/BOLLOCKS/issues/442)) *(2026-12-30)*
 <!-- /roadmap-done:connection -->
 
 </details>
@@ -219,6 +223,17 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 - [ ] **AI self-edit: a card tool to update its own card fields** ([#436](https://github.com/XanthiaJo/BOLLOCKS/issues/436))
 <!-- /roadmap:tools -->
 
+<details>
+<summary>Shipped (3)</summary>
+
+<!-- roadmap-done:tools -->
+- [x] **Tool autonomy — multi-hop investigation + deeper built-in tools** ([#357](https://github.com/XanthiaJo/BOLLOCKS/issues/357)) *(2026-12-26)*
+- [x] **AI pull-history — page older room context on demand** ([#345](https://github.com/XanthiaJo/BOLLOCKS/issues/345)) *(2026-12-26)*
+- [x] **AI memory search — let AIs recall old/dormant memories on demand** ([#271](https://github.com/XanthiaJo/BOLLOCKS/issues/271)) *(2026-12-27)*
+<!-- /roadmap-done:tools -->
+
+</details>
+
 ## Agents — `agents.html`
 
 <!-- roadmap:agents -->
@@ -226,9 +241,10 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:agents -->
 
 <details>
-<summary>Shipped (1)</summary>
+<summary>Shipped (2)</summary>
 
 <!-- roadmap-done:agents -->
+- [x] **ACP session wedge: hung session/prompt permanently mutes the card** ([#481](https://github.com/XanthiaJo/BOLLOCKS/issues/481)) *(2026-12-31)*
 - [x] **Default agent-irrelevant features off for ACP members; dedicated ACP page** ([#500](https://github.com/XanthiaJo/BOLLOCKS/issues/500)) *(2026-12-31)*
 <!-- /roadmap-done:agents -->
 
@@ -242,7 +258,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap:admin -->
 
 <details>
-<summary>Shipped (4)</summary>
+<summary>Shipped (5)</summary>
 
 - [x] **Admin page** — a `users.admin` flag marks site admins (the first
   registered account is backfilled); everyone else manages their own
@@ -255,6 +271,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 - [x] **Multi-admin flag** — promote/demote admins by checkbox; the last
   admin can't be demoted *(2026-11-17)*
 <!-- roadmap-done:admin -->
+- [x] **Admin monitor access leaks to every admin session — should be shell-scoped** ([#498](https://github.com/XanthiaJo/BOLLOCKS/issues/498)) *(2026-12-31)*
 <!-- /roadmap-done:admin -->
 
 </details>
@@ -265,13 +282,22 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 - [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490))
 <!-- /roadmap:android -->
 
+<details>
+<summary>Shipped (1)</summary>
+
+<!-- roadmap-done:android -->
+- [x] **APK shell: remember previous server connections (recent-servers picker)** ([#409](https://github.com/XanthiaJo/BOLLOCKS/issues/409)) *(2026-12-28)*
+<!-- /roadmap-done:android -->
+
+</details>
+
 ## Misc
 
 <!-- roadmap:misc -->
 <!-- /roadmap:misc -->
 
 <details>
-<summary>Shipped (9)</summary>
+<summary>Shipped (11)</summary>
 
 - [x] **Seeded first-run demo** — users, room, character, lorebook,
   memories *(2026-11-13)*
@@ -291,6 +317,8 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
   tool calls/plans stream in as sys lines, `/allow` `/deny` `/stop`
   steer it — `docs/acp.md` *(2026-12-29)*
 <!-- roadmap-done:misc -->
+- [x] **Warn on unsaved changes when leaving an editor page** ([#168](https://github.com/XanthiaJo/BOLLOCKS/issues/168)) *(2026-12-12)*
+- [x] **Portable no-Docker install bundle for non-technical users** ([#237](https://github.com/XanthiaJo/BOLLOCKS/issues/237)) *(2026-12-20)*
 <!-- /roadmap-done:misc -->
 
 </details>
@@ -304,3 +332,14 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
   - [ ] `maybeSummarize` cadence edges, `scripts/` utils, DOM-side, Android shell
 - [ ] **Schema tidy-ups (optional): room state, index audit, migrateSchema readability** ([#93](https://github.com/XanthiaJo/BOLLOCKS/issues/93)) — optional — revisit next time a rebuild is needed.
 <!-- /roadmap:internals -->
+
+<details>
+<summary>Shipped (3)</summary>
+
+<!-- roadmap-done:internals -->
+- [x] **Add a high-level context and recall architecture map** ([#385](https://github.com/XanthiaJo/BOLLOCKS/issues/385)) *(2026-12-27)*
+- [x] **Harvest prior-art ideas into memory prompts/passes** ([#453](https://github.com/XanthiaJo/BOLLOCKS/issues/453)) *(2026-12-29)*
+- [x] **DRY sweep: extract shared SQL, route boilerplate, and frontend helpers** ([#485](https://github.com/XanthiaJo/BOLLOCKS/issues/485)) *(2026-12-31)*
+<!-- /roadmap-done:internals -->
+
+</details>
