@@ -126,7 +126,7 @@ initEditorPage({
     key: 'conn', ls: 'prof_api', title: 'Connection',    placeholder: '— pick a profile —', newLabel: '+ New profile',
     draftTitle: 'New profile',
     delConfirm: () => 'Delete this profile?',
-    tailHtml: '<small>Generation uses the <b>active</b> connection profile. Prompt layout (injection profiles) lives under <a class="txm" href="/budgets.html?tab=inj">Budgets → Injection</a>.</small>',
+    tailHtml: '<small>Generation uses the <b>active</b> connection profile. Prompt layout (injection profiles) lives under <a class="txm" href="/budgets.html?tab=inj">Budgets → Prompt layout</a>.</small>',
         name: { label: 'Profile name', hint: 'A label for this connection.', ph: 'OpenRouter free' },
         groups: [
             { title: 'Endpoint', hint: 'Where replies are sent — an OpenAI-compatible server and the model to ask for.', fields: [
