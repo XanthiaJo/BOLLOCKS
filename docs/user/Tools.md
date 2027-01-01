@@ -38,7 +38,7 @@ Keep tools read-only — fetch, look up, compute. The server caps the response a
 
 ## web_search backends
 
-Search needs somewhere to ask. The **Backends** accordion on `web_search` is your chain — first hit wins. Add a backend for any JSON search API: a SearXNG instance's base URL (no key), or pick a provider preset — Brave, Tavily, Serper, Google CSE — which autofills the URL + spec for you to tweak. Nothing configured → the tool tells the model plainly it isn't set up.
+Search needs somewhere to ask. The **Backends** accordion on `web_search` is your chain — first hit wins. Add a backend for any JSON search API: a SearXNG instance's base URL (no key), or pick a provider preset — Brave, Tavily, Serper, Google CSE — which autofills the URL + spec for you to tweak. Every backend carries an **Edit** — fix a typo'd URL or rotate a key in place (blank the key to clear it, blank the spec to return to auto-detect). Nothing configured → the tool tells the model plainly it isn't set up.
 
 ## What the room sees
 

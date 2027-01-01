@@ -24,8 +24,10 @@ Then do **[Getting Started](Getting-Started.md)**: zero to your first AI reply.
 | [Installing](Installing.md) | Every install option, easiest-first |
 | [How It Works](How-It-Works.md) | The mental model: who replies, what the AI can "see" |
 | [Characters](Characters.md) | Making AI characters (and your own persona) |
+| [Agents](Agents.md) | ACP agents — a room member that's a live program, not an LLM call |
 | [Chatting](Chatting.md) | Rooms, members, triggers, swipes, dice, and the composer |
 | [Connections](Connections.md) | Pointing the server at an LLM (OpenRouter, local, etc.) |
+| [Budgets](Budgets.md) | The token spend page — reply caps, memory injection, prompt layout |
 | [Tools](Tools.md) | What your models can call — search, clock, your own HTTP tools — and chat-image captions |
 | [Catch-up Recaps](Catch-up-Recaps.md) | "What did I miss" summaries when you reopen a chat |
 | [World](World.md) | Lorebooks and Places — lore the AI looks up on demand |
