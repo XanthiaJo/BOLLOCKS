@@ -337,7 +337,6 @@ would promote it (retag `roadmap:ideas` → its real section label).
 ## Internals
 
 <!-- roadmap:internals -->
-- [ ] **DB 3NF review — normalize the schema** ([#531](https://github.com/XanthiaJo/BOLLOCKS/issues/531))
 - [ ] **Split generate.js — prompt assembly vs reply/tool-loop flow** ([#492](https://github.com/XanthiaJo/BOLLOCKS/issues/492))
 - [ ] **Test coverage gaps (deliberate, from docs/tests.md)** ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
   - [x] threshold/watermark/cap + `typing`/`mem` SSE fan-out *(2026-12-19, #216)*
@@ -346,13 +345,14 @@ would promote it (retag `roadmap:ideas` → its real section label).
 <!-- /roadmap:internals -->
 
 <details>
-<summary>Shipped (4)</summary>
+<summary>Shipped (5)</summary>
 
 <!-- roadmap-done:internals -->
 - [x] **Add a high-level context and recall architecture map** ([#385](https://github.com/XanthiaJo/BOLLOCKS/issues/385)) *(2026-12-27)*
 - [x] **Harvest prior-art ideas into memory prompts/passes** ([#453](https://github.com/XanthiaJo/BOLLOCKS/issues/453)) *(2026-12-29)*
 - [x] **DRY sweep: extract shared SQL, route boilerplate, and frontend helpers** ([#485](https://github.com/XanthiaJo/BOLLOCKS/issues/485)) *(2026-12-31)*
 - [x] **UI design system — one shared component vocabulary across every page** ([#529](https://github.com/XanthiaJo/BOLLOCKS/issues/529)) *(2027-01-01)*
+- [x] **DB 3NF review — normalize the schema** ([#531](https://github.com/XanthiaJo/BOLLOCKS/issues/531)) *(2027-01-01)*
 <!-- /roadmap-done:internals -->
 
 </details>
