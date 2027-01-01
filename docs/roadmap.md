@@ -11,9 +11,10 @@ collapsed in a `<details>` block so open work stays visible.
 roadmap by carrying a `roadmap:<section>` label; its title is the row,
 a `Roadmap:` line in the body is the blurb, and `- [ ]`/`- [x]` body
 tasks render as sub-bullets. Closing the issue moves the row to Shipped.
-`scripts/gen-roadmap.mjs` rewrites the marked regions (`npm run
-roadmap`); a PR check fails on drift — don't hand-edit inside
-`<!-- roadmap -->` markers.
+`scripts/gen-roadmap.mjs` rewrites the marked regions; the Roadmap regen
+workflow runs it on every issue event and push to dev and commits the
+result — nobody runs it by hand (`npm run roadmap` only previews a
+change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 
 ## Chat — `index.html`
 
@@ -24,7 +25,7 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
   - [ ] per-member memory views (only the generating card's scope shows today)
 - [ ] **Room list polish** ([#507](https://github.com/XanthiaJo/BOLLOCKS/issues/507)) — sidebar room-list presentation.
   - [x] unread markers + member counts *(2026-12-12, app-badge work)*
-  - [ ] last-activity sort
+  - [x] alphabetical sort (chosen over last-activity)
 - [ ] **Room settings view — move room config off the sidebar** ([#506](https://github.com/XanthiaJo/BOLLOCKS/issues/506)) — a proper view for the room's configuration instead of an ever-growing sidebar section.
   - [x] all settings exist — in the sidebar's Options tab *(2026-11-07)*
   - [ ] dedicated settings view
