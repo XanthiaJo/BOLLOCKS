@@ -645,6 +645,23 @@ new MutationObserver(muts => {
 }).observe(document.body, { childList: true, subtree: true });
 window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
 
+/* Field help chips — epField emits a .q ? next to labels when a spec
+   carries q. Clicking toggles the tip open as a .qtips strip (full row
+   width inside a .row, dropped after the .lbl for stacked fields); any
+   other click dismisses the open tip first. */
+document.addEventListener('click', e => {
+    const q = e.target.closest('.q'), was = q?.classList.contains('on');
+    document.querySelectorAll('.q.on').forEach(x => x.classList.remove('on'));
+    document.querySelectorAll('.qtips').forEach(t => t.remove());
+    if (!q) { if (e.target.closest('label > .qtips')) e.preventDefault(); return; } // strip sits inside label.cbrow for check fields — clicks there must not toggle
+    e.preventDefault(); // inside label.cbrow — don't let the chip toggle the box
+    if (was) return;
+    q.classList.add('on');
+    const lbl = q.closest('.lbl'), row = lbl?.closest('.row');
+    const tip = `<div class="qtips">${esc(q.dataset.tip)}</div>`;
+    row ? row.insertAdjacentHTML('beforeend', tip) : lbl?.insertAdjacentHTML('afterend', tip);
+});
+
 /* Wheel-over-anything scrolling — the page body never scrolls (the
    chat log / <main> is the scroller), so wheel input landing on dead
    chrome (shell gaps, margins, a capped sidebar) forwards to the page
