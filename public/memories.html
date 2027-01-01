@@ -15,18 +15,21 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel" id="newbox" hidden>
+  <div class="panel settings" id="newbox" hidden>
     <div class="edhead" data-save="saveNew" data-cancel="cancelNew"><h3>New memory</h3></div>
+    <span class="cap mt0">Content</span>
     <textarea id="newmem" placeholder="e.g. Fig hates the colour green" class="ta-l wfull"></textarea>
-    <select id="newtype" class="w200 mt4">
+    <span class="cap">Type</span>
+    <select id="newtype" class="wfull mt4">
       <option>fact</option><option>event</option><option>relationship</option><option>preference</option>
     </select>
-    <input id="newtrig" placeholder="trigger keywords — empty = canon (always in the prompt)" class="wfull mt6 fs85">
+    <span class="cap">Trigger keywords</span><span class="hint">empty = canon (always in the prompt)</span>
+    <input id="newtrig" placeholder="e.g. green, colour" class="wfull mt4 fs85">
   </div>
   <div class="panel">
       <div id="smartbar" hidden>
           <h4>Memory profile for this chat</h4>
-          <select id="smart_mprof" onchange="pickMProf(this.value)" class="w240"></select>
+          <select id="smart_mprof" onchange="pickMProf(this.value)" class="wfull"></select>
           <button onclick="dedupeMems()" title="Retire event memories a newer telling replaces — old versions collapse under the new one's history">Dedupe</button>
           <span id="dedupe_hint" class="hint"></span>
           <span class="hint mt6">With a profile set, a second AI periodically reads new messages in this chat and stores lasting memories. They're added to the prompt when a trigger keyword matches — memories with no keywords are canon and always injected.</span>
