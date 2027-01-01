@@ -1,0 +1,94 @@
+# ACP agent members
+
+A card with an **Agent command** set is a live agent, not an LLM
+character — the server spawns the command as a subprocess and speaks the
+[Agent Client Protocol](https://agentclientprotocol.com/) (JSON-RPC over
+stdio) to it. `devin acp`, `gemini --acp`, `codex acp`,
+`ssh user@host devin acp` — anything that implements ACP works, on the
+same host or over SSH.
+
+## Setup
+
+Characters page → edit (or create) a card → **Agent** section:
+
+- **Agent command** — the spawn line, run through `sh -c` on the BOLLOCKS
+  host. `devin acp` for a Devin CLI installed next to the server;
+  `ssh user@tablet devin acp` to drive an agent on another machine
+  reachable over LAN/tailnet.
+- **Working directory** — the agent's workspace, on the agent's host. Its
+  `fs/*` file access is confined to it and its terminals spawn there.
+  For a remote command (`nc`/`ssh`) this dir only has to exist where the
+  agent runs — the local spawn ignores it when it doesn't exist here.
+  Empty = the server's own cwd.
+- **Permissions** — `auto` (approves everything without asking) is the
+  only selectable option right now. `ask` (each `session/request_permission`
+  posts a sys line answered with `/allow` or `/deny`; unanswered for 5
+  minutes = denied) is disabled in the editor — a hung `session/prompt`
+  wedges the session's serialised queue permanently (#481).
+
+Seat the card in a room like any other member. `ai_trigger: named` +
+mentioning its name is the usual trigger; `all` and `roundrobin` work
+too, and so does the NPC ▸ generate button.
+
+## What lands in the room
+
+- The reply → a normal AI message under the card's name.
+- Tool calls → `Name → <verb> → <title>` sys lines (verb from the call's
+  kind: run/read/edit/…), updated in place with the outcome. They're
+  stype `tool`, so the per-device sys toggles cover them.
+- Plans → a `Name → plan → …` line; thinking → one `Name → thought → …`
+  line per turn.
+- Permission prompts → `Name → permission → <title> — reply /allow or
+  /deny`, updated in place with the answer. Concurrent prompts queue —
+  `/allow`/`/deny` answer the oldest waiting one first.
+
+`/stop` sends `session/cancel` to the room's agents.
+
+## How it works
+
+One ACP session per (room, card), kept alive in `src/lib/acp.js` — the
+agent holds its own context; BOLLOCKS sends only the messages the session
+hasn't seen yet, as the room's `Name: text` transcript format, with a
+one-time orientation preamble on the first turn. Turns are serialized per
+session — a say mid-task queues as the next prompt.
+
+The server is the ACP *client*. For a **local** card (`acp_cwd` exists
+here) it answers the agent's `fs/read_text_file`/`fs/write_text_file`
+(confined to the working directory) and `terminal/*` calls itself, so
+the agent acts on the host BOLLOCKS runs on — a laptop, a VPS, the
+Android server app, or Termux on a tablet. For a **remote** card
+(`acp_cwd` doesn't exist locally — e.g. an `nc`/`ssh` command reaching
+another machine) neither capability is advertised, so the agent falls
+back to its own filesystem and shell tools: BOLLOCKS is then just the
+text pipe and the agent's work all happens on its own host.
+
+A wedged turn can't mute the card forever: `session/prompt` runs under a
+two-stage watchdog (`BOLLOCKS_ACP_TURN_TIMEOUT_MS`, default 15 minutes).
+Stage one posts `Name → turn timed out — cancelling the turn` and sends
+`session/cancel` — a turn that's merely stuck on a lost wakeup can still
+abort and keep its session (and context) alive. Only a turn that ignores
+the cancel for the grace window (`BOLLOCKS_ACP_CANCEL_GRACE_MS`, default
+15s) gets the subprocess killed and the session dropped, so the next
+trigger spawns fresh. It's an absolute per-turn cap — streamed updates
+don't reset it — so agents with legitimately long tasks may want the env
+raised. A separate dead-transport case (an `nc`/`ssh` whose remote died
+while stdin stays open leaves a zombie session behind) is checked lazily:
+on each trigger an **idle** session gets a spec-legal `bollocks/probe`
+request — any reply, even `-32601`, proves liveness; silence within
+`BOLLOCKS_ACP_PROBE_MS` (default 5s) means the pipe is dead, so the
+session is killed and respawned for that say. In-flight turns are never
+probed (the watchdog owns them) so a long healthy turn can't be
+probe-killed by a queued say.
+
+## Limits
+
+- **No regen rewind** — the room can't truncate the agent's own context;
+  a swipe/regen re-asks ("answer again differently") instead of replaying
+  history.
+- **Sessions are in-memory** — a server restart (or the watchdog killing
+  a wedged turn) ends them; the agent starts a fresh session on the next
+  prompt (`session/load` isn't used). A respawned session re-sees the
+  recent room lines but loses whatever context the agent held
+  internally.
+- **No streaming text yet** — reply chunks accumulate into the final
+  message; live progress shows through the tool-call and plan sys lines.

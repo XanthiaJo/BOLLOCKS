@@ -1,9 +1,10 @@
-import { db } from '../db.js';
+import { db, LIVE_MEMS } from '../db.js';
 
 // Retelling detection: extraction tends to re-summarize the same ongoing
 // event every pass, piling up near-duplicate rows. When a new event
 // substantially retells a still-live one the script supersedes the older
-// row itself — the writer only had to write it, [supersede N] or not.
+// row itself — extraction is pure-ADD, so retirement is the compare
+// stage's job and this is its insert-time half.
 // Match strength is IDF-weighted trigger overlap (overlap coefficient):
 // shared rare words weigh far more than ubiquitous in-room vocabulary
 // like character names. Threshold errs conservative — a retelling whose
@@ -18,13 +19,19 @@ const words = s => new Set((s || '').toLowerCase().replace(/'s\b/g, '').replace(
 
 const DEDUPE_MIN = 0.3; // weighted overlap coefficient to call a retelling
 
+// Exact-content comparison for the insert-time dupe check: the same
+// sentence under a different type tag or from a re-extraction of an
+// overlapping span is the same memory. Normalized so case/punctuation
+// drift doesn't split a true duplicate.
+export const normContent = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 // `arc` = 'live' → standalone smart events (not folded); a number → smart
 // events folded under that arc. Either way only un-retired rows enter:
 // an already-superseded row is settled history, never a candidate — and
 // user_sorted rows are hand-arranged, so sweeps leave them alone.
 function eventRows(roomId, arc = 'live') {
     const where = (arc === 'live' ? 'm.room_arcs_id_fk IS NULL' : 'm.room_arcs_id_fk=' + Number(arc))
-        + ' AND m.superseded_by_memories_id_fk IS NULL AND m.user_sorted IS NOT 1';
+        + ' AND ' + LIVE_MEMS('m.') + ' AND m.user_sorted IS NOT 1';
     return db.prepare(`SELECT m.memories_id_pk AS id,
         (SELECT GROUP_CONCAT(mt.word,' ') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS trigs
         FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk

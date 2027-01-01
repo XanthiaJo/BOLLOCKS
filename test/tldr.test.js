@@ -32,7 +32,7 @@ describe('catch-up recaps (tldr)', () => {
         const req = JSON.parse(ext.requests.at(-1).body);
         assert.match(req.messages.at(-1).content, /moved the tin/);
         assert.match(req.messages[0].content, /catch-up recaps/);
-        assert.equal(req.max_tokens, undefined); // default sub = no cap sent
+        assert.equal(req.max_tokens, 2048); // default sub = no own cap — the connection's ceiling fills it
 
         // Second open with nothing missed: no second call, no second line.
         const n = ext.requests.length;
@@ -179,7 +179,8 @@ describe('catch-up recaps (tldr)', () => {
         await s.get(`room?id=${r6}`);
         await until(() => ext.requests.length > n || null, 'bullets recap');
         const req = JSON.parse(ext.requests.at(-1).body);
-        assert.match(req.messages[0].content, /bullet points/);
+        assert.match(req.messages[0].content, /at most five bullet points/);
+        assert.match(req.messages[0].content, /merging related happenings/);
         await s.post('rooms/delete', { id: r6 });
     });
 

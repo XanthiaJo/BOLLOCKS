@@ -190,6 +190,9 @@ jobs:
           dotnet-version: '10.x'
 
       - name: Build artifacts
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: bash scripts/make-artifacts.sh "${{ needs.tag-beta.outputs.tag }}" dist
 
       - name: Upload to release
@@ -270,7 +273,7 @@ jobs:
         run: |
           gh release list --limit 100 --json tagName,isPrerelease \
             | jq -r --argjson keep "$KEEP" \
-                '[.[] | select(.isPrerelease == true and (.tagName | test("-beta\.[0-9]+$")))] | .[keep:] | .[].tagName' \
+                '[.[] | select(.isPrerelease == true and (.tagName | test("-beta\\.[0-9]+$")))] | .[keep:] | .[].tagName' \
             | while read -r tag; do
                 [ -z "$tag" ] && continue
                 echo "pruning $tag"

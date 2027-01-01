@@ -2,14 +2,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, MSG_SQL, activeProfile } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { db, activeProfile, AI_MEMBERS, aiMembers, personaCard, profileConn } from '../db.js';
+import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
-import { streams, push } from '../lib/sse.js';
+import { streams, push, pushMsg, msgById, aiTyping, sayAs } from '../lib/sse.js';
 import { rollDice, formatRoll } from '../lib/dice.js';
 import { runTool, toolDefsFor } from '../lib/tools.js';
-import { generateReply, genStats } from '../generate.js';
-import { maybeSummarize } from '../memwriter.js';
+import { generateReply, genStats, memCtxJson } from '../generate.js';
+import { kickSummarize, reextractForMessage } from '../memwriter.js';
+import { answerPermission, stopAgent } from '../lib/acp.js';
 import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
@@ -17,6 +18,48 @@ import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } fro
 // doesn't start a second one; it's already in history, so the running
 // chain's next pick sees it like any other context.
 export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
+
+// Swipe variants own their generation's sys lines. A regen pass still
+// posts tool echoes/thinking live as rows (so the room watches it work),
+// then they fold into the new variant's payload {t, s:[texts]} and the
+// rows delete — otherwise they'd pile up at the room tail, after the
+// reply they belong to. Variant 0 folds the ORIGINAL pass's sys rows the
+// same way on the first regen, so every variant is self-contained.
+const swipeText = s => (typeof s === 'string' ? s : s?.t ?? '');
+const foldSys = (roomId, ids) => {
+    if (!ids?.length) return [];
+    const texts = [];
+    for (const id of ids) {
+        const r = db.prepare('SELECT text FROM messages WHERE messages_id_pk=?').get(id);
+        if (!r) continue;
+        texts.push(r.text);
+        db.prepare('DELETE FROM messages WHERE messages_id_pk=?').run(id);
+        push(roomId, { type: 'delete', id });
+    }
+    return texts;
+};
+// The original pass's sys rows for this reply: the contiguous block of
+// sys lines carrying this card's generation prefix that sits between it
+// and the previous non-sys message.
+function foldOrigSys(roomId, msgId, cardName) {
+    const rows = db.prepare(`SELECT m.messages_id_pk AS id FROM messages m
+        WHERE m.rooms_id_fk=? AND m.messages_id_pk<? AND IFNULL(m.sys,0)>0
+        AND instr(m.text, ?)=1 AND m.messages_id_pk > COALESCE(
+            (SELECT MAX(messages_id_pk) FROM messages WHERE rooms_id_fk=? AND messages_id_pk<? AND IFNULL(sys,0)=0), 0)
+        ORDER BY m.messages_id_pk`).all(roomId, msgId, `${cardName} → `, roomId, msgId);
+    return rows.length ? foldSys(roomId, rows.map(r => r.id)) : [];
+}
+// Convert a plain-string variant 0 to the payload form, absorbing the
+// original generation's sys rows and its reply-context pin (mem_ctx —
+// the memory/arc ids the original prompt carried). Object variants are
+// already folded.
+function v0Fold(roomId, msgId, cardName, swipes, memCtx) {
+    if (typeof swipes[0] !== 'string') return;
+    swipes[0] = { t: swipes[0], s: foldOrigSys(roomId, msgId, cardName), ...(memCtx ? JSON.parse(memCtx) : {}) };
+}
+// Stored per-message (mem_ctx column) and per-variant (m/a keys) — the
+// m/a pair names the memory/arc rows the generating prompt injected.
+const memCtx = memCtxJson;
 
 // Regenerate the run of AI replies after `afterId`, in original speaking
 // order — each reply regenerates against history ending just before
@@ -36,34 +79,46 @@ async function regenChain(roomId, afterId) {
         run.push(r);
     }
     for (const r of run) {
-        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
-            JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
-            WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(roomId, r.cid);
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS} AND c.cards_id_pk=?`).get(roomId, r.cid);
         if (!card) continue; // member left since — leave the reply be
-        push(roomId, { type: 'typing', name: card.name, ai: 1 });
+        aiTyping(roomId, card.name);
         try {
-            const text = await generateReply(roomId, card, r.id);
+            const gen = { sysIds: [] };
+            const text = await generateReply(roomId, card, r.id, undefined, true, gen);
             if (text?.trim()) {
-                const m = db.prepare('SELECT swipes, text FROM messages WHERE messages_id_pk=?').get(r.id);
+                const m = db.prepare('SELECT swipes, text, mem_ctx FROM messages WHERE messages_id_pk=?').get(r.id);
                 const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
-                swipes.push(text);
+                v0Fold(roomId, r.id, card.name, swipes, m.mem_ctx);
+                swipes.push({ t: text, s: foldSys(roomId, gen.sysIds), m: gen.memIds || [], a: gen.arcIds || [] });
                 db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
                     .run(JSON.stringify(swipes), swipes.length - 1, text, r.id);
-                push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+                pushMsg(roomId, r.id, 'update');
+                // Canon rewrite, awaited: the next speaker in the chain must
+                // generate against memories distilled from the new text.
+                await reextractForMessage(roomId, r.id).catch(e => console.error('[mem-regen]', e.message));
             }
         } catch (e) { console.error('[regen]', e.message); }
-        finally { push(roomId, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+        finally { aiTyping(roomId, card.name, true); }
     }
 }
 
+// Fetch a message + 404/member gate — heads the write-into-a-message routes.
+// cols must include rooms_id_fk — the gate reads it.
+const memberMsg = (res, id, u, cols = '*') => {
+    const m = db.prepare(`SELECT ${cols} FROM messages WHERE messages_id_pk=?`).get(id);
+    if (!m) { send(res, 404, { error: 'no message' }); return null; }
+    if (!roomMember(m.rooms_id_fk, u)) { send(res, 403, { error: 'not a room member' }); return null; }
+    return m;
+};
+
 export default {
     'GET /api/genstats': async (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
+        const roomId = qnum(req,'room',1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         send(res, 200, { stats: genStats[roomId] || null });
     },
     'GET /api/promptlog': async (req, res, u) => {
-        const q = new URL(req.url, 'http://x').searchParams;
+        const q = qparams(req);
         const roomId = Number(q.get('room') || 1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const limit = Math.min(Math.max(Number(q.get('n') || 25), 1), 500);
@@ -71,7 +126,7 @@ export default {
         send(res, 200, { logs: rows.map(r => ({ ...r, request: JSON.parse(r.request) })) });
     },
     'GET /api/stream': (req, res, u) => {
-        const roomId = Number(new URL(req.url, 'http://x').searchParams.get('room') || 1);
+        const roomId = qnum(req,'room',1);
         if (!roomViewer(roomId, u)) return send(res, 403, { error: 'not a room member' });
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
         res.flushHeaders(); // writeHead alone buffers until the first write — flush so EventSource connects now
@@ -117,7 +172,7 @@ export default {
     },
     // Serve a message's image — room members only.
     'GET /api/msgimg': (req, res, u) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         const m = db.prepare('SELECT image, rooms_id_fk FROM messages WHERE messages_id_pk=?').get(id);
         const file = m?.image && msgimgPath(m.image);
         if (!m || !file || !fs.existsSync(file)) return send(res, 404, { error: 'no image' });
@@ -128,11 +183,11 @@ export default {
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
-        // Admins may narrate (/sys) into rooms they aren't seated in —
+        // The shell may narrate (/sys) into rooms it isn't seated in —
         // the monitor's voice. Every other say path needs a seated card.
-        const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
-        if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
-        const cardId = b.cardId ?? db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.cards_id_pk ?? null;
+        const shellSys = u.shell && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
+        if (!roomMember(roomId, u) && !shellSys) return send(res, 403, { error: 'not a room member' });
+        const cardId = b.cardId ?? personaCard(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by
         // memory extraction as authoritative outcomes. The command line
@@ -177,10 +232,8 @@ export default {
                 if (tcard) {
                     rest0 = rest0.slice(tcard.name.length + 1);
                     who0 = tcard.name === who ? who : `${who} (as ${tcard.name})`;
-                    const pr = tcard.api_profiles_id_fk &&
-                        db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(tcard.api_profiles_id_fk, u.users_id_pk);
-                    if (!pr?.api_url) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
-                    conn = { ...pr, apiUrl: pr.api_url };
+                    conn = profileConn(tcard.api_profiles_id_fk, u.users_id_pk);
+                    if (!conn) return send(res, 400, { error: `${tcard.name} has no connection pinned` });
                 } else conn = activeProfile(u.users_id_pk);
                 const def = tname === 'use_tool' ? null : toolDefsFor(conn).find(d => d.name === tname);
                 if (tname !== 'use_tool' && !def) return send(res, 400, { error: `unknown or unbound tool: ${tname} — bind it to ${tcard ? tcard.name + "'s" : 'your active'} connection on the Tools page` });
@@ -221,9 +274,7 @@ export default {
                 // speak (a couldn't-reply line counts), else the last AI
                 // message's speaker. A marker line posts first so the
                 // model reads the nudge in its history, like tool echoes.
-                const aisql = `SELECT c.*, c.cards_id_pk AS id FROM room_members rm
-                    JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
-                    WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
+                const aisql = `SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS}`;
                 let cont;
                 if (cmd[2]?.trim()) {
                     cont = db.prepare(`${aisql} AND c.name=?`).get(roomId, cmd[2].trim());
@@ -242,31 +293,50 @@ export default {
                 if (cont.owner_users_id_fk !== u.users_id_pk)
                     return send(res, 403, { error: `only ${cont.name}'s owner can nudge them` });
                 if (genBusy.has(roomId)) return send(res, 409, { error: 'generation in progress' });
-                const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-                    .run(roomId, `${who} → continue ${cont.name}`);
-                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(mark.lastInsertRowid) });
+                // Retry after a mid-loop death: tool echoes ('<card> →
+                // <tool> → …') newer than the card's last real message mean
+                // an operation was in flight when the reply died — the
+                // echoes already ride history, so the nudge just names
+                // them instead of letting the model apologize and move on.
+                const lastReal = db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=? AND cards_id_fk=? AND sys=0')
+                    .get(roomId, cont.id)?.m || 0;
+                const midTool = db.prepare("SELECT text FROM messages WHERE rooms_id_fk=? AND stype='tool' AND messages_id_pk>? ORDER BY messages_id_pk DESC LIMIT 30")
+                    .all(roomId, lastReal)
+                    .some(m => m.text.startsWith(`${cont.name} → `) && /^.+ → \S+ → /.test(m.text));
+                const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,?)')
+                    .run(roomId, `${who} → continue ${cont.name}`, 'tool');
+                pushMsg(roomId, mark.lastInsertRowid);
                 genBusy.add(roomId);
-                push(roomId, { type: 'typing', name: cont.name, ai: 1 });
+                aiTyping(roomId, cont.name);
                 try {
+                    const cg = {};
                     const ctext = await generateReply(roomId, cont, undefined,
-                        `(${who} asked you to carry on — continue where you left off, in character.)`);
-                    const r2 = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
-                        .run(roomId, cont.id, ctext);
-                    msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
-                    push(roomId, { type: 'message', message: msg });
+                        `(${who} asked you to carry on — continue where you left off, in character.${midTool ? ' Your last attempt was cut off mid function-call — resume it, or answer with what it already gave you.' : ''})`, true, cg);
+                    msg = sayAs(roomId, cont.id, ctext, memCtx(cg));
                     send(res, 200, msg);
-                    maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
+                    kickSummarize(roomId);
                 } catch (err) {
                     send(res, 500, { error: String(err?.message || err) });
                 } finally {
-                    push(roomId, { type: 'typing', name: cont.name, off: 1 });
+                    aiTyping(roomId, cont.name, true);
                     genBusy.delete(roomId);
                 }
                 return;
+            } else if (cmd[1] === 'allow' || cmd[1] === 'deny') {
+                // Answer a room agent's pending ACP permission request —
+                // the sys line it posted names what's being approved.
+                const label = answerPermission(roomId, cmd[1] === 'allow');
+                if (!label) return send(res, 400, { error: 'nothing is waiting for approval' });
+                text = `${who} → ${cmd[1]} → ${label}`;
+            } else if (cmd[1] === 'stop') {
+                // Cancel the room agents' in-flight turns (ACP session/cancel).
+                if (!stopAgent(roomId)) return send(res, 400, { error: 'no agent is working in this room' });
+                text = `${who} → stop`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
-                .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
-            msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            const dice = cmd[1] === 'roll' || cmd[1] === 'ruling';
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,?,?)')
+                .run(roomId, text, dice ? 2 : 1, dice ? 'dice' : cmd[1] === 'sys' ? 'sys' : 'tool');
+            msg = msgById(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {
             // Image attachment: '<roomId>/<file>' as the upload route
@@ -278,7 +348,7 @@ export default {
                 && imgPath && rel.startsWith(`${roomId}/`) && fs.existsSync(imgPath) ? rel : null;
             const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text,image)
                 VALUES (?,?,?,?)`).run(roomId, cardId, b.text, img);
-            msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
+            msg = msgById(r.lastInsertRowid);
             // Retention bites on attach (rooms.img_keep), then caption it
             // — posts its own grey sys line when the worker answers;
             // fire-and-forget so say doesn't block on the call.
@@ -293,8 +363,7 @@ export default {
         // the chain to finish so it sees all the replies.
         const roomRow = db.prepare('SELECT ai_trigger FROM rooms WHERE rooms_id_pk=?').get(msg.rooms_id_fk);
         if (roomRow?.ai_trigger && roomRow.ai_trigger !== 'manual' && !genBusy.has(msg.rooms_id_fk)) {
-            const ais = db.prepare(`SELECT c.*, c.cards_id_pk AS id, rm.talkativeness FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
-                WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 ORDER BY rm.cards_id_fk`).all(msg.rooms_id_fk);
+            const ais = aiMembers(msg.rooms_id_fk, 'c.*, c.cards_id_pk AS id, rm.talkativeness', 'ORDER BY rm.cards_id_fk');
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
@@ -321,24 +390,22 @@ export default {
             (async () => {
                 try {
                     for (const card of picks) {
-                        push(msg.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+                        aiTyping(msg.rooms_id_fk, card.name);
                         try {
-                            const text = await generateReply(msg.rooms_id_fk, card);
+                            const rg = {};
+                            const text = await generateReply(msg.rooms_id_fk, card, undefined, undefined, true, rg);
                             if (!text?.trim()) continue;
-                            const r2 = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)`)
-                                .run(msg.rooms_id_fk, card.id, text);
-                            const m2 = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r2.lastInsertRowid);
-                            push(msg.rooms_id_fk, { type: 'message', message: m2 });
+                            sayAs(msg.rooms_id_fk, card.id, text, memCtx(rg));
                         } catch (e) { console.error('[gen]', e.message); }
-                        finally { push(msg.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 }); }
+                        finally { aiTyping(msg.rooms_id_fk, card.name, true); }
                     }
                 } finally {
                     genBusy.delete(msg.rooms_id_fk);
-                    maybeSummarize(msg.rooms_id_fk).catch(e => console.error('[mem]', e.message));
+                    kickSummarize(msg.rooms_id_fk);
                 }
             })();
         } else {
-            maybeSummarize(msg.rooms_id_fk).catch(e => console.error('[mem]', e.message));
+            kickSummarize(msg.rooms_id_fk);
         }
     },
     'POST /api/typing': async (req, res, u) => {
@@ -348,17 +415,16 @@ export default {
         const roomId = b.room || 1;
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
         const name = (b.cardId && db.prepare('SELECT name FROM cards WHERE cards_id_pk=?').get(b.cardId)?.name)
-            || db.prepare('SELECT name FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(u.users_id_pk)?.name
+            || personaCard(u.users_id_pk, 'name')?.name
             || u.handle;
         push(roomId, { type: 'typing', name, human: 1, user: u.users_id_pk });
         send(res, 200, { ok: true });
     },
     'POST /api/messages/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT rooms_id_fk, image FROM messages WHERE messages_id_pk=?').get(b.id || b.world_books_id_pk);
-        if (!m) return send(res, 404, { error: 'no message' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
-        const id = b.id || b.world_books_id_pk;
+        const m = memberMsg(res, bodyId(b), u, 'rooms_id_fk, image');
+        if (!m) return;
+        const id = bodyId(b);
         const rows = b.after
             ? db.prepare('SELECT messages_id_pk, image FROM messages WHERE rooms_id_fk=? AND messages_id_pk>=?').all(m.rooms_id_fk, id)
             : [{ messages_id_pk: id, image: m.image }];
@@ -371,19 +437,24 @@ export default {
     },
     'POST /api/messages/update': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
-        if (!m) return send(res, 404, { error: 'no message' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const m = memberMsg(res, b.id, u);
+        if (!m) return;
         if (m.sys || !m.cards_id_fk) return send(res, 400, { error: 'system lines cannot be edited' });
         const text = String(b.text ?? '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
         // Keep the active swipe's stored text in sync — editing must not fork it.
         const swipes = m.swipes ? JSON.parse(m.swipes) : null;
-        if (swipes?.length) swipes[Math.min(m.swipe_idx || 0, swipes.length - 1)] = text;
+        if (swipes?.length) {
+            const i = Math.min(m.swipe_idx || 0, swipes.length - 1);
+            swipes[i] = typeof swipes[i] === 'string' ? text : { ...swipes[i], t: text };
+        }
         db.prepare('UPDATE messages SET text=?, swipes=? WHERE messages_id_pk=?')
             .run(text, swipes ? JSON.stringify(swipes) : m.swipes, m.messages_id_pk);
-        const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
+        const msg = msgById(m.messages_id_pk);
         push(m.rooms_id_fk, { type: 'update', message: msg });
+        // Canon rewrite: an edited line can sit inside an extraction run's
+        // window — retract what the old text produced and re-read it.
+        if (text !== m.text) reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
         // Save-and-regen: refresh the AI replies that followed, in their
         // original speaking order — regenChain answers via SSE.
         const regenSkipped = b.regen && genBusy.has(m.rooms_id_fk);
@@ -402,9 +473,8 @@ export default {
     // everything after it) stays out of the prompt.
     'POST /api/messages/swipe': async (req, res, u) => {
         const b = await readBody(req);
-        const m = db.prepare('SELECT * FROM messages WHERE messages_id_pk=?').get(b.id);
-        if (!m) return send(res, 404, { error: 'no message' });
-        if (!roomMember(m.rooms_id_fk, u)) return send(res, 403, { error: 'not a room member' });
+        const m = memberMsg(res, b.id, u);
+        if (!m) return;
         const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
             JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
             WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(m.rooms_id_fk, m.cards_id_fk);
@@ -412,28 +482,37 @@ export default {
         const swipes = m.swipes ? JSON.parse(m.swipes) : [m.text];
         const ni = Math.min(m.swipe_idx || 0, swipes.length - 1) + (Number(b.dir) < 0 ? -1 : 1);
         if (ni < 0) return send(res, 400, { error: 'already at the first swipe' });
-        const apply = text => {
-            if (text !== undefined) swipes.push(text);
+        const apply = (text, gen) => {
+            if (text !== undefined) {
+                v0Fold(m.rooms_id_fk, m.messages_id_pk, card.name, swipes, m.mem_ctx);
+                swipes.push({ t: text, s: foldSys(m.rooms_id_fk, gen?.sysIds), m: gen?.memIds || [], a: gen?.arcIds || [] });
+            }
             db.prepare('UPDATE messages SET swipes=?, swipe_idx=?, text=? WHERE messages_id_pk=?')
-                .run(JSON.stringify(swipes), ni, swipes[ni], m.messages_id_pk);
-            const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(m.messages_id_pk);
+                .run(JSON.stringify(swipes), ni, swipeText(swipes[ni]), m.messages_id_pk);
+            const msg = msgById(m.messages_id_pk);
             push(m.rooms_id_fk, { type: 'update', message: msg });
+            // Canon rewrite: the reply being replaced may already be
+            // extracted — retract the run that read it and re-read the
+            // window (a flip back to extracted text restores it instead).
+            if (swipeText(swipes[ni]) !== m.text)
+                reextractForMessage(m.rooms_id_fk, m.messages_id_pk).catch(e => console.error('[mem-regen]', e.message));
             send(res, 200, msg);
         };
         if (ni < swipes.length) return apply();
         if (genBusy.has(m.rooms_id_fk)) return send(res, 409, { error: 'generation in progress' });
         genBusy.add(m.rooms_id_fk);
-        push(m.rooms_id_fk, { type: 'typing', name: card.name, ai: 1 });
+        aiTyping(m.rooms_id_fk, card.name);
         let chain = false;
         try {
-            const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk);
+            const gen = { sysIds: [] };
+            const text = await generateReply(m.rooms_id_fk, card, m.messages_id_pk, undefined, true, gen);
             if (!text?.trim()) return send(res, 502, { error: 'empty AI response' });
-            apply(text);
+            apply(text, gen);
             chain = !!b.chain;
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(m.rooms_id_fk, { type: 'typing', name: card.name, off: 1, ai: 1 });
+            aiTyping(m.rooms_id_fk, card.name, true);
             genBusy.delete(m.rooms_id_fk);
         }
         // chain:true — the swipe prompt's "regen everything after" — refreshes
@@ -455,19 +534,17 @@ export default {
         const npc = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
             WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 ${b.card ? 'AND c.cards_id_pk=?' : ''} ORDER BY rm.cards_id_fk`).all(roomId, ...(b.card ? [b.card] : []))[0];
         if (!npc) return send(res, 404, { error: 'no AI member' });
-        push(roomId, { type: 'typing', name: npc.name, ai: 1 });
+        aiTyping(roomId, npc.name);
         try {
-            const text = await generateReply(roomId, npc);
-            const r = db.prepare(`INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)`)
-                .run(roomId, npc.id, text);
-            const msg = db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.lastInsertRowid);
-            push(roomId, { type: 'message', message: msg });
+            const rg = {};
+            const text = await generateReply(roomId, npc, undefined, undefined, true, rg);
+            const msg = sayAs(roomId, npc.id, text, memCtx(rg));
             send(res, 200, msg);
-            maybeSummarize(roomId).catch(e => console.error('[mem]', e.message));
+            kickSummarize(roomId);
         } catch (err) {
             send(res, 500, { error: String(err?.message || err) });
         } finally {
-            push(roomId, { type: 'typing', name: npc.name, off: 1, ai: 1 });
+            aiTyping(roomId, npc.name, true);
         }
     },
 };

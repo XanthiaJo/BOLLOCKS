@@ -4,7 +4,11 @@ plugins {
 
 // Version is read from the repo's package.json so the APK never drifts.
 def pkg = new groovy.json.JsonSlurper().parseText(new File(rootDir, '../package.json').text)
-def vNums = (pkg.version =~ /\d+/)[0..2].collect { it.toInteger() }
+// [0..3] keeps the prerelease index (0.11.0-beta.4 → 4) — before, every
+// 0.11.0-beta.* shared one versionCode and Android refused beta→beta
+// updates as downgrades. A stable's absent 4th group lands at 99, above
+// its betas (beta numbers past 98 would collide with their stable).
+def vNums = (pkg.version =~ /\d+/)[0..3].collect { it?.toInteger() }
 
 android {
     namespace 'io.github.xanthiajo.bollocks'
@@ -14,8 +18,26 @@ android {
         applicationId 'io.github.xanthiajo.bollocks'
         minSdk 26
         targetSdk 35
-        versionCode vNums[0] * 10000 + vNums[1] * 100 + vNums[2]
+        versionCode vNums[0] * 1000000 + vNums[1] * 10000 + vNums[2] * 100 + (vNums[3] ?: 99)
         versionName pkg.version
+    }
+
+
+    // Debug builds sign with the persistent release key when CI provides one.
+    // Without this every CI build generates a fresh random debug keystore on
+    // the ephemeral runner, so no APK ever update-installs over another —
+    // Android rejects cross-signed updates outright. Locally the env is
+    // absent and the usual per-machine debug key applies.
+    signingConfigs {
+        debug {
+            def ksFile = System.getenv('BOLLOCKS_KEYSTORE')
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv('BOLLOCKS_KEYSTORE_PASSWORD')
+                keyAlias 'bollocks'
+                keyPassword System.getenv('BOLLOCKS_KEYSTORE_PASSWORD')
+            }
+        }
     }
 
     buildTypes {

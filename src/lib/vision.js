@@ -5,15 +5,15 @@
 // reply.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, MSG_SQL, userSettings, setUserSetting } from '../db.js';
+import { db, userSettings, setUserSetting, profileConn } from '../db.js';
 import { msgimgPath } from './files.js';
 import { llmCall } from './llm.js';
-import { push } from './sse.js';
+import { pushMsg } from './sse.js';
 
 export const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 export const IMG_MAX_BYTES = 4 * 1024 * 1024;
 
-export const DESCRIBE = 'Describe this image for a roleplay scene — its intent first: what the sender means to show. Lead with the main subject — the person, creature or thing the picture is about — what it looks like and what it is doing. Give the setting, mood and background a brief clause at most, only where it matters to the subject. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
+export const DESCRIBE = 'Describe this image for a roleplay scene — its intent first: what the sender means to show. When the sender\'s message names a focus — a feature, detail, or part of the image — that named thing IS the subject: describe it specifically, even if it fills only a small part of the frame or is one element in a screenshot. Otherwise lead with the main subject — the person, creature or thing the picture is about — what it looks like and what it is doing. Give the setting, mood and background a brief clause at most, only where it matters to the subject. When the image is of an activity or project — a jigsaw puzzle, a half-built model — describe what is visibly done and what is missing; that progress is the point of the picture. Transcribe any legible text in the image verbatim. Describe only what is visible — never infer when it was taken or whether the work is ongoing or finished. Two to four sentences of neutral prose, no preamble.';
 
 // Server-wide image policy — plain constants now (the Images settings
 // page is gone; caps aren't host-tunable until there's a reason).
@@ -41,7 +41,7 @@ export function purgeMsgImgs(roomId) {
         const p = msgimgPath(r.image);
         if (p) try { fs.unlinkSync(p); } catch { /* already gone */ }
         db.prepare('UPDATE messages SET image=NULL WHERE messages_id_pk=?').run(r.id);
-        push(roomId, { type: 'update', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(r.id) });
+        pushMsg(roomId, r.id, 'update');
     }
 }
 
@@ -61,11 +61,7 @@ export function setImgPrefs(uid, worker, prompt, append) {
 }
 
 // The uploader's bound vision connection (Tools → Chat images).
-export const visionProfile = userId => {
-    const id = imgPrefs(userId).worker;
-    const p = id && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(id, userId);
-    return p?.api_url ? { ...p, apiUrl: p.api_url } : null;
-};
+export const visionProfile = userId => profileConn(imgPrefs(userId).worker, userId);
 
 
 // Ensure a caption exists for a message carrying an image. Returns the
@@ -86,9 +82,9 @@ const failNoted = new Set();
 const failNote = (roomId, mid, why) => {
     if (failNoted.has(mid)) return;
     failNoted.add(mid);
-    const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+    const ins = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,'image')")
         .run(roomId, `image → describe failed: ${why}`);
-    push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+    pushMsg(roomId, ins.lastInsertRowid);
 };
 // A reply pass must not outrun a describe already in flight for its
 // room — the caption posts as a sys line the history fetch has to see.
@@ -125,9 +121,9 @@ export function describeImage(msg, roomId) {
             if (!desc) failNote(roomId, mid, 'the describe call returned nothing');
             if (desc) {
                 db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, mid);
-                const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                const ins = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,'image')")
                     .run(roomId, `image → ${desc}`);
-                push(roomId, { type: 'message', message: db.prepare(MSG_SQL + ' WHERE m.messages_id_pk=?').get(ins.lastInsertRowid) });
+                pushMsg(roomId, ins.lastInsertRowid);
             }
             return desc || null;
         } finally { inflight.delete(mid); }

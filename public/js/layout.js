@@ -17,7 +17,48 @@ window.api = (p, b, method = 'POST') => fetch(`/api/${p}`, {
 }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.get = p => fetch(`/api/${p}`, { headers: H() }).then(r => r.status === 401 ? location = '/login.html' : r.json());
 window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+window.$ = id => document.getElementById(id); // pages used to re-declare this per file — two relied on load order
+window.fileToB64 = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+// Form readers: a blank field means "use the default" — a typed 0 is a
+// real value (min clamps it where the field declares one). id or element.
+window.numIn = (id, def, min) => {
+    const v = (typeof id === 'string' ? $(id) : id)?.value;
+    if (v === '' || v == null) return def;
+    const n = Number(v);
+    return min !== undefined ? Math.max(min, n) : n;
+};
+// <option> list for an api-profiles select — none-label row first, sel
+// marks the current pick, search-backend conns filtered unless noSearch:false.
+window.connOpts = (profiles, { none = '— none —', noneVal = '', sel = 0, noSearch = true } = {}) =>
+    `<option value="${noneVal}">${esc(none)}</option>` +
+    (profiles || []).filter(p => !noSearch || p.kind !== 'search')
+        .map(p => `<option value="${p.id}"${p.id === sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+// Lock a .panel.settings into view mode and hide Edit until an item is
+// picked — call after the panel's fields render (they re-wire the heads).
+window.edLockView = hasItem => {
+    initEdHeads();
+    edSetEditing(document.querySelector('.panel.settings'), false);
+    const b = [...document.querySelectorAll('.edhead .edbtns button')].find(b => b.textContent === 'Edit');
+    if (b) b.hidden = !hasItem;
+};
+// An append flag is meaningless while its prompt box is blank (blank runs
+// the built-in) — pairs of [textareaId, checkboxId] disable until text lands.
+window.syncAppendBoxes = pairs => {
+    for (const [ta, cb] of pairs) { const t = $(ta), c = $(cb); if (t && c) c.disabled = !t.value.trim(); }
+};
 
+/* Theme — per-device via localStorage.mp_theme ('' = default dark).
+   A theme is a html[data-theme="name"]{--token:…} override block in
+   layout.css; adding one = new block + a THEMES entry here. Applied
+   before the body renders so there's no flash of the default palette. */
+const THEMES = { '': 'Dark (default)', 'light': 'Light', 'moss': 'Moss' };
+// A stale name (a theme that no longer ships) falls back to the default.
+if (localStorage.mp_theme && !(localStorage.mp_theme in THEMES)) delete localStorage.mp_theme;
+document.documentElement.dataset.theme = localStorage.mp_theme || '';
+function setTheme(name) {
+    if (name) localStorage.mp_theme = name; else delete localStorage.mp_theme;
+    document.documentElement.dataset.theme = name || '';
+}
 (() => {
     const NAV = [
         ['Chat', '/'],
@@ -36,8 +77,9 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     const SETTINGS = [
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
+        ['Chat', '/chat.html', 'Per-connection reply budgets — token ceilings and sampling dials'],
         ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
-        ['Chat profiles', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
+        ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
@@ -65,7 +107,7 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         // Header search — field/page index (SEARCH below), autosuggest
         // dropdown; matches navigate to the page (+#field anchor when the
         // field has a stable id).
-        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search"><span class="ico i-search"></span></a>' +
+        '<a id="mpsearchtgl" class="navtoggle mp-searchtgl" title="Search settings"><span class="ico i-search"></span></a>' +
         '<span class="rel frow" id="mpsearchwrap"><input id="mpsearch" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings and pages"><button class="clrbtn" type="button" title="Clear" tabindex="-1">×</button>' +
         '<div class="menu" id="mpsdrop" hidden></div></span>' +
         // App shell menu — only exists when the page runs inside the
@@ -97,7 +139,6 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
     };
     scrim.onclick = closeDrawers;
     const openDrawer = el => {
-        el.style.top = nav.offsetHeight + 'px';
         el.classList.add('open');
         scrim.classList.add('on');
     };
@@ -178,8 +219,9 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
         { l: 'Settings · Overview', pg: 'Settings', p: '/settings.html', k: 'settings index sections' },
         { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
+        { l: 'Chat', pg: 'Settings', p: '/chat.html', k: 'reply budgets token ceilings sampling' },
         { l: 'Memory settings', pg: 'Settings', p: '/memsettings.html', k: 'extraction injection memory profile' },
-        { l: 'Chat behavior', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
+        { l: 'Idle chat', pg: 'Settings', p: '/chatsettings.html', k: 'banter profile behaviour' },
         { l: 'Tools', pg: 'Settings', p: '/tools.html', k: 'functions web search calling' },
         { l: 'Catch-up recaps', pg: 'Settings', p: '/tldr.html', k: 'tldr summary missed catchup' },
         { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
@@ -218,15 +260,15 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Group', pg: 'Connections', p: '/connection.html', a: 'ed_grp', k: 'profile group' },
         { l: 'Context size', pg: 'Connections', p: '/connection.html', a: 'ed_ctx', k: 'tokens history window' },
         { l: 'Max response length', pg: 'Connections', p: '/connection.html', a: 'ed_maxr', k: 'max tokens reply' },
-        { l: 'Temperature', pg: 'Connections', p: '/connection.html', a: 'ed_temp', k: 'sampling randomness' },
-        { l: 'Top P', pg: 'Connections', p: '/connection.html', a: 'ed_topp', k: 'sampling nucleus' },
-        { l: 'Top K', pg: 'Connections', p: '/connection.html', a: 'ed_topk', k: 'sampling candidates' },
-        { l: 'Min P', pg: 'Connections', p: '/connection.html', a: 'ed_minp', k: 'sampling floor' },
-        { l: 'Frequency penalty', pg: 'Connections', p: '/connection.html', a: 'ed_freq', k: 'sampling repetition' },
-        { l: 'Presence penalty', pg: 'Connections', p: '/connection.html', a: 'ed_pres', k: 'sampling novelty' },
-        { l: 'Repetition penalty', pg: 'Connections', p: '/connection.html', a: 'ed_rep', k: 'sampling repeat' },
-        { l: 'Seed', pg: 'Connections', p: '/connection.html', a: 'ed_seed', k: 'sampling reproducible random' },
-        { l: 'Logit bias', pg: 'Connections', p: '/connection.html', a: 'ed_logit', k: 'sampling token bias' },
+        { l: 'Temperature', pg: 'Chat', p: '/chat.html', a: 's_temp', k: 'sampling randomness' },
+        { l: 'Top P', pg: 'Chat', p: '/chat.html', a: 's_topp', k: 'sampling nucleus' },
+        { l: 'Top K', pg: 'Chat', p: '/chat.html', a: 's_topk', k: 'sampling candidates' },
+        { l: 'Min P', pg: 'Chat', p: '/chat.html', a: 's_minp', k: 'sampling floor' },
+        { l: 'Frequency penalty', pg: 'Chat', p: '/chat.html', a: 's_freq', k: 'sampling repetition' },
+        { l: 'Presence penalty', pg: 'Chat', p: '/chat.html', a: 's_pres', k: 'sampling novelty' },
+        { l: 'Repetition penalty', pg: 'Chat', p: '/chat.html', a: 's_rep', k: 'sampling repeat' },
+        { l: 'Seed', pg: 'Chat', p: '/chat.html', a: 's_seed', k: 'sampling reproducible random' },
+        { l: 'Logit bias', pg: 'Chat', p: '/chat.html', a: 's_logit', k: 'sampling token bias' },
         { l: 'Current time injection', pg: 'Connections', p: '/connection.html', a: 'inj_time', k: 'clock prompt' },
         { l: 'Prompt order', pg: 'Connections', p: '/connection.html', a: 'order_list', k: 'block order injection' },
         // Settings · Memory
@@ -246,17 +288,18 @@ window.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
         { l: 'Thread members prompt', pg: 'Memory settings', p: '/memsettings.html', a: 'set_arcmembersprompt', k: 'arc template' },
         { l: 'Prune dormant after N messages', pg: 'Memory settings', p: '/memsettings.html', a: 'set_prune_msgs', k: 'dormancy consolidation' },
         { l: 'Unified injection', pg: 'Memory settings', p: '/memsettings.html', a: 'set_unified', k: 'single block' },
-        { l: 'Show activity indicator', pg: 'Memory settings', p: '/memsettings.html', a: 'set_activity', k: 'memory lines' },
-        { l: 'Detailed activity lines', pg: 'Memory settings', p: '/memsettings.html', a: 'set_actdetail', k: 'verbose extraction' },
+        { l: 'Memory activity lines', pg: 'Chat', p: '/', a: 'memact', k: 'per pass levels verbose detail off mute indicator' },
         { l: 'Read-only mode', pg: 'Memory settings', p: '/memsettings.html', a: 'set_readonly', k: 'no writes' },
         { l: 'Auto-tune budgets', pg: 'Memory settings', p: '/memsettings.html', a: 'set_autotune', k: 'automatic caps' },
         { l: 'Canon injection budget', pg: 'Memory settings', p: '/memsettings.html', a: 'set_canonbudget', k: 'pinned tokens' },
-        // Settings · Chat behavior
-        { l: 'Spontaneous speech', pg: 'Chat behavior', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
-        { l: 'Speak up after', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
-        { l: 'Random jitter', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_jitter_n', k: 'cadence randomness' },
-        { l: 'Max AI chain', pg: 'Chat behavior', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
-        { l: 'Quiet hours', pg: 'Chat behavior', p: '/chatsettings.html', k: 'quiet from until night' },
+        // Settings · Idle chat
+        { l: 'Spontaneous speech', pg: 'Idle chat', p: '/chatsettings.html', a: 'pg_spont', k: 'unprompted idle' },
+        { l: 'Speak up after', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_after_n', k: 'quiet period silence idle' },
+        { l: 'Random jitter', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_jitter_n', k: 'cadence randomness' },
+        { l: 'Max AI chain', pg: 'Idle chat', p: '/chatsettings.html', a: 'set_maxchain', k: 'monologue consecutive' },
+        { l: 'Quiet hours', pg: 'Idle chat', p: '/chatsettings.html', k: 'quiet from until night' },
+        // Settings · Chat
+        { l: 'Input/output tokens', pg: 'Chat', p: '/chat.html', k: 'chat prompt reply budget context response ceiling' },
         // Settings · Tools
         { l: 'Reply loop tool hops', pg: 'Tools', p: '/tools.html', a: 'tool_hops', k: 'tool-call rounds recurse limit budget' },
         { l: 'Search backends', pg: 'Tools', p: '/tools.html', k: 'web search tavily brave searxng' },
@@ -440,12 +483,10 @@ function mpFlashSaved(msg = 'Saved') {
    #smart_mprof / #smart_mprof_hint; the room owner picks from their own
    profiles, everyone else just sees the followed name. */
 function renderMprofPicker(rm, memProfiles) {
-        const followed = (rm?.mem_profiles_id_fk) && (memProfiles.find(x => x.mem_profiles_id_pk === rm.mem_profiles_id_fk)) || null;
-    const mprofOpts = (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('');
-    // Non-owners can't see the owner's profile list — show the followed name only.
-    const followedName = followed?.name || rm?.mem_profile_name || null;
+    // Non-owners can't see the owner's profile list — they get just the followed name.
+    const { followed, followedName, html } = mprofOpts({ isOwner: rm?.is_owner, memProfileId: rm?.mem_profiles_id_fk, memProfileName: rm?.mem_profile_name, memProfiles });
     const sel = document.getElementById('smart_mprof');
-    sel.innerHTML = rm?.is_owner ? `<option value="0">Disabled</option>` + mprofOpts : `<option>${esc(followedName || 'Disabled')}</option>`;
+    sel.innerHTML = html;
     sel.value = String(rm?.mem_profiles_id_fk ?? 0);
     document.getElementById('smart_mprof_hint').textContent = rm?.is_owner
         ? (followed ? `This chat follows "${followed.name}" — edit it on the Memory profiles page.`
@@ -453,6 +494,64 @@ function renderMprofPicker(rm, memProfiles) {
         : (followedName ? `This chat follows "${followedName}". ` : 'Smart memories are off. ') + 'Only the room owner can change the memory profile.';
     sel.disabled = !rm?.is_owner;
 }
+
+// The picker's onchange — ROOM and load are the host page's globals
+// (memories.js / stories.js both declare them).
+/* global ROOM, load */
+window.pickMProf = v => api('room/memsettings', { room: ROOM, memProfile: Number(v) || 0 }).then(() => load());
+
+// The memory-profile picker's options, shared by the sidebar (#mprofsel)
+// and the Memories/Stories pickers (#smart_mprof): an owner sees Disabled +
+// their profile list; everyone else sees just the followed name.
+window.mprofOpts = ({ isOwner, memProfileId, memProfileName, memProfiles }) => {
+    const followed = memProfileId && (memProfiles || []).find(x => x.mem_profiles_id_pk === memProfileId) || null;
+    const followedName = followed?.name || memProfileName || null;
+    return {
+        followed, followedName,
+        html: isOwner
+            ? `<option value="0">Disabled</option>` + (memProfiles || []).map(p => `<option value="${p.mem_profiles_id_pk}">${esc(p.name)}</option>`).join('')
+            : `<option>${esc(followedName || 'Disabled')}</option>`,
+    };
+};
+
+/* Profile-editor machinery shared by the preset pages (memory/chat):
+   sel is the picked profile id — 0 = none, -1 = the unsaved "new" draft.
+   sel()/setSel() are the page's own state pair so its globals keep working;
+   `load` is the page's reload fn, resolved at call time like everything else. */
+window.profileEditor = ({ sel, setSel, apiBase, pk, list, blank, fill, collect, delConfirm }) => ({
+    select(id) { setSel(id); load(); },
+    new() { setSel(-1); load(); },
+    cancel() {
+        const p = sel() > 0 && list().find(x => x[pk] === sel());
+        if (p) { fill(p); return; }
+        fill(blank); $('edtitle').textContent = 'New profile';
+    },
+    async save() {
+        if (sel() === -1) {
+            const { id: _id, ...body } = collect();
+            const r = await api(apiBase, body);
+            setSel(r?.id || 0); mpFlashSaved(); load(); return;
+        }
+        if (!sel()) return;
+        await api(apiBase + '/update', collect()); mpFlashSaved(); load();
+    },
+    async del(id) {
+        if (id <= 0) { setSel(0); load(); return; }
+        if (confirm(delConfirm)) { if (sel() === id) setSel(0); await api(apiBase + '/delete', { id }); load(); }
+    },
+});
+
+/* The settings-page load() tail: refill the picker, drop a stale
+   selection, open the editor panel on the picked profile or the -1 draft. */
+window.syncProfileSel = ({ rows, pk, sel, setSel, delBtn, blank, fill }) => {
+    fillSel('profsel', rows.map(p => ({ id: p[pk], name: p.name })), sel > 0 ? sel : 0, '— pick a profile —');
+    if (sel > 0 && !rows.some(x => x[pk] === sel)) setSel(0);
+    const sp = sel > 0 && rows.find(x => x[pk] === sel) || null;
+    $(delBtn).hidden = !sp;
+    $('profpanel').hidden = !(sp || sel === -1);
+    if (sp) fill(sp); else if (sel === -1) { fill(blank); $('edtitle').textContent = 'New profile'; }
+    return sp;
+};
 
 /* Sidebar picker row — the single place this markup is built. All settings
    pages render .rprof rows through here so shape changes happen once.
@@ -517,17 +616,20 @@ function initHead(root, { title = '', nav = [], tabs = [], select = null, action
 }
 
 /* Chat info skeleton — the chat page's left sidebar (#sidebar) holds the
-   Members / Options / Debug panel: a tab bar, then one wrapped section per
-   panel. (The room picker lives in the header card — see initHead.)
-     tabs:     [{id?,label,onclick?,on?}]  kind bar
+   Members / Options / Interface / System / Log panel: tab bars, then one wrapped section
+   per panel. (The room picker lives in the header card — see initHead.)
+     tabs:     [{id?,label,onclick?,on?}]  kind bar — flat for one .tabs row,
+               or [[{…},{…}],[{…}]] nested to stack a row per inner array
      head:     html string between the tab bar and sections
      sections: [{id,title?,wrap?}]         h3 title + <div id> list, always wrapped in .sec
      buttons:  [{label,onclick,cls?}]      full-width actions under the list
      footer:   html string for the trailing <small> caption */
 function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head = '' } = {}) {
     const sb = document.getElementById('sidebar'); if (!sb) return;
+    const rows = tabs.length && Array.isArray(tabs[0]) ? tabs : [tabs];
+    const tab = t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`;
     sb.insertAdjacentHTML('beforeend',
-        (tabs.length ? `<div class="tabs">${tabs.map(t => `<button class="tab${t.on ? ' on' : ''}"${t.id ? ` id="${t.id}"` : ''}${t.onclick ? ` onclick="${t.onclick}"` : ''}>${t.label}</button>`).join('')}</div>` : '') +
+        (tabs.length ? rows.map(r => `<div class="tabs">${r.map(tab).join('')}</div>`).join('') : '') +
         head +
         sections.map(s => `<div class="sec" id="${s.wrap || `w_${s.id}`}">${s.title ? `<h3>${s.title}</h3>` : ''}<div id="${s.id}"></div></div>`).join('') +
         buttons.map(b => `<button${b.id ? ` id="${b.id}"` : ''} class="${b.cls || 'act'}" onclick="${b.onclick}">${b.label}</button>`).join('') +
@@ -597,7 +699,13 @@ function initEdHeads(root = document) {
             const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
             b.onclick = onclick; bar.appendChild(b); return b;
         };
-        const canBtn = mk('Cancel', 'sec', () => { window[h.dataset.cancel]?.(); clearDirty(); });
+        // Cancel resets fields via the page fn, then a data-edlock editor
+        // returns to view mode — awaited like Save so an async re-render
+        // lands before the lock pass disables the fresh fields.
+        const canBtn = mk('Cancel', 'sec', async () => {
+            try { await window[h.dataset.cancel]?.(); }
+            finally { h.__edSetEditing?.(false); clearDirty(); }
+        });
         // Save is awaited: a successful save flashes (mpFlashSaved.stamp
         // advances) → a data-edlock editor returns to view mode. Validation/
         // API failures return before the flash, so the form stays editing.
@@ -613,7 +721,7 @@ function initEdHeads(root = document) {
         });
         if (h.hasAttribute('data-edlock')) {
             let setEditing;
-            const editBtn = mk('Edit', 'act', () => setEditing(true));
+            const editBtn = mk('Edit', 'act ededit', () => setEditing(true));
             setEditing = on => {
                 editBtn.hidden = on;
                 canBtn.hidden = !on;

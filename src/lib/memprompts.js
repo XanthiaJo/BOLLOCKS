@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { TOOL_USE_DEFAULT } from './toolcfg.js';
 
 // Built-in extraction prompt, used when a profile leaves its template
 // blank. Trigger keywords are mandatory — a keyless memory would inject
@@ -6,13 +7,14 @@ import { db } from '../db.js';
 // arrives without them.
 export const MEM_EXTRACT_PROMPT = `You extract lasting memories from roleplay chat logs. All memories are shared with the whole chat.
 Character sheets included in the input are the AUTHORITATIVE current state for each character — trust them over older chat claims. If the excerpt shows a character's state changing (something fixed, removed, acquired, moved), record the NEW state, not the old.
-System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap"), and as "- [supersede N] …" when it retires a numbered memory.
-Output exactly ONE bullet point — the single most important lasting memory from this excerpt. "- " prefix, one line, starting with exactly one type tag — pick the most specific that fits:
+System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes, never contested. When participants disagree about what is true, the most recent message wins. A correction of something previously claimed ("no, there is no gap") IS a lasting memory — prefer it for the bullet, written as the corrected fact ("The puzzle has no gap").
+Output up to the extraction limit supplied after this prompt — one memory per bullet, each on its own line. Prioritise the most important distinct lasting memories; never pad the count or split one event into several bullets. Each line starts with exactly one type tag — pick the most specific that fits:
 - [event] — something that HAPPENED and is DONE: a self-contained action or beat, closed the moment it occurs. "Karima opened the fridge" is an event — nothing stays pending afterward.
 - [relationship] — how characters FEEL about each other or a thing. "Ellie adores teasing SirRackington" is a relationship.
 - [preference] — a like/dislike/want. "Blake hates green" is a preference.
 - [fact] — LAST RESORT: only static truths that aren't events, feelings or preferences — identity, possessions, rules, ongoing states. "SirRackington is a server rack" is a fact.
-Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration.
+Do NOT default to [fact] — if the memory describes something that occurred or a feeling, it is NOT a fact. Write a complete sentence that names the subject — no pronouns, no narration. Keep every concrete detail — never generalize a specific noun into a category ("Earl Grey" to "tea", "Gamecube" to "console", "three" to "several"); the specifics are what let the memory be found and trusted later. The subject is the character who ACTED — who did what to whom, in that order. Never transfer actions, objects, or anatomy between characters: if Buddy planted a paw on the laptop, the memory is Buddy's even when the excerpt focuses on someone else.
+A human recounting a real-world happening — an injury, a scare, an appointment, a visitor — keeps its full weight however it is told, even after the fact or self-resolved ("it was fine"): write the happening itself ("Karima fell in the garden and nearly fainted"), never that it was mentioned or asked about. If the excerpt only references an older happening, write the happening in past tense — the reference alone is not a memory.
 Every memory bullet MUST end with its trigger keywords in parentheses — "(triggers: word, word, word)" — the terms most likely to re-evoke it, including synonyms, titles, and roles. A memory without trigger keywords is discarded.
 Example input: "Blake: the Venice API review pile is killing me\\nCreamms: I'll take half of it tomorrow"
 Example output:
@@ -22,7 +24,7 @@ Example output:
 // single memory bullet; [arc] advances and [arc-close] resolves a thread.
 // The core teaching is event-vs-thread: a memory is history, a thread is an
 // unresolved situation that stays open until something settles it.
-export const MEM_ARCS_SUFFIX = ` Threads: after the memory bullet, ALWAYS check the excerpt for a pending situation — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. The ONE-bullet limit applies to memories only; arc lines are additional output written after it:
+export const MEM_ARCS_SUFFIX = ` Threads: check the excerpt for pending situations — any question, task, errand, obligation, mystery, brewing conflict, or promise raised but NOT settled within the excerpt is a thread. Arc lines are additional output and do not count against the memory limit. When a memory bullet narrates a thread beat, put that thread's arc line immediately after that memory bullet, before the next memory bullet:
 - "- [arc-open] Title — what is underway" when a pending situation starts or is discovered
 - "- [arc] Title — the new development" when an already-open thread advances
 - "- [arc-close] Title — how it settles" when it resolves
@@ -34,13 +36,15 @@ Example output:
 
 // Periodic LLM dedupe pass — unlike the scripted trigger-overlap sweep it
 // can see through paraphrases. The model reviews the room's live memories
-// and retires true duplicates by emitting merge lines: each [supersede N]
-// tag folds that numbered row into the fresh memory the line carries.
+// and retires true duplicates AND updated facts by emitting merge lines:
+// each [supersede N] tag folds that numbered row into the fresh memory the
+// line carries. Two axes (Graphiti-style): restated = duplicate, changed =
+// contradiction — both merge under the current truth; merely related stays.
 export const MEM_SWEEP_PROMPT = `You deduplicate stored memories from a roleplay chat. Below is a numbered list of the room's live memories.
-Find entries that say the SAME thing — one event retold, one fact restated, one feeling rephrased — even in different words. For each duplicate group, write ONE merge line:
+Find entries that say the SAME thing — one event retold, one fact restated, one feeling rephrased — even in different words. Also merge pairs where one row UPDATES the other: the same subject whose state, possession or situation changed (a new title, a moved object, a corrected claim) — the merged line carries the current truth. For each group, write ONE merge line:
 - [supersede N] [supersede M] The single best version of that memory. (trigger, keywords)
-Each [supersede] tag retires that numbered row — your line replaces all of them at once. Keep the most complete phrasing, name the subject in a full sentence, and always add trigger keywords in parentheses so the merged memory can resurface.
-Merge ONLY true duplicates — different facts or events about the same people, places, or objects are not duplicates and stay separate. When in doubt, leave both. If nothing duplicates, reply exactly "- none".`;
+Each [supersede] tag retires that numbered row — your line replaces all of them at once. Keep the most complete phrasing, name the subject in a full sentence, and always add trigger keywords in parentheses so the merged memory can resurface. When one row enriches another — the same claim at finer detail, not a changed fact — merge anyway and fold the old specifics into the merged sentence, so nothing concrete is lost ("likes tea" + "likes Earl Grey" → "likes Earl Grey tea").
+Merge ONLY true duplicates, true updates and same-claim enrichments — different facts or events about the same people, places, or objects stay separate: a new event involving a subject does not retire who or what they are, and a compatible row saying something different is an addition, not a merge. Never retire a row merely because another is newer — the update must make the old version false or restated. When in doubt, leave both. If nothing merges, reply exactly "- none".`;
 
 // Optional suffix for the sweep prompt when the room tracks story threads
 // (mem_max_arcs > 0): retrospective arc detection — the case forward
@@ -66,8 +70,8 @@ A memory belongs only if it recounts this specific situation — sharing charact
 // a keyed JSON set — one entry per subject — and the script owns the diff:
 // a subject's new value supersedes its old one, subjects absent from the set
 // are retracted. Unlike extracted memories it is not cumulative.
-export const MEM_STATE_PROMPT = `You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
-Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. The previous set is context, not evidence — a row the chat contradicts must be corrected or dropped, not carried. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.`;
+export const MEM_STATE_PROMPT = `You track the current scene state of a roleplay chat as a keyed set. From the latest messages (and the previous set, if one is shown), describe what is true RIGHT NOW: where each person is, where important objects are and who holds them, ongoing activities or conditions. Attribute strictly — a subject's state is what is true of THAT subject: positions, possessions and anatomy never transfer between characters. Output a single JSON object mapping each subject to its current state, e.g. {"Wren":"in the kitchen","blue tin":"on the counter","common room fire":"burned low"}.
+Rules: exactly one entry per subject — the value IS the current truth and replaces whatever was true before. The key is the entity whose state it describes: a person's or thing's entry says where IT is or what IT is doing, never what is on or in it. Karima lying on the beanbag is {"Karima":"on the beanbag"}, never {"beanbag":"has Karima on it"}; a hat on her head is {"the hat":"on Karima's head"}, not {"Karima":"wearing a hat"} — one fact lives under one key, the entity the fact belongs to. Furniture, containers and locations earn a key only when their own state is the news ({"common room fire":"burned low"}, {"beanbag":"moved to the corner"}). Carry unchanged subjects forward with their exact keys so the diff stays clean. The previous set is context, not evidence — a row the chat contradicts must be corrected or dropped, not carried; when the set and the chat conflict, write only what the chat establishes and never invent a transition (a carry, a move, a handoff) to reconcile them. Each value is a fact, never commentary — no hedging ("probably", "maybe"), no alternatives ("X or Y"), no reasoning, and no absence-notes ("unknown", "not specified"); a subject whose state the chat doesn't support is simply omitted. Snapshot, not history — no events, no past states. Subjects are people, objects, and conditions in the fiction only — never metadata about the state set itself (no timestamps, no "scene block" or "as of" rows), and never the time of day or date — clock time is stale the moment it is written. System lines — "Ruling: …" decisions and "… rolls … → N" dice results — are authoritative outcomes. When participants disagree about what is true, the most recent message wins. If nothing is trackable, reply {}. Output only the JSON object, no prose.`;
 
 // Scene-state audit (#303) — folded into the LLM sweep cadence. The state
 // pass is shown its own previous set, so a hallucinated or stale row can
@@ -99,7 +103,8 @@ export const MEM_STATE_LAPSE = gap => `About ${gap} passed in silence after this
 export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_max_fact',
     'mem_max_event', 'mem_max_relationship', 'mem_max_preference', 'mem_extraction_prompt',
     'mem_context_threshold', 'mem_response_length', 'mem_gen_budget', 'mem_unlimited',
-    'mem_unified', 'mem_triggers', 'mem_autotune', 'mem_refresh', 'mem_activity', 'mem_activity_detail',
+    'mem_unified', 'mem_triggers', 'mem_autotune', 'mem_refresh', 'mem_activity',
+    'mem_act_extract', 'mem_act_state', 'mem_act_sweep', 'mem_act_audit', 'mem_act_arc',
     'extraction_api_profiles_id_fk', 'mem_canon_budget', 'mem_max_arcs', 'mem_arc_budget',
     'arc_api_profiles_id_fk', 'mem_state', 'mem_state_every', 'mem_max_state', 'mem_prune_messages',
     'mem_state_budget', 'mem_state_prompt', 'mem_readonly',
@@ -120,6 +125,16 @@ export function memPrompt(mem, field, def) {
     return app.includes(field) ? `${def}\n\n${custom}` : custom;
 }
 
+// The max_tokens every memory-pipeline call sends: the profile's
+// generation budget (response length as the fallback), or 0 — the "no
+// limit" opt-in — when mem_unlimited is set. The 0 is a sentinel, not a
+// wire value: applyCeilings drops a non-positive max_tokens before send
+// (OpenAI-style endpoints reject it), so the connection's own
+// max_response stays the only cap the call can hit.
+export function memGenBudget(mem) {
+    return mem.mem_unlimited ? 0 : (mem.mem_gen_budget || mem.mem_response_length || 2000);
+}
+
 // Named system-prompt sections in cache-optimal order (stable content first —
 // see the assembly comment in generateReply). The user's active
 // prompt_profiles row can reorder them via prompt_order (JSON array of
@@ -128,7 +143,7 @@ export const PROMPT_BLOCKS = [
     { key: 'main', label: 'Main prompt',
         example: 'You are Aria.' },
     { key: 'tool_use', label: 'Functions',
-        example: 'When asked to do something outside your scope, call the use_tool function with no name to list the available functions and their parameter schemas, then {name, arguments} to run one. Emit the actual function call — narrating or describing a call in your reply text does not run it. Chain calls as needed — list first, then run as many tools in sequence as a question needs before answering. When someone asks you to use a function that request is not optional — call it even if you believe you already know the answer; information seen earlier in chat may be stale, the call is what makes it current. Never state information a function would fetch without calling it first.' },
+        example: TOOL_USE_DEFAULT },
     { key: 'description', label: 'Card description',
         example: 'Description:\nAria is a wandering cartographer with a stolen map case.' },
     { key: 'personality', label: 'Card personality',

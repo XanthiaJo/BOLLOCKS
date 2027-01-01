@@ -32,6 +32,7 @@ There are two kinds of memory, distinguished by `origin`:
 ### Smart memories (AI-extracted)
 
 - Created automatically by `maybeSummarize()` after every `mem_every` messages, when the room follows a profile.
+- **Per-pass ceiling** — a pass stores up to **one memory per two messages** in its excerpt (`ceil(excerpt / 2)`, so a full 30-message window caps at 15); valid bullets past it are cut, and arc lines don't count against it. The ceiling is appended to whatever extraction prompt the profile uses, so a custom one inherits it.
 - **Profile link:** a room follows a smart-memory profile via `rooms.mem_profiles_id_fk` — *the link itself is the on/off switch* (the profile dropdown; the old `auto_mem` column has been dropped). Profiles stay user-owned presets (`mem_profiles.users_id_fk`); a room may only follow a profile owned by the room's owner, and only the room owner can change the link (`POST /api/room/memsettings`). No link → smart memories are *off* (no fallback to a default profile). Deleting a profile re-points only the owner's own rooms at another of their profiles.
 - Extraction runs only through the room owner's configured extraction profile (`extraction_api_profiles_id_fk` on the memory profile). No fallback: if it is unset, missing, or belongs to someone other than the room owner, extraction is skipped.
 - **Smart memories belong to the chat (room) only** - they are always stored as shared room memories (no `memory_cards` row).
@@ -39,6 +40,7 @@ There are two kinds of memory, distinguished by `origin`:
 - Capped to `mem_max` per room (oldest live `origin='smart'` rows *retire* — see Retirement below). Under cap pressure the room runs a *consolidation sweep first* (`dedupeRoom` — merges retold events into chains) so duplicates free slots before any real memory retires. Permanent memories are never subject to the cap.
 - **Dormancy pruning:** with `mem_prune_messages > 0` on the profile (new profiles default to 50; existing profiles stay 0/off after upgrade), a triggered smart memory that hasn't reached a prompt within the last N room messages retires itself. Injection stamps `last_fired_messages_id_fk` + `last_fired_at` on every memory that actually makes the prompt (budget-capped rows that never make the cut are precisely what the sweep retires). A memory gets the full window from creation before it can be retired. Canon (no triggers) is exempt — always injected by design — as are `state` rows, folded arc rows, and permanent memories.
 - Watermark (`mem_last_messages_id_fk`) advances only after a successful extraction.
+- **Extraction-run provenance (`mem_runs`):** every pass records the exact message window it read plus a hash of those texts, and each stored memory carries `memories.mem_runs_id_fk`. When a message's displayed text changes (swipe variant, variant flip, edit), `reextractForMessage` rehashes every run window containing it: a **match** reactivates that run's memories verbatim (flip-back restores, no LLM call); a **mismatch** retracts every containing run (self-supersede tombstone + `retracted` bookkeeping flag, so lifecycle tombstones never revive) and re-reads the window against current texts. If the room can no longer extract (no profile/conn) the stale run stays live — stale coverage beats none; and an LLM failure mid-rewrite restores the last run rather than leaving a hole. A pass that notices canon moved mid-read hands straight to the rewrite path. Arcs and their baked beats/summaries are *not* re-done — a thread opened off a swiped-away variant stays until its normal lifecycle.
 
 ## Scoping model
 
@@ -63,12 +65,18 @@ Injection at generation time (see `generateReply`):
 
 The `memory_search` tool (#271) is the pull counterpart: a bound model
 (or `/tool memory_search [<card>]`) queries this same accessible set —
-room-shared + the caller card's rows, folded arc beats included — scored
-by whole-word hits on content + trigger words + arc title. Retired and
+room-shared + the caller card's rows, folded arc beats included. Content
+recall + ranking is FTS5 (`memories_fts`, a porter-stemmed shadow synced
+by SQL triggers on `memories`): query terms are AND'd — every word must
+hit — with an OR pass only when the strict query found nothing, and
+`bm25()` weighs rare words heavy so a name used constantly can't flood
+the tail. Trigger words and arc titles aren't in the index — rows
+matching only there join as extras after the ranked hits. Retired and
 superseded rows are searchable too, marked `(retired)`/`(superseded)` so
 a stale version can't pass for current truth. `days`/`since`/`until`
 bound `created` the same way `history` bounds `send_date` — a bare window
-works without a query ("what do I remember from last week").
+works without a query ("what do I remember from last week"). Results
+default to the top 50 — `count` widens.
 
 ## Ownership & permissions
 
@@ -144,7 +152,7 @@ flowchart TD
 | `/api/memories/delete` | POST | user + ownership | `{id}`. Delete if owner/member. |
 | `/api/memories/update` | POST | user + ownership | `{id, content?, type?, triggers?}`. |
 | `/api/memories/move` | POST | user + ownership | `{id, cardId}`. Move between card and shared. |
-| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). |
+| `/api/room/memsettings` | POST | room owner only | `{room, memProfile}`. Point the room at one of the owner's own `mem_profiles` (0 clears). Also accepts `{activity, actExtract, actState, actSweep, actAudit, actArc}` — the System tab's per-pass selects (right of the mem_* toggles), which write the followed profile's `mem_activity`/`mem_act_*` fields (validated per pass). |
 | `/api/lastmem?room=` | GET | user | Latest `origin='smart'` memory in room. |
 
 ## Known issues
@@ -222,10 +230,15 @@ canonical state, not improvisation: every member reads the same drifted
 snapshot, so answers to "where are you?" stay consistent.
 
 **Supersede** = `memories.superseded_by_memories_id_fk` marks a smart
-memory retired by a newer one. The extraction prompt lists the room's
-current smart memories numbered; a bullet written `- [supersede N]
-new fact` stores the new memory and points the old row at it. Untagged
-retellings are caught anyway: each new smart `event` is compared against
+memory retired by a newer one. Extraction is **pure-ADD** — the pass
+that reads fresh text never retires anything; it sees the room's current
+smart memories as context only (so it doesn't re-write what is already
+known), and every retirement decision lives in the compare stage. A
+bullet whose text is already live in the room (normalized identical,
+any type) is skipped at insert and logged in the `mem` ops row — the
+check runs before the retelling sweep below, which only compares
+`event` rows.
+Retellings are caught there: each new smart `event` is compared against
 the room's live events by IDF-weighted trigger overlap (`memdedupe.js`,
 shared rare words count, ubiquitous room vocabulary doesn't) and scores
 above `DEDUPE_MIN` chain the same way — `POST /api/memories/dedupe`
@@ -250,7 +263,12 @@ against recent chat ([#303](https://github.com/XanthiaJo/BOLLOCKS/issues/303)) �
 the state pass sees its own previous set and can anchor on a wrong row, so
 the audit decides per row: `[fix]` supersedes it with the chat's truth,
 `[retract]` tombstones a row the chat ended. Unmentioned rows stay —
-silence isn't a contradiction.
+silence isn't a contradiction. The audit call spends the same
+**generation budget** as every other memory-pipeline call (the profile's
+*Generation budget* setting, the `0` "no limit" sentinel when the
+profile opts into unlimited — `applyCeilings` never sends a non-positive
+`max_tokens`; the connection's `max_response` ceiling still applies) —
+there is no separate cap.
 Or drag one live card onto another
 on the Memories page — `POST /api/memories/link` merges the two chains
 with the newest-`created` head staying live. The inverse works too:
@@ -449,12 +467,14 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   `[arc-open] Title — summary` inserts/updates, `[arc] Title — beat` updates
   the summary (the outgoing line becomes a dated `beats` entry instead of
   being lost), `[arc-close] Title` resolves — matched case-insensitively on
-  title. Arc lines coexist with the single memory bullet: extra memory lines
-  are still ignored, but the scan no longer stops at the first bullet. The
-  run's memory bullet files under the FIRST arc line that follows it — the
-  prompt asks the model to put the narrated thread first, so the beat lands
-  under its own storyline. If no arc line follows the bullet at all, it
-  falls back to the last arc line that preceded it. Titles are capped at
+  title. Arc lines don't count against the per-pass memory ceiling. Each
+  memory files under the arc line that **immediately follows it** — the
+  prompt asks the model to put a thread's arc line right after the memory
+  that narrates its beat, before the next bullet — so every memory in a
+  multi-memory pass lands under its own storyline. An arc line that
+  immediately *precedes* a memory claims it instead (the shape custom
+  prompts tend to produce); a memory with no adjacent arc line stays
+  top-level. Titles are capped at
   ~80 chars at parse: a model that skips the ` — ` delimiter and writes a
   prose line gets its overflow moved into the summary rather than storing
   a paragraph-length title (which would break fuzzy matching and make the
@@ -489,11 +509,15 @@ New `mem_*` columns ride `MEM_PROFILE_FIELDS`; `room_arcs` is covered by
   thread ("Members: n, m"); an unparseable reply folds nothing. The
   outcome logs to the console (`[mem] arc N close: …`) and to the prompt
   log (kind `mem`) so empty folds are distinguishable from empty pools in
-  the Debug tab. Each extraction pass also ends with a `mem` prompt-log
+  the Log tab. Each extraction pass also ends with a `mem` prompt-log
   row listing what it did — stored/filed/refused/retired — since the
   `extract` row's raw model text alone doesn't say what landed. Canon stays top-level. Both calls use
   `arc_api_profiles_id_fk`, falling back to `extraction_api_profiles_id_fk`,
-  owner-owned as usual — no profile configured = consolidation off.
+  owner-owned as usual — no profile configured = consolidation off — and
+  both spend the profile's generation budget like every other
+  memory-pipeline call (a reasoning model's thinking used to eat the
+  fixed 300/100 caps before the answer landed, which read as empty or
+  unparseable folds).
 - **Reopening re-anchors the span** — flipping a closed arc back to `open`
   (the Stories Reopen button via `arcs/update`, or an `[arc]` tag on a
   closed thread) resets `opened_messages_id_fk` to the latest message and

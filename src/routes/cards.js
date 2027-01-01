@@ -1,8 +1,8 @@
 // Character card routes: CRUD, ST import, avatar upload/serve.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, DATA_DIR } from '../db.js';
-import { send, readBody } from '../lib/util.js';
+import { db, DATA_DIR, LIVE_MEMS, TRIG_SQL } from '../db.js';
+import { send, readBody, bodyId, qparams, csvList } from '../lib/util.js';
 import { extractCardJson, normalizeCard } from '../lib/pngcard.js';
 import { CARDS_DIR } from '../lib/files.js';
 import { deleteCardCascade } from '../lib/cascade.js';
@@ -10,7 +10,7 @@ import { deleteCardCascade } from '../lib/cascade.js';
 export default {
     'POST /api/cards/avatar': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         const card = db.prepare('SELECT owner_users_id_fk FROM cards WHERE cards_id_pk=?').get(id);
         if (!card || card.owner_users_id_fk !== u.users_id_pk) return send(res, 403, { error: 'not your card' });
         const file = `cards/${id}.png`;
@@ -38,13 +38,15 @@ export default {
     'POST /api/cards': async (req, res, u) => {
         const b = await readBody(req);
         if (!b.name) return send(res, 400, { error: 'name required' });
-        const list = v => JSON.stringify(typeof v === 'string' ? v.split(',').map(t => t.trim()).filter(Boolean) : (v || []));
+        const list = v => JSON.stringify(csvList(v));
         const id = db.prepare(`INSERT INTO cards (owner_users_id_fk,name,description,personality,scenario,first_message,
-            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk,
+            acp_command,acp_cwd,acp_perms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
             .run(u.users_id_pk, b.name, b.description || '', b.personality || '', b.scenario || '', b.first_message || '',
                 b.mes_example || '', b.system_prompt || '', b.post_history_instructions || '',
                 list(b.tags), list(b.nicknames),
-                b.creator || '', b.profileId || null).lastInsertRowid;
+                b.creator || '', b.profileId || null,
+                b.acp_command || '', b.acp_cwd || '', b.acp_perms || 'ask').lastInsertRowid;
         send(res, 200, { id });
     },
     // Import a SillyTavern card: {png_b64} for PNG cards, {card} for JSON.
@@ -79,7 +81,7 @@ export default {
     // matching is normalized (case + non-alphanumerics stripped) so
     // 'SirRackington' finds 'Sir Rackington' content and 'Rackington' keys.
     'GET /api/cards/refs': async (req, res, u) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         // Same visibility rule as GET /api/cards — own, shared-room, or a
         // shared-room member's persona.
         const card = db.prepare(`SELECT name FROM cards c WHERE c.cards_id_pk=? AND (
@@ -110,14 +112,14 @@ export default {
             JOIN room_members m ON m.rooms_id_fk=r.rooms_id_pk
             WHERE m.cards_id_fk=? AND r.rooms_id_pk IN ${inRooms}`).all(id);
 
-        const TRIGS = `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk)`;
+        const TRIGS = TRIG_SQL('m.');
         const memories = db.prepare(`SELECT m.memories_id_pk id, m.type, m.origin, m.state_key, m.content,
                 r.rooms_id_pk room_id, r.name room, mc.cards_id_fk scoped, ${TRIGS} triggers
             FROM memories m
             JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
             JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk
             LEFT JOIN memory_cards mc ON mc.memories_id_fk=m.memories_id_pk
-            WHERE rm.rooms_id_fk IN ${inRooms} AND m.superseded_by_memories_id_fk IS NULL`)
+            WHERE rm.rooms_id_fk IN ${inRooms} AND ${LIVE_MEMS('m.')}`)
             .all()
             .filter(m => m.scoped === id || hits(m.content) || hits(m.state_key) ||
                 (m.triggers || '').split(',').some(hitsKey));
@@ -141,7 +143,7 @@ export default {
     },
     // Card avatar image.
     'GET /api/avatar': (req, res) => {
-        const id = Number(new URL(req.url, 'http://x').searchParams.get('id'));
+        const id = Number(qparams(req).get('id'));
         const c = db.prepare('SELECT avatar,name FROM cards WHERE cards_id_pk=?').get(id);
         const file = c?.avatar && path.join(DATA_DIR, c.avatar);
         // private (cookie-authed content — browser cache only) + moderate
@@ -162,24 +164,29 @@ export default {
         const b = await readBody(req);
         // profileId tri-state: undefined = keep current pin, null = unpin,
         // number = pin. (COALESCE can't express this — NULL is a real value.)
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         const pin = b.profileId !== undefined ? b.profileId
             : db.prepare('SELECT api_profiles_id_fk AS p FROM cards WHERE cards_id_pk=?').get(id)?.p ?? null;
         db.prepare(`UPDATE cards SET name=COALESCE(?,name), description=COALESCE(?,description),
             personality=COALESCE(?,personality), scenario=COALESCE(?,scenario),
             first_message=COALESCE(?,first_message), mes_example=COALESCE(?,mes_example),
             system_prompt=COALESCE(?,system_prompt), post_history_instructions=COALESCE(?,post_history_instructions),
-            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=? WHERE cards_id_pk=? AND owner_users_id_fk=?`)
+            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=?,
+            acp_command=COALESCE(?,acp_command), acp_cwd=COALESCE(?,acp_cwd), acp_perms=COALESCE(?,acp_perms)
+            WHERE cards_id_pk=? AND owner_users_id_fk=?`)
             .run(b.name ?? null, b.description ?? null, b.personality ?? null, b.scenario ?? null, b.first_message ?? null, b.mes_example ?? null,
                 b.system_prompt ?? null, b.post_history_instructions ?? null,
-                b.tags !== undefined ? JSON.stringify(typeof b.tags === 'string' ? b.tags.split(',').map(t => t.trim()).filter(Boolean) : b.tags) : null,
-                b.nicknames !== undefined ? JSON.stringify(typeof b.nicknames === 'string' ? b.nicknames.split(',').map(t => t.trim()).filter(Boolean) : b.nicknames) : null,
-                b.creator ?? null, pin, id, u.users_id_pk);
+                b.tags !== undefined ? JSON.stringify(csvList(b.tags)) : null,
+                b.nicknames !== undefined ? JSON.stringify(csvList(b.nicknames)) : null,
+                b.creator ?? null, pin,
+                b.acp_command ?? null, b.acp_cwd ?? null,
+                b.acp_perms && ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : null,
+                id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
     'POST /api/cards/delete': async (req, res, u) => {
         const b = await readBody(req);
-        const id = b.id || b.world_books_id_pk;
+        const id = bodyId(b);
         if (db.prepare('SELECT 1 FROM cards WHERE cards_id_pk=? AND owner_users_id_fk=?').get(id, u.users_id_pk))
             deleteCardCascade(id);
         send(res, 200, { ok: true });

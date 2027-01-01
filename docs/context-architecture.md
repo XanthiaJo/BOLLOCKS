@@ -59,7 +59,7 @@ Every block is optional — an empty one drops out. A prompt_profile's
 | `memories` | live, unfolded memories **with** triggers | when a trigger word hits the recent scan window — "What happened here" (shared) + "Things \<card\> remembers" (card-scoped) |
 | `arcs` | `room_arcs` | open threads always (headline + beats timeline); closed arcs when a title word resurfaces in chat or a folded memory's trigger fires |
 | `scene` | `type='state'` memory rows | the scene snapshot when present, stamped with its age |
-| `tool_use` | connection's bound tools ∩ registry + custom tools | one-line pointer only — the index is served on demand |
+| `tool_use` | connection's bound tools ∩ registry + custom tools | policy + bound tool names; schemas served on demand |
 | `instructions` | built-in steering + card's `post_history_instructions` appended | always (card part when filled) |
 | history slice | `messages` | newest 30; `for_users` lines and (when `history` is bound) stale tool echoes excluded |
 | `time` | `include_time` profile flag | clock block below history |
@@ -99,7 +99,13 @@ flowchart TB
   targeted (`for_users`) lines.
 - Tool *discovery* is separate from tool *use*: `use_tool` with no name
   returns the enabled catalog + schemas, then the model picks — the
-  `tool_use` prompt block deliberately carries no index.
+  `tool_use` prompt block carries just the policy + the bound names. A
+  connection flagged for **direct** call style
+  (`users.settings.tool_direct`, Tools → call style settings) skips the
+  envelope entirely: the real defs ride the request's `tools` field and
+  the model calls them by name in one hop — names + parameter schemas
+  only, the function-level description prose is stripped (`describe:true`
+  still serves it on demand).
 
 ## Updating the store — the background loop
 
@@ -108,7 +114,7 @@ the write side — it runs off message cadence, not reply demand:
 
 ```mermaid
 flowchart LR
-    msg[("messages")] --> ex["extraction pass<br/>every N eligible msgs / context %<br/>[arc] [supersede] dedupe"]
+    msg[("messages")] --> ex["extraction pass<br/>every N eligible msgs / context %<br/>pure-ADD · [arc] tags · insert dedupe"]
     msg --> st["scene-state pass<br/>every K msgs · stale >30min re-pass<br/>(pre-reply + on room open) · state_key diff"]
     mem[("memories +<br/>room_arcs")] --> sw["LLM sweep + state audit<br/>dedupe · thread proposals · fix/retract"]
     msg --> arc["arc close/drop → consolidateArc<br/>span summary + retitle + word-gated fold"]
@@ -130,8 +136,9 @@ Resulting shapes:
 - A **superseded/retired** memory never injects but stays searchable
   (marked), so an old version can't silently pass for current truth.
 - **`mem` activity lines** post pass outcomes into the room when the
-  profile's activity toggle is on — extraction/state/sweep notes, and
-  in detail mode the ops text incl. fold results.
+  profile's activity toggle is on — extraction/state/sweep/audit/arc
+  notes, each at the pass's own `mem_act_*` level (off → detail; state
+  also offers a `diffs` level listing only changed keys).
 
 Other recurring writes: `user_tldr` catch-up recaps post targeted
 `Catch-up for <handle>` lines on room open; `chatsweep` posts

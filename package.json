@@ -1,6 +1,6 @@
 {
     "name": "roleplay-server",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "type": "module",
     "private": true,
     "scripts": {
@@ -10,7 +10,9 @@
         "lint": "eslint .",
         "test": "node --test test/*.test.js",
         "migrations:squash": "node scripts/squash-migrations.mjs",
-        "lint:fix": "eslint . --fix"
+        "lint:fix": "eslint . --fix",
+        "roadmap": "node scripts/gen-roadmap.mjs",
+        "roadmap:check": "node scripts/gen-roadmap.mjs --check"
     },
     "devDependencies": {
         "@eslint/js": "^9.0.0",

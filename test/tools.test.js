@@ -8,8 +8,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { boot, tmp, mockLLM, asUser, until } from './helpers.js';
 import { toolsFor, runTool, toolCatalog } from '../src/lib/tools.js';
-import { setParamOverrides, setToolConns, setSearchBackends } from '../src/lib/toolcfg.js';
-import { db, createUser } from '../src/db.js';
+import { setParamOverrides, setToolConns, setSearchBackends, setToolDirect, isToolDirect } from '../src/lib/toolcfg.js';
+import { db, createUser, migrateSchema } from '../src/db.js';
 
 // A connection object shaped like the api_profiles row generateReply
 // builds — the gate reads users_id_fk + api_profiles_id_pk off it.
@@ -31,7 +31,8 @@ describe('tool registry', () => {
         assert.equal(defs.length, 1);
         assert.equal(defs[0].function.name, 'use_tool');
         assert.match(defs[0].function.description, /describe:true/);
-        // The index is lazy: the prompt block is a pointer, use_tool lists.
+        // The prompt block lists name+description; use_tool still serves
+        // the full index + schemas on demand.
         const cat = toolCatalog(conn);
         assert.deepEqual(cat.map(t => t.name).sort(), ['get_time', 'web_search']);
         assert.match(cat[0].description, /Search the web|current time/i);
@@ -42,6 +43,29 @@ describe('tool registry', () => {
         assert.doesNotMatch(list, /nope/);
         // A direct tool_call by an unbound connection is rejected too.
         assert.match(await runTool('web_search', '{"query":"x"}', { users_id_fk: uid, api_profiles_id_pk: 9 }), /Unknown tool/);
+    });
+
+    test('direct call style ships the real defs alongside use_tool', () => {
+        const uid = createUser('direct_' + Date.now(), 'pw');
+        setToolConns(uid, { get_time: [2, 9], web_search: [2] });
+        const conn = { users_id_fk: uid, api_profiles_id_pk: 2 };
+        // Default stays catalog.
+        assert.deepEqual(toolsFor(conn).map(d => d.function.name), ['use_tool']);
+        assert.equal(isToolDirect(conn), false);
+        // Flagged: real defs ship (schemas included — no describe hop)
+        // with use_tool kept as the index fallback.
+        setToolDirect(uid, [2]);
+        assert.equal(isToolDirect(conn), true);
+        const defs = toolsFor(conn);
+        assert.deepEqual(defs.map(d => d.function.name).sort(), ['get_time', 'use_tool', 'web_search']);
+        const gt = defs.find(d => d.function.name === 'get_time');
+        // Schemas ship, function-level prose stays out — but use_tool's
+        // own description remains (it's the index fallback).
+        assert.equal(gt.function.description, undefined);
+        assert.ok(gt.function.parameters);
+        assert.ok(defs.find(d => d.function.name === 'use_tool').function.description);
+        // A bound-but-unflagged connection on the same owner stays catalog.
+        assert.deepEqual(toolsFor({ users_id_fk: uid, api_profiles_id_pk: 9 }).map(d => d.function.name), ['use_tool']);
     });
 
     test('runTool reports unknown tools and bad args instead of throwing', async () => {
@@ -167,15 +191,63 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs.length, 2);
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        // The Functions prompt block is a pointer — the index stays lazy.
-        assert.match(reqs[0].messages[0].content, /outside your scope/);
-        assert.doesNotMatch(reqs[0].messages[0].content, /web_search — Search the web/);
+        // The Functions block carries the bound catalog — name + one-line
+        // description — so the model knows what exists without a discovery hop.
+        assert.match(reqs[0].messages[0].content, /available functions are listed/);
+        assert.match(reqs[0].messages[0].content, /Functions: web_search\./);
+        // Only bound tools are named (github isn't bound to this conn).
+        assert.doesNotMatch(reqs[0].messages[0].content, /github/);
+        // No recall tool bound → no "you hold more" clause (it names tools).
+        assert.doesNotMatch(reqs[0].messages[0].content, /more than this prompt shows/);
         const toolMsg = reqs[1].messages.find(m => m.role === 'tool');
         assert.equal(toolMsg.tool_call_id, 'call_1');
         assert.match(toolMsg.content, /Earl Grey — A black tea flavoured with bergamot\./);
 
         const logs = (await s.get(`promptlog?room=${room}`)).json.logs;
         assert.ok(logs.some(l => l.kind === 'reply-tool'));
+    });
+
+    test('the Functions pointer sells recall only when a recall tool is bound', async () => {
+        const profId = (await s.post('profiles', { name: 'Recall', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'memory_search', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira2', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Recall room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Do you remember the fall?' });
+
+        const nReqs = () => llm.requests.filter(r => r.url.endsWith('/chat/completions')).length;
+        const before = nReqs();
+        await s.post('generate', { room, card });
+        const req = JSON.parse(llm.requests.filter(r => r.url.endsWith('/chat/completions'))[before].body);
+        assert.match(req.messages[0].content, /more than this prompt shows/);
+        assert.match(req.messages[0].content, /call memory_search/);
+    });
+
+    test('a custom tool-use prompt replaces the built-in instruction and keeps the recall pointer', async () => {
+        const profId = (await s.post('profiles', { name: 'CustomPrompt', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/conns', { name: 'memory_search', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira3', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Custom prompt room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'Do you remember the fall?' });
+        const systemPrompt = async () => {
+            const before = llm.requests.filter(r => r.url.endsWith('/chat/completions')).length;
+            await s.post('generate', { room, card });
+            return JSON.parse(llm.requests.filter(r => r.url.endsWith('/chat/completions'))[before].body).messages[0].content;
+        };
+        await s.post('tools/prompt', { prompt: 'Check the archives before denying a memory.' });
+        try {
+            const sys = await systemPrompt();
+            assert.match(sys, /Check the archives before denying a memory\./);
+            assert.doesNotMatch(sys, /available functions are listed/);
+            // The bound catalog and recall pointer describe the connection's
+            // bindings — a stored prompt can't — so both ride after it.
+            assert.match(sys, /Functions: memory_search/);
+            assert.match(sys, /more than this prompt shows/);
+            assert.match(sys, /call memory_search/);
+        } finally { await s.post('tools/prompt', { prompt: '' }); }
+        // Blank restores the built-in instruction.
+        assert.match(await systemPrompt(), /available functions are listed/);
     });
 
     test('/tool runs a bound tool as the user and posts the result', async () => {
@@ -283,11 +355,38 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         const room = (await s.post('rooms', { name: 'Hist sys room' })).json.id;
         await s.post('say', { room, text: 'needleword from a person' });
         await s.post('say', { room, text: '/sys Tester → web_search → needleword in a tool echo' });
-        await s.post('say', { room, text: '/sys image → needleword caption on the door' });
+        // Image-caption rows come only from the vision pass — producers
+        // write stype='image' now (#491), so seed the row the same way.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,'image → needleword caption on the door',1,'image')").run(room);
+        ldb.close();
         const found = await s.post('say', { room, text: '/tool history search=needleword' });
         assert.match(found.json.text, /: needleword from a person/);
         assert.match(found.json.text, /sys: image → needleword caption/);
         assert.doesNotMatch(found.json.text, /tool echo/); // non-image sys lines don't match
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/tool history search stems words and ANDs terms', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist fts room' })).json.id;
+        await s.post('say', { room, text: 'nearly fainted at midnight' });
+        await s.post('say', { room, text: 'just the midnight chimes' });
+        await s.post('say', { room, text: 'the stool had fallen over by the sink' });
+        // 'faint' stems to the same root as 'fainted' — a LIKE substring
+        // never reached this. 'midnight'-only noise is AND'd out.
+        const found = await s.post('say', { room, text: '/tool history search=faint midnight' });
+        assert.match(found.json.text, /: nearly fainted at midnight/);
+        assert.doesNotMatch(found.json.text, /: just the midnight chimes/);
+        // Irregular forms: 'fell' expands to its group and hits 'fallen'.
+        const fell = await s.post('say', { room, text: '/tool history search=fell' });
+        assert.match(fell.json.text, /: the stool had fallen over/);
+        // Partial words FTS can't tokenize still fall back to substring —
+        // neither 'dnight' nor 'chim' is a token, so LIKE must find it.
+        const partial = await s.post('say', { room, text: '/tool history search=dnight chim' });
+        assert.match(partial.json.text, /: just the midnight chimes/);
         await s.post('rooms/delete', { id: room });
     });
 
@@ -316,6 +415,42 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('tools/conns', { name: 'history', conns: [] });
         assert.match(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
         await s.post('rooms/delete', { id: room });
+    });
+
+    test('history binding keeps followed chat lines in prompt history', async () => {
+        // Regression (2027-01-01 live): the canRecall clause's `m.stype
+        // IN ('tool','thinking')` is NULL for say/ai rows — NOT (NULL
+        // AND EXISTS follower) filtered them, so a bound connection's
+        // history held only the last line and a regen prompt held no
+        // chat at all (replies replayed a stale scene).
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Hist keep room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'first lantern line' });
+        await s.post('generate', { room, card }); // the reply arms the EXISTS follower
+        await s.post('say', { room, text: 'second lantern line' });
+
+        const at = llm.requests.length;
+        await s.post('generate', { room, card });
+        const req = llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions'))
+            .map(r => JSON.parse(r.body)).at(-1);
+        assert.match(JSON.stringify(req.messages), /first lantern line/);
+
+        // The swipe regen is the case that went fully chat-free on live:
+        // every chat row before beforeId has a follower.
+        const ai = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.kind === 'ai').at(-1);
+        const at2 = llm.requests.length;
+        assert.equal((await s.post('messages/swipe', { id: ai.id, dir: 1 })).status, 200);
+        const req2 = llm.requests.slice(at2).filter(r => r.url.endsWith('/chat/completions'))
+            .map(r => JSON.parse(r.body)).at(-1);
+        const tr2 = JSON.stringify(req2.messages);
+        assert.match(tr2, /first lantern line/);
+        assert.match(tr2, /second lantern line/);
+
+        await s.post('rooms/delete', { id: room });
+        await s.post('cards/delete', { id: card });
     });
 
     test('tools/connTools rewrites one connection\'s whole tool set — the transposed gate', async () => {
@@ -364,11 +499,12 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         assert.doesNotMatch(JSON.stringify(gens[0].messages), /→ web_search →/);
         // The tool did re-fire: a later hop carries a role:tool result…
         assert.ok(gens.some(g => g.messages.some(m => m.role === 'tool')));
-        // …and a fresh echo posted as its own sys line (appended at the
-        // tail — the reply's slot is mid-transcript; the old echo stays
-        // put as the first swipe's provenance).
-        const echoes = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.stype === 'tool');
-        assert.equal(echoes.length, 2);
+        // …and each pass's echo folded into its own variant's payload —
+        // sys lines travel with their variant now, never tail rows.
+        const a = (await s.get(`room?id=${room}`)).json.messages.find(m => m.kind === 'ai');
+        const folded = JSON.parse(a.swipes).flatMap(v => v.s || []).filter(t => t.includes('→ web_search →'));
+        assert.equal(folded.length, 2);
+        assert.ok(!(await s.get(`room?id=${room}`)).json.messages.some(m => m.stype === 'tool'));
         await s.post('rooms/delete', { id: room });
     });
 });
@@ -570,6 +706,20 @@ describe('search backends (users.settings)', () => {
         await s.post('tools/hops', { maxHops: 5 });
     });
 
+    test('tools/prompt stores the tool-use prompt override — blank restores the built-in', async () => {
+        const g = async () => (await s.get('tools')).json;
+        assert.equal((await g()).toolSystemPrompt, '');
+        // The editor's placeholder is the real built-in, served like the
+        // other override defaults — never a hand-kept copy.
+        assert.match((await g()).toolPromptDefault, /^You have tools:/);
+        assert.equal((await s.post('tools/prompt', { prompt: 42 })).status, 400);
+        assert.equal((await s.post('tools/prompt', { prompt: 'x'.repeat(12001) })).status, 400);
+        assert.equal((await s.post('tools/prompt', { prompt: 'Check first, then answer.' })).status, 200);
+        assert.equal((await g()).toolSystemPrompt, 'Check first, then answer.');
+        assert.equal((await s.post('tools/prompt', { prompt: '' })).status, 200);
+        assert.equal((await g()).toolSystemPrompt, '');
+    });
+
 });
 
 describe('custom tools', () => {
@@ -722,8 +872,9 @@ describe('custom tool CRUD + reply loop', () => {
         assert.ok(seen.some(q => q.url === '/weather?city=Paris'));
         const reqs = llm.requests.filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
         assert.equal(reqs[0].tools[0].function.name, 'use_tool');
-        assert.match(reqs[0].messages[0].content, /outside your scope/);
-        assert.doesNotMatch(reqs[0].messages[0].content, /get_weather — Get the weather/);
+        assert.match(reqs[0].messages[0].content, /available functions are listed/);
+        // Custom tools are named in the list alongside built-ins.
+        assert.match(reqs[0].messages[0].content, /Functions: get_weather\./);
         assert.match(reqs[1].messages.find(m => m.role === 'tool').content, /"temp":21/);
     });
 
@@ -848,7 +999,7 @@ describe('github tool (mock api)', () => {
                 additions: 10, deletions: 2, changed_files: 2, body: 'does the thing',
             });
             if (p === '/repos/o/r/pulls/7/files') return send(res, 200, [
-                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1 },
+                { status: 'modified', filename: 'src/a.js', additions: 8, deletions: 1, patch: '@@ -1,3 +1,4 @@\n-old line\n+new line' },
                 { status: 'added', filename: 'src/c.js', additions: 2, deletions: 1 },
             ]);
             if (p === '/repos/o/r/pulls/7/reviews') return send(res, 200, [
@@ -858,7 +1009,7 @@ describe('github tool (mock api)', () => {
                 sha: 'abc1234deadbeef',
                 commit: { message: 'fix all\n\ndetails', author: { name: 'Cara', date: '2026-01-06T00:00:00Z' } },
                 stats: { additions: 5, deletions: 3 },
-                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3 }],
+                files: [{ status: 'modified', filename: 'src/a.js', additions: 5, deletions: 3, patch: '@@ -10,2 +10,3 @@\n+commit hunk' }],
             });
             return send(res, 404, { message: 'Not Found' });
         });
@@ -923,6 +1074,17 @@ describe('github tool (mock api)', () => {
         assert.match(await ghRun({ repo: 'o/r', action: 'commit' }), /needs a sha/);
     });
 
+    test('diff returns the patches for a PR number or a commit sha', async () => {
+        const pr = await ghRun({ repo: 'o/r', action: 'diff', number: 7 });
+        assert.match(pr, /#7 — 2 files changed/);
+        assert.match(pr, /modified src\/a\.js \(\+8 −1\)\n@@ -1,3 \+1,4 @@\n-old line\n\+new line/);
+        assert.match(pr, /added src\/c\.js.*\n\(no patch/); // binary/oversized → placeholder, not a hole
+        const commit = await ghRun({ repo: 'o/r', action: 'diff', sha: 'abc1234' });
+        assert.match(commit, /abc1234dea — 1 file changed/);
+        assert.match(commit, /\+commit hunk/);
+        assert.match(await ghRun({ repo: 'o/r', action: 'diff' }), /needs a PR number or a commit sha/);
+    });
+
     test('errors name the problem — bad repo, missing path, 404, unknown action', async () => {
         assert.match(await ghRun({ repo: 'noslash' }), /owner\/name/);
         assert.match(await ghRun({ repo: 'o/r', action: 'file' }), /needs a path/);
@@ -982,6 +1144,11 @@ describe('memory_search', () => {
         runTool('memory_search', JSON.stringify(args), conn ?? boundConn(uid, 9, { memory_search: [9] }), room, cardId);
 
     before(() => {
+        // The raw-import handle gets the schema block only — server.js is
+        // what runs migrateSchema. memory_search selects a migrated column
+        // (invalidated_at_msg), so this suite migrates its own throwaway
+        // BOLLOCKS_DATA db like a booted server would.
+        migrateSchema();
         uid = createUser('memsrch', 'pw');
         room = db.prepare("INSERT INTO rooms (name, owner_users_id_fk) VALUES ('Memsrch room', ?)").run(uid).lastInsertRowid;
         cardA = db.prepare("INSERT INTO cards (owner_users_id_fk,name) VALUES (?,'Rem')").run(uid).lastInsertRowid;
@@ -1061,6 +1228,33 @@ describe('memory_search', () => {
         assert.doesNotMatch(win, /gift from Karima/);
         // Malformed dates refuse instead of silently widening.
         assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
+    });
+
+    test('FTS recall: AND semantics drop one-word noise, OR rescues sloppy queries', async () => {
+        // Both words must hit content — 'alarm'-only rows are noise now.
+        const both = await call({ query: 'alarm gift' });
+        assert.match(both, /gift from Karima/);
+        assert.doesNotMatch(both, /battery died|different alarm|old alarm line/);
+        // Stemming: 'winding' stems to 'wind', matching 'winds'.
+        assert.match(await call({ query: 'winding' }), /Rem secretly winds/);
+        // Irregulars: 'fell' expands to its group, reaching 'fallen'.
+        mem('The vase fell off the sill', {});
+        assert.match(await call({ query: 'fallen' }), /vase fell off the sill/);
+        // OR fallback: no row holds both words, each alone still lands.
+        const or = await call({ query: 'gift vault' });
+        assert.match(or, /gift from Karima/);
+        assert.match(or, /cracked the vault/);
+    });
+
+    test('uncapped results trim to 50 — the head reports the real total', async () => {
+        for (let i = 0; i < 55; i++) mem(`Filler alarm variant ${i}`, {});
+        const out = await call({ query: 'alarm' });
+        const total = out.match(/^"alarm" — 50 of (\d+) memories:/);
+        assert.ok(total, out.slice(0, 80));
+        assert.ok(Number(total[1]) > 50);
+        // count still pages past the cap.
+        const wide = await call({ query: 'alarm', count: 60 });
+        assert.match(wide, /^"alarm" — 60 of \d+ memories:/);
     });
 });
 
@@ -1178,3 +1372,116 @@ describe('hop cap wrap-up + failure lines', () => {
 
 });
 
+
+describe('direct call style + mid-loop retry', () => {
+    let s, llm, script;
+    before(async () => {
+        // A scriptable mock: each test queues the replies its hops need;
+        // an empty queue answers plainly.
+        script = [];
+        llm = await mockLLM(() => script.length ? script.shift() : { content: 'Kira: done.' });
+        s = await boot(tmp('tools-direct'));
+        await s.login('admin');
+    });
+    after(async () => { await s.stop(); await llm.close(); });
+
+    const mkRoom = async (name, cardName, { direct = false, tools = [] } = {}) => {
+        const profId = (await s.post('profiles', { name, apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
+        await s.post('tools/connTools', { conn: profId, tools });
+        if (direct) assert.equal((await s.post('tools/style', { conn: profId, style: 'direct' })).status, 200);
+        const card = (await s.post('cards', { name: cardName, profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: `${name} room` })).json.id;
+        await s.post('members', { room, cardId: card });
+        return { profId, card, room };
+    };
+    const reqs = at => llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions')).map(r => JSON.parse(r.body));
+
+    test('connTools direct flag round-trips and ships real defs in the request', async () => {
+        const { profId, card, room } = await mkRoom('Direct', 'Dira', { direct: true, tools: ['get_time'] });
+        assert.ok((await s.get('tools')).json.direct.includes(profId));
+        // Route guards: unknown profile 404, bad style 400.
+        assert.equal((await s.post('tools/style', { conn: 999999, style: 'direct' })).status, 404);
+        assert.equal((await s.post('tools/style', { conn: profId, style: 'sideways' })).status, 400);
+
+        script = [
+            { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: 'call_d1', type: 'function', function: { name: 'get_time', arguments: '{}' } }] },
+            { content: 'Dira: it is noon somewhere.' },
+        ];
+        const at = llm.requests.length;
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'it is noon somewhere.');
+        const bodies = reqs(at);
+        // Real defs ride the request with use_tool kept as the index —
+        // and the model's direct get_time call ran in one hop.
+        const names = bodies[0].tools.map(t => t.function.name);
+        assert.ok(names.includes('get_time'));
+        assert.ok(names.includes('use_tool'));
+        assert.equal(bodies.length, 2);
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        assert.ok(msgs.some(m => /^Dira → get_time → /.test(m.text)));
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('catalog connections still get only the use_tool envelope', async () => {
+        const { card, room } = await mkRoom('Cata', 'Catta', { tools: ['get_time'] });
+        script = [{ content: 'Catta: plain answer.' }];
+        const at = llm.requests.length;
+        assert.equal((await s.post('generate', { room, card })).status, 200);
+        assert.deepEqual(reqs(at)[0].tools.map(t => t.function.name), ['use_tool']);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('an empty response retries once before giving up', async () => {
+        const { card, room } = await mkRoom('Flaky', 'Flake');
+        script = [{ content: '' }, { content: 'Flake: back after the blank.' }];
+        const at = llm.requests.length;
+        const r = await s.post('generate', { room, card });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.text, 'back after the blank.');
+        assert.equal(reqs(at).length, 2);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('a mid tool-call death names itself and /continue steers the resume', async () => {
+        const { card, room } = await mkRoom('MidTool', 'Midway', { direct: true, tools: ['get_time'] });
+        script = [
+            { content: '', finish_reason: 'tool_calls', tool_calls: [
+                { id: 'call_m1', type: 'function', function: { name: 'get_time', arguments: '{}' } }] },
+            { content: '' }, // the post-tool hop dies empty
+            { content: '' }, // and so does the one retry
+        ];
+        assert.equal((await s.post('generate', { room, card })).status, 500);
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const line = msgs.find(m => m.kind === 'sys' && /couldn't reply/.test(m.text));
+        assert.match(line.text, /^Midway → couldn't reply — it returned nothing mid tool-call$/);
+        assert.ok(msgs.some(m => /^Midway → get_time → /.test(m.text)));
+
+        // /continue sees the in-flight echo and tells the model to pick
+        // the call back up rather than apologize and move on.
+        script = [{ content: 'Midway: it was half past when I checked.' }];
+        const at = llm.requests.length;
+        const c = await s.post('say', { room, text: '/continue' });
+        assert.equal(c.status, 200);
+        assert.match(JSON.stringify(reqs(at)[0].messages), /cut off mid function-call/);
+        await s.post('rooms/delete', { id: room });
+    });
+
+    test('/continue after a plain failure stays generic', async () => {
+        const { card, room } = await mkRoom('Plain', 'Placid');
+        script = [{ content: '' }, { content: '' }];
+        assert.equal((await s.post('generate', { room, card })).status, 500);
+        const line = (await s.get(`room?id=${room}`)).json.messages
+            .find(m => m.kind === 'sys' && /couldn't reply/.test(m.text));
+        assert.match(line.text, /^Placid → couldn't reply — it returned nothing$/);
+
+        script = [{ content: 'Placid: second try.' }];
+        const at = llm.requests.length;
+        assert.equal((await s.post('say', { room, text: '/continue' })).status, 200);
+        const body = JSON.stringify(reqs(at)[0].messages);
+        assert.doesNotMatch(body, /mid function-call/);
+        assert.match(body, /carry on/);
+        await s.post('rooms/delete', { id: room });
+    });
+});

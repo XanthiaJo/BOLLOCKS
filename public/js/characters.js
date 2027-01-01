@@ -1,4 +1,3 @@
-const $=id=>document.getElementById(id);
 // Crop-drag wiring
 document.addEventListener('DOMContentLoaded',()=>{
   const box=$('cropbox');let drag=null;
@@ -24,9 +23,16 @@ initHead($('pagehead'),{
 });
 let me='',allCards=[];
 async function load(){
+  // ?id=<card> deep-link (chat avatar clicks) — consume once so later
+  // reloads keep the user's own pick instead of re-jumping to it.
+  const qid=new URLSearchParams(location.search).get('id');
+  if(qid){localStorage.mp_char=qid;history.replaceState(null,'',location.pathname)}
   const [{cards},who]=await Promise.all([get('cards'),get('me')]);
   me=who.handle;allCards=cards||[];
-  if(!selCardId()){const c=allCards.find(x=>x.id===Number(localStorage.mp_char));if(c)edit(c);else localStorage.mp_char=0}
+  // Always re-run edit() for the remembered card — on refresh the browser
+  // may restore ed_id/charsel while every other field stays empty, which
+  // used to satisfy selCardId() and skip the repopulation entirely.
+  {const c=allCards.find(x=>x.id===Number(localStorage.mp_char||selCardId()));if(c)edit(c);else localStorage.mp_char=0}
   fillSel('charsel',allCards.map(c=>({id:c.id,name:c.name+(c.is_persona?' ★':'')})),selCardId(),'— pick a character —');
   syncCharBar(allCards.find(c=>c.id===selCardId()));
 }
@@ -48,8 +54,7 @@ const profName=c=>c.api_profiles_id_fk?(' · '+(profs.find(p=>p.id===c.api_profi
 async function loadProfs(){
   const {profiles}=await get('profiles');
   profs=profiles||[];
-  $('ed_profile').innerHTML='<option value="">default</option>'+
-    profs.filter(p=>p.kind!=='search').map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('ed_profile').innerHTML=connOpts(profs,{none:'default'});
 }
 
 function editIdx(i){edit(allCards[i])}
@@ -119,14 +124,18 @@ function edit(c){
   $('wizard').hidden=true;
   $('edtitle').textContent=(mine?'Edit ':'')+c.name+(mine?'':` (${c.owner})`);
   $('ed_av').src=c.avatar?'/api/avatar?id='+c.id+'&t='+Date.now():'';
-  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_nicks').value=JSON.parse(c.nicknames||'[]').join(', ');
+  $('ed_id').value=c.id;$('ed_name').value=c.name;$('ed_desc').value=c.description;$('ed_personality').value=c.personality||'';$('ed_scenario').value=c.scenario||'';$('ed_first').value=c.first_message||'';$('ed_mesex').value=c.mes_example||'';$('ed_sysp').value=c.system_prompt||'';$('ed_phi').value=c.post_history_instructions||'';$('ed_nicks').value=JSON.parse(c.nicknames||'[]').join(', ');$('ed_acp').value=c.acp_command||'';$('ed_acpcwd').value=c.acp_cwd||'';$('ed_acpperms').value=c.acp_perms||'auto';
   if(mine){$('ed_creator').value=c.creator||'';$('ed_profile').value=c.api_profiles_id_fk||'';}
   initGuided();
   document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=!mine);
-  // Mode toggles stay live on read-only views — switching views is safe.
-  if(!mine)['p_guided','p_raw','m_rows','m_raw'].forEach(i=>$(i).disabled=false);
   $('charsel').value=c.id;syncCharBar(c);
-  mpOpenEditor('inline')}
+  mpOpenEditor('inline');
+  // edlock view: own cards open locked behind [Edit]; foreign cards are
+  // view-only — no Edit affordance, fields never unlock. Mode toggles
+  // stay live on view — they switch presentation, they don't edit.
+  edSetEditing($('editor'),false);
+  const eb=$('editor').querySelector('.edbtns .ededit');if(eb)eb.hidden=!mine;
+  ['p_guided','p_raw','m_rows','m_raw'].forEach(i=>{$(i).disabled=false;$(i).removeAttribute('data-edlock')});}
 let cropImg=null,cropX=0,cropY=0,cropSize=0,cropScale=1;
 function pickAvatar(inp){
   const f=inp.files[0];inp.value='';if(!f)return;
@@ -162,15 +171,15 @@ function cropConfirm(){
     if(r.error)alert(r.error);else $('ed_av').src='/api/avatar?id='+id+'&t='+Date.now();});
   else{$('ed_av').src=url;$('ed_av').dataset.pending=b64;}
 }
-function clearEd(){$('refs').hidden=true;$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;localStorage.mp_char=0;syncCharBar(null);initGuided()}
+function clearEd(){$('refs').hidden=true;$('edtitle').textContent='New character';['ed_id','ed_name','ed_desc','ed_personality','ed_scenario','ed_first','ed_mesex','ed_sysp','ed_phi','ed_nicks','ed_creator','ed_acp','ed_acpcwd'].forEach(i=>$(i).value='');$('ed_profile').value='';$('ed_acpperms').value='auto';$('ed_av').src='';$('ed_av').dataset.pending='';$('charsel').value=0;localStorage.mp_char=0;syncCharBar(null);initGuided()}
 function cancelEd(){const id=Number($('ed_id').value)||0;const c=id?allCards.find(c=>c.id===id):null;c?edit(c):clearEd()}
-function newCard(){edRO=false;clearEd();$('wizard').hidden=true;document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>el.disabled=false);mpOpenEditor('inline')}
+function newCard(){edRO=false;clearEd();$('wizard').hidden=true;document.querySelectorAll('#editor input:not([type=hidden]),#editor textarea,#editor select,#editor button').forEach(el=>{el.disabled=false;el.removeAttribute('data-edlock')});mpOpenEditor('inline');edSetEditing($('editor'),true)}
 
 async function saveCard(){
   const id=$('ed_id').value;
   if(edPMode==='guided')$('ed_personality').value=gpCompile(edGP);
   if(edMMode==='rows')$('ed_mesex').value=gmCompile(edGM);
-  const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,nicknames:$('ed_nicks').value,creator:me,profileId:Number($('ed_profile').value)||null};
+  const b={name:$('ed_name').value.trim(),description:$('ed_desc').value,personality:$('ed_personality').value,scenario:$('ed_scenario').value,first_message:$('ed_first').value,mes_example:$('ed_mesex').value,system_prompt:$('ed_sysp').value,post_history_instructions:$('ed_phi').value,nicknames:$('ed_nicks').value,creator:me,profileId:Number($('ed_profile').value)||null,acp_command:$('ed_acp').value.trim(),acp_cwd:$('ed_acpcwd').value.trim(),acp_perms:$('ed_acpperms').value};
   if(!b.name)return alert('needs a name');
   const r=id?await api('cards/update',{id:Number(id),...b}):await api('cards',b);
   // A cropped-but-never-saved card keeps its avatar as pending b64 —
@@ -188,7 +197,7 @@ async function importCard(input){
   if(f.name.endsWith('.json')){
     r=await api('cards/import',{card:await f.text()});
   }else{
-    const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result.split(',')[1]);fr.readAsDataURL(f)});
+    const b64=await fileToB64(f);
     r=await api('cards/import',{png_b64:b64});
   }
   if(r.error)return alert(r.error);

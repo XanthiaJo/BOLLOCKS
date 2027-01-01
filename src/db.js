@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     sessions_token_pk TEXT PRIMARY KEY,
     users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
-    created TEXT DEFAULT (datetime('now'))
+    created TEXT DEFAULT (datetime('now')),
+    shell INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS rooms (
     rooms_id_pk INTEGER PRIMARY KEY,
@@ -59,7 +60,8 @@ CREATE TABLE IF NOT EXISTS cards (
     alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
-    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk),
+    acp_command TEXT DEFAULT '', acp_cwd TEXT DEFAULT '', acp_perms TEXT DEFAULT 'ask'
 );
 CREATE TABLE IF NOT EXISTS messages (
     messages_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,9 +75,24 @@ CREATE TABLE IF NOT EXISTS messages (
     sys INTEGER DEFAULT 0,
     image TEXT,
     image_desc TEXT,
-    for_users_id_fk INTEGER REFERENCES users(users_id_pk)
+    for_users_id_fk INTEGER REFERENCES users(users_id_pk),
+    stype TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
+-- FTS5 shadow of messages.text for history's search — term matching +
+-- porter stemming where a LIKE %q% substring misses inflected forms
+-- ("fell over" vs "falling over"). Triggers keep it in sync.
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, tokenize='porter');
+CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+    DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+    INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
+END;
 CREATE TABLE IF NOT EXISTS world_books (
     world_books_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk),
@@ -137,6 +154,20 @@ CREATE TABLE IF NOT EXISTS room_memories (
     memories_id_fk INTEGER NOT NULL REFERENCES memories(memories_id_pk) ON DELETE CASCADE,
     PRIMARY KEY (rooms_id_fk, memories_id_fk)
 );
+-- FTS5 shadow of memories.content for memory_search's ranked recall
+-- (bm25 + porter stemming). The triggers keep it in sync for every
+-- write path — inserts, content edits, cascade deletes, seeds.
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, tokenize='porter');
+CREATE TRIGGER IF NOT EXISTS memories_fts_ai AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_fts_ad AFTER DELETE ON memories BEGIN
+    DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+END;
+CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
+    DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+    INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content);
+END;
 CREATE TABLE IF NOT EXISTS room_arcs (
     room_arcs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk),
@@ -188,6 +219,11 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_refresh INTEGER DEFAULT 1,
     mem_activity INTEGER DEFAULT 0,
     mem_activity_detail INTEGER DEFAULT 0,
+    mem_act_extract TEXT DEFAULT 'summary',
+    mem_act_state TEXT DEFAULT 'summary',
+    mem_act_sweep TEXT DEFAULT 'summary',
+    mem_act_audit TEXT DEFAULT 'summary',
+    mem_act_arc TEXT DEFAULT 'off',
     extraction_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
     mem_canon_budget INTEGER DEFAULT 800,
     mem_max_arcs INTEGER DEFAULT 10,
@@ -291,24 +327,53 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     CASE WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN 'sys'
          WHEN c.is_persona=1 THEN 'say'
          ELSE 'ai' END kind,
-    -- sys subtype for per-type display toggles on the chat page: dice
-    -- rolls carry sys=2; sys=1 lines are classified by their text prefix
-    -- ('Catch-up for', 'image →', 'memory →', '<card> → <tool> → …'),
-    -- anything else is 'sys'. 'memory →' must precede the tool glob —
-    -- it matches it.
-    CASE WHEN m.sys=2 THEN 'dice'
-         WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
-            WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
-            WHEN m.text LIKE 'image →%' THEN 'image'
-            WHEN m.text LIKE 'memory →%' THEN 'mem'
-            WHEN m.text LIKE '% → %' THEN 'tool'
-            ELSE 'sys' END
-    END stype
+    -- sys subtype for the chat page's per-type display toggles — stored
+    -- at write time (#491): dice rolls sys=2, sys lines carry
+    -- tldr/image/mem_*/thinking/tool/'sys' (plain). The 'Name → x → y'
+    -- text shape is still the display convention but is no longer the
+    -- type itself — a producer that forgets stype lands NULL, which the
+    -- frontend reads like 'sys'.
+    m.stype
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
+// Canonical WHERE fragments — the arg is the caller's table prefix
+// ('m.', 'n.', '' for a bare column). for_users_id_fk targets a sys
+// line at one user (catch-up recaps): other members must never see it
+// in views, streams, history or search — VISIBLE_MSGS is the per-viewer
+// view, PUBLIC_MSGS the shared (generation) view.
+export const VISIBLE_MSGS = a => `(${a}for_users_id_fk IS NULL OR ${a}for_users_id_fk=?)`;
+export const PUBLIC_MSGS = a => `${a}for_users_id_fk IS NULL`;
+// A live memory was never superseded — retracted/tombstoned rows must
+// not inject, search as current, or be edited into. Trigger words live
+// in memory_triggers; CARD_VISIBLE is "room-shared or scoped to ? (card)".
+export const LIVE_MEMS = a => `${a}superseded_by_memories_id_fk IS NULL`;
+export const TRIG_SQL = a => `(SELECT GROUP_CONCAT(mt.word,',') FROM memory_triggers mt WHERE mt.memories_id_fk=${a}memories_id_pk)`;
+export const HAS_TRIG = a => `EXISTS (SELECT 1 FROM memory_triggers mt WHERE mt.memories_id_fk=${a}memories_id_pk)`;
+export const MEM_SHARED = a => `NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=${a}memories_id_pk)`;
+export const CARD_VISIBLE = a => `(${MEM_SHARED(a)}
+    OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=${a}memories_id_pk AND mc.cards_id_fk=?))`;
+
+// Non-persona room members — the cards that can speak. Binds roomId.
+export const AI_MEMBERS = `FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+    WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
+export const aiMembers = (roomId, cols = 'c.*, c.cards_id_pk AS id, rm.talkativeness', extra = '') =>
+    db.prepare(`SELECT ${cols} ${AI_MEMBERS} ${extra}`).all(roomId);
+
+/** The user's persona card — null until one exists. */
+export const personaCard = (uid, cols = 'cards_id_pk') =>
+    db.prepare(`SELECT ${cols} FROM cards WHERE owner_users_id_fk=? AND is_persona=1`).get(uid);
+
+/** A pinned profile becomes a callable conn ({...p, apiUrl}) — null
+ *  unless it exists, has a url, and (when uid given) belongs to uid.
+ *  Borrowed profiles are ignored, never used. */
+export const profileConn = (pid, uid) => {
+    const p = pid && db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE api_profiles_id_pk=?').get(pid);
+    return (p?.api_url && (uid === undefined || p.users_id_fk === uid)) ? { ...p, apiUrl: p.api_url } : null;
+};
+
 export const userForToken = t =>
-    t && db.prepare('SELECT u.*, u.users_id_pk AS id FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
+    t && db.prepare('SELECT u.*, u.users_id_pk AS id, s.shell FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
 
 /** The caller's active connection profile (falls back to legacy settings JSON). */
 export function activeProfile(userId) {
@@ -345,11 +410,15 @@ export function setUserSetting(userId, key, value) {
  *     edit an existing step (a DB that logged the old name would drift).
  *   - Steps must be idempotent (guarded ALTERs / existence checks) — a
  *     crash mid-step re-runs it cleanly on the next boot.
- *   - CAP: keep the list ≤ MIGRATION_CAP entries. When it crosses,
- *     squash: fold the oldest non-baseline steps into a NEW
- *     `v<x.y>-baseline` entry placed after the previous baseline, and
- *     delete the folded entries. Never merge into a baseline name a DB
- *     may already have logged — the folded steps would be skipped there. */
+ *   - CAP: keep the list ≤ MIGRATION_CAP entries. Squashing is
+ *     AUTOMATIC — don't run it by hand: the Migration Squash workflow
+ *     runs scripts/squash-migrations.mjs on any push touching this file
+ *     (PR branches too) and commits the fold back; the Stable Release
+ *     workflow squashes again at version-bump. The squash folds the
+ *     oldest non-baseline steps into a NEW `v<x.y>-baseline` entry
+ *     placed after the previous baseline and deletes the folded
+ *     entries. Never merge into a baseline name a DB may already have
+ *     logged — the folded steps would be skipped there. */
 const colsOf = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 const addCol = (t, c, decl) => { if (!colsOf(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${decl}`); };
 
@@ -359,70 +428,142 @@ export const MIGRATIONS = [
         if (Number(db.prepare('PRAGMA user_version').get().user_version) < 8)
             db.exec('PRAGMA user_version=8');
     }],
-    // One-time: import legacy settings-JSON connections as a profile.
-    ['legacy-connection-import', () => {
-        for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
-            const s = JSON.parse(u.settings || '{}');
-            if (!s.apiUrl) continue;
-            const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
-            if (exists) continue;
-            db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
-                VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
-            console.log(`[db] imported connection profile for ${u.handle}`);
-        }
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // legacy-connection-import, memory-firing-cols. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.10.0-baseline', () => {
+        const squashed = [
+            // legacy-connection-import
+            () => {
+                    for (const u of db.prepare('SELECT *, users_id_pk AS id FROM users').all()) {
+                        const s = JSON.parse(u.settings || '{}');
+                        if (!s.apiUrl) continue;
+                        const exists = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=?').get(u.users_id_pk);
+                        if (exists) continue;
+                        db.prepare(`INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active)
+                            VALUES (?,?,?,?,?,1)`).run(u.users_id_pk, 'Default', s.apiUrl, s.model || '', s.key || '');
+                        console.log(`[db] imported connection profile for ${u.handle}`);
+                    }
+                },
+            // memory-firing-cols
+            () => {
+                    addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
+                    addCol('memories', 'last_fired_at', 'TEXT');
+                    addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
+                }
+        ];
+        for (const run of squashed) run();
     }],
-    // Columns added after the v0.2.0 live build.
-    ['memory-firing-cols', () => {
-        addCol('memories', 'last_fired_messages_id_fk', 'INTEGER');
-        addCol('memories', 'last_fired_at', 'TEXT');
-        addCol('memories', 'user_sorted', 'INTEGER DEFAULT 0');
+            // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.10.0-baseline-2, prompt-log-warn. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.1-baseline', () => {
+        const squashed = [
+            // v0.10.0-baseline-2
+            () => {
+                    const squashed = [
+                        // memprofile-sweep-cols
+                        () => {
+                                addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
+                                addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
+                                addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
+                                addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
+                                addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                            },
+                        // message-swipe-cols
+                        () => {
+                                addCol('messages', 'swipes', 'TEXT');
+                                addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+                            }
+                    ];
+                    for (const run of squashed) run();
+                },
+            // prompt-log-warn
+            () => addCol('prompt_logs', 'warn', 'TEXT')
+        ];
+        for (const run of squashed) run();
     }],
-    ['memprofile-sweep-cols', () => {
-        addCol('mem_profiles', 'mem_prune_messages', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep', 'INTEGER DEFAULT 0');
-        addCol('mem_profiles', 'mem_sweep_every', 'INTEGER DEFAULT 5');
-        addCol('mem_profiles', 'sweep_api_profiles_id_fk', 'INTEGER REFERENCES api_profiles(api_profiles_id_pk)');
-        addCol('mem_profiles', 'mem_recent', 'INTEGER DEFAULT 3');
+                        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-beta.1-baseline-3, world-place. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.3-baseline', () => {
+        const squashed = [
+            // v0.11.0-beta.1-baseline-3
+            () => {
+                    const squashed = [
+                        // v0.11.0-beta.1-baseline-2
+                        () => {
+                                const squashed = [
+                                    // v0.11.0-beta.1-baseline-3
+                                    () => {
+                                            const squashed = [
+                                                // v0.11.0-beta.1-baseline-2
+                                                () => {
+                                                        const squashed = [
+                                                            // apiprofile-extra-body
+                                                            () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
+                                                            // apiprofile-tools
+                                                            () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                                        ];
+                                                        for (const run of squashed) run();
+                                                    },
+                                                // search-backends-port
+                                                () => {
+                                                        if (!colsOf('api_profiles').includes('kind')) return;
+                                                        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+                                                        for (const r of searchRows) {
+                                                            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+                                                            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+                                                            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+                                                            list.push({ name: r.name, url: r.api_url, key: r.key });
+                                                            s.search_backends = list;
+                                                            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+                                                        }
+                                                        if (searchRows.length) {
+                                                            const ids = searchRows.map(r => r.api_profiles_id_pk);
+                                                            const q = ids.map(() => '?').join(',');
+                                                            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+                                                        }
+                                                        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+                                                    }
+                                            ];
+                                            for (const run of squashed) run();
+                                        },
+                                    // apiprofile-grp
+                                    () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
+                                ];
+                                for (const run of squashed) run();
+                            },
+                        // card-nicknames
+                        () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")
+                    ];
+                    for (const run of squashed) run();
+                },
+            // world-place
+            () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')
+        ];
+        for (const run of squashed) run();
     }],
-    // ST-style swipes: alternative texts for a message (JSON array; `text`
-    // is always the active one) plus the index the user is viewing.
-    ['message-swipe-cols', () => {
-        addCol('messages', 'swipes', 'TEXT');
-        addCol('messages', 'swipe_idx', 'INTEGER DEFAULT 0');
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // room-chatprofile, room-tool-msgs. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.4-baseline', () => {
+        const squashed = [
+            // room-chatprofile
+            () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)'),
+            // room-tool-msgs
+            () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')
+        ];
+        for (const run of squashed) run();
     }],
-    ['prompt-log-warn', () => addCol('prompt_logs', 'warn', 'TEXT')],
-    ['apiprofile-extra-body', () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''")],
-    ['apiprofile-tools', () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")],
-    // api_profiles.kind is gone — 'search' rows were web_search backends.
-    // Port them into users.settings.search_backends, free the references,
-    // then drop the column. DBs that never had the column skip cleanly.
-    ['search-backends-port', () => {
-        if (!colsOf('api_profiles').includes('kind')) return;
-        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
-        for (const r of searchRows) {
-            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
-            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
-            list.push({ name: r.name, url: r.api_url, key: r.key });
-            s.search_backends = list;
-            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
-        }
-        if (searchRows.length) {
-            const ids = searchRows.map(r => r.api_profiles_id_pk);
-            const q = ids.map(() => '?').join(',');
-            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
-            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
-        }
-        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
-    }],
-    ['apiprofile-grp', () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")],
-    ['card-nicknames', () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")],
-    ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
-    ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
-    ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
     // System lines get an explicit kind flag instead of being inferred from
     // the missing card: 0 = speech, 1 = mechanical (tool echoes, notices —
     // extraction skips them), 2 = adjudication (rolls/rulings — the docs rule
@@ -538,10 +679,141 @@ export const MIGRATIONS = [
     }],
     // Thinking-model usage: providers report it under
     // completion_tokens_details.reasoning_tokens (OpenAI shape) or a flat
-    // usage.reasoning_tokens — stored apart so the Debug log can show the
+    // usage.reasoning_tokens — stored apart so the Log tab can show the
     // thinking share of a reply's cost instead of hiding it in completion.
     ['promptlog-reasoning-tokens', () => addCol('prompt_logs', 'reasoning_tokens', 'INTEGER')],
     ['mem-activity-detail', () => addCol('mem_profiles', 'mem_activity_detail', 'INTEGER DEFAULT 0')],
+    // Full-text recall for memory_search: a porter-stemmed FTS5 shadow of
+    // memories.content ranked via bm25() — rare words weigh heavy, so a
+    // name used constantly can't flood results. SQL triggers keep it in
+    // sync across every write path (extraction, sweeps, state rows,
+    // manual edits, cascade deletes, seeds) — no code path can forget it.
+    ['memories-fts', () => {
+        db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, tokenize='porter')`);
+        db.exec(`INSERT INTO memories_fts(rowid, content)
+            SELECT m.memories_id_pk, m.content FROM memories m
+            WHERE NOT EXISTS (SELECT 1 FROM memories_fts f WHERE f.rowid=m.memories_id_pk)`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_ai AFTER INSERT ON memories BEGIN
+            INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_ad AFTER DELETE ON memories BEGIN
+            DELETE FROM memories_fts WHERE rowid=old.memories_id_pk; END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_fts_au AFTER UPDATE OF content ON memories BEGIN
+            DELETE FROM memories_fts WHERE rowid=old.memories_id_pk;
+            INSERT INTO memories_fts(rowid, content) VALUES (new.memories_id_pk, new.content); END`);
+    }],
+    // The same FTS5 shadow for history's search over messages.text —
+    // term matching + stemming where LIKE %q% missed inflected forms.
+    ['messages-fts', () => {
+        db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, tokenize='porter')`);
+        db.exec(`INSERT INTO messages_fts(rowid, content)
+            SELECT m.messages_id_pk, m.text FROM messages m
+            WHERE NOT EXISTS (SELECT 1 FROM messages_fts f WHERE f.rowid=m.messages_id_pk)`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+            INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid=old.messages_id_pk; END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
+            INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text); END`);
+    }],
+    // Per-pass activity levels (#439): replaces the all-or-nothing
+    // mem_activity_detail flag — a profile that had detail on keeps it by
+    // landing every pass at its top level; the flag column stays (unused).
+    ['mem-act-levels', () => {
+        addCol('mem_profiles', 'mem_act_extract', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_state', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_sweep', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_audit', "TEXT DEFAULT 'summary'");
+        addCol('mem_profiles', 'mem_act_arc', "TEXT DEFAULT 'off'");
+        db.exec(`UPDATE mem_profiles SET mem_act_extract='detail', mem_act_state='detail',
+            mem_act_sweep='detail', mem_act_audit='detail', mem_act_arc='detail'
+            WHERE mem_activity_detail=1`);
+    }],
+    // Extraction-run provenance for swipe/edit canon rewrites: each pass
+    // records the exact message window it read plus a hash of those texts,
+    // and each stored memory points back at its run. A swiped/edited
+    // message rehashes its containing window — mismatch retracts the run's
+    // memories (self-supersede + `retracted` bookkeeping flag, so a
+    // flip-back restores exactly what that variant produced and lifecycle
+    // tombstones are never revived).
+    ['mem-runs', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS mem_runs (
+            mem_runs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+            rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+            lo_messages_id_fk INTEGER NOT NULL,
+            hi_messages_id_fk INTEGER NOT NULL,
+            texts_hash TEXT NOT NULL,
+            created TEXT DEFAULT (datetime('now'))
+        )`);
+        db.exec('CREATE INDEX IF NOT EXISTS idx_mem_runs_room ON mem_runs(rooms_id_fk, lo_messages_id_fk, hi_messages_id_fk)');
+        addCol('memories', 'mem_runs_id_fk', 'INTEGER');
+        addCol('memories', 'retracted', 'INTEGER DEFAULT 0');
+    }],
+
+    // memories.invalidated_at_msg: the story-position where a retired
+    // claim stopped being true (message-id axis — the world-time half of
+    // the pair, `updated` is the system-time half). Written by the
+    // memories_inv_set trigger on any supersede/retract — every write
+    // path covered without per-site plumbing.
+    ['mem-invalidated', () => {
+        addCol('memories', 'invalidated_at_msg', 'INTEGER');
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_inv_set AFTER UPDATE OF superseded_by_memories_id_fk ON memories
+            WHEN NEW.superseded_by_memories_id_fk IS NOT NULL BEGIN
+                UPDATE memories SET invalidated_at_msg = (SELECT MAX(m2.messages_id_pk) FROM messages m2
+                    JOIN room_memories rm ON rm.rooms_id_fk = m2.rooms_id_fk
+                    WHERE rm.memories_id_fk = NEW.memories_id_pk)
+                WHERE memories_id_pk = NEW.memories_id_pk;
+            END`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS memories_inv_clr AFTER UPDATE OF superseded_by_memories_id_fk ON memories
+            WHEN NEW.superseded_by_memories_id_fk IS NULL AND OLD.superseded_by_memories_id_fk IS NOT NULL BEGIN
+                UPDATE memories SET invalidated_at_msg = NULL WHERE memories_id_pk = NEW.memories_id_pk;
+            END`);
+    }],
+
+    // messages.mem_ctx: the reply-context pin — JSON {"m":[memory ids],
+    // "a":[arc ids]} naming every memory/arc row injected into that
+    // reply's prompt. "What did the model see" stays answerable after
+    // prompt_logs' 500-row cap rolls past; swipe variants carry the same
+    // pair as m/a keys in their payload.
+    ['msg-mem-ctx', () => addCol('messages', 'mem_ctx', 'TEXT')],
+
+    // ACP agent cards: a card carrying an Agent Client Protocol spawn
+    // command is a live agent, not an LLM character — generation routes to
+    // a session with that subprocess instead of /chat/completions.
+    // acp_perms: 'ask' (in-chat /allow + /deny) or 'auto' (approve all).
+    ['card-acp', () => {
+        addCol('cards', 'acp_command', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_cwd', "TEXT DEFAULT ''");
+        addCol('cards', 'acp_perms', "TEXT DEFAULT 'ask'");
+    }],
+
+    // Monitor scope lives on the session, not the user: /api/shell/login
+    // flags its token so the desktop shell watches every room while a
+    // plain web login as the same admin sees only their own (issue #498).
+    ['shell-sessions', () => addCol('sessions', 'shell', 'INTEGER DEFAULT 0')],
+
+    // messages.stype (#491): the sys subtype stops being a text LIKE-parse
+    // in MSG_SQL and becomes a stored column producers write. Backfill
+    // runs the exact CASE it replaces — zero classification drift by
+    // construction (same precedent as the dice sys=2 backfill above).
+    ['messages-stype', () => {
+        addCol('messages', 'stype', 'TEXT');
+        db.exec(`UPDATE messages SET stype = CASE WHEN sys=2 THEN 'dice'
+            WHEN sys>0 OR cards_id_fk IS NULL THEN CASE
+                WHEN text LIKE 'Catch-up for%' THEN 'tldr'
+                WHEN text LIKE 'image →%' THEN 'image'
+                WHEN text LIKE 'memory →%' THEN CASE
+                    WHEN text LIKE 'memory → extraction%' THEN 'mem_extract'
+                    WHEN text LIKE 'memory → scene state%' THEN 'mem_state'
+                    WHEN text LIKE 'memory → state audit%' THEN 'mem_audit'
+                    WHEN text LIKE 'memory → sweep%' THEN 'mem_sweep'
+                    WHEN text LIKE 'memory → arc%' THEN 'mem_arc'
+                    ELSE 'mem' END
+                WHEN text LIKE '% → thinking →%' THEN 'thinking'
+                WHEN text LIKE '% → %' THEN 'tool'
+                ELSE 'sys' END
+            END WHERE stype IS NULL`);
+    }],
 ];
 
 export function migrateSchema() {
@@ -577,7 +849,7 @@ export function seed() {
     db.prepare('UPDATE rooms SET owner_users_id_fk=(SELECT users_id_pk FROM users ORDER BY users_id_pk LIMIT 1) WHERE owner_users_id_fk IS NULL').run();
     // Only auto-join the test users on a fresh install (no humans anywhere).
     const memberFor = (uid, handle) => {
-        let pc = db.prepare('SELECT cards_id_pk FROM cards WHERE owner_users_id_fk=? AND is_persona=1').get(uid)?.cards_id_pk;
+        let pc = personaCard(uid)?.cards_id_pk;
         if (!pc) {
             pc = db.prepare('INSERT INTO cards (owner_users_id_fk,name,is_persona) VALUES (?,?,1)').run(uid, handle).lastInsertRowid;
             seedAvatar(pc, handle);
@@ -714,9 +986,9 @@ function seedExamples(room) {
     insTrig.run(folded, 'tin');
     db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(room, folded);
 
-    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,?,?,?)');
-    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1);
-    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0);
+    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,?,?,?,?)');
+    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1, 'sys');
+    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0, null);
 
     flag.run('examples_seeded', '1');
     console.log('[db] seeded example content (Wren, lorebook, memories)');

@@ -335,6 +335,15 @@ fi
 # Built here — inside the release pipeline — rather than a
 # `release: published` workflow: releases created by GITHUB_TOKEN never fire
 # downstream triggers, so a separate release-listening workflow never runs.
+# Signing: the repo secret carries one persistent keystore shared by beta and
+# stable (and both apps) — without it each CI build would mint a random debug
+# key and no APK could ever update-install over another. gradle reads the
+# path/password from these envs (see android/app/build.gradle).
+if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+    echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$work/bollocks.keystore"
+    export BOLLOCKS_KEYSTORE="$work/bollocks.keystore"
+    export BOLLOCKS_KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-}"
+fi
 if [ -d "$ROOT/android" ]; then
     echo "Building APK…"
     export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"

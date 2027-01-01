@@ -15,8 +15,13 @@ no mocking of the app itself, only of the external LLM endpoint.
 - [x] No `<style>` blocks in page markup — page rules live in `css/layout.css` `.pg-*` sections (login.html excepted: self-contained, served without a session)
 - [x] No `style="..."` attributes in `public/` html or js
 - [x] No `.style.display`/`.style.visibility` toggles — show/hide goes through the `hidden` attribute / `.voff`
-- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in the `:root` block
+- [x] No color literals in `css/` outside token definitions (`--x:` lines) and `data:image` URIs; custom properties are defined only in `:root` or `html[data-theme]` blocks
+- [x] `THEMES` in `js/layout.js` and `html[data-theme]` blocks in `layout.css` stay in sync — adding a theme needs both
 - [x] Every rule inside a `/* ===== <page>.html ===== */` section either contains a page-unique name or carries that page's `.pg-*` scope prefix — page selectors can't leak app-wide
+
+## `test/promptsdoc.test.js` — prompt-doc drift guard (static)
+
+- [x] `docs/prompts.md`'s `<!-- prompt:… -->` regions regenerate byte-identical from the shipped constants (`scripts/gen-prompts-doc.mjs --check`) — a prompt edit without a regen fails
 
 ## `test/upgrade.test.js` — schema migrations (functional)
 
@@ -93,7 +98,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `rooms.img_keep` retention: attaching an image past the cap — or lowering the cap — unlinks the oldest files and clears `messages.image` so those rows degrade to plain text (the `image →` caption sys line already preserved the content); over-cap client picks are canvas-shrunk to fit before upload
 - [x] `GET /api/imgsettings` returns the fixed caps + `hasWorker` to any member; `POST` 404s (the Images page is gone — policy is constants, the caption prompt is per-user `img_prompt` on the Tools page)
 - [x] `/roll` resolves server-side as a system line (the command is never stored; `vs N` reports success/fail); `/ruling` is owner-only
-- [x] `MSG_SQL` classifies sys subtypes (`stype`): rolls → `dice`, tool echoes → `tool`, memory notes → `mem`, recaps → `tldr` — the per-device chat-page toggles key off it
+- [x] `messages.stype` is the stored sys subtype (#491): rolls → `dice`, tool echoes → `tool`, memory notes → `mem` + the `mem_*` per-pass subtypes (memStype maps the leading word — extraction/state/audit/sweep/arc), recaps → `tldr` — the per-device chat-page toggles key off it
 
 **`test/world.test.js` — lorebook**
 
@@ -139,17 +144,20 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Prompt profiles: `prompt_order` reorders system blocks (missing keys slot into canonical position); `include_time` injects a current-time block below history
 - [x] Untriggered memories are canon: inject under their own `Canon:` block every turn, never double-inject; triggered memories stay out when keywords don't match. Canon is manual-only — extraction hard-drops any smart bullet without trigger keywords
 - [x] Trigger matching is whole-word (`king` ≠ `looking`, `kings` fires), phrase-matches comma-separated keywords, and scans a ~10-line recent window — a trigger that falls out of the window stops firing so dead topics decay out
-- [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), one memory per run, trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
+- [x] Smart-memory extraction (mock endpoint): typed tags land (`[event]` ≠ flattened to `fact`), up to one memory per two excerpt messages per run (the ceiling rides the prompt; bullets past it are cut), trigger keywords parse, `(triggers: …)` labels are stripped not kept as keywords
+- [x] Multi-memory arc filing: in one pass each memory files under the arc line immediately following it — never an earlier bullet's thread — and a trailing memory with no adjacent arc line stays top-level
 - [x] Extraction windows skip mechanical system lines (`sys=1` — tool echoes, notices) but keep adjudication (`sys=2` — rolls/rulings); `sys=1` echoes don't advance the extraction interval either
-- [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (stype `mem`)
+- [x] `mem_activity` posts `memory →` sys=1 notes on extraction/state/sweep outcomes (sub-classed `mem_*` stypes); per-pass `mem_act_*` levels gate each pass (`off` mutes, `detail` posts ops text, state's `diffs` posts only added/changed/dropped keys; legacy `activityDetail` request flag still forces all passes to their top level)
 - [x] `promptAppend` (`mem_prompt_append`) rides a custom prompt after the built-in default; unflagged text still replaces it outright
 - [x] Extraction cadence: the context-threshold gate fires without the interval met; a failed pass doesn't advance `mem_last_messages_id_fk` — the next pass re-reads the whole span
+- [x] Canon rewrite (`mem_runs` provenance): swiping an extracted reply retracts the old variant's run (self-supersede + `retracted` flag) and re-reads the window; flipping back restores the original rows verbatim with no LLM call; editing a message inside an extracted window re-reads it too
 - [x] `llmCall` resilience: empty/truncated extraction output retries once with a brief-answer nudge; every attempt logs a `prompt_logs.warn` row (`empty`), and persistent failure still no-ops with the warn rows as evidence; `api_profiles.extra_body` JSON merges into request bodies (caller fields win)
 - [x] Extraction skips are diagnosable: a room whose memory profile can't reach the LLM (no extraction profile picked) writes a `mem-skip` `prompt_logs` row with the reason in `warn`, once per reason-change
-- [x] `prompt_logs` retention trims to the newest 500 per room; `GET /api/promptlog` fetches up to `n=500` while the Debug tab's default page stays 25
-- [x] Thinking-model usage: `completion_tokens_details.reasoning_tokens` (and the flat `reasoning_tokens` alias) land on the log row + genstats, shown as `(N thinking)` in Debug
+- [x] `prompt_logs` retention trims to the newest 500 per room; `GET /api/promptlog` fetches up to `n=500` while the Log tab's default page stays 25
+- [x] Thinking-model usage: `completion_tokens_details.reasoning_tokens` (and the flat `reasoning_tokens` alias) land on the log row + genstats, shown as `(N thinking)` in the Log tab
 - [x] Scene-state: rows inject as a `Scene (as of … — sampled state, may be stale; the live chat wins)` block, never canon; the pass diffs a keyed JSON set (changed → supersede, absent → tombstone), inverts container-keyed occupant claims into per-member rows (dropping the container row; the model's own member row wins — a member leaving supersedes their own key), and fuzzy-chains a renamed subject key
-- [x] `[supersede N]` retires the numbered live memory; untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
+- [x] Extraction is pure-ADD — a stray `[supersede]` tag stores without retiring (live memories ride the prompt as context only); untagged retellings of a live event auto-dedupe by trigger overlap — but not on shared possessive fragments alone
+- [x] Reply-context pin: a generated reply stores `mem_ctx` `{m,a}` (injected memory + arc ids); a swipe variant carries `m`/`a`, and the folded variant 0 inherits the original's pin
 - [x] Per-type caps tombstone the oldest live memory of that type when consolidation can't merge; cap pressure runs the scripted dedupe sweep first
 - [x] Dormancy pruning tombstones triggered memories that stop firing into prompts; firing stamps `last_fired` and resets the clock; canon and user memories are exempt
 - [x] LLM sweep (`mem_sweep`) merges duplicates on its own profile and `sweepEvery` cadence, and proposes threads: `[arc-done]` lands a resolved chapter folding the cited beats — or resolves a matching *open* thread in place — `[arc-open]` opens one
@@ -159,6 +167,7 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] Extraction files the run's memory under the first `[arc*]` line that follows it — the write-time link so beats land under their thread without waiting for close
 - [x] `mem` SSE events mark an extraction pass (`phase:'start'` with `mem_activity`, always `phase:'done'`)
 - [x] Scene state: keyed-set passes diff against live rows (supersede/tombstone/keep), occupant-keyed container rows are re-keyed or dropped, renamed subjects fuzzy-chain, clock-time keys are dropped
+- [x] State audit budget: the audit request spends the profile generation budget (`genBudget`) — an unlimited profile lands the connection ceiling instead, never a negative `max_tokens` on the wire (`applyCeilings` omits non-positive values)
 - [x] Stale snapshot (>30min) re-runs the pass before a reply and on `GET /api/room` — a ≥45min-quiet room opened carries the `MEM_STATE_LAPSE` drift note measured to the view
 - [x] Arc close retitles the record from the chronicler's `Title:` line (beats drift while titles stay fixed); the line is stripped from the summary, and a same-name title is a no-op
 - [x] `mem_recent` recency grace: the newest N triggered memories inject without a keyword hit (0 disables; state/canon excluded)
@@ -202,12 +211,22 @@ One file per domain; each boots its own isolated server (`test/helpers.js`):
 - [x] `web_search` names its failure: no backends → "not set up" (points at Tools page / env vars); every backend dead → error listing each by name; mixed → honest `No results.` plus which backend failed
 - [x] `GET /api/tools` — registry names+descriptions+parameter schemas, per-user search connections, env flags
 - [x] `tools/params` saves/resets built-in param overrides (unknown tool/param rejected); `toolsFor` merges overrides into defs per user without touching the registry
+- [x] `tools/prompt` stores the per-user tool-use instruction override (non-text and >12,000 chars rejected; blank restores the built-in, which `GET /api/tools` ships as `toolPromptDefault`); a custom prompt replaces the built-in instruction in the generated system prompt while the bound-tool recall pointer still rides after it
 - [x] `proc_profile_id`+`proc_prompt` distills the raw result through the cheap profile end-to-end (tool message carries the distilled text; params-only updates preserve config); `tools/config` sets/clears built-in processing with validation
 - [x] custom tools join the `use_tool` index per-user via the same `tool_conns` binding (no-name list + describe expose their schema; other users' tools invisible)
 - [x] `tools/connTools` — the invocation gate transposed for the Connection page: one call rewrites a connection's tool set (removed elsewhere, added to the named ones), unknown tools 400, foreign profile 404, empty set unbinds everywhere
+- [x] Direct call style — `users.settings.tool_direct` flags a connection for real function defs in the request (name + schema only, function descriptions stripped; `use_tool` kept as index with its description); end-to-end a direct `get_time` call runs in one hop; catalog connections unchanged; `tools/style` flags round-trip via `GET /api/tools` (guards: 404 foreign profile, 400 bad style)
+- [x] Empty reply resilience — a no-calls/no-content response re-asks once before failing (extra `empty — retrying` warn row); an empty after tools ran posts `couldn't reply — it returned nothing mid tool-call`, and `/continue` then steers the retry to resume the call (plain failures keep the generic nudge)
 - [x] `runTool` executes custom HTTP calls: `{{param}}` URL-encoding, static headers, args-as-JSON body on POST, unknown/bad-config errors as text
 - [x] `POST /api/tools` validation (built-in name clash, bad name/url/description, duplicates) + update/delete round-trip + per-user isolation (bob can't see or edit admin's)
 - [x] End-to-end: model calls a custom tool → server hits the configured URL → result feeds back as `role:'tool'`
+
+**`test/acp.test.js` — ACP agent members (fake agent: `test/fake-acp-agent.js`)**
+
+- [x] A `named`-trigger mention spawns the card's `acp_command` and lands its reply as an AI message
+- [x] `session/update` tool calls post/update `Name → verb → title` sys lines (stype `tool`)
+- [x] Agent `fs/read_text_file` runs server-side confined to `acp_cwd`
+- [x] `session/request_permission` holds for `/allow` (grants) and `/deny` (refuses); `/allow` with nothing pending 400s; `/stop` sends `session/cancel`
 
 ## `test/pngcard.test.js` — card parser units
 

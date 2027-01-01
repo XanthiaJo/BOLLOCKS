@@ -7,10 +7,11 @@
 // (users.settings — managed on the Tools page), first hit wins on
 // error/empty. An entry's spec selects the generic JSON runner; without
 // one the entry is a SearXNG base url (formats:[json] in settings.yml).
-import { db } from '../db.js';
+import { db, profileConn } from '../db.js';
+import { validHttpUrl } from './util.js';
 import { llmCall } from './llm.js';
 import { TOOLS } from './tooldefs.js';
-import { toolConns, paramOverrides, withParamOverride, toolCfg, PROC_DEFAULT } from './toolcfg.js';
+import { toolConns, paramOverrides, withParamOverride, toolCfg, PROC_DEFAULT, isToolDirect } from './toolcfg.js';
 
 // User-defined tools live in custom_tools (one row per user+name). The
 // config column is {method,url,headers,body} — `{{param}}` placeholders in
@@ -31,10 +32,9 @@ async function runHttpTool(row, args) {
     try { cfg = JSON.parse(row.config || '{}'); } catch { /* validated on save */ }
     const method = String(cfg.method || 'GET').toUpperCase();
     if (!HTTP_METHODS.includes(method)) throw new Error(`bad method: ${cfg.method}`);
-    let u;
-    try { u = new URL(renderTpl(String(cfg.url || ''), args, true)); }
-    catch { throw new Error('bad url'); }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('url must be http(s)');
+    const { u, err } = validHttpUrl(renderTpl(String(cfg.url || ''), args, true));
+    if (err === 'bad url') throw new Error('bad url');
+    if (err) throw new Error('url must be http(s)');
     const canBody = method !== 'GET' && method !== 'DELETE';
     let body = null;
     if (canBody) {
@@ -111,10 +111,23 @@ const USE_TOOL = {
 };
 
 // Defs a connection may call: the owner's tool_conns bindings resolved
-// against the registry + their custom tools — collapsed into the single
-// use_tool def. Empty → no tools offered.
+// against the registry + their custom tools. Catalog mode collapses them
+// into the single use_tool def (schemas via describe:true); a direct-mode
+// connection (users.settings.tool_direct) gets the real defs so the model
+// emits e.g. github({…}) in one hop — use_tool stays offered as the index
+// fallback, and the shipped defs drop their function-level description:
+// the names and per-param docs carry the meaning, the prose is billable
+// noise on every request. Empty → no tools offered.
 export function toolsFor(conn) {
-    return toolDefsFor(conn).length ? [JSON.parse(JSON.stringify(USE_TOOL))] : [];
+    const defs = toolDefsFor(conn);
+    if (!defs.length) return [];
+    if (isToolDirect(conn))
+        return [...defs.map(d => {
+            const def = JSON.parse(JSON.stringify(d.def));
+            delete def.function.description;
+            return def;
+        }), JSON.parse(JSON.stringify(USE_TOOL))];
+    return [JSON.parse(JSON.stringify(USE_TOOL))];
 }
 
 // Processor config for a tool call: custom tools carry it in config
@@ -135,11 +148,9 @@ function procFor(name, conn, custom) {
 // Cheap-model pass over the raw tool result — the distilled text is what
 // the calling AI sees. Failures fall back to the raw output.
 async function processResult(proc, raw, conn, roomId) {
-    const prof = conn?.users_id_fk
-        ? db.prepare('SELECT * FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(proc.profile_id, conn.users_id_fk)
-        : null;
-    if (!prof?.api_url) return null;
-    const r = await llmCall({ ...prof, apiUrl: prof.api_url }, {
+    const prof = conn?.users_id_fk ? profileConn(proc.profile_id, conn.users_id_fk) : null;
+    if (!prof) return null;
+    const r = await llmCall(prof, {
         model: prof.model || 'local',
         messages: [
             { role: 'system', content: 'You distill raw tool output for another AI assistant. Follow the instruction and output only the distilled result — no preamble, no commentary.' },

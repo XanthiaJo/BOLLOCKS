@@ -41,6 +41,20 @@ The debug APK is self-signed by the Android SDK's debug key and sideloads
 fine (`adb install`, or copy it over and tap it). For a release build, add a
 keystore + `signingConfigs.release` — nothing else changes.
 
+## Signing
+
+CI builds (beta, stable, and the manual workflows) all sign with one
+persistent keystore — repo secrets `ANDROID_KEYSTORE_B64` (base64 of the
+PKCS12 file) + `ANDROID_KEYSTORE_PASSWORD`, decoded into `BOLLOCKS_KEYSTORE`
+for the `signingConfigs.debug` override in `app/build.gradle`. Without it
+every CI build would mint a random debug key on the ephemeral runner and no
+APK could ever update-install over another (Android rejects cross-signed
+updates outright) — the pre-0.11 releases all shipped mismatched signatures
+for exactly this reason. Local builds leave the env unset and keep the
+per-machine debug key. The one true keystore file itself must never enter
+the repo — if it's lost, every installed copy needs a one-time
+uninstall/reinstall onto whatever key replaces it.
+
 ## CI
 
 `.github/workflows/android.yml` builds `app-debug.apk` on every `android/`
@@ -64,9 +78,21 @@ other artifacts.
 | Errors | Main-frame load failure → back to the address screen with the error |
 | Back button | `webView.goBack()` first, then system back |
 | App update | The site's update popover passes `?apk=<versionName>` to `GET /api/update`; when the release beats it and ships a client APK, an *Update this app* button calls `BOLLOCKS.updateApk(url)` → `ApkUpdate.install` downloads to `filesDir/updates/` → `ApkFileProvider` → install intent (first run detours through the unknown-sources settings toggle) |
+| Unread badge | `badge.js` calls `BOLLOCKS.setBadge(n)` — `navigator.setAppBadge` doesn't exist in a WebView, so the count rides on a silent IMPORTANCE_LOW notification with `setNumber`; launchers mirror active notifications onto the icon (asks `POST_NOTIFICATIONS` once, on the first nonzero count) |
 
 ## Limitations
 
+- **Badge granularity is ~15 minutes** — the background poll rides a
+  JobScheduler job (the platform's minimum period; doze can stretch it).
+  Two notification paths come out of each poll: a silent "unread" carrier
+  that just mirrors the count (that is what launchers badge from), and a
+  "New messages" alert on the `chat` channel that fires when a room's
+  count grew since the previous poll — skipped while the app is on
+  screen (you're watching them land) and on the first poll after a
+  baseline. The job replays the token + seen map `badge.js` mirrors
+  into prefs via `BOLLOCKS.syncSession`; a cleared/expired token no-ops
+  it. Channels are user-tunable — kill the alert's sound or the carrier
+  entirely in the app's notification settings.
 - **No Web Speech API in Android WebView** — the TTS button
   (`speechSynthesis`) will be silent inside the APK. Dictation
   (`MediaRecorder` → `/api/stt`) *does* work once the mic permission grants.

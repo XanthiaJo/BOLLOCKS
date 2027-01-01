@@ -25,7 +25,7 @@ function md(src) {
 
 let newBelow = 0;
 // stype → who-column label for system lines (keys not here show as-is)
-const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory' };
+const SYS_LABEL = { sys: 'System', tldr: 'TL;DR', mem: 'Memory', mem_extract: 'Memory', mem_state: 'Memory', mem_sweep: 'Memory', mem_arc: 'Memory', thinking: 'Thinking' };
 const SYS_LINES_SHOWN = 5; // longer sys lines accordion behind "▸ N more"
 const SYS_WRAP_CHARS = 500; // one giant line wraps past the fold too
 
@@ -57,8 +57,50 @@ function addMsg(m, stick) {
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     const li = msgEl(m);
     el.append(li);
+    renderVsys(li, m);
     if (stick || (stick === undefined && nearBottom)) el.scrollTop = 1e9;
     else bumpNew();
+}
+// Long sys lines (tool dumps) accordion to SYS_LINES_SHOWN — shared by
+// real sys rows and a swipe variant's folded sys payload.
+function sysBodyHtml(t) {
+    const lines = t.split('\n');
+    if (lines.length > SYS_LINES_SHOWN)
+        return esc(lines.slice(0, SYS_LINES_SHOWN).join('\n'))
+            + `<span class="sysrest" hidden>${esc('\n' + lines.slice(SYS_LINES_SHOWN).join('\n'))}</span>`
+            + `<button class="sysmore" data-n="${lines.length - SYS_LINES_SHOWN}" onclick="sysMore(this)">▸ ${lines.length - SYS_LINES_SHOWN} more</button>`;
+    if (t.length > SYS_WRAP_CHARS)
+        return esc(t.slice(0, SYS_WRAP_CHARS))
+            + `<span class="sysrest" hidden>${esc(t.slice(SYS_WRAP_CHARS))}</span>`
+            + `<button class="sysmore" onclick="sysMore(this)">▸ more</button>`;
+    return esc(t);
+}
+// A variant's own generation lines (tool echoes, thinking) replay as sys
+// rows right before the reply — same text prefixes → same stype classes
+// as real sys rows, so the per-device toggles apply. They carry no row
+// id or actions: they're payload, not messages.
+function vsysEl(m, text) {
+    const st = / → thinking →/.test(text) ? 'thinking' : / → /.test(text) ? 'tool' : 'sys';
+    const li = document.createElement('li');
+    li.className = 'mes sys';
+    li.dataset.vsysfor = m.id;
+    li.dataset.stype = st;
+    if (sysHidden(st)) li.classList.add('syshide');
+    li.innerHTML = `<div class="who"><span class="n"></span></div><div class="body"><span class="t"></span><div class="macts"></div></div>`;
+    li.querySelector('.n').textContent = SYS_LABEL[st] || 'System';
+    li.querySelector('.t').innerHTML = sysBodyHtml(text);
+    return li;
+}
+// Re-render the active variant's folded sys lines before the reply —
+// call after the li is in the DOM (fillMsg guards the update path,
+// addMsg/loadOlder call it post-insert).
+function renderVsys(li, m) {
+    if (!li.isConnected) return;
+    li.parentElement.querySelectorAll(`li[data-vsysfor="${m.id}"]`).forEach(x => x.remove());
+    const sw = m.swipes ? JSON.parse(m.swipes) : null;
+    const idx = Math.min(m.swipe_idx || 0, Math.max((sw?.length || 1) - 1, 0));
+    const v = sw?.[idx];
+    for (const s of (v && typeof v === 'object' ? v.s : null) || []) li.before(vsysEl(m, s));
 }
 function msgEl(m) {
     const li = document.createElement('li');
@@ -73,7 +115,7 @@ function msgEl(m) {
     const retryFor = m.kind === 'sys' && m.text.match(/^(.+?) → couldn't reply/)?.[1];
     const canRetry = retryFor && roomMembers.some(mb => mb.card_name === retryFor && mb.mine);
     const ownAi = m.kind === 'ai' && roomMembers.some(mb => mb.cards_id_fk === m.cards_id_fk && mb.mine);
-    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.remove()">` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
+    li.innerHTML = `<div class="who">${m.cards_id_fk ? `<a href="/characters.html?id=${m.cards_id_fk}"><img class="av av60" src="/api/avatar?id=${m.cards_id_fk}" onerror="this.parentElement.remove()"></a>` : ''}<span class="n"></span></div><div class="body"><span class="t"></span><div class="macts">` +
         (canRetry ? `<button class="retrym" title="Ask them to carry on" onclick="contMsg(this)">↻</button>` : '') +
         (ownAi ? `<button class="contm" title="Keep going — nudge them to reply again" onclick="contMsg(this)">»</button>` : '') +
         (m.kind === 'ai' ? `<span class="sw"><button title="Previous reply" onclick="swipeMsg(${m.id},-1)">‹</button><span class="swi"></span><button title="Next reply" onclick="swipeMsg(${m.id},1)">›</button></span>` : '') +
@@ -136,7 +178,11 @@ async function loadOlder() {
     const r = await get(`messages?room=${room}&before=${oldest}`).catch(() => ({}));
     const anchor = el.querySelector('li[data-mid]');
     for (const m of r.messages || [])
-        if (!el.querySelector(`li[data-mid="${m.id}"]`)) el.insertBefore(msgEl(m), anchor);
+        if (!el.querySelector(`li[data-mid="${m.id}"]`)) {
+            const li = msgEl(m);
+            el.insertBefore(li, anchor);
+            renderVsys(li, m);
+        }
     hasMore = !!r.hasMore;
     moreLoading = false;
     updateMoreBtn();
@@ -150,18 +196,7 @@ function fillMsg(li, m) {
     li.dataset.raw = m.text;
     li.dataset.txt = m.text; // TTS reads this
     const t = li.querySelector('.t');
-    let body = m.kind === 'sys' ? esc(m.text) : md(m.text);
-    if (m.kind === 'sys') { // long sys lines (tool dumps) accordion to 5 lines
-        const lines = m.text.split('\n');
-        if (lines.length > SYS_LINES_SHOWN)
-            body = esc(lines.slice(0, SYS_LINES_SHOWN).join('\n'))
-                + `<span class="sysrest" hidden>${esc('\n' + lines.slice(SYS_LINES_SHOWN).join('\n'))}</span>`
-                + `<button class="sysmore" data-n="${lines.length - SYS_LINES_SHOWN}" onclick="sysMore(this)">▸ ${lines.length - SYS_LINES_SHOWN} more</button>`;
-        else if (m.text.length > SYS_WRAP_CHARS)
-            body = esc(m.text.slice(0, SYS_WRAP_CHARS))
-                + `<span class="sysrest" hidden>${esc(m.text.slice(SYS_WRAP_CHARS))}</span>`
-                + `<button class="sysmore" onclick="sysMore(this)">▸ more</button>`;
-    }
+    const body = m.kind === 'sys' ? sysBodyHtml(m.text) : md(m.text);
     t.innerHTML = body + (m.image ? `<img class="msgimg" src="/api/msgimg?id=${m.id}" loading="lazy" onclick="window.open(this.src)" onerror="this.remove()">` : '');
     t.hidden = false;
     li.querySelectorAll('.edta,.edbar').forEach(x => x.remove());
@@ -173,6 +208,8 @@ function fillMsg(li, m) {
     if (swi) swi.textContent = `${idx + 1}/${n}`;
     const btns = li.querySelectorAll('.sw button');
     if (btns.length) { btns[0].disabled = idx === 0; btns[1].disabled = false; }
+    renderVsys(li, m);
+    sweepRegenSys();
 }
 function updMsg(m) {
     const li = document.querySelector(`li[data-mid="${m.id}"]`);
@@ -202,7 +239,7 @@ function cancelEdit(id) {
 }
 async function saveMsg(id, regen) {
     const ta = document.querySelector(`li[data-mid="${id}"] .edta`); if (!ta) return;
-    const marked = regen ? aiRowsAfter(ta.closest('li')) : [];
+    const marked = regen ? aiRowsAfter(ta.closest('li'), true) : [];
     markRegen(marked);
     const r = await api('messages/update', { id, text: ta.value, ...(regen ? { regen: true } : {}) });
     if (r.error) { marked.forEach(l => l.classList.remove('regen')); return alert(r.error); }
@@ -210,13 +247,16 @@ async function saveMsg(id, regen) {
     updMsg(r); // SSE 'update' refreshes the other clients
 }
 // The contiguous AI rows after this one — sys lines don't break the run;
-// a human message does. Mirrors the server's regenChain walk.
-function aiRowsAfter(li) {
+// a human message does. withSys also returns the sys rows inside the run
+// so the regen dim covers the whole rewritten span (they don't regen —
+// the dim is grouping). Mirrors the server's regenChain walk.
+function aiRowsAfter(li, withSys) {
     const rows = [];
     let n = li?.nextElementSibling;
     while (n) {
         if (n.classList.contains('ai')) { rows.push(n); n = n.nextElementSibling; continue; }
         if (n.classList.contains('mes') && !n.classList.contains('sys')) break;
+        if (withSys && n.classList.contains('sys')) rows.push(n);
         n = n.nextElementSibling;
     }
     return rows;
@@ -230,6 +270,13 @@ function clearRegenMark(name) {
     const li = [...document.querySelectorAll('#msgs li.mes.regen')]
         .find(l => l.querySelector('.n')?.textContent === name);
     li?.classList.remove('regen');
+    sweepRegenSys();
+}
+// Marked sys lines get no update or typing events of their own — they
+// clear once the last marked AI row in the run does.
+function sweepRegenSys() {
+    if (document.querySelector('#msgs li.ai.regen')) return;
+    document.querySelectorAll('#msgs li.sys.regen').forEach(l => l.classList.remove('regen'));
 }
 async function swipeMsg(id, dir) {
     const li = document.querySelector(`li[data-mid="${id}"]`);
@@ -240,7 +287,7 @@ async function swipeMsg(id, dir) {
     const regening = dir > 0 && li && Number(li.dataset.swn || 1) - 1 <= Number(li.dataset.swcur || 0);
     const tail = regening ? aiRowsAfter(li) : [];
     const chain = regening && tail.length && confirm('Regenerate the AI replies that follow too?');
-    const marked = regening ? [li, ...(chain ? tail : [])] : [];
+    const marked = regening ? [li, ...(chain ? aiRowsAfter(li, true) : [])] : [];
     markRegen(marked);
     try {
         const r = await api('messages/swipe', { id, dir, ...(chain ? { chain: true } : {}) });
@@ -399,15 +446,25 @@ async function jumpMsg(mid) {
 }
 // $ lives in app.js — parse-time wiring uses getElementById directly.
 if (document.getElementById('chatfind')) {
-    const cf = document.getElementById('chatfind'), fm = document.getElementById('findmenu');
+    const cf = document.getElementById('chatfind'), fm = document.getElementById('findmenu'),
+        fbox = document.getElementById('chatfindbox');
+    document.getElementById('findtgl').onclick = e => {
+        e.stopPropagation();
+        fbox.hidden = !fbox.hidden;
+        if (!fbox.hidden) cf.focus(); else fm.hidden = true;
+    };
     cf.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findGo, 250); });
     cf.addEventListener('keydown', e => {
         if (e.key === 'Enter' && findHits[0]) { e.preventDefault(); findPick(0); }
-        else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; }
+        else if (e.key === 'Escape') { cf.blur(); fm.hidden = true; if (!cf.value) fbox.hidden = true; }
     });
     fm.addEventListener('mousedown', e => {
         const o = e.target.closest('[data-mid]');
         if (o) { e.preventDefault(); findPick(findHits.findIndex(h => h.id === +o.dataset.mid)); }
     });
-    document.addEventListener('click', e => { if (!e.target.closest('#chatfind,#findmenu')) fm.hidden = true; });
+    document.addEventListener('click', e => {
+        if (e.target.closest('#chatfindbox,#findmenu,#findtgl')) return;
+        fm.hidden = true;
+        if (!cf.value) fbox.hidden = true;
+    });
 }

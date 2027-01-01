@@ -2,8 +2,10 @@
 // run(args, conn, roomId, cardId) impl. Everything here is invoked by the
 // dispatcher in tools.js via runTool; the search/GitHub/fetch runners are
 // private to this file.
-import { db, MSG_SQL } from '../db.js';
+import { db, MSG_SQL, PUBLIC_MSGS, CARD_VISIBLE } from '../db.js';
 import { searchBackends } from './toolcfg.js';
+import { ftsClause, wordHit } from './enforms.js';
+import { validHttpUrl } from './util.js';
 
 const MAX_RESULTS = 5;
 
@@ -74,6 +76,27 @@ const webSearchBackends = conn => searchConns(conn);
 
 const FETCH_MAX_OUT = 3500;
 const ghApi = () => process.env.BOLLOCKS_GITHUB_API || 'https://api.github.com';
+
+// days/since/until — the window knobs history and memory_search share, so a
+// malformed date errors identically for both. `parts` is the echo fragment
+// for the result head ("last 7d", "since 2025-01-01").
+const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
+const parseWindow = ({ days, since, until } = {}) => {
+    const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+    const sD = isoDate(since), uD = isoDate(until);
+    const err = (since && !sD) || (until && !uD)
+        ? `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.` : null;
+    return { d, sD, uD, err, parts: [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean) };
+};
+// Lowercased search words; ftsIds ANDs them (porter-stemmed, irregular-form
+// groups via ftsClause) with an OR pass only when strict finds nothing.
+const ftsTerms = q => q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
+const ftsIds = (table, terms, limit) => {
+    if (!terms.length) return [];
+    const fts = db.prepare(`SELECT rowid AS id FROM ${table} WHERE ${table} MATCH ? ORDER BY bm25(${table}) LIMIT ?`);
+    const ids = fts.all(ftsClause(terms, ' '), limit).map(r => r.id);
+    return ids.length || terms.length < 2 ? ids : fts.all(ftsClause(terms, ' OR '), limit).map(r => r.id);
+};
 // web_fetch's readability pass — drop script/style entirely, tags to
 // spaces, collapse the whitespace soup into lines.
 const htmlToText = h => h
@@ -169,7 +192,7 @@ export const TOOLS = {
                         until: { type: 'string', description: 'YYYY-MM-DD — only messages on/before this date' },
                         before: { type: 'integer', description: 'Message id — return messages older than this' },
                         after: { type: 'integer', description: 'Message id — return messages newer than this' },
-                        search: { type: 'string', description: 'Only messages containing this text — skips sys lines except image captions' },
+                        search: { type: 'string', description: 'Only messages matching this text — word forms count ("fell" finds "falling"); skips sys lines except image captions' },
                         count: { type: 'integer', description: 'Limit to the newest N in range — omit to get everything' },
                     },
                 },
@@ -180,38 +203,46 @@ export const TOOLS = {
         run: async ({ days, since, until, before, after, search, count } = {}, conn, roomId) => {
             if (!roomId) return 'Error: no room context';
             const n = Math.max(Number(count) || 0, 0);
-            const wh = ['m.rooms_id_fk=?', 'm.for_users_id_fk IS NULL'], args = [roomId];
-            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
+            const wh = ['m.rooms_id_fk=?', PUBLIC_MSGS('m.')], args = [roomId];
+            const { d, sD, uD, err, parts } = parseWindow({ days, since, until });
+            if (err) return err;
             if (d) { wh.push("m.send_date >= datetime('now', ?)"); args.push(`-${d} days`); }
-            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
-            const sD = iso(since), uD = iso(until);
-            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
             if (sD) { wh.push('m.send_date >= ?'); args.push(sD); }
             if (uD) { wh.push('m.send_date <= ?'); args.push(`${uD} 23:59:59`); }
             if (Number(before)) { wh.push('m.messages_id_pk<?'); args.push(Number(before)); }
             if (Number(after)) { wh.push('m.messages_id_pk>?'); args.push(Number(after)); }
             const q = String(search || '').trim();
             if (q) {
-                wh.push('m.text LIKE ?'); args.push(`%${q}%`);
+                // messages_fts (porter-stemmed): terms AND'd — all must
+                // hit — with an OR pass when strict matching finds
+                // nothing; LIKE %q% catches what term-matching can't
+                // (partial words, punctuation runs). ftsClause expands
+                // each term to its irregular-forms group ("fell" also
+                // asks for "fall"/"fallen") — stemming alone can't.
+                const ids = ftsIds('messages_fts', ftsTerms(q), 500);
+                if (ids.length) {
+                    wh.push(`m.messages_id_pk IN (${ids.map(() => '?').join(',')})`);
+                    args.push(...ids);
+                } else {
+                    wh.push('m.text LIKE ?');
+                    args.push(`%${q}%`);
+                }
                 // Sys lines are display noise for search (dice rolls, tool
                 // echoes, catch-ups) — except image captions, which carry
-                // real content. Mirrors MSG_SQL's sys-kind + 'image' stype.
+                // real content.
                 wh.push(`(NOT (m.sys>0 OR m.cards_id_fk IS NULL)
-                    OR (m.sys<>2 AND m.text LIKE 'image →%'))`);
+                    OR m.stype='image')`);
             }
             const rows = db.prepare(MSG_SQL + ` WHERE ${wh.join(' AND ')} ORDER BY m.messages_id_pk DESC LIMIT ?`)
                 .all(...args, n || -1).reverse();
-            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(' ');
+            const window = parts.join(' ');
             if (!rows.length)
                 return `No messages${q ? ` containing "${q}"` : ''}${window ? ` ${window}` : ''}${before ? ` before #${before}` : ''}${after ? ` after #${after}` : ''}.`;
             // The query rides on top of the results — the room's sys line
             // is "<card> → history → <out>", so humans see what was
             // asked for ("pizza", before #104 — 12 messages:), not just
             // an unexplained transcript dump.
-            const spec = [q && `"${q}"`,
-                          d && `last ${d}d`,
-                          sD && `since ${sD}`,
-                          uD && `until ${uD}`,
+            const spec = [q && `"${q}"`, ...parts,
                           Number(before) && `before #${Number(before)}`,
                           Number(after) && `after #${Number(after)}`,
                           Number(count) && `n=${n}`].filter(Boolean).join(', ');
@@ -234,7 +265,7 @@ export const TOOLS = {
                         days: { type: 'integer', description: 'Only memories stored in the last N days — use for "yesterday", "last week", "a month ago"' },
                         since: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/after this date' },
                         until: { type: 'string', description: 'YYYY-MM-DD — only memories stored on/before this date' },
-                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query, newest-N on a bare window — omit for everything' },
+                        count: { type: 'integer', description: 'Limit hits — top-N by relevance with a query, newest-N on a bare window — default 50' },
                     },
                 },
             },
@@ -247,48 +278,44 @@ export const TOOLS = {
             if (!roomId) return 'Error: no room context';
             const q = String(query || '').trim();
             const n = Math.max(Number(count) || 0, 0);
-            const d = Math.min(Math.max(parseInt(days, 10) || 0, 0), 365);
-            const iso = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim().slice(0, 10)) ? String(v).trim().slice(0, 10) : null;
-            const sD = iso(since), uD = iso(until);
-            if ((since && !sD) || (until && !uD)) return `Error: since/until take a date as YYYY-MM-DD${since && !sD ? ` — got "${since}"` : ` — got "${until}"`}.`;
+            const { d, sD, uD, err, parts } = parseWindow({ days, since, until });
+            if (err) return err;
             if (!q && !d && !sD && !uD) return 'Error: give a query or a date window — what are you trying to recall?';
             const wh = [`rm.rooms_id_fk=?`,
-                `(NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk)
-                 OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=m.memories_id_pk AND mc.cards_id_fk=?))`];
+                CARD_VISIBLE('m.')];
             const args = [roomId, cardId || 0];
             if (d) { wh.push("m.created >= datetime('now', ?)"); args.push(`-${d} days`); }
             if (sD) { wh.push('m.created >= ?'); args.push(sD); }
             if (uD) { wh.push('m.created <= ?'); args.push(`${uD} 23:59:59`); }
             const rows = db.prepare(`SELECT m.memories_id_pk AS id, m.content, m.type, m.created,
-                    m.superseded_by_memories_id_fk AS sup, a.title AS arc,
+                    m.superseded_by_memories_id_fk AS sup, m.invalidated_at_msg AS inv, a.title AS arc,
                     (SELECT GROUP_CONCAT(mt.word,', ') FROM memory_triggers mt WHERE mt.memories_id_fk=m.memories_id_pk) AS triggers,
                     (SELECT GROUP_CONCAT(c.name,', ') FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=m.memories_id_pk) AS forCards
                 FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk
                 LEFT JOIN room_arcs a ON a.room_arcs_id_pk=m.room_arcs_id_fk
                 WHERE ${wh.join(' AND ')}`)
                 .all(...args);
-            // Whole-word hits (same style as trigger matching) against
-            // content + trigger words + arc title; an exact-phrase hit in
-            // the content outranks word soup, a trigger-word hit counts
-            // double — a memory filed under the word is *about* it. A
-            // date-window-only call lists the window newest-first.
-            const words = q.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 1);
-            const wordHit = (hay, w) =>
-                new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b').test(hay);
-            const ql = q.toLowerCase();
+            // FTS5 (porter-stemmed) does recall + ranking over content:
+            // terms are AND'd — every word must hit — with an OR pass
+            // only when the strict query found nothing (a sloppy extra
+            // word shouldn't sink a real memory). ftsClause expands each
+            // term to its irregular-forms group ("fell" → "fell" OR
+            // "fall" OR "fallen") — stemming alone can't. bm25() weighs rare
+            // words heavy, so a name used constantly can't flood the
+            // tail. Trigger words and arc titles aren't in the index —
+            // rows matching only there join as extras after ranked hits.
+            // A date-window-only call lists the window newest-first.
+            const terms = ftsTerms(q);
+            const rank = new Map(ftsIds('memories_fts', q ? terms : [], 300).map((id, i) => [id, i]));
             const scored = q
-                ? rows.map(m => {
-                    const hay = `${m.content} ${m.triggers || ''} ${m.arc || ''}`.toLowerCase();
-                    let score = words.reduce((a, w) => a + (wordHit(hay, w) ? 1 : 0), 0)
-                        + String(m.triggers || '').split(',').filter(t => t && words.includes(t.trim().toLowerCase())).length;
-                    if (m.content.toLowerCase().includes(ql)) score += 5;
-                    return { m, score };
-                }).filter(h => h.score > 0)
-                  .sort((a, b) => b.score - a.score || b.m.id - a.m.id)
+                ? rows.filter(m => rank.has(m.id)
+                        || terms.some(w => wordHit(`${m.triggers || ''} ${m.arc || ''}`.toLowerCase(), w)))
+                    .map(m => ({ m }))
+                    .sort((a, b) => (rank.get(a.m.id) ?? 1e9) - (rank.get(b.m.id) ?? 1e9) || b.m.id - a.m.id)
                 : rows.map(m => ({ m })).sort((a, b) => b.m.id - a.m.id);
-            const hits = (n ? scored.slice(0, n) : scored);
+            const hits = scored.slice(0, n || 50);
             if (!q) hits.reverse(); // window browse reads oldest → newest
-            const window = [d && `last ${d}d`, sD && `since ${sD}`, uD && `until ${uD}`].filter(Boolean).join(', ');
+            const window = parts.join(', ');
             if (!hits.length) return `No memories${q ? ` matching "${q}"` : ''}${window ? ` ${window}` : ''} in this chat.`;
             // Anchor each hit to the transcript: the newest message at or
             // before `created` sits inside the extraction window, so
@@ -302,7 +329,7 @@ export const TOOLS = {
                 if (m.arc) tag.push(`story: ${m.arc}`);
                 if (m.forCards) tag.push(`for: ${m.forCards}`);
                 if (m.triggers) tag.push(`triggers: ${m.triggers}`);
-                if (m.sup) tag.push(m.sup === m.id ? 'retired' : 'superseded');
+                if (m.sup) tag.push((m.sup === m.id ? 'retired' : 'superseded') + (m.inv ? ` at chat #${m.inv}` : ''));
                 if (m.chatmsg) tag.push(`chat #${m.chatmsg}`);
                 return `#${m.id} [${m.type}] ${stamp(m)}${m.content}${tag.length ? ` (${tag.join(' · ')})` : ''}`;
             };
@@ -325,9 +352,9 @@ export const TOOLS = {
             },
         },
         run: async ({ url = '' } = {}) => {
-            let u;
-            try { u = new URL(String(url).trim()); } catch { return 'Error: bad url'; }
-            if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Error: http(s) urls only';
+            const { u, err } = validHttpUrl(url);
+            if (err === 'bad url') return 'Error: bad url';
+            if (err) return 'Error: http(s) urls only';
             try {
                 const resp = await fetch(u, {
                     headers: { 'User-Agent': 'BOLLOCKS/1.0 (+github.com/XanthiaJo/BOLLOCKS)' },
@@ -350,12 +377,12 @@ export const TOOLS = {
             type: 'function',
             function: {
                 name: 'github',
-                description: 'Read a public GitHub repository: action=info (default), tree, file (needs path), issues/pulls/commits (lists), pr/issue/commit (drill into one — needs number or sha), branches. Public repos only.',
+                description: 'Read a public GitHub repository: action=info (default), tree, file (needs path), issues/pulls/commits (lists), pr/issue/commit (drill into one — needs number or sha), diff (the actual patch text — number=PR, sha=commit), branches. Public repos only.',
                 parameters: {
                     type: 'object',
                     properties: {
                         repo: { type: 'string', description: '"owner/name", e.g. "XanthiaJo/BOLLOCKS"' },
-                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'], description: 'What to read — default: info' },
+                        action: { type: 'string', enum: ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'diff', 'branches'], description: 'What to read — default: info' },
                         path: { type: 'string', description: 'File or directory path inside the repo — required for action=file, narrows action=tree' },
                         branch: { type: 'string', description: "Branch or tag — defaults to the repo's default branch" },
                         number: { type: 'integer', description: 'Issue or pull-request number — required for action=issue and action=pr' },
@@ -369,10 +396,11 @@ export const TOOLS = {
             const m = String(repo).trim().match(/^([\w.-]+)\/([\w.-]+)$/);
             if (!m) return 'Error: repo must be "owner/name", e.g. "XanthiaJo/BOLLOCKS"';
             const r = `${m[1]}/${m[2]}`;
-            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'branches'];
+            const acts = ['info', 'tree', 'file', 'issues', 'pulls', 'commits', 'issue', 'pr', 'commit', 'diff', 'branches'];
             if (!acts.includes(action)) return `Error: unknown action "${action}" — one of: ${acts.join(', ')}`;
             if (action === 'file' && !String(fp).trim()) return 'Error: action=file needs a path';
             if (['issue', 'pr'].includes(action) && !Number(number)) return `Error: action=${action} needs a number`;
+            if (action === 'diff' && !Number(number) && !String(sha || '').trim()) return 'Error: action=diff needs a PR number or a commit sha';
             if (action === 'commit' && !String(sha || '').trim()) return 'Error: action=commit needs a sha';
             try {
                 // Only tree/file/commits need a ref — resolve the default
@@ -444,6 +472,26 @@ export const TOOLS = {
                             lines.push(`${rv.user?.login || '?'} ${String(rv.state || '').toLowerCase()}${rv.body ? `: ${rv.body.replace(/\s+/g, ' ')}` : ''}`);
                     }
                     return lines.filter(Boolean).join('\n');
+                }
+                // The actual patch text — pr/commit only carry the stats
+                // around it. GitHub omits `patch` on binary files and very
+                // large diffs, and caps the files list itself on huge PRs.
+                if (action === 'diff') {
+                    let label = `#${Number(number)}`, files = null;
+                    if (Number(number)) {
+                        files = await ghFetch(`/repos/${r}/pulls/${Number(number)}/files?per_page=100`);
+                    } else {
+                        const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);
+                        label = String(c.sha || sha).slice(0, 10); // resolved sha, not the short input
+                        files = c.files;
+                    }
+                    if (!files?.length) return `No patch for ${label}.`;
+                    const parts = [`${label} — ${files.length} file${files.length === 1 ? '' : 's'} changed`];
+                    for (const f of files) {
+                        parts.push('', `${f.status} ${f.filename} (+${f.additions} −${f.deletions})`,
+                            f.patch || '(no patch — binary or too large for GitHub to inline)');
+                    }
+                    return parts.join('\n');
                 }
                 if (action === 'commit') {
                     const c = await ghFetch(`/repos/${r}/commits/${encodeURIComponent(String(sha).trim())}`);

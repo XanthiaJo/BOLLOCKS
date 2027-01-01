@@ -1,0 +1,56 @@
+name: Roadmap regen
+
+# docs/roadmap.md's marked regions render from `roadmap:<section>`-labeled
+# issues — this workflow keeps the doc current without anyone running the
+# script by hand: any issue event (label add/remove, body edit, close,
+# reopen, …) or a push to dev re-runs scripts/gen-roadmap.mjs and the bot
+# commits the rewrite straight onto dev. A no-change run commits nothing,
+# so the bot's own pushes don't loop. `npm run roadmap` still exists for
+# previewing a change locally, but nothing requires it.
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled, deleted]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+
+concurrency:
+  group: roadmap-regen
+  cancel-in-progress: false
+
+jobs:
+  regen:
+    name: Regenerate roadmap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Regen and commit if changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No `#` in the expression — inside a plain YAML scalar it would
+          # start a comment and truncate the ${{ }} mid-string.
+          WHAT: ${{ github.event.issue && format(' — issue {0}', github.event.issue.number) || format(' — {0}', github.event_name) }}
+        run: |
+          node scripts/gen-roadmap.mjs
+          if git diff --quiet docs/roadmap.md; then
+            echo "already current — nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/roadmap.md
+          git commit -m "chore(roadmap): regen$WHAT"
+          git push
