@@ -132,8 +132,7 @@ window.connAct = () => { const { item, kind, reload } = window.__ep_conn_cur(); 
 window.connDup = () => { const { item, reload } = window.__ep_conn_cur(); if (item) api('profiles/duplicate', { id: item.id }).then(reload); };
 
 initEditorPage({
-    key: 'conn', title: 'Connection', nav: mpSettingsTabs(),
-    placeholder: '— pick a profile —', newLabel: '+ New profile',
+    key: 'conn', title: 'Connection',    placeholder: '— pick a profile —', newLabel: '+ New profile',
     draftTitle: 'New profile',
     delConfirm: () => 'Delete this profile?',
     tailHtml: '<small>Generation uses the <b>active</b> connection profile and the <b>active</b> injection profile — they switch independently.</small>',

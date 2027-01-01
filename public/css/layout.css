@@ -206,6 +206,16 @@ nav a:hover{background:var(--surface2);color:var(--text)}
 .navtoggle:hover{color:var(--text)}
 @media (hover:none){.navtoggle:hover{color:var(--muted)}} /* no sticky tap-highlight on touch */
 .usermenu{position:relative}
+/* top-nav groups — a label toggle + dropdown of child links */
+.navgrp{position:relative;display:flex;align-items:center}
+.navgrp-tgl{display:flex;align-items:center;gap:5px;cursor:pointer}
+.navgrp-tgl.on{background:none;color:var(--text);border-radius:0;box-shadow:inset 0 -2px 0 var(--accent)}
+.navgrp .garrow{font-size:.75em;color:var(--faint)}
+.navdrop{display:none;position:absolute;left:0;top:100%;min-width:160px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:4px 0;z-index:60;box-shadow:0 8px 24px var(--veil-soft)}
+.navdrop.open{display:block}
+.navdrop a{display:block;padding:8px 14px;font-size:.9em;color:var(--muted);text-decoration:none;white-space:nowrap}
+.navdrop a:hover{background:var(--surface2);color:var(--text)}
+.navdrop a.on{color:var(--text)}
 .userdrop{display:none;position:absolute;right:0;top:100%;min-width:150px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:4px 0;z-index:60;box-shadow:0 8px 24px var(--veil-soft)}
 .userdrop.open{display:block}
 .userdrop a{display:block;padding:8px 14px;font-size:.9em;color:var(--muted);text-decoration:none;white-space:nowrap}
@@ -324,6 +334,13 @@ small{color:var(--dim)}
 .cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
 .cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
+.crumbs{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;font-size:1.05em}
+.crumbs .clink{color:var(--dim);text-decoration:none}
+.crumbs .clink:hover{color:var(--text)}
+.crumbs .csep{color:var(--faint)}
+.crumb-cur .navgrp-tgl,.crumbs .cur-txt{color:var(--text);font-weight:600}
+.crumb-cur .navgrp-tgl{padding:0;gap:5px}
+.crumbs .cur-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
 .cvhead>.hd-top:empty{display:none}
 .cvhead>.hd-tabs{flex:1 0 100%;margin:8px 0 0}

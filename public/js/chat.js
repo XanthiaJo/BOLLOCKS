@@ -1,5 +1,5 @@
 // --- Chat settings: per-connection token ceilings + per-room chat options ---
-initHead($('pagehead'),{title:'Chat',nav:mpSettingsTabs(),select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
+initHead($('pagehead'),{title:'Chat',select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
 
 let conns=[],curConn=Number(localStorage.mp_chatconn)||0;
 

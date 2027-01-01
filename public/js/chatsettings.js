@@ -3,8 +3,7 @@ let chatProfiles = [];
 
 initEditorPage({
     key: 'chatprof', pk: 'chat_profiles_id_pk',
-    title: 'Idle chat', nav: mpSettingsTabs(),
-    placeholder: '— pick a profile —', newLabel: '+ New profile',
+    title: 'Idle chat',    placeholder: '— pick a profile —', newLabel: '+ New profile',
     name: { label: 'Profile name' },
     groups: [
         {
