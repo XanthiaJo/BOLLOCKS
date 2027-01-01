@@ -21,6 +21,7 @@ Then do **[Getting Started](Getting-Started.md)**: zero to your first AI reply.
 | Page | What it covers |
 |---|---|
 | [Getting Started](Getting-Started.md) | Zero to your first AI reply |
+| [Installing](Installing.md) | Every install option, easiest-first |
 | [How It Works](How-It-Works.md) | The mental model: who replies, what the AI can "see" |
 | [Characters](Characters.md) | Making AI characters (and your own persona) |
 | [Chatting](Chatting.md) | Rooms, members, triggers, swipes, dice, and the composer |
