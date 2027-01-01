@@ -351,6 +351,7 @@ would promote it (retag `roadmap:ideas` → its real section label).
   - [x] **Caption split** — `.lbl` labels controls, `.cap` captions data (member groups, log sections, review steps); all field-label `.cap`s migrated incl. wizard + guided builder (#520, #523)
   - [x] **`.q` help chips wired** — the `.qtips` click-to-expand tip strip was designed but never connected (#523)
   - [x] **Dead-code hygiene** — `mpOpenEditor`, `.trow`, `.fend`, unused width rungs removed; styleguide demos now cover only real classes (#523)
+  - [x] **In-page dirty-form guard** — unsaved-change warning intercepts link clicks + back/forward via `mpConfirm` + a `pushState` sentinel; `beforeunload` stays for desktop close. Android WebView (which never surfaces `beforeunload`) now gets the dialog too (#523)
   - [ ] **Wizard stepper** — `.wzsteps` is a one-off; extract a shared `.steps` component if a second multi-step flow appears
   - [ ] **Message anatomy depth** — `.mes` is single-sourced already; open question is whether `.macts`/`.sw` deserve extraction for reuse
   - [ ] **`label.cb` inline toggles** — two checkbox anatomies remain (`label.cb` compact vs `.cbrow` settings row) by design; revisit if a third shape ever appears
