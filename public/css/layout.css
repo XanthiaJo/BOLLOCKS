@@ -920,3 +920,8 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 /* the disk-usage bar on the Storage section — inline fill width */
 .pg-info .dbar{height:8px;border-radius:4px;background:var(--input);overflow:hidden;margin:2px 0 10px}
 .pg-info .dbar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+
+/* ===== admin.html ===== */
+/* The single-section panel keeps the lighter accordion-body tone — rows
+   read as cards on --panel otherwise. */
+#userpanel{background:var(--surface3)}
