@@ -822,6 +822,9 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 .pg-chat .member input.talk::-moz-range-track{background:var(--track);height:4px;border-radius:2px}
 .member .tv{font-size:.7em;color:var(--dim);width:30px;text-align:right;flex:none}
 .pg-chat #sidebar input:not([type=checkbox]):not([type=radio]):not([type=range]){width:100%}
+/* .settings-scoped sections keep the shared row anatomy — the 100%
+   catch-all above is for the sidebar's legacy stacked controls */
+.pg-chat #sidebar .settings .row input[type=number]{width:80px}
 .pg-chat #sidebar .member input{width:auto}
 .pg-chat #sidebar button:not(.fgen):not(.frem){width:100%}
 .pg-chat #sidebar .hd-select{width:100%;flex:none}
