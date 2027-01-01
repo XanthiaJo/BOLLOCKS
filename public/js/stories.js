@@ -1,17 +1,19 @@
 // --- Stories page: room story threads. Manual = opened by you; Smart = tracked by extraction. ---
 let ROOM=Number(localStorage.mp_room||0);
+let curTab=new URLSearchParams(location.search).get('tab')||localStorage.mp_storytab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 initHead($('pagehead'),{
   title:'Stories',
+  tabs:[{id:'storytab_user',label:'Manual',onclick:"tab('user')",on:curTab==='user'},
+    {id:'storytab_smart',label:'Smart',onclick:"tab('smart')",on:curTab==='smart'}],
   newBtn:{id:'btn_new',label:'+ New thread',onclick:'newArc()'},
-  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>'
-    +'<label class="cb nomargin"><input type="checkbox" id="storysw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart threads</label>',
+  barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>',
 });
 setupAcc($('smartbar'),'mp_story_acc_prof',['Memory profile for this chat']);
-let curTab=localStorage.mp_storytab||'user';if(!['user','smart'].includes(curTab))curTab='user';
 let allArcs=[],memProfiles=[],editId=0,extId=0,roomName='';
-function tab(t){curTab=t;editId=0;localStorage.mp_storytab=t;renderList()}
+function tab(t){curTab=t;editId=0;localStorage.mp_storytab=t;
+  for(const k of['user','smart'])$(`storytab_${k}`).classList.toggle('on',k===t);
+  renderList()}
 function renderList(){
-  $('storysw').checked=curTab==='smart';
   $('smartbar').hidden=curTab!=='smart';
   $('btn_new').hidden=curTab!=='user';
   if(curTab!=='user')$('newarcbox').hidden=true;
