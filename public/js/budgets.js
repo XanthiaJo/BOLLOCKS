@@ -23,22 +23,12 @@ window.btab = t => {
     render();
 };
 window.bpick = v => {
-    if (v === '__new') { budNew(); return; }
-    const id = Number(v) || 0;
+    const id = v === '__new' ? 0 : (Number(v) || 0);
     if (curTab === 'chat') { curConn = id; localStorage.mp_budgetconn = id || ''; }
     else if (curTab === 'inj') { curInj = id; localStorage.mp_budgetinj = id || ''; }
     else { curMem = id; localStorage.mp_budgetmem = id || ''; }
     render();
-};
-window.budNew = async () => {
-    const name = await mpPrompt('New profile', { label: 'Name' });
-    if (!name?.trim()) { render(); return; }
-    const route = curTab === 'inj' ? 'promptprofiles' : 'memprofiles';
-    const r = await api(route, { name: name.trim() });
-    if (r?.error) return mpAlert(r.error);
-    if (curTab === 'inj') { curInj = r.id; localStorage.mp_budgetinj = r.id; }
-    else { curMem = r.id; localStorage.mp_budgetmem = r.id; }
-    await load();
+    if (v === '__new') setTimeout(() => $('bd_name').focus(), 0);
 };
 window.budActivate = async () => {
     const r = await api('promptprofiles/activate', { id: curInj });
@@ -90,29 +80,45 @@ const PICKERS = {
     mem: { items: () => memProfs.map(p => ({ id: p.mem_profiles_id_pk, name: p.name })), cur: () => curMem, find: id => memProfs.find(x => x.mem_profiles_id_pk === id), ph: '— pick a memory profile —', empty: 'Memory profile', noun: 'a memory profile' },
 };
 
+// The profile name lives in the edhead — view shows the h3 title, edit
+// swaps it for the input (initEdHeads fires 'editing'). Chat connections
+// rename on the Connections page — no name field for that tab.
+document.querySelector('.edhead').addEventListener('editing', e => {
+    const inHead = e.detail.on && curTab !== 'chat';
+    $('bd_name').hidden = !inHead;
+    $('budtitle').hidden = inHead;
+    if (inHead) $('bd_name').placeholder = 'Profile name';
+});
+
 function render() {
     const P = PICKERS[curTab];
     const items = P.items();
     const p = P.find(P.cur());
-    // Creation lives in the picker — the + New option *replaces* the
-    // placeholder, like initEditorPage's newLabel. Chat's connections are
-    // made on the Connections page, so its picker keeps the placeholder.
+    // Nothing picked on a profile tab IS the create draft — the picker's
+    // + New option leads and the blank form opens editing, per the
+    // initEditorPage convention. Chat keeps picker-only empties.
+    const draft = curTab !== 'chat' && !p;
     fillSel('budsel', items, P.cur(), curTab === 'chat' ? P.ph : null);
-    if (curTab !== 'chat') $('budsel').insertAdjacentHTML('afterbegin', '<option value="__new">+ New profile</option>');
-    $('budtitle').textContent = p ? (p.name || P.empty) : P.empty;
+    if (curTab !== 'chat') {
+        $('budsel').insertAdjacentHTML('afterbegin', '<option value="__new">+ New profile</option>');
+        if (draft) $('budsel').value = '__new';
+    }
+    $('budtitle').textContent = draft ? 'New profile' : (p ? p.name : P.empty);
+    $('bd_name').value = draft ? '' : (p?.name || '');
     $('budintro').innerHTML = INTRO[curTab];
     $('budactive').hidden = !(curTab === 'inj' && p && !p.active);
-    if (!items.length) {
-        $('budbody').innerHTML = `<span class="hint">No ${P.noun === 'a connection' ? 'connections' : 'profiles'} yet${curTab === 'chat' ? ' — add one on the <a href="/connection.html" class="txm">Connections</a> page' : ' — hit + New profile'}.</span>`;
-    } else if (!p) {
-        $('budbody').innerHTML = `<span class="hint">Pick ${P.noun} in the bar above.</span>`;
+    if (!p && curTab === 'chat') {
+        $('budbody').innerHTML = `<span class="hint">${items.length ? 'Pick a connection in the bar above.' : 'No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.'}</span>`;
     } else {
-        $('budbody').innerHTML = curTab === 'chat' ? chatHtml(p) : (curTab === 'inj' ? injHtml(p) : memHtml(p));
+        $('budbody').innerHTML = curTab === 'chat' ? chatHtml(p) : (curTab === 'inj' ? injHtml(p || {}) : memHtml(p || {}));
         collapseGroups($('budbody'), `mp_bud_${curTab}_`);
-        if (curTab === 'inj') { orderKeys = orderFrom(p.prompt_order); renderOrder(); }
+        if (curTab === 'inj') { orderKeys = orderFrom(p?.prompt_order); renderOrder(); }
         if (curTab === 'mem') updTotals();
     }
-    edLockView(!!p);
+    initEdHeads();
+    edSetEditing($('budpanel'), draft);
+    const rb = [...document.querySelectorAll('.edhead .edbtns button')].find(b => b.textContent === 'Rename');
+    if (rb && curTab === 'chat') rb.hidden = true;
 }
 
 // --- Chat tab: the per-connection chat-reply + thinking budget ---
@@ -223,6 +229,7 @@ function memHtml(p) {
 // --- Save/cancel — the edhead's edlock buttons call these ---
 window.budSave = async () => {
     let r;
+    const nm = $('bd_name').value.trim();
     if (curTab === 'chat') {
         if (!conns.find(x => x.id === curConn)) return mpAlert('Pick a connection first');
         r = await api('profiles/update', {
@@ -231,20 +238,29 @@ window.budSave = async () => {
         });
     } else if (curTab === 'inj') {
         const p = injProfs.find(x => x.prompt_profiles_id_pk === curInj);
-        if (!p) return mpAlert('Pick an injection profile first');
-        r = await api('promptprofiles/update', { id: p.prompt_profiles_id_pk, order: orderKeys, includeTime: $('bd_itime').checked ? 1 : 0 });
+        const b = { name: nm, order: orderKeys, includeTime: $('bd_itime').checked ? 1 : 0 };
+        if (p) r = await api('promptprofiles/update', { id: p.prompt_profiles_id_pk, ...b });
+        else {
+            if (!nm) return mpAlert('needs a name');
+            r = await api('promptprofiles', b);
+            if (r?.id) { curInj = r.id; localStorage.mp_budgetinj = r.id; }
+        }
     } else {
         const p = memProfs.find(x => x.mem_profiles_id_pk === curMem);
-        if (!p) return mpAlert('Pick a memory profile first');
         const gb = numIn('bd_genb', 0, 0);
-        const b = memBody(p, {
+        const ov = {
             budget: numIn('bd_memb', 800, 50), canonBudget: numIn('bd_canon', 800, 0),
             arcBudget: numIn('bd_arcb', 700, 0), stateBudget: numIn('bd_stateb', 400, 0),
             genBudget: gb > 0 ? gb : 0, unlimited: gb > 0 ? 0 : 1,
             responseLength: numIn('bd_resplen', 2000, 256),
             contextThreshold: numIn('bd_ctxth', 80, 10),
-        });
-        r = await api('memprofiles/update', { id: p.mem_profiles_id_pk, ...b });
+        };
+        if (p) r = await api('memprofiles/update', { id: p.mem_profiles_id_pk, ...memBody(p, { name: nm || p.name, ...ov }) });
+        else {
+            if (!nm) return mpAlert('needs a name');
+            r = await api('memprofiles', { name: nm, ...ov });
+            if (r?.id) { curMem = r.id; localStorage.mp_budgetmem = r.id; }
+        }
     }
     if (r?.error) return mpAlert(r.error);
     mpFlashSaved?.();
@@ -253,6 +269,14 @@ window.budSave = async () => {
 window.budCancel = () => render();
 
 async function load() {
+    const qid = new URLSearchParams(location.search).get('id');
+    if (qid) {
+        const id = Number(qid) || 0;
+        if (curTab === 'chat') { curConn = id; localStorage.mp_budgetconn = id || ''; }
+        else if (curTab === 'inj') { curInj = id; localStorage.mp_budgetinj = id || ''; }
+        else { curMem = id; localStorage.mp_budgetmem = id || ''; }
+        history.replaceState(null, '', location.pathname + (curTab === 'chat' ? '' : `?tab=${curTab}`));
+    }
     const [pr, mr, pp] = await Promise.all([get('profiles'), get('memprofiles'), get('promptprofiles')]);
     conns = pr?.profiles || [];
     memProfs = mr?.profiles || [];
