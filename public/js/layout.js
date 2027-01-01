@@ -66,6 +66,7 @@ function setTheme(name) {
     const SETTINGS = [
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
+        ['Info', '/info.html', 'Server status — version, storage, data sizes, project links', 1],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
     // Top nav — [label, href] leaves and [label, children] groups; a group
@@ -105,7 +106,11 @@ function setTheme(name) {
             const hit = links.find(([, h]) => h === here);
             if (hit) return { grp: { l: g, h: links[0][1] }, page: hit[0], sibs: links.map(([l, h]) => ({ l, h, on: h === here })) };
         }
-        if (here === '/admin.html') return { grp: { l: 'Settings', h: SETTINGS[0][1] }, page: 'Admin', sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
+        // Admin-flagged SETTINGS entries (Admin, Info) are filtered out of
+        // `links` above — they get the same Settings crumb via this fallback
+        // (admin siblings join the switcher + nav group after /api/me).
+        const adm = SETTINGS.find(([, h, , a]) => h === here && a);
+        if (adm) return { grp: { l: 'Settings', h: SETTINGS[0][1] }, page: adm[0], sibs: SETTINGS.filter(s => !s[3]).map(([l, h]) => ({ l, h })) };
         return null;
     };
 
@@ -263,6 +268,7 @@ function setTheme(name) {
         { l: 'Catch-up recaps', pg: 'Chat', p: '/tldr.html', k: 'tldr summary missed catchup' },
         { l: 'Profile settings', pg: 'Account', p: '/profile.html', k: 'me user account' },
         { l: 'Admin · user management', pg: 'Admin', p: '/admin.html', k: 'users create promote delete', adm: 1 },
+        { l: 'Info · server status', pg: 'Settings', p: '/info.html', k: 'about version storage disk space uptime links github wiki', adm: 1 },
         // Characters
         { l: 'Name', pg: 'Characters', p: '/characters.html', a: 'ed_name', k: 'card title' },
         { l: 'Avatar', pg: 'Characters', p: '/characters.html', a: 'ed_av', k: 'image picture icon' },
