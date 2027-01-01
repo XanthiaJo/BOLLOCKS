@@ -251,9 +251,14 @@ function setTheme(name) {
     shell.id = 'shell';
     const pgcrumb = document.createElement('div');
     pgcrumb.id = 'pgcrumb';
+    // The cards row needs its own flex:1 box — a wrapped crumb line
+    // would split shell's free height with the cards (align-content).
+    const siderow = document.createElement('div');
+    siderow.id = 'siderow';
+    if (side) siderow.appendChild(side);
+    siderow.appendChild(content);
     shell.appendChild(pgcrumb);
-    if (side) shell.appendChild(side);
-    shell.appendChild(content);
+    shell.appendChild(siderow);
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
     addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
