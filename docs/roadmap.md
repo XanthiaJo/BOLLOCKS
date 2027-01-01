@@ -1,20 +1,8 @@
 # Roadmap
 
-Where BOLLOCKS is headed. Each `##` section is one page (or surface) of the
-app — the page itself is a checkmark row — unchecked while
-planned, folded into the Shipped block once it exists. Directions, not commitments —
-reorder freely. Open items get sub-bullets for what's already landed vs
-what's still missing; bold the lead point of every row. Shipped rows sit
-collapsed in a `<details>` block so open work stays visible.
-
-**Open items are generated from GitHub issues** — an issue joins the
-roadmap by carrying a `roadmap:<section>` label; its title is the row,
-a `Roadmap:` line in the body is the blurb, and `- [ ]`/`- [x]` body
-tasks render as sub-bullets. Closing the issue moves the row to Shipped.
-`scripts/gen-roadmap.mjs` rewrites the marked regions; the Roadmap regen
-workflow runs it on every issue event and push to dev and commits the
-result — nobody runs it by hand (`npm run roadmap` only previews a
-change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
+Where BOLLOCKS is headed — directions, not commitments. Each `##` section
+is one page (or surface) of the app; finished work folds into the Shipped
+block at the bottom of its section.
 
 ## Chat — `index.html`
 
@@ -34,7 +22,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 - [x] **Chat page** — rooms sidebar with unread markers, message stream,
   Members / Options / Log tabs in the right sidebar. The room *owner*
   controls the configuration; members seat their own cards and set their
-  own characters' talkativeness.
+  own characters' talkativeness. *(2026-11-07)*
 - [x] **Per-room AI trigger modes + per-member talkativeness** *(2026-11-07)*
 - [x] **Chat settings in the sidebar** — world link, memory profile,
   context cap, background *(2026-11-07)*
@@ -80,7 +68,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 <summary>Shipped (2)</summary>
 
 - [x] **Characters page** — card list + editor, avatar upload with
-  in-browser crop
+  in-browser crop *(2026-11-07)*
 <!-- roadmap-done:characters -->
 - [x] **Character editor: guided personality (sliders, question boxes, dialogue rows)** ([#152](https://github.com/XanthiaJo/BOLLOCKS/issues/152)) *(2026-12-19)*
 <!-- /roadmap-done:characters -->
@@ -96,7 +84,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 <summary>Shipped (2)</summary>
 
 - [x] **World page** — lorebooks with book + entry pickers; the guided
-  Places tab compiles set-dressing to flagged world entries
+  Places tab compiles set-dressing to flagged world entries *(2026-11-07)*
 <!-- roadmap-done:world -->
 - [x] **Places should be linked to a book** ([#255](https://github.com/XanthiaJo/BOLLOCKS/issues/255)) *(2026-12-25)*
 <!-- /roadmap-done:world -->
@@ -118,7 +106,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 - [x] **Memories page** — Manual/Smart browser: permanent vs extracted
   memories with scope picker, supersede chains, drag-drop merge/separate.
   (The smart-memory engine behind it lives in `memwriter.js` — typed
-  bullets, trigger keywords, caps, dormancy, arc folding.)
+  bullets, trigger keywords, caps, dormancy, arc folding.) *(2026-11-07)*
 - [x] **Typed smart memories** with trigger keywords *(2026-11-07)*
 - [x] **Shared + per-character permanent memories** *(2026-11-07)*
 - [x] **Edit + promote** — edit content/type/triggers/scope on any memory,
@@ -163,7 +151,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 <summary>Shipped (5)</summary>
 
 - [x] **Stories page** — arc browser, Manual/Smart tabs by
-  `room_arcs.origin`, `extractions ▸` toggle
+  `room_arcs.origin`, `extractions ▸` toggle *(2026-11-17)*
 - [x] **Arc extractions** — smart arcs folded under their extraction thread,
   `consolidateArc` summarizes the span and folds its smart memories on
   close, reopen re-anchors to the latest message *(2026-11-22)*
@@ -184,7 +172,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 <summary>Shipped (4)</summary>
 
 - [x] **Memory profiles page** — named `mem_profiles` presets a room
-  follows; accordion editor shared with the chat Options tab
+  follows; accordion editor shared with the chat Options tab *(2026-11-13)*
 <!-- roadmap-done:memory-profiles -->
 - [x] **Complete smart memory settings** ([#96](https://github.com/XanthiaJo/BOLLOCKS/issues/96)) *(2026-12-24)*
 - [x] **Split memory activity lines into per-pass toggles + per-pass verbosity** ([#439](https://github.com/XanthiaJo/BOLLOCKS/issues/439)) *(2026-12-29)*
@@ -202,7 +190,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 <summary>Shipped (3)</summary>
 
 - [x] **Connection page** — API profiles (OpenAI-compatible connections)
-  + Injection presets (prompt-assembly profiles incl. prompt order)
+  + Injection presets (prompt-assembly profiles incl. prompt order) *(2026-11-07)*
 <!-- roadmap-done:connection -->
 - [x] **Reasoning toggle: expose extra_body's reasoning.enabled=false as a checkbox** ([#238](https://github.com/XanthiaJo/BOLLOCKS/issues/238)) *(2026-12-20)*
 - [x] **Clearer token budgets + prompt-order page should edit/link to block sources** ([#442](https://github.com/XanthiaJo/BOLLOCKS/issues/442)) *(2026-12-30)*
@@ -256,7 +244,7 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 
 - [x] **Admin page** — a `users.admin` flag marks site admins (the first
   registered account is backfilled); everyone else manages their own
-  handle/email/password on the profile page
+  handle/email/password on the profile page *(2026-11-17)*
 - [x] **Admin-gated account registration** — the admin can create and
   delete users via the API *(2026-11-07)*
 - [x] **Admin users page** — list accounts, create users, edit
