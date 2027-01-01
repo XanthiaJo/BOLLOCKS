@@ -792,7 +792,9 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 /* chat search — 🔍 icon in .cvbtns drops a full-width strip under the
    head (same pattern as the nav's mobile #mpsearchwrap); #findmenu is
    inside the strip so it anchors beneath it, never clipped off-screen */
+.pg-chat #chatcrumbs{position:relative;z-index:4;flex:none;padding:12px 16px 4px} /* page crumb sits above the bg'd chat panel */
 .pg-chat .cvhead{padding:4px 16px 12px} /* chat's head spans the panel edge — inset like #msgs/#composer */
+.pg-chat .cvhead .cvbtns{margin-left:auto} /* crumb moved out — the icon pair pins right on its own */
 #chatfindbox{position:absolute;top:100%;left:0;right:0;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--edge);box-shadow:0 12px 28px var(--veil-soft);z-index:60}
 #chatfindbox>.rel{flex:1;min-width:0}
 #chatfind{width:100%;margin:0;padding:5px 24px 5px 10px;font-size:.9em}
