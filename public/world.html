@@ -96,16 +96,16 @@ async function load(){
   if(!selBook)return;
   const draft=$('ed_id')&&$('ed_id').closest('#elist')?draftFields(ED_FIELDS):null;
   $('elist').innerHTML=allEntries.map((e,i)=>{
-    if(e.id===selEntry)return `<div class="card editing settings">${entryForm()}</div>`;
+    if(e.id===selEntry)return `<div class="editing settings">${entryForm()}</div>`;
     const keys=JSON.parse(e.keys||'[]'),sec=JSON.parse(e.keysecondary||'[]');
-    return `<div class="card${e.enabled?'':' off'}">
-      <div>
-        ${e.comment?`<div class="comment">${esc(e.comment)}</div>`:''}
-        <div class="keys">${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
-        <div class="desc">${esc(e.content)}</div>
-        <div class="meta">#${e.id} · order ${e.ord}${e.enabled?'':' · disabled'}</div>
+    return `<div class="eli${e.enabled?'':' off'}">
+      <div class="grow">
+        ${e.comment?`<div class="ecom">${esc(e.comment)}</div>`:''}
+        <div class="ekeys">${e.constant?'⚡ always':esc(keys.join(', ')||'(no keys)')}${sec.length?' + '+esc(sec.join(', ')):''}</div>
+        <div class="edesc">${esc(e.content)}</div>
+        <div class="emeta">#${e.id} · order ${e.ord}${e.enabled?'':' · disabled'}</div>
       </div>
-      <div class="btns">
+      <div class="fcol shrink0">
         <button onclick="editIdx(${i})">Edit</button>
         <button class="sec" onclick="toggle(${e.id},${e.enabled?0:1})">${e.enabled?'Disable':'Enable'}</button>
         <button class="del" onclick="del(${e.id})">Delete</button>
