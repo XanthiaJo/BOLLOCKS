@@ -251,7 +251,6 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 
 <!-- roadmap:admin -->
 - [ ] **Invite/reset links** ([#511](https://github.com/XanthiaJo/BOLLOCKS/issues/511)) — optional — manual account creation covers the private-server case for now.
-- [ ] **Roles beyond the admin flag** ([#510](https://github.com/XanthiaJo/BOLLOCKS/issues/510)) — a second tier only if it ever proves useful; keep it minimal until then.
 <!-- /roadmap:admin -->
 
 <details>
@@ -325,6 +324,7 @@ Options we're holding, not commitments — each row names the trigger that
 would promote it (retag `roadmap:ideas` → its real section label).
 
 <!-- roadmap:ideas -->
+- [ ] **Roles beyond the admin flag** ([#510](https://github.com/XanthiaJo/BOLLOCKS/issues/510)) — held until more than one real user exists and the admin flag stops being enough.
 - [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490)) — instant push alerts — the held option if ~15-min polling starts to annoy.
 - [ ] **AI self-edit: a card tool to update its own card fields** ([#436](https://github.com/XanthiaJo/BOLLOCKS/issues/436)) — a card edits its own fields — held until the trust question (what's safe for a character to rewrite) is answered.
 - [ ] **Evolving character profiles — auto-regenerated card summaries** ([#301](https://github.com/XanthiaJo/BOLLOCKS/issues/301)) — auto-regenerated card summaries — held until self-evolution proves it needs more than memories + card fields already do.
