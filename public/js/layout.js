@@ -249,6 +249,9 @@ function setTheme(name) {
     });
     const shell = document.createElement('div');
     shell.id = 'shell';
+    const pgcrumb = document.createElement('div');
+    pgcrumb.id = 'pgcrumb';
+    shell.appendChild(pgcrumb);
     if (side) shell.appendChild(side);
     shell.appendChild(content);
     document.body.prepend(nav, shell);
@@ -575,16 +578,16 @@ function fillSel(el, items, selId, ph) {
     document.getElementById(el).innerHTML = html;
 }
 
-/* initHead — the one place every page's header card is assembled. Its shape
-   is fixed and follows Stories' header, top to bottom:
-     row 1  .hd-top   page title (h2) + the page-level "+ New X" action
-     row 2  .crumbs   'Group › Page▾' path — current segment opens the
-                      sibling-switcher navdrop (admin entries join after /api/me)
-     row 3  .tabs     mode/kind pills (optional)
-     row 4  .hd-bar   the dropdown (select, optional), the picked item's
+/* initHead — the one place every page's header is assembled. The crumb
+   row renders on the page backdrop (#pgcrumb, above the cards):
+     'Home▾ › Group▾ › Page▾' + the page-level "+ New X" action —
+     each segment drops its page list (admin entries join after /api/me).
+   The card's .cvhead keeps the control rows, top to bottom:
+     row 1  .tabs     mode/kind pills (optional)
+     row 2  .hd-bar   the dropdown (select, optional), the picked item's
                       actions, then controls (scope selects, toggles)
-   Empty rows collapse. Pages put an empty <div id="pagehead"></div> and call
-   initHead(root,{...}).
+   Empty rows collapse (an all-empty cvhead hides). Pages put an empty
+   <div id="pagehead"></div> and call initHead(root,{...}).
      title:   page title                          (every page)
  result                    'Group › Page▾' path — auto-derived
               when omitted; the crumb line replaces the bare h2 as the heading
@@ -622,10 +625,14 @@ function initHead(root, { title = '', crumbs, tabs = [], select = null, actions 
     // group name itself, e.g. settings.html's title 'Settings').
     const cur = (cr?.grp && title && title !== cr.grp.l) ? title : (cr?.page || title);
     const crumbRow = mpCrumbHtml(cr, { cur });
+    // The crumb row lives on the page backdrop (#pgcrumb, above the
+    // cards) — the cvhead keeps only the controls rows.
+    $('pgcrumb').innerHTML = crumbRow
+        + (newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : '');
+    const bar = `${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}`;
     root.innerHTML = '<div class="cvhead">'
-        + `<div class="hd-top">${crumbRow}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
         + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
-        + `<div class="hd-bar">${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}</div>`
+        + (bar ? `<div class="hd-bar">${bar}</div>` : '')
         + '</div>';
 }
 
