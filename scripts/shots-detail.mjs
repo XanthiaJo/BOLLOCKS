@@ -78,8 +78,11 @@ await ev(() => $('refs').scrollIntoView({ block: 'start' }));
 await snap('character-refs');
 await shot('character-wizard', '/characters.html', () => openWizard());
 
-// --- connection + memories poses ---
-await shot('connection-injection', '/connection.html', () => __ep_conn_tab('inj'), 1100);
+// --- budgets + memories poses ---
+// Prompt layout (the injection profiles) lives on Budgets → Prompt layout now.
+const { profiles: injProfs = [] } = await get('promptprofiles');
+await shot('budgets-prompt-layout', '/budgets.html?tab=inj',
+    `bpick(${injProfs[0]?.prompt_profiles_id_pk || 0})`, 1100);
 await shot('memories-smart', '/memories.html?room=1', () => { $('memsw').checked = true; tab('smart'); }, 1100);
 await shot('memory-new', '/memories.html?room=1', () => newMem(), 1100);
 

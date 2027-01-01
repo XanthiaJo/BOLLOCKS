@@ -68,6 +68,7 @@ await shot('memories', '/memories.html?room=1', 1000);
 await shot('stories', '/stories.html?room=1', 1000);
 await shot('agents', '/agents.html');
 await shot('connection', '/connection.html', 1000);
+await shot('budgets', '/budgets.html', 1000, async () => { await page.evaluate(id => window.bpick(id), venice); });
 await shot('memsettings', '/memsettings.html', 1200);
 await shot('chatsettings', '/chatsettings.html', 1000);
 await shot('tools', '/tools.html', 1200);

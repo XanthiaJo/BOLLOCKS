@@ -1,6 +1,6 @@
 # Connections
 
-**On this page:** [The Connections page](#the-connections-page) · [API profile fields](#api-profile-fields) · [Injection profiles](#injection-profiles) · [Which pass uses which connection](#which-pass-uses-which-connection)
+**On this page:** [The Connections page](#the-connections-page) · [API profile fields](#api-profile-fields) · [Prompt layout — injection profiles](#prompt-layout--injection-profiles) · [Which pass uses which connection](#which-pass-uses-which-connection)
 
 ![Editing a connection profile](../screenshots/connection.png)
 
@@ -8,7 +8,7 @@ Everything AI in BOLLOCKS goes through an **API profile**: a saved OpenAI-compat
 
 ## The Connections page
 
-**Settings → Connections** — two tabs: **Connection** (API profiles) and **Injection** (prompt-layout presets).
+**Settings → Connections** — the API profiles page. (Prompt-layout presets used to share this page as the **Injection** tab — they now live on **Settings → Budgets → [Prompt layout](Budgets.md)**.)
 
 ### API profile fields
 
@@ -26,22 +26,22 @@ Everything AI in BOLLOCKS goes through an **API profile**: a saved OpenAI-compat
 
 The profile flagged **active** is your default generation connection. A character card can pin a different profile — the snarky goblin on a cheap model, the narrator on a fancy one.
 
-What a connection may *do* is configured on the [Tools](Tools.md) page instead — which tools it's allowed to call, and whether it's your image-caption worker.
+What a connection may *do* is configured on the [Tools](Tools.md) page instead — which tools it's allowed to call, and whether it's your image-caption worker. Per-connection reply caps (prompt/reply/thinking tokens that ride these ceilings) live on the [Budgets](Budgets.md) page's **Chat** tab.
 
 > Worth doing before you paste a key: **set a spend limit on it at the provider.** Most services let you cap a key per month or hard-stop it at a balance (OpenRouter → *Keys*, OpenAI → *Limits*, etc.). BOLLOCKS can't enforce a budget itself — a lively room has no idea what it's spending, and the provider's cap is the one that actually stops the meter.
 
 > Beginner note: "OpenAI-compatible" just means the service speaks the standard `/v1/chat/completions` API — OpenRouter, OpenAI, LM Studio, llama.cpp, text-generation-webui, Ollama, vLLM, and most hosted providers all do.
 
-## Injection profiles
+## Prompt layout — injection profiles
 
-![Injection profiles — prompt assembly presets](../screenshots/connection-injection.png)
+![The Prompt layout tab — prompt-order chart](../screenshots/budgets-prompt-layout.png)
 
-An **injection profile** controls *how* the prompt is assembled:
+An **injection profile** controls *how* the prompt is assembled — they live on **Settings → [Budgets](Budgets.md) → Prompt layout**:
 
 - **Current time** — injects the date/time and how long ago the last message was, right before the reply. Bots get a sense of "it's 2am, we said goodnight an hour ago".
 - **Prompt order** — reorders the prompt's named sections. The default is cache-friendly (stable card text first, fast-changing bits last); moving a section below *Chat history* injects it right before the reply.
 
-One injection profile is `active` at a time per user; it applies to all your generations.
+One prompt-layout profile is `active` at a time per user; it applies to all your generations.
 
 ## Which pass uses which connection
 

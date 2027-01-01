@@ -13,6 +13,7 @@
 **Playing**
 
 - [Characters](Characters.md)
+- [Agents](Agents.md)
 - [Chatting](Chatting.md)
 - [World](World.md)
 - [Catch-up Recaps](Catch-up-Recaps.md)
@@ -27,6 +28,7 @@
 **The plumbing**
 
 - [Connections](Connections.md)
+- [Budgets](Budgets.md)
 - [Tools](Tools.md)
 - [Chat Profiles](Chat-Profiles.md)
 
