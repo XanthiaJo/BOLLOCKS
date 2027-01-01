@@ -349,14 +349,16 @@ small{color:var(--dim)}
    stay anchored in a visible frame, and Edit restores full strength.
    Buttons ghost with the rest (they're disabled anyway); placeholders
    vanish so an empty field doesn't fake a value. */
-.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{opacity:.55;cursor:default;resize:none}
+/* values stay full-bright for readability — the FRAME recedes toward
+   the page bg + a quieter border carries the locked signal */
+.edview input:not([type=checkbox]):not([type=range]),.edview select,.edview textarea{opacity:1;cursor:default;resize:none;background:color-mix(in srgb,var(--input),var(--bg) 45%);border-color:var(--line)}
 .edview input::placeholder,.edview textarea::placeholder{color:transparent}
 /* rename-only edit: the edname stays bright inside a locked form */
 .edview .edhead .edname{opacity:1;cursor:text}
 .edview input[type=range],.edview button{opacity:.45;cursor:default}
 .edview .edbtns button,.edview .accedit button{opacity:1;cursor:pointer}
 /* a banner editing locally (.aced) undims its own controls */
-.edview .acc.aced input:not([type=checkbox]):not([type=range]),.edview .acc.aced select,.edview .acc.aced textarea{opacity:1;cursor:auto;resize:vertical}
+.edview .acc.aced input:not([type=checkbox]):not([type=range]),.edview .acc.aced select,.edview .acc.aced textarea{opacity:1;cursor:auto;resize:vertical;background:var(--input);border-color:var(--border)}
 .edview .acc.aced input::placeholder,.edview .acc.aced textarea::placeholder{color:var(--dim);opacity:1}
 .edview .acc.aced input[type=range],.edview .acc.aced button{opacity:1;cursor:pointer}
 .cap{display:block;font-size:.78em;color:var(--text);margin:10px 0 2px}
