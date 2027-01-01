@@ -317,7 +317,7 @@ public class MainActivity extends Activity {
                     CHAN_UNREAD, "Unread messages", NotificationManager.IMPORTANCE_LOW));
             int c = roomName != null ? roomCount : n;
             Notification notif = new Notification.Builder(ctx, CHAN_UNREAD)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(roomName != null ? roomName : "BOLLOCKS")
                     .setContentText(c + " unread message" + (c == 1 ? "" : "s"))
                     .setNumber(n)
@@ -348,7 +348,7 @@ public class MainActivity extends Activity {
                     CHAN_ALERT, "New messages", NotificationManager.IMPORTANCE_DEFAULT));
             String url = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_URL, "");
             nm.notify(NOTIF_ROOM_BASE + roomId, new Notification.Builder(ctx, CHAN_ALERT)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(name != null ? name : "BOLLOCKS")
                     .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
                     .setGroup(GROUP_ROOMS)
