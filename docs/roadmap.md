@@ -77,7 +77,6 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 ## Characters — `characters.html`
 
 <!-- roadmap:characters -->
-- [ ] **Evolving character profiles — auto-regenerated card summaries** ([#301](https://github.com/XanthiaJo/BOLLOCKS/issues/301))
 <!-- /roadmap:characters -->
 
 <details>
@@ -328,6 +327,7 @@ would promote it (retag `roadmap:ideas` → its real section label).
 <!-- roadmap:ideas -->
 - [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490)) — instant push alerts — the held option if ~15-min polling starts to annoy.
 - [ ] **AI self-edit: a card tool to update its own card fields** ([#436](https://github.com/XanthiaJo/BOLLOCKS/issues/436)) — a card edits its own fields — held until the trust question (what's safe for a character to rewrite) is answered.
+- [ ] **Evolving character profiles — auto-regenerated card summaries** ([#301](https://github.com/XanthiaJo/BOLLOCKS/issues/301)) — auto-regenerated card summaries — held until self-evolution proves it needs more than memories + card fields already do.
 - [ ] **Global character memory (ST-style)** ([#144](https://github.com/XanthiaJo/BOLLOCKS/issues/144)) — character-scoped smart memories — held until a character actually needs memory that outlives its rooms.
 <!-- /roadmap:ideas -->
 
