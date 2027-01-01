@@ -28,8 +28,7 @@
 <script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script>
-  initHead(document.getElementById('pagehead'),{title:'Tools',crumbs:mpCrumbs(),
-    tabs:[{id:'t_tools',label:'Tools',on:true,onclick:"toolsTab('tools')"},{id:'t_set',label:'Settings',onclick:"toolsTab('settings')"}],
+  initHead(document.getElementById('pagehead'),{title:'Tools',    tabs:[{id:'t_tools',label:'Tools',on:true,onclick:"toolsTab('tools')"},{id:'t_set',label:'Settings',onclick:"toolsTab('settings')"}],
     select:{id:'toolsel',onchange:'pickTool(this.value)'},
     actions:[{id:'tool_del',label:'Delete',cls:'del',hidden:true,onclick:'delTool()'}]});
 </script>
