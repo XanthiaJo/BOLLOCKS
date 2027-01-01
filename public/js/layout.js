@@ -420,7 +420,7 @@ function setTheme(name) {
             if (h.e.a) { history.replaceState(null, '', '#' + h.e.a); seekField(h.e.a); }
             return;
         }
-        location = h.e.p + (h.e.a ? '#' + h.e.a : '');
+        mpDirtyAsk(() => { location = h.e.p + (h.e.a ? '#' + h.e.a : ''); });
     };
     sinp.oninput = renderSearch;
     sinp.onfocus = renderSearch;
@@ -478,28 +478,6 @@ function activateProf(id) {
         body: JSON.stringify({ id }),
     }).then(() => document.querySelectorAll('.rprof').forEach(el =>
         el.classList.toggle('on', el.getAttribute('onclick') === `activateProf(${id})`)));
-}
-
-/* Centralized editor: pages keep their #editor markup; this wraps it in a
-   modal veil so editing always surfaces as a card — one place to restyle. */
-function mpOpenEditor(mode){
-  const ed = document.getElementById('editor'); if (!ed) return;
-  if (mode === 'inline') { ed.hidden = false; return; }
-  ed.hidden = false;
-  if (!document.getElementById('mpveil')) {
-    if (!ed._home) { ed._home = ed.parentNode; ed._next = ed.nextSibling; }
-    const v = document.createElement('div');
-    v.id = 'mpveil'; v.className = 'mp-veil';
-    v.addEventListener('click', e => { if (e.target === v) mpCloseEditor(); });
-    document.body.appendChild(v);
-    v.appendChild(ed);
-  }
-}
-function mpCloseEditor(){
-  const v = document.getElementById('mpveil'); if (!v) return;
-  const ed = document.getElementById('editor');
-  if (ed && ed._home) { ed._home.insertBefore(ed, ed._next || null); ed.hidden = true; }
-  v.remove();
 }
 
 // Transient "saved" toast — every explicit save flashes this so a write is
@@ -655,20 +633,69 @@ function initSidebar({ tabs = [], sections = [], buttons = [], footer = '', head
    [data-dirty] (the .edhead's parent is the form); any input/change inside
    sets the flag, the injected Save/Cancel clears it, and removing the form
    subtree clears it (tab switches, sidebar picks, re-rendered lists).
-   beforeunload covers nav links, drawer picks, tab close and refresh —
-   every page is a full document. Forms without an .edhead (the character
+   Forms without an .edhead (the character
    wizard) opt in by putting data-dirty on their root and calling
    clearDirty() on their own cancel path. */
 let formDirty = false;
-const clearDirty = () => { formDirty = false; };
-document.addEventListener('input', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
-document.addEventListener('change', e => { if (e.target.closest('[data-dirty]')) formDirty = true; });
+let dirtyTrap = false;
+const armDirtyTrap = () => { try { history.pushState({ mpDg: 1 }, ''); dirtyTrap = true; } catch {} };
+const clearDirty = () => {
+    formDirty = false;
+    if (dirtyTrap) { dirtyTrap = false; history.back(); } // consume the sentinel
+};
+/* The unsaved-changes warning is in-page (mpConfirm), because
+   beforeunload never surfaces inside an Android WebView. Three layers:
+   link clicks and history nav intercept + confirm; beforeunload stays
+   for desktop tab-close/external nav. The pushState sentinel is the only
+   way to catch back/forward in-page — popped, it bounces the user back
+   and asks; confirmed, clearDirty pops the sentinel and one more
+   history.back() carries them to the real prior entry. */
+const markDirty = () => { if (!formDirty) { formDirty = true; armDirtyTrap(); } };
+const mpDirtyAsk = go => {
+    if (!formDirty) return go();
+    mpConfirm('Leave this page? Your unsaved changes will be lost.', { ok: 'Leave', danger: true })
+        .then(ok => { if (ok) { clearDirty(); go(); } });
+};
+document.addEventListener('input', e => { if (e.target.closest('[data-dirty]')) markDirty(); });
+document.addEventListener('change', e => { if (e.target.closest('[data-dirty]')) markDirty(); });
+document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (!a || !formDirty || a.target === '_blank' || e.defaultPrevented) return;
+    const href = a.getAttribute('href');
+    if (!href || href.startsWith('#')) return;
+    e.preventDefault();
+    mpDirtyAsk(() => { location.href = a.href; });
+});
+window.addEventListener('popstate', () => {
+    if (!dirtyTrap) return;
+    dirtyTrap = false;
+    if (!formDirty) return;              // consumed sentinel, plain nav
+    armDirtyTrap();                       // bounce back — user stays put
+    mpDirtyAsk(() => history.back());     // clearDirty ate the sentinel; this pops the page entry
+});
 new MutationObserver(muts => {
     if (!formDirty) return;
     for (const m of muts) for (const n of m.removedNodes)
         if (n.nodeType === 1 && (n.matches?.('[data-dirty]') || n.querySelector?.('[data-dirty]'))) return clearDirty();
 }).observe(document.body, { childList: true, subtree: true });
 window.addEventListener('beforeunload', e => { if (formDirty) { e.preventDefault(); e.returnValue = ''; } });
+
+/* Field help chips — epField emits a .q ? next to labels when a spec
+   carries q. Clicking toggles the tip open as a .qtips strip (full row
+   width inside a .row, dropped after the .lbl for stacked fields); any
+   other click dismisses the open tip first. */
+document.addEventListener('click', e => {
+    const q = e.target.closest('.q'), was = q?.classList.contains('on');
+    document.querySelectorAll('.q.on').forEach(x => x.classList.remove('on'));
+    document.querySelectorAll('.qtips').forEach(t => t.remove());
+    if (!q) { if (e.target.closest('label > .qtips')) e.preventDefault(); return; } // strip sits inside label.cbrow for check fields — clicks there must not toggle
+    e.preventDefault(); // inside label.cbrow — don't let the chip toggle the box
+    if (was) return;
+    q.classList.add('on');
+    const lbl = q.closest('.lbl'), row = lbl?.closest('.row');
+    const tip = `<div class="qtips">${esc(q.dataset.tip)}</div>`;
+    row ? row.insertAdjacentHTML('beforeend', tip) : lbl?.insertAdjacentHTML('afterend', tip);
+});
 
 /* Wheel-over-anything scrolling — the page body never scrolls (the
    chat log / <main> is the scroller), so wheel input landing on dead
