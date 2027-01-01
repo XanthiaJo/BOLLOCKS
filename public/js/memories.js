@@ -1,6 +1,6 @@
 let ROOM=Number(localStorage.mp_room||0);
 initHead($('pagehead'),{
-  title:'Memories',
+  title:'Memories',nav:mpMemTabs(),
   newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
   barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>'
     +'<label class="cb nomargin"><input type="checkbox" id="memsw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart memories</label>',
