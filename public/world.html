@@ -64,14 +64,17 @@ function renderHead(){
   initHead($('pagehead'),{
     tabs,
     title:'Lorebooks',
-    select:{id:'booksel',onchange:'pickBook(Number(this.value))'},
+    select:{id:'booksel',onchange:'pickBook(this.value)'},
     actions:[
       {id:'viewdel',label:'Delete',cls:'del',hidden:!mine,onclick:'delBook(selBook)'},
       {id:'btnRename',label:'Rename book',cls:'sec',hidden:!selBook,onclick:'renameBook()'},
       {id:'btnNewEntry',label:'+ New entry',cls:'act',hidden:!selBook,onclick:'newEntry()'}],
-    newBtn:{id:'btnNewBook',label:'+ New book',onclick:'newBookPanel()'},
   });
-  fillSel('booksel',books,selBook,'— pick a book —');
+  fillSel('booksel',books,selBook,null);
+  // The picker's + New option is the create path (the initEditorPage
+  // newLabel convention) — nothing picked IS the draft.
+  $('booksel').insertAdjacentHTML('afterbegin','<option value="__new">+ New book</option>');
+  if(!selBook)$('booksel').value='__new';
 }
 
 async function load(){
@@ -110,7 +113,7 @@ async function load(){
 }
 
 function showPanel(p){$('bookPanel').hidden=p!=='book';$('bookView').hidden=p!=='view'}
-function showBooks(){localStorage.mp_worldtab='books';$('placesView').hidden=true;renderHead();showPanel(selBook?'view':'book')}
+function showBooks(){localStorage.mp_worldtab='books';$('placesView').hidden=true;renderHead();if(!selBook)fillBook(null);showPanel(selBook?'view':'book')}
 function showPlaces(){localStorage.mp_worldtab='places';$('bookPanel').hidden=true;$('bookView').hidden=true;$('placesView').hidden=false;load()}
 
 /* books */
@@ -121,9 +124,9 @@ function fillBook(b){
   $('book_del').hidden=!b;
   $('book_impbtn').hidden=!!b;
 }
-function pickBook(id){if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
+function pickBook(v){const id=Number(v)||0;if(!id)return newBookPanel();setSelBook(id);selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;showPanel('view');load()}
 function renameBook(){fillBook(books.find(b=>b.id===selBook));showPanel('book')}
-function newBookPanel(){setSelBook(0);$('booksel').value=0;fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
+function newBookPanel(){setSelBook(0);if($('booksel'))$('booksel').value='__new';fillBook(null);showPanel('book');$('book_name').focus({preventScroll:true})}
 function cancelBook(){fillBook(selBook?books.find(b=>b.id===selBook):null)}
 async function saveBook(){
   const name=$('book_name').value.trim();if(!name)return;
