@@ -788,7 +788,7 @@ function initEdHeads(root = document) {
                         // form stays locked + dimmed (edview kept on).
                         const ne2 = form?.querySelector('.edname');
                         if (ne2) { ne2.disabled = false; ne2.removeAttribute('data-edlock'); }
-                    } else form?.querySelectorAll('[data-edlock]')
+                    } else form?.querySelectorAll(':is(input,select,textarea,button)[data-edlock]')
                         .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
                 } else form?.querySelectorAll('input,select,textarea,button')
                     .forEach(el => { if (!el.closest('.edbtns') && !el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
@@ -1352,8 +1352,8 @@ window.collapsePanel = (panel, key, defOpen = true) => {
             panel.classList.toggle('aced', on);
             if (on) panel.querySelectorAll('[data-edlock]')
                 .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
-            else panel.querySelectorAll('input,select,textarea,button')
-                .forEach(el => { if (!el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
+            else panel.querySelectorAll(':is(input,select,textarea,button):not(.accedit button)')
+                .forEach(el => { if (!el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
             panel.querySelectorAll('.defpre').forEach(pre => epFactView($(pre.id.replace(/_def$/, ''))));
             eb.hidden = on; sb.hidden = xb.hidden = !on;
         };
