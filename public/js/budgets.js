@@ -94,9 +94,10 @@ function render() {
     const P = PICKERS[curTab];
     const items = P.items();
     const p = P.find(P.cur());
-    fillSel('budsel', items, P.cur(), P.ph);
-    // Creation lives in the picker — the + New option, like initEditorPage's
-    // newLabel. Chat's connections are made on the Connections page.
+    // Creation lives in the picker — the + New option *replaces* the
+    // placeholder, like initEditorPage's newLabel. Chat's connections are
+    // made on the Connections page, so its picker keeps the placeholder.
+    fillSel('budsel', items, P.cur(), curTab === 'chat' ? P.ph : null);
     if (curTab !== 'chat') $('budsel').insertAdjacentHTML('afterbegin', '<option value="__new">+ New profile</option>');
     $('budtitle').textContent = p ? (p.name || P.empty) : P.empty;
     $('budintro').innerHTML = INTRO[curTab];
