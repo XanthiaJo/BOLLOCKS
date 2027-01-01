@@ -22,7 +22,7 @@ function renderList(){
   const card=a=>{if(editId===a.id)return arcForm(a);
     const beats=(a.beats||'').split('\n').filter(Boolean);
     return `
-  <div><div class="card">
+  <div><div class="card" id="arc-${a.id}">
     <div><div class="comment">${esc(a.title)}</div>${a.summary?`<div class="desc">${esc(a.summary)}</div>`:''}<div class="meta">#${a.id} · ${esc(a.status)} · ${a.updated||a.created||''}</div></div>
     <div class="btns">${beats.length?`<button onclick="beatToggle(${a.id})">${beatId===a.id?'beats ▾':'beats ▸'} (${beats.length})</button>`:''}${a.mems?.length?`<button onclick="arcToggle(${a.id})">${extId===a.id?'extractions ▾':'extractions ▸'} (${a.mems.length})</button>`:''}<button onclick="editArc(${a.id})">Edit</button>${a.status==='open'?`<button onclick="resolveArc(${a.id})">Resolve</button>`:`<button onclick="reopenArc(${a.id})">Reopen</button>`}<button class="del" onclick="delArc(${a.id})">Delete</button></div>
   </div>${beatId===a.id?beats.map(b=>{const i=b.indexOf(': ');return `<div class="card dimmed"><div>${i>0?`<div class="keys"><span class="day">${esc(b.slice(0,i))}</span></div><div class="desc">${esc(b.slice(i+2))}</div>`:`<div class="desc">${esc(b)}</div>`}</div></div>`}).join(''):''}${extId===a.id?(a.mems||[]).map(m=>`<div class="card dimmed"><div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span></div><div class="desc">${esc(m.content)}</div><div class="meta">#${m.id} · ${m.created||''} · folded extraction${m.sup?' · superseded':''}${m.triggers?` · ${esc(trigList(m.triggers))}`:''}</div></div></div>`).join(''):''}</div>`};
@@ -46,8 +46,8 @@ function arcForm(a){
     <textarea id="ea_summary_${a.id}" placeholder="What is underway" class="ta-m wfull mt4">${esc(a.summary||'')}</textarea>
   </div>`;
 }
-function arcToggle(id){extId=extId===id?0:id;renderList()}
-function beatToggle(id){beatId=beatId===id?0:id;renderList()}
+function arcToggle(id){extId=extId===id?0:id;if(extId)beatId=0;renderList();if(extId)document.getElementById('arc-'+id)?.scrollIntoView({block:'nearest'})}
+function beatToggle(id){beatId=beatId===id?0:id;if(beatId)extId=0;renderList();if(beatId)document.getElementById('arc-'+id)?.scrollIntoView({block:'nearest'})}
 function editArc(id){editId=editId===id?0:id;renderList()}
 function cancelArc(){editId=0;renderList()}
 async function saveArc(){const id=editId;if(!allArcs.find(x=>x.id===id))return;
