@@ -9,7 +9,10 @@ same host or over SSH.
 
 ## Setup
 
-Characters page → edit (or create) a card → **Agent** section:
+Agents page → **+ New agent** (or pick an existing agent). The page is the
+whole surface for `acp_command` cards — name, description, personality,
+spawn fields and permission mode. Session liveness is self-healing: a dead
+or wedged transport is killed and respawned on the next trigger.
 
 - **Agent command** — the spawn line, run through `sh -c` on the BOLLOCKS
   host. `devin acp` for a Devin CLI installed next to the server;
@@ -20,15 +23,32 @@ Characters page → edit (or create) a card → **Agent** section:
   For a remote command (`nc`/`ssh`) this dir only has to exist where the
   agent runs — the local spawn ignores it when it doesn't exist here.
   Empty = the server's own cwd.
-- **Permissions** — `auto` (approves everything without asking) is the
-  only selectable option right now. `ask` (each `session/request_permission`
-  posts a sys line answered with `/allow` or `/deny`; unanswered for 5
-  minutes = denied) is disabled in the editor — a hung `session/prompt`
-  wedges the session's serialised queue permanently (#481).
+- **Permissions** — `auto` approves everything without asking. `ask`
+  posts each `session/request_permission` as a sys line answered with
+  `/allow` or `/deny`; unanswered for 5 minutes = denied. Both are
+  selectable on the Agents page.
 
-Seat the card in a room like any other member. `ai_trigger: named` +
-mentioning its name is the usual trigger; `all` and `roundrobin` work
-too, and so does the NPC ▸ generate button.
+Seat the card in a room like any other member — but an agent room is
+**strictly 1:1** (#500). There is no "ACP room" flag to set: a room
+*is* an agent room because it has an `acp_command` member, and
+`POST /api/members` enforces it — seating a second non-persona card
+into an agent room is refused, and so is seating an agent into a room
+that already has a non-persona AI (personas unaffected). `ai_trigger:
+named` + mentioning its name is the usual trigger; `all` and
+`roundrobin` work too, and so does the NPC ▸ generate button. A room
+whose non-persona members are **all** agents drops its auto-bound
+default memory profile (agents never read its output — #500) and
+re-binds it when the last agent leaves; deliberately binding a
+different profile to an agent room keeps it. The room Options tab
+dims the prompt-only controls (world, smart memory, chat profile,
+max prompt tokens) while an agent is seated, and the Log tab
+(prompt use/log, last saved memory) disables — none of them feed the
+agent, which builds no prompt; the members list marks agent rows
+with an `acp` flag so the client can render them as such (agent tag
++ Agents-page link, no talkativeness slider). The spontaneous chat
+sweep never fires an agent either — an idle roll would be an
+unprompted work session for a guest process (#500); it only ever
+speaks when spoken to.
 
 ## What lands in the room
 

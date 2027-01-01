@@ -1,44 +1,44 @@
 // --- Catch-up recaps (TLDR) settings: pick a room, edit its recap ---
-initHead($('pagehead'),{title:'Catch-up recaps',nav:mpSettingsTabs(),select:{id:'roomsel',onchange:'pickRoom(Number(this.value))'}});
+// Rooms aren't created here — the picker chooses, the editor upserts.
+let tldrSubs = {}, tldrProfiles = [];
+const ceilOf = id => { const p = tldrProfiles.find(x => x.id === id); return p ? (p.max_response || 'unlimited') : '—'; };
+window.ceilTxt = el => { const c = $('ep_tl_ceil'); if (c) c.textContent = ` (ceiling: ${ceilOf(Number(el.value))})`; };
 
-let rooms=[],subs={},profiles=[],curRoom=Number(localStorage.mp_tldrroom)||0;
-const LEN_LABEL={brief:'One line',short:'Short',detailed:'Detailed',bullets:'Bullet points'};
-const ceilOf=id=>{const p=profiles.find(x=>x.id===id);return p?(p.max_response||'unlimited'):'—';};
-
-window.pickRoom=id=>{curRoom=id;localStorage.mp_tldrroom=id||'';render();};
-
-function render(){
-  fillSel('roomsel',rooms.map(r=>({id:r.id,name:r.name})),curRoom,'— pick a room —');
-  const r=rooms.find(x=>x.id===curRoom),s=r&&subs[r.id];
-  $('roomtitle').textContent=r?r.name:'Room';
-  $('offbtns').hidden=!s;
-  $('roompanel').innerHTML=!rooms.length
-    ?'<span class="hint">You are not in any chats.</span>'
-    :!r?'<span class="hint">Pick a room in the bar above.</span>'
-    :`
-    <div class="pgroup">
-      <div class="pgt">Recap</div>
-      <div class="row"><span class="lbl" title="The connection the recap runs on — must be one of yours.">Connection</span><span class="hint">Pick the cheap profile this room's recaps run on, or "no recap" to pause them.</span><select id="tp" onchange="$('tc').textContent=' (ceiling: '+ceilOf(Number(this.value))+')'">${connOpts(profiles,{none:'— no recap —',sel:s?.profileId})}</select></div>
-      <div class="row"><span class="lbl" title="One line, short, a compact paragraph, or bullet points.">Recap length</span><span class="hint">How much the recap says — the prose shape, not the token cap.</span><select id="tl">${Object.entries(LEN_LABEL).map(([k,v])=>`<option value="${k}"${s&&s.len===k?' selected':''}>${v}</option>`).join('')}</select></div>
-      <div class="row"><span class="lbl" title="Max tokens the recap may use.">Max tokens</span><span class="hint">0 = no cap here — the picked connection's Max response length still applies. Local models often need the room.<span class="ceil" id="tc"> (ceiling: ${ceilOf(s?.profileId)})</span></span><input type="number" id="tt" min="0" step="50" value="${s?s.maxTokens||0:0}"></div>
-      <div class="row"><span class="lbl" title="Missed lines needed before a recap fires.">Min missed lines</span><span class="hint">Skip the recap when you only missed a few — you can just read those. Default 6.</span><input type="number" id="tm" min="1" step="1" value="${s?(s.minMsgs??6):6}"></div>
-    </div>`;
-  edLockView(r);
-}
-
-window.tldrSave=async()=>{
-  if(!rooms.find(x=>x.id===curRoom)){alert('Pick a room first');return;}
-  const r=await api('tldr',{room:curRoom,profileId:Number($('tp').value)||null,len:$('tl').value,maxTokens:Math.max(0,Number($('tt').value)||0),minMsgs:Math.max(1,Number($('tm').value)||6)});
-  if(r?.error){alert(r.error);return;}
-  mpFlashSaved?.();
-  await load();
-};
-window.tldrCancel=()=>render();
-window.delSub=async()=>{await api('tldr/delete',{room:curRoom});await load();};
-
-async function load(){
-  const d=await get('tldr');rooms=d?.rooms||[];subs=Object.fromEntries((d?.subs||[]).map(s=>[s.room,s]));
-  profiles=(await get('profiles'))?.profiles||[];
-  render();
-}
-load();
+initEditorPage({
+    key: 'tldrroom', title: 'Catch-up recaps',    placeholder: '— pick a room —',
+    draft: false, emptyTitle: 'Room', empty: '<span class="hint">Pick a room in the bar above.</span>',
+    intro: 'Catch-up recaps summarize what you missed when you open a chat — everything since you last spoke, told as a "Catch-up for you" system line. Each recap runs on a cheap connection of yours, picked per room.',
+    groups: [{
+        title: 'Recap', fields: [
+            { id: 'profileId', type: 'select', label: 'Connection',
+              title: 'The connection the recap runs on — must be one of yours.',
+              hint: 'Pick the cheap profile this room\'s recaps run on, or "no recap" to pause them.',
+              options: () => connOpts(tldrProfiles, { none: '— no recap —' }),
+              onchange: 'ceilTxt(this)' },
+            { id: 'len', type: 'select', label: 'Recap length',
+              title: 'One line, short, a compact paragraph, or bullet points.',
+              hint: 'How much the recap says — the prose shape, not the token cap.',
+              options: [{ v: 'brief', label: 'One line' }, { v: 'short', label: 'Short' }, { v: 'detailed', label: 'Detailed' }, { v: 'bullets', label: 'Bullet points' }] },
+            { id: 'maxTokens', type: 'number', label: 'Max tokens', min: 0, step: 50,
+              title: 'Max tokens the recap may use.',
+              hintHtml: '<span class="hint">0 = no cap here — the picked connection\'s Max response length still applies. Local models often need the room.<span class="ceil" id="ep_tl_ceil"></span></span>' },
+            { id: 'minMsgs', type: 'number', label: 'Min missed lines', min: 1, step: 1,
+              title: 'Missed lines needed before a recap fires.',
+              hint: 'Skip the recap when you only missed a few — you can just read those. Default 6.' },
+        ]
+    }],
+    load: async () => {
+        const d = await get('tldr');
+        tldrSubs = Object.fromEntries((d?.subs || []).map(x => [x.room, x]));
+        tldrProfiles = (await get('profiles'))?.profiles || [];
+        return d?.rooms || [];
+    },
+    labelOf: r => r.name,
+    titleOf: r => r.name,
+    values: r => { const s = tldrSubs[r.id]; return s ? { profileId: s.profileId ?? '', len: s.len || 'brief', maxTokens: s.maxTokens || 0, minMsgs: s.minMsgs ?? 6 } : { profileId: '', len: 'brief', maxTokens: 0, minMsgs: 6 }; },
+    afterFill: () => ceilTxt($('ep_tldrroom_f_profileId')),
+    save: (id, v) => api('tldr', { room: id, profileId: Number(v.profileId) || null, len: v.len, maxTokens: Math.max(0, Number(v.maxTokens)) || 0, minMsgs: Math.max(1, Number(v.minMsgs)) || 6 }),
+    del: r => api('tldr/delete', { room: r.id }),
+    delLabel: 'Off',
+    canDelete: r => !!tldrSubs[r.id],
+});

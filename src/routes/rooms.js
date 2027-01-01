@@ -16,6 +16,28 @@ import { maybeTldr } from '../tldr.js';
 import { refreshStaleState } from '../lib/memstate.js';
 import { MEM_ACT_LEVELS, MEM_ACT_DEFAULT } from '../lib/mempass.js';
 
+// Memory follows membership: a room whose non-persona members are all
+// acp_command agents gains nothing from the LLM-side memory pipeline —
+// agents never read its output (#500). When the room becomes all-ACP the
+// auto-bound DEFAULT profile drops to NULL (a deliberately chosen profile
+// is untouched — memories about an agent room stay an opt-in); when it
+// stops being all-ACP a NULL profile re-binds to the default, matching
+// the creation convention.
+const firstProfile = () => db.prepare('SELECT mem_profiles_id_pk AS id FROM mem_profiles ORDER BY mem_profiles_id_pk LIMIT 1').get()?.id;
+const rebindMemForRoom = rid => {
+    const r = db.prepare('SELECT mem_profiles_id_fk AS pid FROM rooms WHERE rooms_id_pk=?').get(rid);
+    if (!r) return;
+    const m = db.prepare(`SELECT COUNT(*) AS n, SUM(IFNULL(c.acp_command,'')='') AS nonAcp
+        FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+        WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`).get(rid);
+    const def = firstProfile();
+    if (m.n > 0 && m.nonAcp === 0) {
+        if (r.pid && r.pid === def) db.prepare('UPDATE rooms SET mem_profiles_id_fk=NULL WHERE rooms_id_pk=?').run(rid);
+    } else if (!r.pid && def) {
+        db.prepare('UPDATE rooms SET mem_profiles_id_fk=? WHERE rooms_id_pk=?').run(def, rid);
+    }
+};
+
 export default {
     'POST /api/members': async (req, res, u) => {
         const b = await readBody(req);
@@ -25,16 +47,29 @@ export default {
             const pc = personaCard(b.userId)?.cards_id_pk;
             if (!pc) return send(res, 400, { error: 'user has no persona card' });
             db.prepare('INSERT OR IGNORE INTO room_members (rooms_id_fk,cards_id_fk) VALUES (?,?)').run(rid, pc);
+            rebindMemForRoom(rid);
             return send(res, 200, { ok: true });
         }
         // Members may seat a card they own; the room owner may seat any card.
-        const card = db.prepare('SELECT owner_users_id_fk FROM cards WHERE cards_id_pk=?').get(b.cardId);
+        const card = db.prepare('SELECT owner_users_id_fk,is_persona,acp_command,name FROM cards WHERE cards_id_pk=?').get(b.cardId);
         if (!card) return send(res, 404, { error: 'card not found' });
         if (!roomOwnerOnly(rid, u)) {
             if (!roomMember(rid, u)) return send(res, 403, { error: 'not a room member' });
             if (card.owner_users_id_fk !== u.users_id_pk) return send(res, 403, { error: 'not your character' });
         }
+        // Agent rooms are 1:1 (#500): an acp card and any other non-persona
+        // member are mutually exclusive — agents build no prompt, so a
+        // character would see a guest it can't address and vice versa.
+        if (card.is_persona !== 1) {
+            const others = db.prepare(`SELECT IFNULL(c.acp_command,'') AS acp FROM room_members rm
+                JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 AND c.cards_id_pk!=?`).all(rid, b.cardId);
+            const roomHasAgent = others.some(o => o.acp.trim());
+            if ((card.acp_command || '').trim() ? others.length : roomHasAgent)
+                return send(res, 400, { error: 'an agent room holds one AI — remove the existing member first' });
+        }
         db.prepare('INSERT OR IGNORE INTO room_members (rooms_id_fk,cards_id_fk) VALUES (?,?)').run(rid, b.cardId);
+        rebindMemForRoom(rid);
         send(res, 200, { ok: true });
     },
     'POST /api/members/remove': async (req, res, u) => {
@@ -51,6 +86,7 @@ export default {
             const pc = personaCard(b.userId)?.cards_id_pk;
             if (pc) db.prepare('DELETE FROM room_members WHERE rooms_id_fk=? AND cards_id_fk=?').run(b.room || 1, pc);
         }
+        rebindMemForRoom(b.room || 1);
         send(res, 200, { ok: true });
     },
     'GET /api/rooms': async (req, res, u) => {
@@ -132,6 +168,7 @@ export default {
             : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
+            IFNULL(c.acp_command,'')!='' AS acp,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN c.owner_users_id_fk END users_id_fk,
             (c.owner_users_id_fk=?) AS mine
             FROM room_members rm

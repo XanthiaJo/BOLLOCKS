@@ -1,5 +1,5 @@
 // --- Chat settings: per-connection token ceilings + per-room chat options ---
-initHead($('pagehead'),{title:'Chat',nav:mpSettingsTabs(),select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
+initHead($('pagehead'),{title:'Chat',select:{id:'connsel',onchange:'pickConn(Number(this.value))'}});
 
 let conns=[],curConn=Number(localStorage.mp_chatconn)||0;
 
@@ -21,19 +21,19 @@ function renderConns(){
   if(!conns.length){$('connlist').innerHTML='<span class="hint">No connections yet — add one on the <a href="/connection.html" class="txm">Connections</a> page.</span>';return;}
   if(!p){$('connlist').innerHTML='<span class="hint">Pick a connection in the bar above.</span>';return;}
   const s=p.sampling||{};
-  $('connlist').innerHTML=`
-  <div class="pgroup">
-    <div class="pgt">Input/output tokens</div>
-    <span class="hint">What a chat reply through this connection may ask for — blank fields ride the connection's Token ceilings.</span>
-    <div class="row"><span class="lbl" title="Prompt cap for chat replies">Max prompt tokens (input)</span><span class="hint">What a reply may spend on its prompt. (ceiling: ${p.context_size||'unlimited'})</span><input type="number" id="cctx" min="0" step="512" value="${p.chat?.context??''}" placeholder="${p.context_size||'ceiling'}"></div>
-    <div class="row"><span class="lbl" title="Max tokens a reply may write">Max response length (output)</span><span class="hint">What a reply may write. (ceiling: ${p.max_response||'unlimited'})</span><input type="number" id="cmax" min="0" step="128" value="${p.chat?.response??''}" placeholder="${p.max_response||'ceiling'}"></div>
-  </div>
-  <div class="pgroup">
-    <div class="pgt">Sampling</div>
-    <span class="hint">Reply-generation dials — blank fields use the provider default. Chat replies only; memory, tool and vision calls keep tuned fixed values (their output is parsed). Same fields as the connection editor's Sampling group.</span>
-    ${SROWS.map(([id,l,,tip,hint,attrs])=>`<div class="row"><span class="lbl">${l}<span class="q" data-tip="${tip}">?</span></span><span class="hint">${hint}</span><input id="${id}" type="number" ${attrs} value="${{s_temp:s.temperature,s_topp:s.top_p,s_topk:s.top_k,s_minp:s.min_p,s_freq:s.frequency_penalty,s_pres:s.presence_penalty,s_rep:s.repetition_penalty,s_seed:s.seed}[id]??''}"></div>`).join('')}
-    <div class="row"><span class="lbl">Logit bias<span class="q" data-tip='JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.'>?</span></span><span class="hint">JSON object mapping token ids to bias — blank sends no bias.</span><input id="s_logit" placeholder='{"50256":-100}' class="w320" value='${s.logit_bias?esc(JSON.stringify(s.logit_bias)):''}'></div>
-  </div>`;
+  const SVALS={s_temp:s.temperature,s_topp:s.top_p,s_topk:s.top_k,s_minp:s.min_p,s_freq:s.frequency_penalty,s_pres:s.presence_penalty,s_rep:s.repetition_penalty,s_seed:s.seed};
+  $('connlist').innerHTML=
+    pgroupHtml({title:'Input/output tokens',
+      hint:'What a chat reply through this connection may ask for — blank fields ride the connection\'s Token ceilings.',
+      fields:[
+        {id:'cctx',type:'number',label:'Max prompt tokens (input)',title:'Prompt cap for chat replies',hint:`What a reply may spend on its prompt. (ceiling: ${p.context_size||'unlimited'})`,attrs:'min="0" step="512"',ph:p.context_size||'ceiling',val:p.chat?.context??''},
+        {id:'cmax',type:'number',label:'Max response length (output)',title:'Max tokens a reply may write',hint:`What a reply may write. (ceiling: ${p.max_response||'unlimited'})`,attrs:'min="0" step="128"',ph:p.max_response||'ceiling',val:p.chat?.response??''}]})+
+    pgroupHtml({title:'Sampling',
+      hint:'Reply-generation dials — blank fields use the provider default. Chat replies only; memory, tool and vision calls keep tuned fixed values (their output is parsed). Same fields as the connection editor\'s Sampling group.',
+      fields:[
+        ...SROWS.map(([id,l,,tip,hint,attrs])=>({id,type:'number',label:l,q:tip,hint,attrs,val:SVALS[id]??''})),
+        {id:'s_logit',type:'text',label:'Logit bias',q:'JSON map of token id → bias added to its score (-100 ≈ banned, +100 ≈ forced), e.g. {"50256":-100}. Needs the model’s real token ids — a surgical tool, not a vibe dial.',hint:'JSON object mapping token ids to bias — blank sends no bias.',ph:'{"50256":-100}',val:s.logit_bias?JSON.stringify(s.logit_bias):''}]});
+  collapseGroups($('connlist'),'mp_chat_opt_');
 }
 
 // Sampling field collection — same shape as the connection editor's
@@ -44,17 +44,17 @@ function samplingBody(){
   for(const [id,key,min,max,integer] of fields){
     const raw=$(id).value.trim();if(raw==='')continue;
     const n=Number(raw);
-    if(!Number.isFinite(n)||(integer&&!Number.isInteger(n))||(min!=null&&n<min)||(max!=null&&n>max)){alert(`${key} must be ${integer?'an integer':'a number'}${min!=null?` >= ${min}`:''}${max!=null?` and <= ${max}`:''}`);return null}
+    if(!Number.isFinite(n)||(integer&&!Number.isInteger(n))||(min!=null&&n<min)||(max!=null&&n>max)){mpAlert(`${key} must be ${integer?'an integer':'a number'}${min!=null?` >= ${min}`:''}${max!=null?` and <= ${max}`:''}`);return null}
     out[key]=n;
   }
-  if(out.repetition_penalty!==undefined&&out.repetition_penalty<=0){alert('repetition_penalty must be > 0');return null}
+  if(out.repetition_penalty!==undefined&&out.repetition_penalty<=0){mpAlert('repetition_penalty must be > 0');return null}
   const raw=$('s_logit').value.trim();
   if(raw){
     let bias;
-    try{bias=JSON.parse(raw)}catch{alert('Logit bias must be a JSON object');return null}
-    if(!bias||typeof bias!=='object'||Array.isArray(bias)){alert('Logit bias must be a JSON object');return null}
+    try{bias=JSON.parse(raw)}catch{mpAlert('Logit bias must be a JSON object');return null}
+    if(!bias||typeof bias!=='object'||Array.isArray(bias)){mpAlert('Logit bias must be a JSON object');return null}
     for(const [k,v] of Object.entries(bias))
-      if(!/^\d+$/.test(k)||typeof v!=='number'||!Number.isFinite(v)){alert('Logit bias must map token ids to numbers');return null}
+      if(!/^\d+$/.test(k)||typeof v!=='number'||!Number.isFinite(v)){mpAlert('Logit bias must map token ids to numbers');return null}
     out.logit_bias=bias;
   }
   return out;
@@ -65,10 +65,10 @@ function render(){
 }
 
 window.chatSaveConns=async()=>{
-  if(!conns.find(x=>x.id===curConn)){alert('Pick a connection first');return;}
+  if(!conns.find(x=>x.id===curConn)){mpAlert('Pick a connection first');return;}
   const sampling=samplingBody();if(!sampling)return;
   const r=await api('profiles/update',{id:curConn,chat:{context:$('cctx').value,response:$('cmax').value},sampling});
-  if(r?.error){alert(r.error);return;}
+  if(r?.error){mpAlert(r.error);return;}
   mpFlashSaved?.();
   await load();
 };

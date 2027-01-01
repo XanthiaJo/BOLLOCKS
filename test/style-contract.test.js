@@ -44,6 +44,18 @@ test('js toggles visibility via hidden/.voff, not style.display/visibility', () 
     assert.deepEqual(bad, []);
 });
 
+// eslint's no-alert covers .js; .html inline scripts are beyond its reach —
+// this is the html half of the same rule.
+test('inline scripts never call native dialogs — mpDialog wrappers only', () => {
+    const bad = files(['.html'])
+        .filter(f => !SELF_CONTAINED.includes(f))
+        .filter(f => fs.readFileSync(path.join(PUB, f), 'utf8')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .split('\n')
+            .some(l => /\b(alert|confirm|prompt)\s*\(/.test(l.split('//')[0])));
+    assert.deepEqual(bad, []);
+});
+
 test('colors come from tokens — no literals outside :root defs or data URIs', () => {
     const bad = [];
     for (const f of files(['.css'])) {

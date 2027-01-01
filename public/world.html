@@ -16,9 +16,9 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel" id="bookPanel" hidden>
+  <div class="panel settings" id="bookPanel" hidden>
     <div class="edhead" data-save="saveBook" data-cancel="cancelBook"><h3 id="booktitle">New book</h3></div>
-    <input id="book_name" placeholder="Book name">
+    <div class="lbl mt10">Book name</div><input id="book_name" class="wfull" placeholder="e.g. Fantasy realms">
     <small class="hint" id="book_meta"></small>
     <div class="frow mt10">
       <button class="imp" id="book_impbtn" onclick="document.getElementById('imp').click()">Import ST book…</button>
@@ -27,11 +27,11 @@
     <input type="file" id="imp" accept=".json" hidden onchange="importBook(this)">
   </div>
   <div id="bookView" hidden>
-    <div class="panel" id="editor" hidden></div>
+    <div class="panel settings" id="editor" hidden></div>
     <div class="panel" id="elist"></div>
   </div>
   <div id="placesView" hidden>
-    <div class="panel" id="placeEditor" hidden></div>
+    <div class="panel settings" id="placeEditor" hidden></div>
     <div class="panel" id="plist"></div>
   </div>
 </main>
@@ -89,7 +89,7 @@ async function load(){
   if(!selBook)return;
   const draft=$('ed_id')&&$('ed_id').closest('#elist')?draftFields(ED_FIELDS):null;
   $('elist').innerHTML=allEntries.map((e,i)=>{
-    if(e.id===selEntry)return `<div class="card editing">${entryForm()}</div>`;
+    if(e.id===selEntry)return `<div class="card editing settings">${entryForm()}</div>`;
     const keys=JSON.parse(e.keys||'[]'),sec=JSON.parse(e.keysecondary||'[]');
     return `<div class="card${e.enabled?'':' off'}">
       <div>
@@ -131,11 +131,11 @@ async function saveBook(){
   else{const r=await api('world/books',{name});if(r?.id)setSelBook(r.id);}
   await load();fillBook(books.find(b=>b.id===selBook));mpFlashSaved();
 }
-async function delBook(id){if(confirm('Delete this book and all its entries?')){if(selBook===id)newBookPanel();await api('world/books/delete',{id});load()}}
+async function delBook(id){if(await mpConfirm('Delete this book and all its entries?')){if(selBook===id)newBookPanel();await api('world/books/delete',{id});load()}}
 async function importBook(input){
   const f=input.files[0];input.value='';if(!f)return;
   const r=await api('world/import',{book:await f.text(),name:f.name.replace(/\.json$/,'')});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   if(r?.id)pickBook(r.id);
 }
 
@@ -144,13 +144,13 @@ async function importBook(input){
 function entryForm(){return `
   <div class="edhead" data-save="saveEnt" data-cancel="cancelEd"><h3 id="edtitle"></h3></div>
   <input type="hidden" id="ed_id">
-  <input id="ed_comment" placeholder="Title / comment (for your reference)">
-  <input id="ed_keys" placeholder="Keywords — comma separated (any match triggers)">
-  <input id="ed_keys2" placeholder="Secondary keywords — ALL must also match">
-  <textarea id="ed_content" class="ta-2xl" placeholder="Content — lore, location details, rules"></textarea>
-  <label class="cb"><input type="checkbox" id="ed_const"> Always active (no keyword needed)</label>
-  <label class="cb"><input type="checkbox" id="ed_enabled" checked> Enabled</label>
-  <input id="ed_ord" type="number" placeholder="Order (0 = first)" value="0">`}
+  ${epField({id:'ed_comment',label:'Title / comment',hint:'for your reference'})}
+  ${epField({id:'ed_keys',label:'Keywords',hint:'comma separated — any match triggers'})}
+  ${epField({id:'ed_keys2',label:'Secondary keywords',hint:'ALL must also match'})}
+  ${epField({id:'ed_content',type:'textarea',cls:'ta-2xl',label:'Content',hint:'lore, location details, rules'})}
+  ${epField({id:'ed_const',type:'check',label:'Always active',hint:'no keyword needed'})}
+  ${epField({id:'ed_enabled',type:'check',label:'Enabled'})}
+  ${epField({id:'ed_ord',type:'number',label:'Order',hint:'0 = first'})}`}
 const ED_FIELDS=['ed_id','ed_comment','ed_keys','ed_keys2','ed_content','ed_const','ed_enabled','ed_ord'];
 function fillEnt(e){
   $('edtitle').textContent=e?'Edit entry #'+e.id:'New entry';
@@ -163,14 +163,14 @@ function cancelEd(){selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;
 async function saveEnt(){
   const id=$('ed_id').value;
   const b={book:selBook,comment:$('ed_comment').value.trim(),keys:$('ed_keys').value,keysecondary:$('ed_keys2').value,content:$('ed_content').value,constant:$('ed_const').checked,enabled:$('ed_enabled').checked,ord:Number($('ed_ord').value)||0};
-  if(!b.content.trim())return alert('needs content');
+  if(!b.content.trim())return mpAlert('needs content');
   if(id)await api('world/update',{id:Number(id),...b});
   else await api('world',b);
   selEntry=0;$('editor').innerHTML='';$('editor').hidden=true;
   mpFlashSaved();load();
 }
 async function toggle(id,en){await api('world/update',{id,enabled:!!en});load()}
-async function del(id){if(confirm('Delete this entry?')){await api('world/delete',{id});if(selEntry===id)selEntry=0;load()}}
+async function del(id){if(await mpConfirm('Delete this entry?')){await api('world/delete',{id});if(selEntry===id)selEntry=0;load()}}
 
 /* places — guided entries for things that don't move. A place compiles to a
    normal world entry: comment = place name, content = "The X contains …",
@@ -184,11 +184,14 @@ function compilePlace(name,items){
 function placeForm(){return `
   <div class="edhead" data-save="savePlace" data-cancel="cancelPlace"><h3 id="pltitle"></h3></div>
   <input type="hidden" id="pl_id">
-  <input id="pl_name" autocapitalize="none" placeholder="Place — e.g. Living Room">
+  ${epField({id:'pl_name',label:'Place',ph:'e.g. Living Room',attrs:'autocapitalize="none"'})}
+  <div class="lbl mt10">Items</div>
   <div id="pl_items"></div>
   <button class="sec mt6 mb6" onclick="addItemRow()">+ Add item</button>
-  <textarea id="pl_content" class="ta-s dimmed" readonly title="This exact text reaches the AI when a keyword matches"></textarea>
-  <select id="pl_book" title="Which book this place lives in — the book must be linked to a chat room to reach the AI"></select>`}
+  <div class="lbl mt10">Preview</div>
+  <span class="hint">This exact text reaches the AI when a keyword matches</span>
+  <textarea id="pl_content" class="ta-s dimmed" readonly></textarea>
+  ${epField({id:'pl_book',type:'select',label:'Book',hint:'Which book this place lives in — the book must be linked to a chat room to reach the AI'})}`}
 function addItemRow(v=''){
   const d=document.createElement('div');d.className='frow mb3';
   d.innerHTML=`<input class="plitem grow" autocapitalize="none" placeholder="Item — e.g. the beanbag"><button class="del btn-xs" title="Remove" onclick="this.parentElement.remove();updatePlacePreview()">×</button>`;
@@ -223,7 +226,7 @@ function fillPlace(p){
 function renderPlaces(){
   const shown=places.filter(p=>!selPlaceBook||p.book===selPlaceBook);
   $('plist').innerHTML=shown.map(p=>{
-    if(p.id===selPlace)return `<div class="card editing">${placeForm()}</div>`;
+    if(p.id===selPlace)return `<div class="card editing settings">${placeForm()}</div>`;
     const items=placeItems(p);
     return `<div class="card${p.enabled?'':' off'}">
       <div>
@@ -247,12 +250,12 @@ function newPlace(){selPlace=0;$('placeEditor').innerHTML=placeForm();initEdHead
 function cancelPlace(){selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;load()}
 async function savePlace(){
   const id=$('pl_id').value,name=$('pl_name').value.trim();
-  if(!name)return alert('needs a place name');
+  if(!name)return mpAlert('needs a place name');
   const items=[...document.querySelectorAll('#pl_items .plitem')].map(i=>i.value.trim()).filter(Boolean);
   const book=Number($('pl_book').value);
-  if(!book)return alert('create a book first — places live inside books');
+  if(!book)return mpAlert('create a book first — places live inside books');
   const content=items.length?compilePlace(name,items):'';
-  if(!content)return alert('add at least one item');
+  if(!content)return mpAlert('add at least one item');
   const keys=[name,...items].join(', ');
   const b={book,comment:name,content,keys,place:true,enabled:true};
   if(id)await api('world/update',{id:Number(id),...b});
@@ -260,7 +263,7 @@ async function savePlace(){
   selPlace=0;$('placeEditor').innerHTML='';$('placeEditor').hidden=true;
   mpFlashSaved();load();
 }
-async function delPlace(id){if(confirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
+async function delPlace(id){if(await mpConfirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
 load().then(()=>{
   if(localStorage.mp_worldtab==='places')return showPlaces();
   showBooks();selBook?pickBook(selBook):newBookPanel();

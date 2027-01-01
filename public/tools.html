@@ -16,9 +16,9 @@
 <div id="content">
 <main>
   <div id="pagehead"></div>
-  <div class="panel settings" id="toolpanel" hidden>
+  <div class="settings" id="toolpanel" hidden>
 
-    <div class="edhead" data-edlock data-save="saveToolEd" data-cancel="cancelToolEd"><h3 id="tedtitle"></h3></div>
+    <div class="edhead" data-edlock data-save="saveToolEd" data-cancel="cancelToolEd"><h3 id="tedtitle"></h3><input id="tp_name" class="edname" hidden></div>
     <div id="tedit"></div>
 
   </div>
@@ -28,10 +28,9 @@
 <script src="js/update.js"></script>
 <script src="js/badge.js"></script>
 <script>
-  initHead(document.getElementById('pagehead'),{title:'Tools',nav:mpSettingsTabs(),
+  initHead(document.getElementById('pagehead'),{title:'Tools',    tabs:[{id:'t_tools',label:'Tools',on:true,onclick:"toolsTab('tools')"},{id:'t_set',label:'Settings',onclick:"toolsTab('settings')"}],
     select:{id:'toolsel',onchange:'pickTool(this.value)'},
-    actions:[{id:'tool_del',label:'Delete',cls:'del',hidden:true,onclick:'delTool()'}],
-    newBtn:{label:'+ New tool',onclick:'newTool()'}});
+    actions:[{id:'tool_del',label:'Delete',cls:'del',hidden:true,onclick:'delTool()'}]});
 </script>
 <script src="js/tools.js"></script>
 </body>

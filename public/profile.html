@@ -15,21 +15,21 @@
 <body class="pg-profile">
 <div id="content">
 <main class="narrow">
-  <div class="panel">
+  <div class="panel settings">
     <h3>Profile settings</h3>
-    <label class="cap">Username</label>
+    <div class="lbl">Username</div>
     <input id="p_handle" autocomplete="username">
-    <label class="cap">Email</label>
+    <div class="lbl">Email</div>
     <input id="p_email" type="email" autocomplete="email">
     <button onclick="saveProfile()" class="mt12">Save</button>
   </div>
-  <div class="panel">
+  <div class="panel settings">
     <h3>Change password</h3>
-    <label class="cap">Current password</label>
+    <div class="lbl">Current password</div>
     <input id="pw_cur" type="password" autocomplete="current-password">
-    <label class="cap">New password</label>
+    <div class="lbl">New password</div>
     <input id="pw_new" type="password" autocomplete="new-password">
-    <label class="cap">Confirm new password</label>
+    <div class="lbl">Confirm new password</div>
     <input id="pw_new2" type="password" autocomplete="new-password">
     <button onclick="savePw()" class="mt12">Change password</button>
   </div>
@@ -47,14 +47,14 @@ async function load(){
 }
 async function saveProfile(){
   const r=await api('me/update',{handle:$('p_handle').value.trim(),email:$('p_email').value.trim()});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   mpFlashSaved();
 }
 async function savePw(){
-  if(!$('pw_new').value)return alert('new password required');
-  if($('pw_new').value!==$('pw_new2').value)return alert('passwords do not match');
+  if(!$('pw_new').value)return mpAlert('new password required');
+  if($('pw_new').value!==$('pw_new2').value)return mpAlert('passwords do not match');
   const r=await api('me/password',{current:$('pw_cur').value,password:$('pw_new').value});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   $('pw_cur').value=$('pw_new').value=$('pw_new2').value='';
   mpFlashSaved('Password changed');
 }
