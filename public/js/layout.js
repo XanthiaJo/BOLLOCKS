@@ -60,21 +60,13 @@ function setTheme(name) {
     document.documentElement.dataset.theme = name || '';
 }
 (() => {
-    const NAV = [
-        ['Chat', '/'],
-        ['Characters', '/characters.html'],
-        ['Agents', '/agents.html'],
-        ['Memories', '/memories.html'],
-        ['Stories', '/stories.html'],
-        ['World', '/world.html'],
-        ['Settings', '/settings.html'],
-    ];
     // Settings sections — every settings page renders these as the header
     // card's section-tab row via initHead nav:mpSettingsTabs(); 'Admin' is
     // appended for admins only once /api/me answers.
     // [label, href, index-page blurb, admin-only] — the same list drives
     // the header tab row (mpSettingsTabs, admin entries deferred until
-    // /api/me confirms) and the Overview index page (mpSettingsIndex).
+    // /api/me confirms), the Settings nav group and the Overview index
+    // page (mpSettingsIndex).
     const SETTINGS = [
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
@@ -84,31 +76,50 @@ function setTheme(name) {
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
+    // Top nav — [label, href] leaves and [label, children] groups; a group
+    // opens as a click dropdown, its label underlines when a child is the
+    // current page. Children are [label, href(, …)] — rows may carry extra
+    // data (SETTINGS' blurb/admin flag).
+    const NAV = [
+        ['Chat', '/'],
+        ['Characters', '/characters.html'],
+        ['Agents', '/agents.html'],
+        ['Library', [
+            ['Memories', '/memories.html'],
+            ['Profiles', '/memsettings.html'],
+            ['Stories', '/stories.html'],
+            ['World', '/world.html'],
+        ]],
+        ['Settings', SETTINGS],
+    ];
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const settingsHere = SETTINGS.some(([, h]) => h === here) || here === '/admin.html';
     // Settings pages render these as the header card's section-tab row
     // (initHead nav:) — 'Admin' joins the row for admins once /api/me answers.
     window.mpSettingsTabs = () => SETTINGS.filter(s => !s[3]).map(([label, href]) => ({ label, href, on: href === here }));
     // Domain pages co-locate their config as sibling tabs — the memory
-    // domain pairs the data page with its profiles, and a page living
-    // under a top-nav entry it doesn't share a URL with still highlights
-    // it (NAV_ALIAS).
+    // domain pairs the data page with its profiles.
     const MEM_TABS = [['Memories', '/memories.html'], ['Profiles', '/memsettings.html']];
     window.mpMemTabs = () => MEM_TABS.map(([label, href]) => ({ label, href, on: href === here }));
-    const NAV_ALIAS = { '/memsettings.html': '/memories.html' };
     // The Overview index page renders the same list (blurbs + admin flag).
     window.mpSettingsIndex = () => SETTINGS;
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
+    const leafHtml = ([label, h]) => `<a href="${h}"${h === here ? ' class="on"' : ''}>${label}</a>`;
+    const itemHtml = ([label, kids]) => {
+        if (typeof kids === 'string') return leafHtml([label, kids]);
+        const links = kids.filter(k => !k[3]);
+        const on = links.some(([, h]) => h === here) || (label === 'Settings' && settingsHere);
+        return `<span class="navgrp"><a class="navgrp-tgl${on ? ' on' : ''}">${label}<span class="garrow">▾</span></a>` +
+            `<div class="navdrop" data-grp="${label}">${links.map(leafHtml).join('')}</div></span>`;
+    };
     const nav = document.createElement('nav');
     nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span><a class="ver" id="mpver" href="#"></a></span></span>' +
         '<div class="navlinks">' +
-        NAV.map(([label, href]) =>
-            `<a href="${href}"${(href === (NAV_ALIAS[here]||here) || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
+        NAV.map(itemHtml).join('') +
         '</div>' +
         '<div class="mp-navmenu" id="mpnavmenu">' +
-        NAV.map(([label, href]) =>
-            `<a href="${href}"${(href === (NAV_ALIAS[here]||here) || (href === SETTINGS[0][1] && settingsHere)) ? ' class="on"' : ''}>${label}</a>`).join('') +
+        NAV.map(([label, kids]) => typeof kids === 'string' ? leafHtml([label, kids]) : kids.filter(k => !k[3]).map(leafHtml).join('')).join('') +
         '</div>' +
         '<span class="grow"></span>' +
         // Header search — field/page index (SEARCH below), autosuggest
@@ -202,6 +213,19 @@ function setTheme(name) {
     document.addEventListener('click', e => {
         if (!e.target.closest('.mp-navmenu,.mp-menutgl')) navmenu.classList.remove('open');
     });
+    // Nav group dropdowns — same open/outside-close pattern as userdrop.
+    nav.querySelectorAll('.navgrp').forEach(g => {
+        const tgl = g.querySelector('.navgrp-tgl'), drop = g.querySelector('.navdrop');
+        tgl.onclick = e => {
+            e.stopPropagation();
+            const open = !drop.classList.contains('open');
+            nav.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open'));
+            drop.classList.toggle('open', open);
+        };
+    });
+    document.addEventListener('click', e => {
+        if (!e.target.closest('.navgrp')) nav.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open'));
+    });
     const shell = document.createElement('div');
     shell.id = 'shell';
     if (side) shell.appendChild(side);
@@ -209,7 +233,7 @@ function setTheme(name) {
     document.body.prepend(nav, shell);
     document.body.appendChild(scrim);
     addEventListener('resize', () => { if (!mob()) { closeDrawers(); navmenu.classList.remove('open'); } });
-    addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); } });
+    addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawers(); navmenu.classList.remove('open'); nav.querySelectorAll('.navdrop.open').forEach(d => d.classList.remove('open')); } });
     const ubtn = document.getElementById('mpuserbtn');
     const udrop = document.getElementById('mpuserdrop');
     ubtn.onclick = e => { e.stopPropagation(); udrop.classList.toggle('open'); };
@@ -427,6 +451,10 @@ function setTheme(name) {
                 document.querySelector('.hd-tabs[data-pages]')?.insertAdjacentHTML('beforeend',
                     SETTINGS.filter(s => s[3])
                         .map(([label, href]) => `<a class="tab${here === href ? ' on' : ''}" href="${href}">${label}</a>`).join(''));
+                // …and into the Settings nav group + mobile menu.
+                const admLinks = SETTINGS.filter(s => s[3]).map(leafHtml).join('');
+                nav.querySelector('.navdrop[data-grp="Settings"]')?.insertAdjacentHTML('beforeend', admLinks);
+                nav.querySelector('#mpnavmenu')?.insertAdjacentHTML('beforeend', admLinks);
                 // …and the matching index rows on the Overview page.
                 document.getElementById('links')?.insertAdjacentHTML('beforeend',
                     SETTINGS.filter(s => s[3])
