@@ -329,9 +329,7 @@ small{color:var(--dim)}
 .card .btns button{width:auto}
 /* in-place editing — a card that has become its edit form */
 .card.dimmed{grid-template-columns:1fr}
-.card .beats{font-size:.85em}
-.card .beat{color:var(--dim);margin-top:3px}
-.card .beat .day{color:var(--faint)}
+.card .day{color:var(--faint);font-size:.85em;font-weight:600}
 .card.editing{display:block;border-color:var(--edge)}
 .card.off{opacity:.5}
 .card .comment{font-weight:700}
