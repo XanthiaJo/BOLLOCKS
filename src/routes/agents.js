@@ -2,15 +2,16 @@
 // cards with their live session state, and wakes or stops sessions.
 // Card CRUD itself stays on /api/cards — this surface is the
 // process-management view, not another editor.
-import { db } from '../db.js';
+import { db, ACP_JOIN, ACP_COLS } from '../db.js';
 import { send, readBody } from '../lib/util.js';
 import { isAdmin } from '../lib/access.js';
 import { acpSessions, wakeAgent, killSession } from '../lib/acp.js';
 
 // Caller's agent cards: own always; admins see everyone's.
-const agentCards = u => db.prepare(`SELECT c.*, c.cards_id_pk AS id, u.handle owner FROM cards c
+const agentCards = u => db.prepare(`SELECT c.*, c.cards_id_pk AS id, u.handle owner, ${ACP_COLS} FROM cards c
+    ${ACP_JOIN}
     LEFT JOIN users u ON u.users_id_pk=c.owner_users_id_fk
-    WHERE IFNULL(c.acp_command,'') != '' AND (c.owner_users_id_fk=? OR ?=1)
+    WHERE ca.cards_id_fk IS NOT NULL AND (c.owner_users_id_fk=? OR ?=1)
     ORDER BY c.name`).all(u.users_id_pk, isAdmin(u) ? 1 : 0);
 
 export default {
@@ -28,7 +29,7 @@ export default {
     },
     'POST /api/agents/session': async (req, res, u) => {
         const b = await readBody(req);
-        const card = db.prepare('SELECT * FROM cards WHERE cards_id_pk=?').get(b.cardId);
+        const card = db.prepare(`SELECT c.*, ${ACP_COLS} FROM cards c ${ACP_JOIN} WHERE c.cards_id_pk=?`).get(b.cardId);
         if (!card || (card.owner_users_id_fk !== u.users_id_pk && !isAdmin(u)))
             return send(res, 403, { error: 'not your agent' });
         if (b.action === 'wake') {
