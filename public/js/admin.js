@@ -3,6 +3,7 @@ initHead($('pagehead'),{
   title:'User management',
   newBtn:{id:'btn_new',label:'+ New user',onclick:'newUser()'},
 });
+setupAcc($('userpanel'),'mp_admin_acc',['Users'],{ph:false});
 
 function row(u){
     if(editId===u.id) return `<div class="rprof db">
