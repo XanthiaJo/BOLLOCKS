@@ -33,12 +33,12 @@ initSidebar({
     sections: [
         { title: 'In this chat', id: 'members', wrap: 'w_mem' },
         { title: 'AI trigger', id: 'trigbox', wrap: 'w_trig' },
-        { title: 'Chat settings', id: 'optbox', wrap: 'w_opt' },
-        { title: 'This device', id: 'devbox', wrap: 'w_dev' },
+        { title: 'Chat settings', id: 'optbox', wrap: 'w_opt', settings: true },
+        { title: 'This device', id: 'devbox', wrap: 'w_dev', settings: true },
         { title: 'Last saved memory', id: 'lastmem', wrap: 'w_lastmem' },
         { title: 'Prompt use', id: 'toks', wrap: 'w_toks' },
         { title: 'Prompt log', id: 'plog', wrap: 'w_plog' },
-        { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis' },
+        { title: 'System lines (this device)', id: 'sysvis', wrap: 'w_sysvis', settings: true },
     ],
 });
 // Sys-line visibility — System-tab checkboxes hide whole system-message
@@ -72,38 +72,31 @@ $('trigbox').innerHTML = `<select id="trigsel" onchange="setTrig(this.value)" cl
     <option value="named">Only when named</option>
     <option value="roundrobin">Round-robin</option>
 </select>`;
+const acpField = f => `<div data-acpoff>${epField(f)}</div>`;
 $('optbox').innerHTML = `
-    <div id="acphint" class="hint" hidden>Agent room — world, memory, sweep and prompt-size settings only feed prompt assembly, which agents don't use.</div>
-    <div data-acpoff><div class="cap">World</div>
-    <select id="worldsel" onchange="setWorld(this.value)" class="wfull"></select></div>
-    <div data-acpoff><div class="cap">Smart memory</div>
-    <select id="mprofsel" onchange="setMProf(this.value)" class="wfull"></select></div>
-    <div data-acpoff><div class="cap">Chat profile</div>
-    <select id="cprofsel" onchange="setCProf(this.value)" class="wfull"></select></div>
-    <div data-acpoff><div class="fs80 txd mt8" title="Cap on total prompt size — oldest history is dropped when exceeded; the smaller of this and the replying connection's context size wins">Max prompt tokens (0 = unlimited, ≤ connection)</div>
-    <input type="number" id="ctxmax" min="0" step="500" onchange="setCtx(this.value)" class="wfull"></div>
-    <div class="fs80 txd mt8" title="Keep only the newest N images posted in this chat — older ones are deleted for good">Keep chat images (0 = keep all)</div>
-    <input type="number" id="imgkeep" min="0" step="5" onchange="setImgKeep(this.value)" class="wfull">
-    <div class="cap">Chat background</div>
+    <div id="acphint" class="hint" hidden>Agent room — world, memory, sweep and prompt-size settings only feed prompt assembly, which agents don't use.</div>`
+    + acpField({ id: 'worldsel', label: 'World', type: 'select', options: [], onchange: 'setWorld(this.value)' })
+    + acpField({ id: 'mprofsel', label: 'Smart memory', type: 'select', options: [], onchange: 'setMProf(this.value)' })
+    + acpField({ id: 'cprofsel', label: 'Chat profile', type: 'select', options: [], onchange: 'setCProf(this.value)' })
+    + acpField({ id: 'ctxmax', label: 'Max prompt tokens', type: 'number', min: 0, step: 500, hint: '0 = unlimited — capped by the connection\'s context size; oldest history drops first', onchange: 'setCtx(this.value)' })
+    + epField({ id: 'imgkeep', label: 'Keep chat images', type: 'number', min: 0, step: 5, hint: '0 = keep all — oldest past the cap are deleted for good', onchange: 'setImgKeep(this.value)' })
+    + `<div class="lbl mt10">Chat background</div>
     <div class="frow">
         <input type="file" id="bgfile" accept="image/*" onchange="uploadBg(this)" class="grow fs80">
         <button onclick="clearBg()" class="wauto nomargin">✕</button>
     </div>`;
 // Interface tab — everything below is per-device (localStorage-backed), same
 // room settings unaffected.
-$('devbox').innerHTML = `
-    <div class="cap" title="Per-device — colors live in this browser only">Theme</div>
-    <select id="themesel" class="wfull" onchange="setTheme(this.value)">
-        ${Object.entries(THEMES).map(([v, l]) => `<option value="${esc(v)}"${v === (localStorage.mp_theme || '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}
-    </select>
-    <div class="cap">Composer</div>
-    <label class="cb"><input type="checkbox" id="entersend" onchange="localStorage.mp_entersend=this.checked?'1':'0'"> Enter key sends</label>
-    <label class="cb"><input type="checkbox" id="tool_emoji" onchange="setTool('emoji',this.checked)" title="Desktop only — touch keyboards have their own emoji"> Emoji picker</label>
-    <label class="cb"><input type="checkbox" id="tool_tts" onchange="setTool('tts',this.checked)"> Read-aloud button</label>
-    <label class="cb"><input type="checkbox" id="tool_mic" onchange="setTool('mic',this.checked)"> Mic button (when available)</label>
-    <label class="cb"><input type="checkbox" id="tool_npc" onchange="setTool('npc',this.checked)"> NPC button</label>
-    <label class="cb"><input type="checkbox" id="tool_img" onchange="setTool('img',this.checked)" title="Attach a jpeg/png/webp to your message (≤4MB)"> Attach-image button</label>
-    <label class="cb"><input type="checkbox" id="tool_tool" onchange="setTool('tool',this.checked)" title="Schema-driven picker for tools bound on the Tools page"> Tool picker button</label>`;
+$('devbox').innerHTML =
+    epField({ id: 'themesel', label: 'Theme', note: 'per-device', type: 'select', options: Object.entries(THEMES).map(([v, label]) => ({ v, label })), val: localStorage.mp_theme || '', onchange: 'setTheme(this.value)' })
+    + `<h4>Composer</h4>`
+    + epField({ id: 'entersend', label: 'Enter key sends', type: 'check', onchange: "localStorage.mp_entersend=this.checked?'1':'0'" })
+    + epField({ id: 'tool_emoji', label: 'Emoji picker', type: 'check', title: 'Desktop only — touch keyboards have their own emoji', onchange: "setTool('emoji',this.checked)" })
+    + epField({ id: 'tool_tts', label: 'Read-aloud button', type: 'check', onchange: "setTool('tts',this.checked)" })
+    + epField({ id: 'tool_mic', label: 'Mic button (when available)', type: 'check', onchange: "setTool('mic',this.checked)" })
+    + epField({ id: 'tool_npc', label: 'NPC button', type: 'check', onchange: "setTool('npc',this.checked)" })
+    + epField({ id: 'tool_img', label: 'Attach-image button', type: 'check', title: 'Attach a jpeg/png/webp to your message (≤4MB)', onchange: "setTool('img',this.checked)" })
+    + epField({ id: 'tool_tool', label: 'Tool picker button', type: 'check', title: 'Schema-driven picker for tools bound on the Tools page', onchange: "setTool('tool',this.checked)" });
 // Emit side — room-wide, writes the followed profile: each mem_* toggle row
 // carries its pass's level select (mem_state covers two passes → two
 // selects) and the mem master row the activity post switch. Rendered
@@ -117,7 +110,7 @@ const MEM_EMIT = {
     mem_arc: `<select id="ma_arc" class="emitsel" title="Room-wide — thread close-out folds" onchange="setMemAct('actArc',this.value)"><option value="off">off</option><option value="detail">outcomes</option></select>`,
 };
 function renderSysVis() {
-    $('sysvis').innerHTML = `<div class="cap" title="Left side is per-device — hides those lines in this browser only. Right side is room-wide — what the room's profile posts for everyone.">Show system lines <small>right side posts for the room</small></div>
+    $('sysvis').innerHTML = `<div class="lbl">Show system lines</div><span class="hint">left — hidden in this browser only; right — what the room's profile posts for everyone</span>
         ${SYS_TYPES.map(([k, lbl, cls]) => `<div class="cbline${cls ? ` ${cls}` : ''}"><label class="cb"><input type="checkbox"${sysShow[k] === false ? '' : ' checked'}${k.startsWith('mem_') && sysShow.mem === false ? ' disabled' : ''} onchange="setSysMsg('${k}',this.checked)"> ${lbl}</label>${MEM_EMIT[k] ? `<span class="emit" hidden>${MEM_EMIT[k]}</span>` : ''}</div>`).join('')}`;
     syncMemAct?.();
 }
