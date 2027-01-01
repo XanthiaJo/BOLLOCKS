@@ -223,10 +223,10 @@ function updTotals() {
     if ($('bd_total')) $('bd_total').textContent = Math.max(0, peak);
     if ($('bd_avg')) $('bd_avg').textContent = Math.max(0, Math.round(peak - mem + mem / refresh));
 }
-window.updExtCeil = () => {
+function updExtCeil() {
     const c = conns.find(x => x.id === Number($('bd_extconn')?.value));
     if ($('bd_ceil')) $('bd_ceil').textContent = c ? (c.max_response || 'unlimited') : 'no connection picked';
-};
+}
 
 function memHtml(p) {
     return injBudHtml(p) + pgroupHtml({
