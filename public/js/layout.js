@@ -651,6 +651,15 @@ document.addEventListener('wheel', e => {
    The injected Save is centralised: it awaits the data-save fn and,
    when mpFlashSaved fired (i.e. the save succeeded — failure paths
    return before the flash), flips a locked editor back to view. */
+// A locked, empty prompt-override field shows the built-in prompt it
+// falls back to — the defpre "fact" — instead of a blank dimmed box.
+// Re-shown boxes/pre come back when the field unlocks or holds a value.
+function epFactView(ta) {
+    const pre = ta && $(ta.id + '_def'); if (!pre) return;
+    const show = ta.disabled && !ta.value.trim() && !!pre.textContent;
+    pre.hidden = !show; ta.hidden = show;
+    const cap = $(ta.id + '_defcap'); if (cap) cap.hidden = !show;
+}
 function initEdHeads(root = document) {
     root.querySelectorAll('.edhead[data-save]:not([data-wired])').forEach(h => {
         h.dataset.wired = '1';
@@ -704,6 +713,7 @@ function initEdHeads(root = document) {
                 } else form?.querySelectorAll('input,select,textarea,button')
                     .forEach(el => { if (!el.closest('.edbtns') && !el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
                 form?.classList.toggle('edview', !on || rename);
+                form?.querySelectorAll('.defpre').forEach(pre => epFactView($(pre.id.replace(/_def$/, ''))));
                 h.dispatchEvent(new CustomEvent('editing', { detail: { on, rename } }));
             };
             h.__edSetEditing = setEditing;
@@ -841,6 +851,7 @@ window.epField = (f, pfx = '', ns = '') => {
         // prompt = a prompt-override textarea + its "append" checkbox +
         // the show-it reveal of the built-in text it replaces
         case 'prompt': return `<div class="lbl mt10"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</div>${f.hint ? `<span class="hint">${esc(f.hint)} — ` : ''}<a href="#" class="txm" onclick="window.${ns}_defp('${f.id}',this);return false">show it</a>.</span>` +
+            `<div id="${fid}_defcap" class="hint" hidden>Built-in default:</div>` +
             `<pre id="${fid}_def" class="defpre" hidden></pre>` +
             `<textarea id="${fid}" class="${f.cls || 'ta-s'}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>${esc(val)}</textarea>` +
             `<label class="cb mt4"><input type="checkbox" id="${fid}_app"> ${esc(f.append || 'Append to the built-in prompt')}</label>`;
@@ -1004,9 +1015,11 @@ window.initEditorPage = cfg => {
     syncKindBar();
 
     window[`__ep_${K}_defp`] = (fId, a) => {
-        const f = FL().find(x => x.id === fId), pre = $(fid(f) + '_def');
+        const f = FL().find(x => x.id === fId), pre = $(fid(f) + '_def'), ta = $(fid(f));
         const show = pre.hidden; pre.hidden = !show;
         if (show) pre.textContent = (typeof f.def === 'function' ? f.def() : f.def) || '(built-in prompt unavailable)';
+        const cap = $(fid(f) + '_defcap'); if (cap) cap.hidden = pre.hidden;
+        if (ta && !ta.value.trim() && ta.closest('.edview')) ta.hidden = !pre.hidden;
         a.textContent = show ? 'hide it' : 'show it';
     };
 
@@ -1057,8 +1070,9 @@ window.initEditorPage = cfg => {
                 const ta = $(fid(f)), cb = $(fid(f) + '_app');
                 ta.value = v[f.id] || ''; cb.checked = !!v[f.id + '_app'];
                 const d = typeof f.def === 'function' ? f.def() : f.def;
-                if (d) { ta.placeholder = d; ta.title = d; }
+                if (d) { ta.placeholder = d; ta.title = d; const pre = $(fid(f) + '_def'); if (pre) pre.textContent = d; }
                 cb.disabled = !ta.value.trim();
+                epFactView(ta);
             }
             else if (f.type === 'duration') {
                 // biggest clean unit wins, else raw seconds (setDur's rule)
@@ -1231,6 +1245,7 @@ window.collapsePanel = (panel, key, defOpen = true) => {
                 .forEach(el => { el.disabled = false; el.removeAttribute('data-edlock'); });
             else panel.querySelectorAll('input,select,textarea,button')
                 .forEach(el => { if (!el.closest('.accedit') && !el.disabled) { el.disabled = true; el.setAttribute('data-edlock', '1'); } });
+            panel.querySelectorAll('.defpre').forEach(pre => epFactView($(pre.id.replace(/_def$/, ''))));
             eb.hidden = on; sb.hidden = xb.hidden = !on;
         };
         const eb = mk('Edit', 'sec', () => { open = true; localStorage[key] = '1'; apply(); accEdit(true); });

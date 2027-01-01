@@ -638,6 +638,8 @@ textarea:is(.ta-xs,.ta-s,.ta-m,.ta-l,.ta-xl,.ta-2xl,.ta-3xl):not(:placeholder-sh
 /* ----- shared named bits ----- */
 /* hidden default-prompt reveal blocks (memsettings / tools) */
 .defpre{white-space:pre-wrap;font-size:.78em;color:var(--dim);background:var(--input);padding:8px;border-radius:4px;margin:2px 0 6px}
+/* in view mode the defpre IS the field's value — read it as data, not a dim reference */
+.edview .defpre{color:var(--text)}
 #pf_name{margin:2px 0}
 
 /* popover menus — command palette, npc picker, emoji grid, model suggest,
