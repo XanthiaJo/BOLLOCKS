@@ -152,7 +152,7 @@ async function contMsg(btn) {
         : li.querySelector('.n')?.textContent;
     const m = await api('say', { room, cardId: persona?.id || null, text: `/continue${name ? ' ' + name : ''}` });
     if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); }
-    else if (m?.error) alert(m.error);
+    else if (m?.error) mpAlert(m.error);
 }
 // Older history — /api/room ships the newest page only; scroll to the top
 // (or the button) to pull the previous page. Scroll position is preserved
@@ -242,8 +242,8 @@ async function saveMsg(id, regen) {
     const marked = regen ? aiRowsAfter(ta.closest('li'), true) : [];
     markRegen(marked);
     const r = await api('messages/update', { id, text: ta.value, ...(regen ? { regen: true } : {}) });
-    if (r.error) { marked.forEach(l => l.classList.remove('regen')); return alert(r.error); }
-    if (r.regenSkipped) { marked.forEach(l => l.classList.remove('regen')); alert('Saved — but a generation is already in progress, so regen was skipped.'); }
+    if (r.error) { marked.forEach(l => l.classList.remove('regen')); return mpAlert(r.error); }
+    if (r.regenSkipped) { marked.forEach(l => l.classList.remove('regen')); mpAlert('Saved — but a generation is already in progress, so regen was skipped.'); }
     updMsg(r); // SSE 'update' refreshes the other clients
 }
 // The contiguous AI rows after this one — sys lines don't break the run;
@@ -286,12 +286,12 @@ async function swipeMsg(id, dir) {
     // replies that follow too, same as the edit's "Save & regen".
     const regening = dir > 0 && li && Number(li.dataset.swn || 1) - 1 <= Number(li.dataset.swcur || 0);
     const tail = regening ? aiRowsAfter(li) : [];
-    const chain = regening && tail.length && confirm('Regenerate the AI replies that follow too?');
+    const chain = regening && tail.length && await mpConfirm('Regenerate the AI replies that follow too?');
     const marked = regening ? [li, ...(chain ? aiRowsAfter(li, true) : [])] : [];
     markRegen(marked);
     try {
         const r = await api('messages/swipe', { id, dir, ...(chain ? { chain: true } : {}) });
-        if (r.error) { marked.forEach(l => l.classList.remove('regen')); alert(r.error); btns?.forEach(b => b.disabled = false); return; }
+        if (r.error) { marked.forEach(l => l.classList.remove('regen')); mpAlert(r.error); btns?.forEach(b => b.disabled = false); return; }
         updMsg(r); // regenerations also show "<name> is typing…" via SSE
     } catch {
         marked.forEach(l => l.classList.remove('regen'));

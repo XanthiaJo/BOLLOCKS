@@ -47,14 +47,14 @@ async function load(){
 }
 async function saveProfile(){
   const r=await api('me/update',{handle:$('p_handle').value.trim(),email:$('p_email').value.trim()});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   mpFlashSaved();
 }
 async function savePw(){
-  if(!$('pw_new').value)return alert('new password required');
-  if($('pw_new').value!==$('pw_new2').value)return alert('passwords do not match');
+  if(!$('pw_new').value)return mpAlert('new password required');
+  if($('pw_new').value!==$('pw_new2').value)return mpAlert('passwords do not match');
   const r=await api('me/password',{current:$('pw_cur').value,password:$('pw_new').value});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   $('pw_cur').value=$('pw_new').value=$('pw_new2').value='';
   mpFlashSaved('Password changed');
 }

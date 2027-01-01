@@ -159,9 +159,9 @@ async function toolPick() {
     }
     v.innerHTML = `<div class="mp-card">
         <h3 class="nomargin mb10">Run a tool</h3>
-        <label class="cap db" for="tp_tool">Tool</label>
+        <label class="lbl" for="tp_tool">Tool</label>
         <select id="tp_tool" class="wfull" onchange="tpAs()"></select>
-        <label class="cap db mt8" for="tp_as">As — whose connection it runs under</label>
+        <label class="lbl mt8" for="tp_as">As — whose connection it runs under</label>
         <select id="tp_as" class="wfull"></select>
         <div id="tp_args" class="mt6"></div>
         <div id="tp_err" class="fs80 txd mt6"></div>
@@ -206,7 +206,7 @@ function tpArgs() {
         const field = (v.enum || v.type === 'boolean')
             ? `<select id="tp_a_${n}" class="wfull">${gap}${(v.enum || ['true', 'false']).map(e => `<option>${esc(e)}</option>`).join('')}</select>`
             : `<input id="tp_a_${n}" class="wfull" type="${v.type === 'number' || v.type === 'integer' ? 'number' : 'text'}">`;
-        return `<label class="cap db mt6" for="tp_a_${n}">${esc(n)}${req.includes(n) ? '*' : ''}${v.description ? ` <span class="txf">${esc(v.description)}</span>` : ''}</label>${field}`;
+        return `<label class="lbl mt6" for="tp_a_${n}">${esc(n)}${req.includes(n) ? '*' : ''}${v.description ? ` <span class="txf">${esc(v.description)}</span>` : ''}</label>${field}`;
     }).join('');
     $('tp_args').innerHTML = rows || '<div class="hint mt6">no arguments</div>';
 }
@@ -288,7 +288,7 @@ async function say() {
     imgClear();
     const m = await api('say', { room, cardId: persona?.id || null, text, image });
     if (m?.id) { addMsg(m, true); mpMarkSeen(room, m.id); } // own message always snaps — SSE may be a dead socket
-    else if (m?.error) alert(m.error);
+    else if (m?.error) mpAlert(m.error);
 }
 // Image attach — staged locally, uploaded on pick, sent with the say.
 // The server's imgsettings drive the picker: uploads off — or no bound
@@ -390,7 +390,7 @@ async function genCard(cardId, btn) {
     if (btn) btn.disabled = true;
     try {
         const r = await api('generate', { room, card: cardId });
-        if (r.error) alert(r.error);
+        if (r.error) mpAlert(r.error);
     } finally {
         if (btn) btn.disabled = false;
     }

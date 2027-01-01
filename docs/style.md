@@ -224,6 +224,10 @@ into plain text on the panel and dims in-form buttons.
 `.panel` = bordered panel for forms/editor blocks. `.panel.settings`
 holds settings rows: `.row` (grid `1fr auto` — `.lbl` + `.hint` left,
 control right), `.lbl`, `h4` section captions, `.cbrow` checkbox rows.
+**Caption split:** `.lbl` labels a form control (block, `.9em`, `--text`,
+`margin-top:12px` inside `.settings`); `.cap` captions *data* — group
+headers over lists (member AI/People, log sections) and read-only
+display pairs. Field labels never use `.cap`.
 **Checkbox convention:** settings toggles use
 `<label class="row cbrow"><span class="lbl">Name</span><span class="hint">What it does</span><input type="checkbox"></label>`
 — heading+hint left, toggle right, whole row clickable. `label.cb`
@@ -273,6 +277,7 @@ row would crowd the layout.
 | `edSetEditing(el, on)` | flip a `data-edlock` editor between view and edit — pass its panel, the `.edhead`, or a container |
 | `clearDirty()` | clear the unsaved-changes guard (non-edhead forms) |
 | `mpOpenEditor/mode`, `mpCloseEditor`, `mpFlashSaved(msg)` | panel editor lifecycle + save toast |
+| `mpDialog({title,html,input,buttons})` / `mpPrompt(title,input)` / `mpConfirm(text,{ok,danger})` / `mpAlert(text)` | **the modal anatomy** — every prompt/confirm/alert renders through the shared `.veil`/`.vcard` shell (generated once, `Esc`/backdrop/Cancel → `null`, Enter → first button, the card is `.settings`-scoped so `input:` renders through `epField`). `buttons:[{label,cls?,val?,input?}]` — `input:true` resolves the input's value, `val` wins otherwise (absent → `null`). `mpConfirm` resolves `true`/`false` with a `danger` OK button; `mpPrompt` resolves the input string or `null`; `mpAlert` resolves after OK. Native `prompt()`/`confirm()`/`alert()` never appear — async/await the mp* wrappers instead |
 | `draftFields(ids)` / `fillFields(d)` | preserve unsaved inputs across re-renders (call before/after `renderList()`) |
 | `trigList(s)` | render a trigger string (`'a,b'` → `'a, b'`); always display triggers through it |
 | `renderMprofPicker(rm, memProfiles)` | shared `#smart_mprof` follow-picker + hint (Memories/Stories) |

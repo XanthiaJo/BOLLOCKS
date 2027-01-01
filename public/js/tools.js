@@ -61,19 +61,19 @@ function sbPreset(){
 }
 
 async function delSearchConn(i){
-  if(!confirm('Remove this search backend?'))return;
+  if(!await mpConfirm('Remove this search backend?',{danger:true,ok:'Remove'}))return;
   await api('tools/backend/delete',{index:i});load();
 }
 function toggleBackendForm(){
   const f=$('sb_form');if(f)f.hidden=!f.hidden;
 }
 async function addSearchBackend(){
-  const url=$('sb_url').value.trim();if(!url)return alert('API URL required');
+  const url=$('sb_url').value.trim();if(!url)return mpAlert('API URL required');
   let spec;
   const specText=$('sb_spec').value.trim();
-  if(specText){try{spec=JSON.parse(specText)}catch{return alert('Spec must be JSON')}}
+  if(specText){try{spec=JSON.parse(specText)}catch{return mpAlert('Spec must be JSON')}}
   const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim(),...(spec?{spec}:{})});
-  if(r?.error)return alert(r.error);
+  if(r?.error)return mpAlert(r.error);
   $('sb_name').value=$('sb_url').value=$('sb_key').value=$('sb_spec').value='';
   mpFlashSaved();load();
 }
@@ -133,7 +133,7 @@ function collectParams(root){
 }
 async function resetParams(name){
   const r=await api('tools/params',{tool:name,reset:true});
-  if(r?.error)return alert(r.error);
+  if(r?.error)return mpAlert(r.error);
   mpFlashSaved();load();
 }
 
@@ -272,16 +272,16 @@ async function saveToolEd(){
   if(curTab==='settings'){
     for(const sel of document.querySelectorAll('.ts-style')){
       const r=await api('tools/style',{conn:Number(sel.dataset.pid),style:sel.value});
-      if(r?.error)return alert(r.error);
+      if(r?.error)return mpAlert(r.error);
     }
     const rp=await api('tools/prompt',{prompt:$('tool_prompt').value});
-    if(rp?.error)return alert(rp.error);
+    if(rp?.error)return mpAlert(rp.error);
     const rh=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
-    if(rh?.error)return alert(rh.error);
+    if(rh?.error)return mpAlert(rh.error);
     maxHops=rh.maxHops;
     toolPrompt=$('tool_prompt').value;
     const ri=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
-    if(ri?.error)return alert(ri.error);
+    if(ri?.error)return mpAlert(ri.error);
     mpFlashSaved();load();return;
   }
   if(!t&&!isNew)return;
@@ -289,7 +289,7 @@ async function saveToolEd(){
   if(isNew||!t.builtin){
     let headers={};
     const hs=$('tp_headers').value.trim();
-    if(hs){try{headers=JSON.parse(hs)}catch{return alert('Headers must be a JSON object, e.g. {"Authorization":"Bearer …"}')}}
+    if(hs){try{headers=JSON.parse(hs)}catch{return mpAlert('Headers must be a JSON object, e.g. {"Authorization":"Bearer …"}')}}
     const body={
       name:$('tp_name').value.trim(),description:$('tp_desc').value.trim(),
       params:collectParams($('tp_params')),method:$('tp_method').value,url:$('tp_url').value.trim(),
@@ -297,20 +297,20 @@ async function saveToolEd(){
       procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,procAppend:$('pc_append').checked,
     };
     const r=!isNew?await api('tools/update',{id:t.id,...body}):await api('tools',body);
-    if(r?.error)return alert(r.error);
+    if(r?.error)return mpAlert(r.error);
     const name=body.name;
     const rc=await api('tools/conns',{name,conns});
-    if(rc?.error)return alert(rc.error);
+    if(rc?.error)return mpAlert(rc.error);
     selKey='c:'+(r.id??t.id);
   } else {
     if($('tp_params')?.querySelector('.tprow')){
       const r=await api('tools/params',{tool:t.name,params:collectParams($('tp_params'))});
-      if(r?.error)return alert(r.error);
+      if(r?.error)return mpAlert(r.error);
     }
     const rp=await api('tools/config',{tool:t.name,procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,procAppend:$('pc_append').checked});
-    if(rp?.error)return alert(rp.error);
+    if(rp?.error)return mpAlert(rp.error);
     const rc=await api('tools/conns',{name:t.name,conns});
-    if(rc?.error)return alert(rc.error);
+    if(rc?.error)return mpAlert(rc.error);
   }
   mpFlashSaved();load();
 }
@@ -320,7 +320,7 @@ function cancelToolEd(){
 }
 async function delTool(){
   const t=selTool();if(!t||t.builtin)return;
-  if(!confirm(`Delete ${t.name}? Connections offering it will stop getting it on the next reply.`))return;
+  if(!await mpConfirm(`Delete ${t.name}? Connections offering it will stop getting it on the next reply.`,{danger:true,ok:'Delete'}))return;
   await api('tools/delete',{id:t.id});
   selKey=null;$('toolpanel').hidden=true;
   load();
