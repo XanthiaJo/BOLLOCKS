@@ -71,6 +71,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // one it drops out, re-fetchable via `history` (#345). The predicate
     // mirrors MSG_SQL's stype='tool' CASE: sys>0, ' → ' text, minus the
     // image/memory/catch-up prefixes, and not sys=2 (dice/rulings stay).
+    // IFNULL is load-bearing: NULL stype (every say/ai row) makes the IN
+    // NULL, and NOT (NULL AND …) drops the row when a follower exists —
+    // unguarded it ate the whole transcript (2027-01-01 live incident).
     const canRecall = toolDefsFor(conn).some(d => d.name === 'history');
     // A regen must also not see the reply's OWN tool echoes — the
     // 'Card → tool → result' sys lines its original generation emitted
@@ -89,7 +92,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
                     WHERE p.rooms_id_fk=m.rooms_id_fk AND p.messages_id_pk<?
                     AND IFNULL(p.sys,0)=0 AND p.cards_id_fk IS NOT NULL), 0))` : ''}
         ${canRecall ? `AND NOT (
-            m.stype IN ('tool','thinking')
+            IFNULL(m.stype,'') IN ('tool','thinking')
             AND EXISTS (SELECT 1 FROM messages n WHERE n.rooms_id_fk=m.rooms_id_fk
                 AND n.messages_id_pk>m.messages_id_pk
                 AND ${PUBLIC_MSGS('n.')}
