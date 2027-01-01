@@ -16,17 +16,19 @@ const secPanel=(title,inner,hint)=>pgroupHtml({title,inner,hint});
 const collapseToolPanels=()=>collapseGroups($('tedit'),'mp_tool_acc_');
 
 // web_search backend chain — each backend is its own expandable panel.
+let sbIdx=null; // null = adding a backend; number = editing backends.searchConns[i]
 function backendsHtml(){
   const b=backends,panels=[
     ...(b.searchConns||[]).map(c=>connPanel(esc(c.name),
       `<div class="cap">Endpoint</div><div class="m mb6">${esc(c.url)}</div>`+
       `<div class="cap">Key</div><div class="m ${c.spec?'mb6':'mb10'}">${c.has_key?'set':'none'}</div>`+
       (c.spec?`<div class="cap">Spec</div><div class="m mb10"><code>${esc(JSON.stringify(c.spec))}</code></div>`:'')+
-      `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button>`,'search')),
+      `<div class="frow g8"><button class="sec" onclick="sbEdit(${c.id})">Edit</button>`+
+      `<button class="del" onclick="delSearchConn(${c.id})">Remove backend</button></div>`,'search')),
   ];
   return secPanel('Backends',panels.join('')+
     `<div class="hint mt8">Add one — a SearXNG base URL (no key), or any JSON search API with a spec.</div>`+
-    `<div class="mt6"><button class="sec" onclick="toggleBackendForm()">+ Add backend</button></div>`+
+    `<div class="mt6"><button class="sec" id="sb_addbtn" onclick="sbAdd()">+ Add backend</button></div>`+
     `<div id="sb_form" class="fcol mt6" hidden>`+
     `<div class="grow-line"><span class="sp">Provider</span><select id="sb_preset" class="tx" onchange="sbPreset()">`+
     `<option value="">custom — fill the fields yourself</option>`+
@@ -34,11 +36,33 @@ function backendsHtml(){
     `<div class="grow-line"><span class="sp">Name</span><input id="sb_name" placeholder="optional" class="tx"></div>`+
     `<div class="grow-line"><span class="sp">API URL</span><input id="sb_url" placeholder="may contain {{query}}" class="tx"></div>`+
     `<div class="grow-line"><span class="sp">Key</span><input id="sb_key" placeholder="usually required — blank only for self-hosted" class="tx"></div>`+
+    `<label class="row cb" id="sb_keyclear_row" hidden><input type="checkbox" id="sb_keyclear"> Remove stored key</label>`+
     `<div class="grow-line"><span class="sp">Spec</span><textarea id="sb_spec" placeholder='optional — {"header":"…","results":"a.b"}' class="tx ta-xs mono"></textarea></div>`+
-    `<div class="hint">Spec keys: <code>results</code> (dotted path to the array), <code>title</code>/<code>desc</code>/<code>link</code> field names, <code>header</code>/<code>param</code> where the key goes, <code>method</code> + <code>body</code> for POST APIs. <code>{{query}}</code>/<code>{{count}}</code>/<code>{{key}}</code> fill per call.</div>`+
-    `<div class="frow g12"><button onclick="addSearchBackend()">Add</button>`+
-    `<button class="sec" onclick="toggleBackendForm()">Cancel</button></div></div>`,'tried in order, first hit wins');
+    `<div class="hint">Spec keys: <code>results</code> (dotted path to the array), <code>title</code>/<code>desc</code>/<code>link</code> field names, <code>header</code>/<code>param</code> where the key goes, <code>method</code> + <code>body</code> for POST APIs. <code>{{query}}</code>/<code>{{count}}</code>/<code>{{key}}</code> fill per call. Blank = plain SearXNG/GET.</div>`+
+    `<div class="frow g12"><button id="sb_save" onclick="saveSearchBackend()">Add</button>`+
+    `<button class="sec" onclick="sbCancel()">Cancel</button></div></div>`,'tried in order, first hit wins');
 }
+function sbAdd(){
+  sbIdx=null;
+  $('sb_name').value=$('sb_url').value=$('sb_key').value=$('sb_spec').value='';
+  $('sb_preset').value='';$('sb_keyclear_row').hidden=true;$('sb_keyclear').checked=false;
+  $('sb_key').placeholder='usually required — blank only for self-hosted';
+  $('sb_save').textContent='Add';
+  $('sb_form').hidden=false;
+}
+function sbEdit(i){
+  const c=backends.searchConns[i];if(!c)return;
+  sbIdx=i;
+  $('sb_preset').value='';
+  $('sb_name').value=c.name;$('sb_url').value=c.url;
+  $('sb_key').value='';$('sb_key').placeholder=c.has_key?'saved — leave blank to keep':'usually required — blank only for self-hosted';
+  $('sb_keyclear_row').hidden=!c.has_key;$('sb_keyclear').checked=false;
+  $('sb_spec').value=c.spec?JSON.stringify(c.spec):'';
+  $('sb_save').textContent='Save changes';
+  $('sb_form').hidden=false;
+  $('sb_form').scrollIntoView({block:'nearest'});
+}
+function sbCancel(){$('sb_form').hidden=true;sbIdx=null;}
 
 // Provider presets — picking one autofills the URL + spec fields (still
 // editable after). Spec values match what tools/backend validates.
@@ -64,17 +88,28 @@ async function delSearchConn(i){
   if(!await mpConfirm('Remove this search backend?',{danger:true,ok:'Remove'}))return;
   await api('tools/backend/delete',{index:i});load();
 }
-function toggleBackendForm(){
-  const f=$('sb_form');if(f)f.hidden=!f.hidden;
-}
-async function addSearchBackend(){
+async function saveSearchBackend(){
   const url=$('sb_url').value.trim();if(!url)return mpAlert('API URL required');
-  let spec;
   const specText=$('sb_spec').value.trim();
+  let spec=null;
   if(specText){try{spec=JSON.parse(specText)}catch{return mpAlert('Spec must be JSON')}}
-  const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim(),...(spec?{spec}:{})});
-  if(r?.error)return mpAlert(r.error);
-  $('sb_name').value=$('sb_url').value=$('sb_key').value=$('sb_spec').value='';
+  const body={name:$('sb_name').value.trim(),apiUrl:url};
+  if(sbIdx===null){
+    body.key=$('sb_key').value.trim();
+    if(spec)body.spec=spec;
+    const r=await api('tools/backend',body);
+    if(r?.error)return mpAlert(r.error);
+  }else{
+    body.index=sbIdx;
+    const had=backends.searchConns[sbIdx];
+    if($('sb_keyclear').checked)body.key='';
+    else if($('sb_key').value.trim())body.key=$('sb_key').value.trim();
+    if(spec)body.spec=spec;
+    else if(had?.spec)body.spec=null; // spec blanked on purpose = back to host-sniffing
+    const r=await api('tools/backend/update',body);
+    if(r?.error)return mpAlert(r.error);
+  }
+  sbIdx=null;$('sb_form').hidden=true;
   mpFlashSaved();load();
 }
 

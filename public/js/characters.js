@@ -163,6 +163,7 @@ initEditorPage({
     del: c => api('cards/delete', { id: c.id }),
     delConfirm: () => 'Delete this character?',
 });
+setupAcc($('refs'), 'mp_char_refs_acc', ['References'], { ph: false });
 
 /* Creation wizard — a guided step-through for new cards. "New character"
    (and the empty picker slot) open this; the editor stays the editing
