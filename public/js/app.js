@@ -360,9 +360,9 @@ function renderLastMem(m) {
 }
 async function start() {
     // The chat header uses the shared crumb row on the page backdrop —
-    // the room name fills the current segment (chatname), plain text
-    // rather than a page switcher.
-    $('pgcrumb').innerHTML = mpCrumbHtml(mpCrumbs(), { cur: 'Chat', curId: 'chatname', curSwitch: false });
+    // 'Home▾ › room name'; the Chat group segment would just echo the
+    // page, and the room name is plain text rather than a page switcher.
+    $('pgcrumb').innerHTML = mpCrumbHtml(null, { cur: 'Chat', curId: 'chatname', curSwitch: false });
     $('entersend').checked = localStorage.mp_entersend === undefined
         ? !matchMedia('(pointer:coarse)').matches
         : localStorage.mp_entersend === '1';
