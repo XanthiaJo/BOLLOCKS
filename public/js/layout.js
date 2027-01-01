@@ -64,9 +64,9 @@ function setTheme(name) {
         ['Chat', '/'],
         ['Characters', '/characters.html'],
         ['Agents', '/agents.html'],
-        ['World', '/world.html'],
         ['Memories', '/memories.html'],
         ['Stories', '/stories.html'],
+        ['World', '/world.html'],
         ['Settings', '/settings.html'],
     ];
     // Settings sections — every settings page renders these as the header
@@ -78,10 +78,10 @@ function setTheme(name) {
     const SETTINGS = [
         ['Overview', '/settings.html'],
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
-        ['Chat', '/chat.html', 'Per-connection reply budgets — token ceilings and sampling dials'],
         ['Memory profiles', '/memsettings.html', 'Extraction cadence, budgets, prompts and model picks for smart memory'],
-        ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
+        ['Chat', '/chat.html', 'Per-connection reply budgets — token ceilings and sampling dials'],
+        ['Idle chat', '/chatsettings.html', 'Spontaneous-speech and other chat-behavior presets'],
         ['TLDR', '/tldr.html', 'Catch-up recaps — a connection and a length per room'],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
     ];
