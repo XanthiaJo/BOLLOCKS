@@ -32,7 +32,7 @@
   </div>
   <div id="placesView" hidden>
     <div class="panel settings" id="placeEditor" hidden></div>
-    <div class="panel" id="plistwrap"><h4>Places</h4><div id="plist"></div></div>
+    <div class="panel" id="plistwrap"><div id="plist"></div></div>
   </div>
 </main>
 </div>
@@ -229,11 +229,11 @@ function fillPlace(p){
 function renderPlaces(){
   const shown=places.filter(p=>!selPlaceBook||p.book===selPlaceBook);
   $('plist').innerHTML=shown.map(p=>{
-    if(p.id===selPlace)return `<div class="card editing settings">${placeForm()}</div>`;
+    const h4=`<h4>${esc(p.comment||'Place #'+p.id)}</h4>`;
+    if(p.id===selPlace)return h4+`<div class="card editing settings">${placeForm()}</div>`;
     const items=placeItems(p);
-    return `<div class="card${p.enabled?'':' off'}">
+    return h4+`<div class="card${p.enabled?'':' off'}">
       <div>
-        <div class="comment">${esc(p.comment||'Place #'+p.id)}</div>
         <div class="keys">${esc(items.join(', ')||'(no items)')}</div>
         <div class="desc">${esc(p.content)}</div>
         <div class="meta">in ${esc(p.book_name||'?')}${(()=>{const rr=rooms.filter(r=>r.world_books_id_fk===p.book).map(r=>r.name);return rr.length?` · reaches ${esc(rr.join(', '))}`:''})()}${p.enabled?'':' · disabled'}</div>
@@ -245,6 +245,9 @@ function renderPlaces(){
       </div>
     </div>`;
   }).join('')||'<small>No places yet — "+ New place".</small>';
+  // One accordion per place — the h4 name becomes its banner (the
+  // 'kitchen' convention); open state persists per place name.
+  setupAcc($('plist'),'mp_world_acc_places',[],{ph:false});
   initEdHeads($('plist'));
   const p=places.find(x=>x.id===selPlace);if(p)fillPlace(p);
 }
@@ -268,7 +271,6 @@ async function savePlace(){
 }
 async function delPlace(id){if(await mpConfirm('Delete this place?')){await api('world/delete',{id});if(selPlace===id)selPlace=0;load()}}
 setupAcc($('elistwrap'),'mp_world_acc_entries',['Entries'],{ph:false});
-setupAcc($('plistwrap'),'mp_world_acc_places',['Places'],{ph:false});
 load().then(()=>{
   if(localStorage.mp_worldtab==='places')return showPlaces();
   showBooks();selBook?pickBook(selBook):newBookPanel();
