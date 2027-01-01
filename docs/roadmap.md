@@ -339,6 +339,7 @@ would promote it (retag `roadmap:ideas` → its real section label).
 ## Internals
 
 <!-- roadmap:internals -->
+- [ ] **DB 3NF review — normalize the schema** ([#531](https://github.com/XanthiaJo/BOLLOCKS/issues/531))
 - [ ] **UI design system — one shared component vocabulary across every page** ([#529](https://github.com/XanthiaJo/BOLLOCKS/issues/529))
   - [x] **`initEditorPage` + `epField`/`pgroupHtml`** — pages declare field specs, never hand-write editor markup; every settings/editor page renders through one labeled-control anatomy (#518)
   - [x] **Token centralization** — colors only via `var(--*)`; enforced by the style-contract CI check (fails on color literals outside `:root`, `style=` attrs, unscoped page rules)
@@ -353,7 +354,7 @@ would promote it (retag `roadmap:ideas` → its real section label).
   - [ ] **Wizard stepper** — `.wzsteps` is a one-off; extract a shared `.steps` component if a second multi-step flow appears
   - [ ] **Message anatomy depth** — `.mes` is single-sourced already; open question is whether `.macts`/`.sw` deserve extraction for reuse
   - [ ] **`label.cb` inline toggles** — two checkbox anatomies remain (`label.cb` compact vs `.cbrow` settings row) by design; revisit if a third shape ever appears
-  - [ ] **Any new page** inherits for free — rule of thumb: fields via `epField`, questions via `mpDialog`, popovers via `.menu`, rows via `.card`/`.rprof`/`.member` — nothing bespoke without a named anatomy + a styleguide demo
+  - [ ] **Any new page** inherits for free — rule of thumb: fields via `epField`, questions via `mpDialog`, popovers via `.menu`, rows via `.card`/`.rprof`/`.member` — nothing bespoke without a named anatomy + a styleguide demo.
 - [ ] **Split generate.js — prompt assembly vs reply/tool-loop flow** ([#492](https://github.com/XanthiaJo/BOLLOCKS/issues/492))
 - [ ] **Test coverage gaps (deliberate, from docs/tests.md)** ([#147](https://github.com/XanthiaJo/BOLLOCKS/issues/147))
   - [x] threshold/watermark/cap + `typing`/`mem` SSE fan-out *(2026-12-19, #216)*
