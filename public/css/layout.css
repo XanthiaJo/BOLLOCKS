@@ -317,7 +317,7 @@ button.imp{background:var(--violet);border-color:color-mix(in srgb,var(--violet)
 #cardssec{margin-top:14px}
 small{color:var(--dim)}
 /* shared card theme — item lists + editor panels */
-.card{display:grid;grid-template-columns:1fr 92px;gap:10px;padding:12px;border:1px solid var(--line);border-radius:6px;margin-bottom:10px;background:var(--surface)}
+.card{display:grid;grid-template-columns:1fr 92px;gap:10px;padding:12px;border:1px solid var(--line);border-radius:6px;margin-bottom:10px;background:var(--accent-bg)}
 .card[draggable]{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .card.dragging{opacity:.4}
 .card.drop-tgt{outline:2px dashed var(--accent);outline-offset:2px}
@@ -920,9 +920,3 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 /* the disk-usage bar on the Storage section — inline fill width */
 .pg-info .dbar{height:8px;border-radius:4px;background:var(--input);overflow:hidden;margin:2px 0 10px}
 .pg-info .dbar i{display:block;height:100%;background:var(--accent);border-radius:4px}
-
-/* ===== world.html — page rules carry the .pg-world scope ===== */
-
-/* world-page cards wear the darker blue (the banner accent's shade) */
-.pg-world #elist .card,
-.pg-world #plist .card{background:var(--accent-bg)}
