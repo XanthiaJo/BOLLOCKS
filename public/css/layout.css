@@ -338,7 +338,7 @@ small{color:var(--dim)}
 .crumbs .clink{color:var(--dim);text-decoration:none;font-size:.8em;font-weight:600;letter-spacing:.02em}
 .crumbs .clink:hover{color:var(--text)}
 .crumbs .csep{color:var(--faint);font-size:.8em}
-.crumb-cur .navgrp-tgl,.crumbs .cur-txt{font-size:1.25em;font-weight:700;color:var(--text)}
+.crumb-cur .navgrp-tgl,.crumbs .cur-txt{font-size:1.25em;font-weight:700;color:var(--white)}
 .crumb-cur .navgrp-tgl{padding:0;gap:6px}
 .crumbs .cur-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
