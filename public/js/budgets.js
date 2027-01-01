@@ -9,7 +9,7 @@ let curConn = Number(localStorage.mp_budgetconn) || 0,
     curInj = Number(localStorage.mp_budgetinj) || 0,
     curMem = Number(localStorage.mp_budgetmem) || 0;
 
-const TABS = [['chat', 'Chat'], ['inj', 'Prompt layout'], ['mem', 'Memory profiles']];
+const TABS = [['chat', 'Chat'], ['mem', 'Memory profiles'], ['inj', 'Prompt layout']];
 initHead($('pagehead'), {
     title: 'Budgets',
     tabs: TABS.map(([id, l]) => ({ id: `bt_${id}`, label: l, on: id === curTab, onclick: `btab('${id}')` })),
