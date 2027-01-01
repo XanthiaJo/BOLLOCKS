@@ -186,7 +186,10 @@ async function loadRoom() {
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
-    mpMarkSeen(room, r.messages?.at(-1)?.id);
+    // A refire while hidden (SSE error retry, zombie watchdog) mustn't
+    // read the room on the user's behalf — seen only counts when the
+    // room is actually on screen.
+    if (!document.hidden) mpMarkSeen(room, r.messages?.at(-1)?.id);
     // Members split into AI / People groups — headers only when both exist.
     const memRow = m => `<div class="member">` +
         `<a href="/${m.acp ? 'agents' : 'characters'}.html?id=${m.cards_id_fk || m.persona_id}"><img class="av" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true"></a>` +
