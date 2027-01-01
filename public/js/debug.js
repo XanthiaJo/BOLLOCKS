@@ -43,12 +43,12 @@ function showModal(title, text) {
     let v = document.getElementById('partview');
     if (!v) {
         v = document.createElement('div');
-        v.id = 'partview'; v.className = 'mp-veil';
+        v.id = 'partview'; v.className = 'veil top';
         v.onclick = e => { if (e.target === v) v.remove(); };
         document.body.appendChild(v);
     }
     const esc = String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    v.innerHTML = `<div class="mp-card">
+    v.innerHTML = `<div class="vcard">
         <h3 class="nomargin mb10">${title}</h3>
         <pre class="pre mb14">${esc || '(empty)'}</pre>
         <button onclick="document.getElementById('partview').remove()">Close</button></div>`;
