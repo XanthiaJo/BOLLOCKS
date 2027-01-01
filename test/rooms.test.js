@@ -30,6 +30,14 @@ describe('rooms and members', () => {
         assert.equal(members.find(m => m.kind === 'ai')?.card_name, 'Kira');
     });
 
+    test('room list sorts alphabetically, not by creation', async () => {
+        await s.post('rooms', { name: 'Zulu Room' });
+        await s.post('rooms', { name: 'Alpha Room' });
+        const names = (await s.get('rooms')).json.rooms.map(r => r.name);
+        assert.ok(names.indexOf('Alpha Room') < names.indexOf('Zulu Room'),
+            `expected Alpha before Zulu — got ${names.join(', ')}`);
+    });
+
     test('room list only shows rooms the user sits in', async () => {
         await asKarima(async () => {
             const rooms = (await s.get('rooms')).json.rooms;
