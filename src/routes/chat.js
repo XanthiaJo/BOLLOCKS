@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, activeProfile, AI_MEMBERS, aiMembers, personaCard, profileConn } from '../db.js';
+import { db, activeProfile, AI_MEMBERS, ACP_JOIN, ACP_COLS, aiMembers, personaCard, profileConn } from '../db.js';
 import { send, readBody, bodyId, qparams, qnum } from '../lib/util.js';
 import { roomMember, roomViewer, roomOwnerOnly, isAdmin } from '../lib/access.js';
 import { streams, push, pushMsg, msgById, aiTyping, sayAs } from '../lib/sse.js';
@@ -94,7 +94,7 @@ async function regenChain(roomId, afterId) {
         run.push(r);
     }
     for (const r of run) {
-        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS} AND c.cards_id_pk=?`).get(roomId, r.cid);
+        const card = db.prepare(`SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} ${AI_MEMBERS} AND c.cards_id_pk=?`).get(roomId, r.cid);
         if (!card) continue; // member left since — leave the reply be
         aiTyping(roomId, card.name);
         try {
@@ -284,7 +284,7 @@ export default {
                 // speak (a couldn't-reply line counts), else the last AI
                 // message's speaker. A marker line posts first so the
                 // model reads the nudge in its history, like tool echoes.
-                const aisql = `SELECT c.*, c.cards_id_pk AS id ${AI_MEMBERS}`;
+                const aisql = `SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} ${AI_MEMBERS}`;
                 let cont;
                 if (cmd[2]?.trim()) {
                     cont = db.prepare(`${aisql} AND c.name=?`).get(roomId, cmd[2].trim());
@@ -373,7 +373,7 @@ export default {
         // the chain to finish so it sees all the replies.
         const roomRow = db.prepare('SELECT ai_trigger FROM rooms WHERE rooms_id_pk=?').get(msg.rooms_id_fk);
         if (roomRow?.ai_trigger && roomRow.ai_trigger !== 'manual' && !genBusy.has(msg.rooms_id_fk)) {
-            const ais = aiMembers(msg.rooms_id_fk, 'c.*, c.cards_id_pk AS id, rm.talkativeness', 'ORDER BY rm.cards_id_fk');
+            const ais = aiMembers(msg.rooms_id_fk, `c.*, c.cards_id_pk AS id, rm.talkativeness, ${ACP_COLS}`, 'ORDER BY rm.cards_id_fk');
             // Talkativeness: per-member 0–100% chance to reply (named always fires).
             const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
             let picks = [];
@@ -482,8 +482,9 @@ export default {
         const b = await readBody(req);
         const m = memberMsg(res, b.id, u);
         if (!m) return;
-        const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM cards c
+        const card = m.cards_id_fk && db.prepare(`SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} FROM cards c
             JOIN room_members rm ON rm.cards_id_fk=c.cards_id_pk AND rm.rooms_id_fk=?
+            ${ACP_JOIN}
             WHERE c.cards_id_pk=? AND IFNULL(c.is_persona,0)=0`).get(m.rooms_id_fk, m.cards_id_fk);
         if (!card) return send(res, 400, { error: 'only AI member messages can be swiped' });
         const n = Math.max(db.prepare('SELECT COUNT(*) c FROM message_swipes WHERE messages_id_fk=?').get(m.messages_id_pk).c, 1);
@@ -536,7 +537,8 @@ export default {
         const b = await readBody(req);
         const roomId = b.room || 1;
         if (!roomMember(roomId, u)) return send(res, 403, { error: 'not a room member' });
-        const npc = db.prepare(`SELECT c.*, c.cards_id_pk AS id FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+        const npc = db.prepare(`SELECT c.*, c.cards_id_pk AS id, ${ACP_COLS} FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+            ${ACP_JOIN}
             WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 ${b.card ? 'AND c.cards_id_pk=?' : ''} ORDER BY rm.cards_id_fk`).all(roomId, ...(b.card ? [b.card] : []))[0];
         if (!npc) return send(res, 404, { error: 'no AI member' });
         aiTyping(roomId, npc.name);

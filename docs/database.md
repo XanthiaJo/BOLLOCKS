@@ -203,8 +203,17 @@ erDiagram
     TOOL_PARAMS {
         int users_id_fk PK,FK
         string tool_name PK
-        int ord PK
-        string params "param override JSON"
+        string param_name PK
+        int ord "saved order"
+        string type
+        int required
+        string description
+    }
+    CARD_ACP {
+        int cards_id_fk PK,FK
+        string command "agent spawn cmd"
+        string cwd
+        string perms "ask|auto"
     }
     ROOMS {
         int mem_profiles_id_fk FK
@@ -229,6 +238,7 @@ erDiagram
     USERS ||--o{ TOOL_CFG : "tool processors"
     API_PROFILES ||--o{ TOOL_CFG : "distills"
     USERS ||--o{ TOOL_PARAMS : "param overrides"
+    CARDS ||--o| CARD_ACP : "agent subtype"
     MEMORIES }o--o| MEMORIES : supersedes
     MEM_RUNS ||--o{ MEMORIES : "extracted by"
 ```
@@ -321,7 +331,8 @@ erDiagram
 - **tool_conns** — the tool↔connection invocation gate (#531 — was `users.settings.tool_conns`). One row per `(user, tool_name, api_profile)` triple; profile/user deletes cascade bindings away. `toolConns(uid)`/`setToolConns` in `lib/toolcfg.js` keep the `{name:[ids]}` map shape for callers
 - **search_backends** — a user's ordered web_search backends (#531 — was `users.settings.search_backends`). `(name, url, key, spec)` per row, `ord` the fallback order; `spec` is the generic JSON-API map (url/body templates + auth + results-path/field map — no spec → SearXNG base). Managed via `POST /api/tools/backend` + `backend/delete`; `searchBackends`/`setSearchBackends` in `lib/toolcfg.js`
 - **tool_cfg** — built-in tool result processing (#531 — was `users.settings.tool_cfg`). One row per `(user, tool_name)`: `proc_api_profiles_id_fk` the cheap connection that distills the raw result (FK → `api_profiles`), `proc_prompt` the distill instruction, `proc_append` append-after-default flag. `POST /api/tools/config`; `toolCfg`/`setToolCfg` in `lib/toolcfg.js` keep the `{tool:{…}}` shape
-- **tool_params** — per-user built-in tool parameter overrides (#531 — was `users.settings.tool_params`). One row per `(user, tool_name, ord)` — `params` is the override JSON `{name,type,required,description}`; names locked, merged into defs by `toolsFor`. `POST /api/tools/params` (`reset:true` restores); `paramOverrides`/`setParamOverrides` in `lib/toolcfg.js` keep the `{tool:[…]}` shape
+- **tool_params** — per-user built-in tool parameter overrides (#531 — was `users.settings.tool_params`). One row per `(user, tool_name, param_name)` — `type`/`required`/`description` retune the built-in's own param; `ord` keeps the saved order. `POST /api/tools/params` (`reset:true` restores); `paramOverrides`/`setParamOverrides` in `lib/toolcfg.js` keep the `{tool:[…]}` shape
+- **card_acp** — the ACP-agent subtype of `cards` (#531 — was the `acp_command`/`acp_cwd`/`acp_perms` columns). Row presence *is* "this card is an agent": `command` is the spawn command, `cwd` its working dir, `perms` the `/allow`-gate mode (`ask`/`auto`). `LEFT JOIN`ed onto card loads as `acp_*` aliases — `card.acp_command` truthiness still dispatches, and a joined `NULL` reads the same as the old `''`
 - **mem_profiles** — named memory presets a room follows (following = on): extraction cadence/model/prompt, per-type caps, canon + thread budgets, scene-state fields, dormancy-pruning window, read-only switch, extraction/arc connection pickers, per-pass prompt overrides (extraction/state/sweep/thread-close/member-selection), per-pass `mem_act_*` activity levels (`off`/`summary`/`diffs`/`detail` — mutes or details each pass's `memory →` lines). `mem_triggers` is legacy — trigger keywords are now mandatory on smart memories, so the flag no longer gates anything (kept for schema compat; API still accepts `triggers`)
 - **chat_profiles** — named chat-behavior presets a room follows (`chat_after`/`chat_jitter` silence+jitter cadence, `chat_max_chain` monologue cap — read by the chatsweep; link is the on/off switch)
 - **user_tldr** — per-user, per-room catch-up recap subscriptions (`UNIQUE(users_id_fk,rooms_id_fk)`): `api_profiles_id_fk` picks the cheap connection the recap runs on (NULL or foreign = off), `len` ∈ brief/short/detailed/bullets picks the prose shape, `max_tokens` is the recap's own output cap (0 = no `max_tokens` sent — uncapped), `min_msgs` is the missed-line count needed before a recap fires (default 6 — small gaps stay silent), `last_tldr_messages_id_fk` is the watermark the next span starts from (set at subscribe so joining mid-history never recaps the past). `src/tldr.js` fires it on `GET /api/room` and posts the recap as a subscriber-targeted system line

@@ -60,8 +60,16 @@ CREATE TABLE IF NOT EXISTS cards (
     alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
-    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk),
-    acp_command TEXT DEFAULT '', acp_cwd TEXT DEFAULT '', acp_perms TEXT DEFAULT 'ask'
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
+);
+CREATE TABLE IF NOT EXISTS card_acp (
+    -- ACP agent subtype of cards: row presence = the card is an agent
+    -- (LLM fields like api_profiles_id_fk stay on cards but are dead
+    -- while a row exists here).
+    cards_id_fk INTEGER PRIMARY KEY REFERENCES cards(cards_id_pk) ON DELETE CASCADE,
+    command TEXT NOT NULL,
+    cwd TEXT NOT NULL DEFAULT '',
+    perms TEXT NOT NULL DEFAULT 'ask'
 );
 CREATE TABLE IF NOT EXISTS messages (
     messages_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -434,10 +442,17 @@ export const MEM_SHARED = a => `NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE 
 export const CARD_VISIBLE = a => `(${MEM_SHARED(a)}
     OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=${a}memories_id_pk AND mc.cards_id_fk=?))`;
 
+// ACP-agent subtype join — cards live in `c`; ACP_COLS re-projects the
+// moved columns under their old names so `card.acp_command` truthiness
+// (the generateReply dispatch) and the API keys are unchanged.
+export const ACP_JOIN = `LEFT JOIN card_acp ca ON ca.cards_id_fk=c.cards_id_pk`;
+export const ACP_COLS = `ca.command AS acp_command, ca.cwd AS acp_cwd, ca.perms AS acp_perms`;
+
 // Non-persona room members — the cards that can speak. Binds roomId.
 export const AI_MEMBERS = `FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+    ${ACP_JOIN}
     WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
-export const aiMembers = (roomId, cols = 'c.*, c.cards_id_pk AS id, rm.talkativeness', extra = '') =>
+export const aiMembers = (roomId, cols = `c.*, c.cards_id_pk AS id, rm.talkativeness, ${ACP_COLS}`, extra = '') =>
     db.prepare(`SELECT ${cols} ${AI_MEMBERS} ${extra}`).all(roomId);
 
 /** The user's persona card — null until one exists. */
@@ -678,58 +693,63 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-        // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // tldr-min-msgs, memories-audit, memprofile-prompt-dials, tool-conns, mem-prompt-append. The baseline re-runs them so
+            // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-baseline-2, msg-for-user. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
-    ['v0.11.0-baseline-2', () => {
+    ['v0.11.0-baseline-3', () => {
         const squashed = [
-            // tldr-min-msgs
-            () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6'),
-            // memories-audit
+            // v0.11.0-baseline-2
             () => {
-                    addCol('memories', 'updated', 'TEXT');
-                    addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
-                    db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
-                    db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
-                        (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
-                        (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
-                        WHERE owner_users_id_fk IS NULL`);
+                    const squashed = [
+                        // tldr-min-msgs
+                        () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6'),
+                        // memories-audit
+                        () => {
+                                addCol('memories', 'updated', 'TEXT');
+                                addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+                                db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
+                                db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
+                                    (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
+                                    (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
+                                    WHERE owner_users_id_fk IS NULL`);
+                            },
+                        // memprofile-prompt-dials
+                        () => {
+                                addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
+                                addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
+                                addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
+                            },
+                        // tool-conns
+                        () => {
+                                const byUser = new Map();
+                                for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
+                                    const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
+                                    let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
+                                    if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
+                                    if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
+                                    byUser.set(p.users_id_fk, e);
+                                }
+                                for (const [uid, e] of byUser) {
+                                    const s = userSettings(uid);
+                                    if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
+                                    if (e.worker && !s.img_worker) s.img_worker = e.worker;
+                                    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+                                }
+                            },
+                        // mem-prompt-append
+                        () => {
+                                addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+                            }
+                    ];
+                    for (const run of squashed) run();
                 },
-            // memprofile-prompt-dials
+            // msg-for-user
             () => {
-                    addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
-                    addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
-                    addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
-                },
-            // tool-conns
-            () => {
-                    const byUser = new Map();
-                    for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
-                        const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
-                        let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
-                        if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
-                        if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
-                        byUser.set(p.users_id_fk, e);
-                    }
-                    for (const [uid, e] of byUser) {
-                        const s = userSettings(uid);
-                        if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
-                        if (e.worker && !s.img_worker) s.img_worker = e.worker;
-                        db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
-                    }
-                },
-            // mem-prompt-append
-            () => {
-                    addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+                    addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
                 }
         ];
         for (const run of squashed) run();
-    }],
-    // User-targeted sys lines — a message visible only to one user
-    // (catch-up recaps first). NULL = broadcast to the whole room.
-    ['msg-for-user', () => {
-        addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
     }],
     // #349 — per-room image retention: 0 keeps every chat image forever;
     // N trims the oldest image'd rows past N on each new attachment.
@@ -1122,6 +1142,28 @@ export const MIGRATIONS = [
                         String(p.type || 'string'), p.required ? 1 : 0, String(p.description || '')));
         }
         db.exec(`UPDATE users SET settings=json_remove(settings,'$.tool_params')`);
+    }],
+
+    // card_acp (#531 3NF): acp_command/acp_cwd/acp_perms are attributes of
+    // the ACP-agent subtype — a card with a command dispatches to acpReply
+    // and never reads its conn pin, so the three sparse columns become a
+    // child table whose row presence is the discriminator. The pin left on
+    // an agent card was already dead — clearing it makes the either/or
+    // honest.
+    ['card-acp-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS card_acp (
+            cards_id_fk INTEGER PRIMARY KEY REFERENCES cards(cards_id_pk) ON DELETE CASCADE,
+            command TEXT NOT NULL,
+            cwd TEXT NOT NULL DEFAULT '',
+            perms TEXT NOT NULL DEFAULT 'ask'
+        )`);
+        db.exec(`INSERT INTO card_acp (cards_id_fk,command,cwd,perms)
+            SELECT cards_id_pk, acp_command, IFNULL(acp_cwd,''), IFNULL(acp_perms,'ask')
+            FROM cards WHERE IFNULL(acp_command,'') != ''`);
+        db.exec(`UPDATE cards SET api_profiles_id_fk=NULL
+            WHERE cards_id_pk IN (SELECT cards_id_fk FROM card_acp)`);
+        for (const c of ['acp_command', 'acp_cwd', 'acp_perms'])
+            if (colsOf('cards').includes(c)) db.exec(`ALTER TABLE cards DROP COLUMN ${c}`);
     }],
 ];
 
