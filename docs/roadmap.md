@@ -215,18 +215,18 @@ change locally). Don't hand-edit inside `<!-- roadmap -->` markers.
 ## Tools — `tools.html`
 
 <!-- roadmap:tools -->
-- [ ] **history tool: bounded windows should select oldest-first — count=N grabs the tail, not the start** ([#513](https://github.com/XanthiaJo/BOLLOCKS/issues/513)) — windowed reads page forward from the start of the span.
 - [ ] **Room AIs can't see the physical room — zigbee sensor state via a JSON bridge** ([#486](https://github.com/XanthiaJo/BOLLOCKS/issues/486))
 - [ ] **Catalog call style still burns reply-loop hops on index/describe round-trips** ([#478](https://github.com/XanthiaJo/BOLLOCKS/issues/478))
 <!-- /roadmap:tools -->
 
 <details>
-<summary>Shipped (3)</summary>
+<summary>Shipped (4)</summary>
 
 <!-- roadmap-done:tools -->
 - [x] **Tool autonomy — multi-hop investigation + deeper built-in tools** ([#357](https://github.com/XanthiaJo/BOLLOCKS/issues/357)) *(2026-12-26)*
 - [x] **AI pull-history — page older room context on demand** ([#345](https://github.com/XanthiaJo/BOLLOCKS/issues/345)) *(2026-12-26)*
 - [x] **AI memory search — let AIs recall old/dormant memories on demand** ([#271](https://github.com/XanthiaJo/BOLLOCKS/issues/271)) *(2026-12-27)*
+- [x] **history tool: bounded windows should select oldest-first — count=N grabs the tail, not the start** ([#513](https://github.com/XanthiaJo/BOLLOCKS/issues/513)) *(2027-01-01)*
 <!-- /roadmap-done:tools -->
 
 </details>
