@@ -545,8 +545,8 @@ correctly.
   concept). Chosen over an explicit flag after the "scar doesn't need
   injecting every turn" critique — keyword gating stays the relevance
   mechanism, canon is just its absence.
-- Arc `summary` overwrite vs. append — settled: append. `arcBeatShift`
-  moves each outgoing summary into `room_arcs.beats` (date-stamped, newest
+- Arc `summary` overwrite vs. append — settled: append. `arcBeatPush`
+  moves each outgoing summary into `arc_beats` rows (date-stamped, newest
   last, `ARC_BEATS_MAX` cap) on every write path — advance, close,
   consolidate, manual edit — and open-arc injection renders the beats as
   sub-lines inside `mem_arc_budget` ([#145](https://github.com/XanthiaJo/BOLLOCKS/issues/145)).

@@ -1,9 +1,9 @@
-// Per-connection chat-reply budgets. Stored in users.settings.conn_chat
-// as {profileId: {context, response, thinking}} — what a chat reply
-// through that connection may ask for. The connection's Token ceilings
+// Per-connection chat-reply budgets — the api_profiles.chat column
+// ({context, response, thinking}) — what a chat reply through that
+// connection may ask for. The connection's Token ceilings
 // (context_size/max_response) still cap everything in llmFetch; an unset
 // budget simply rides the ceiling.
-import { userSettings, setUserSetting } from '../db.js';
+import { db } from '../db.js';
 
 export const CHAT_BUDGET_FIELDS = new Set(['context', 'response', 'thinking']);
 
@@ -26,28 +26,17 @@ export function validateChatBudget(raw = {}) {
     return out;
 }
 
-export function connChatBudgets(uid) {
-    const map = userSettings(uid).conn_chat;
-    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
-}
-
-/** Stored value for one profile — tolerant of stale/corrupt settings. */
+/** Stored value for one profile — tolerant of stale/corrupt JSON. */
 export function chatBudget(uid, profileId) {
-    try { return validateChatBudget(connChatBudgets(uid)[String(profileId)] || {}); }
-    catch { return {}; }
+    try {
+        const raw = db.prepare('SELECT chat FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').get(profileId, uid)?.chat;
+        return validateChatBudget(JSON.parse(raw || '{}'));
+    } catch { return {}; }
 }
 
 export function saveChatBudget(uid, profileId, raw) {
     const budget = validateChatBudget(raw);
-    const map = { ...connChatBudgets(uid) };
-    if (Object.keys(budget).length) map[String(profileId)] = budget;
-    else delete map[String(profileId)];
-    setUserSetting(uid, 'conn_chat', map);
+    db.prepare('UPDATE api_profiles SET chat=? WHERE api_profiles_id_pk=? AND users_id_fk=?')
+        .run(JSON.stringify(budget), profileId, uid);
     return budget;
-}
-
-export function deleteChatBudget(uid, profileId) {
-    const map = { ...connChatBudgets(uid) };
-    delete map[String(profileId)];
-    setUserSetting(uid, 'conn_chat', map);
 }

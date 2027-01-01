@@ -60,8 +60,16 @@ CREATE TABLE IF NOT EXISTS cards (
     alternate_greetings TEXT DEFAULT '[]', tags TEXT DEFAULT '[]', nicknames TEXT DEFAULT '[]', creator TEXT DEFAULT '',
     creatorcomment TEXT DEFAULT '', character_version TEXT DEFAULT '', avatar TEXT DEFAULT '',
     card_json TEXT DEFAULT '', is_persona INTEGER DEFAULT 0,
-    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk),
-    acp_command TEXT DEFAULT '', acp_cwd TEXT DEFAULT '', acp_perms TEXT DEFAULT 'ask'
+    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk)
+);
+CREATE TABLE IF NOT EXISTS card_acp (
+    -- ACP agent subtype of cards: row presence = the card is an agent
+    -- (LLM fields like api_profiles_id_fk stay on cards but are dead
+    -- while a row exists here).
+    cards_id_fk INTEGER PRIMARY KEY REFERENCES cards(cards_id_pk) ON DELETE CASCADE,
+    command TEXT NOT NULL,
+    cwd TEXT NOT NULL DEFAULT '',
+    perms TEXT NOT NULL DEFAULT 'ask'
 );
 CREATE TABLE IF NOT EXISTS messages (
     messages_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,8 +77,8 @@ CREATE TABLE IF NOT EXISTS messages (
     cards_id_fk INTEGER REFERENCES cards(cards_id_pk),
     text TEXT NOT NULL,
     send_date TEXT DEFAULT (datetime('now')),
-    supersedes_messages_id_fk INTEGER,
-    swipes TEXT,
+    -- supersedes_messages_id_fk: pre-swipe remnant, never held a value —
+    -- dropped by 'drop-dead-cols' on upgraded DBs; absent from baseline.
     swipe_idx INTEGER DEFAULT 0,
     sys INTEGER DEFAULT 0,
     image TEXT,
@@ -93,6 +101,31 @@ CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text ON messages BE
     DELETE FROM messages_fts WHERE rowid=old.messages_id_pk;
     INSERT INTO messages_fts(rowid, content) VALUES (new.messages_id_pk, new.text);
 END;
+-- ST-style swipe variants: one row per alternative reply on an AI message
+-- (#531 — was a JSON array on messages.swipes). swipe_idx on messages picks
+-- the live variant; messages.text caches its text (the FTS + display path).
+-- sys_fold packs the generation pass's own sys lines (tool echoes, thinking)
+-- for variant replay; mem_ids/arc_ids pin what the prompt injected —
+-- variant-0 rows also absorb the retired messages.mem_ctx column.
+CREATE TABLE IF NOT EXISTS message_swipes (
+    messages_id_fk INTEGER NOT NULL REFERENCES messages(messages_id_pk) ON DELETE CASCADE,
+    swipe_idx INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    sys_fold TEXT NOT NULL DEFAULT '[]',
+    mem_ids TEXT NOT NULL DEFAULT '[]',
+    arc_ids TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (messages_id_fk, swipe_idx)
+);
+-- Arc beat history (#531 — was a newline-packed list on room_arcs.beats):
+-- each row is a dated outgoing summary ("YYYY-MM-DD: text" on the wire),
+-- ordered by insertion. room_arcs.summary stays the live head; the cap
+-- (ARC_BEATS_MAX) is a writer policy, not a storage shape.
+CREATE TABLE IF NOT EXISTS arc_beats (
+    arc_beats_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_arcs_id_fk INTEGER NOT NULL REFERENCES room_arcs(room_arcs_id_pk) ON DELETE CASCADE,
+    day TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS world_books (
     world_books_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_users_id_fk INTEGER REFERENCES users(users_id_pk),
@@ -193,9 +226,13 @@ CREATE TABLE IF NOT EXISTS api_profiles (
     context_size INTEGER DEFAULT 0,
     max_response INTEGER DEFAULT 2048,
     extra_body TEXT DEFAULT '',
-    tools TEXT DEFAULT '',
+    tools TEXT DEFAULT '',          -- dropped by 'drop-dead-cols' (kept: 'tool-conns' step reads it)
     grp TEXT DEFAULT '',
-    is_vision INTEGER DEFAULT 0
+    is_vision INTEGER DEFAULT 0,    -- dropped by 'drop-dead-cols' (kept: 'tool-conns' step reads it)
+    sampling TEXT NOT NULL DEFAULT '{}',  -- chat-completion knobs {temperature, top_p, …}
+    chat TEXT NOT NULL DEFAULT '{}',      -- reply budgets {context, response}
+    tool_direct INTEGER NOT NULL DEFAULT 0, -- ships real function defs (no use_tool envelope)
+    img_worker INTEGER NOT NULL DEFAULT 0   -- this user's caption/vision worker
 );
 CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_profiles_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -280,6 +317,49 @@ CREATE TABLE IF NOT EXISTS custom_tools (
     config TEXT NOT NULL DEFAULT '{}',
     UNIQUE(users_id_fk, name)
 );
+-- Tool↔connection invocation gate (#531 — was settings.tool_conns, a
+-- {name:[profileId]} map). One row per bound pair; a profile delete
+-- cascades its bindings away instead of leaving dangling ids.
+CREATE TABLE IF NOT EXISTS tool_conns (
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+    tool_name TEXT NOT NULL,
+    api_profiles_id_fk INTEGER NOT NULL REFERENCES api_profiles(api_profiles_id_pk) ON DELETE CASCADE,
+    PRIMARY KEY (users_id_fk, tool_name, api_profiles_id_fk)
+);
+-- Ordered web_search backends (#531 — was settings.search_backends, a
+-- JSON list). spec holds the optional generic-runner map (JSON); empty
+-- means the entry is a SearXNG base url.
+CREATE TABLE IF NOT EXISTS search_backends (
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+    ord INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    key TEXT NOT NULL DEFAULT '',
+    spec TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (users_id_fk, ord)
+);
+-- Per-tool processor config (#531 — was settings.tool_cfg): a cheap
+-- model distills the raw tool result before the calling AI sees it.
+CREATE TABLE IF NOT EXISTS tool_cfg (
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+    tool_name TEXT NOT NULL,
+    proc_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+    proc_prompt TEXT NOT NULL DEFAULT '',
+    proc_append INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (users_id_fk, tool_name)
+);
+-- Per-tool parameter overrides (#531 — was settings.tool_params): retune
+-- a built-in param's type/required/description; names are locked.
+CREATE TABLE IF NOT EXISTS tool_params (
+    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+    tool_name TEXT NOT NULL,
+    param_name TEXT NOT NULL,
+    ord INTEGER NOT NULL DEFAULT 0,
+    type TEXT NOT NULL DEFAULT 'string',
+    required INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (users_id_fk, tool_name, param_name)
+);
 CREATE TABLE IF NOT EXISTS prompt_logs (
     prompt_logs_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
     rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk),
@@ -333,7 +413,15 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     -- text shape is still the display convention but is no longer the
     -- type itself — a producer that forgets stype lands NULL, which the
     -- frontend reads like 'sys'.
-    m.stype
+    m.stype,
+    -- Variants reassembled into the wire shape the chat page has always
+    -- consumed (NULL when a message was never swiped). The table is the
+    -- truth; this is a read convenience for MSG_SQL consumers.
+    (SELECT NULLIF(json_group_array(json(j)), '[]') FROM (
+        SELECT json_object('t', s.text, 's', json(s.sys_fold),
+            'm', json(s.mem_ids), 'a', json(s.arc_ids)) j
+        FROM message_swipes s WHERE s.messages_id_fk=m.messages_id_pk
+        ORDER BY s.swipe_idx)) AS swipes
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
@@ -354,10 +442,17 @@ export const MEM_SHARED = a => `NOT EXISTS (SELECT 1 FROM memory_cards mc WHERE 
 export const CARD_VISIBLE = a => `(${MEM_SHARED(a)}
     OR EXISTS (SELECT 1 FROM memory_cards mc WHERE mc.memories_id_fk=${a}memories_id_pk AND mc.cards_id_fk=?))`;
 
+// ACP-agent subtype join — cards live in `c`; ACP_COLS re-projects the
+// moved columns under their old names so `card.acp_command` truthiness
+// (the generateReply dispatch) and the API keys are unchanged.
+export const ACP_JOIN = `LEFT JOIN card_acp ca ON ca.cards_id_fk=c.cards_id_pk`;
+export const ACP_COLS = `ca.command AS acp_command, ca.cwd AS acp_cwd, ca.perms AS acp_perms`;
+
 // Non-persona room members — the cards that can speak. Binds roomId.
 export const AI_MEMBERS = `FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+    ${ACP_JOIN}
     WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`;
-export const aiMembers = (roomId, cols = 'c.*, c.cards_id_pk AS id, rm.talkativeness', extra = '') =>
+export const aiMembers = (roomId, cols = `c.*, c.cards_id_pk AS id, rm.talkativeness, ${ACP_COLS}`, extra = '') =>
     db.prepare(`SELECT ${cols} ${AI_MEMBERS} ${extra}`).all(roomId);
 
 /** The user's persona card — null until one exists. */
@@ -375,16 +470,16 @@ export const profileConn = (pid, uid) => {
 export const userForToken = t =>
     t && db.prepare('SELECT u.*, u.users_id_pk AS id, s.shell FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
 
-/** The caller's active connection profile (falls back to legacy settings JSON). */
+/** The caller's active connection profile (the 'drop-dead-cols' step
+ *  imported every legacy settings apiUrl/model/key triple, so no user is
+ *  connection-less-but-profiled anymore — no settings fallback needed). */
 export function activeProfile(userId) {
     const p = db.prepare('SELECT *, api_profiles_id_pk AS id FROM api_profiles WHERE users_id_fk=? AND active=1').get(userId);
-    if (p) return { ...p, apiUrl: p.api_url };
-    const s = JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(userId)?.settings || '{}');
-    return s.apiUrl ? s : null;
+    return p ? { ...p, apiUrl: p.api_url } : null;
 }
 
 /** users.settings is one JSON blob — the read/write pair every settings
- *  sub-key shares (tool_conns, tool_cfg, search_backends, conn_groups…). */
+ *  sub-key shares (tool_cfg, search_backends, conn_groups…). */
 export function userSettings(userId) {
     try {
         return JSON.parse(db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(userId)?.settings || '{}') || {};
@@ -564,87 +659,97 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-    // System lines get an explicit kind flag instead of being inferred from
-    // the missing card: 0 = speech, 1 = mechanical (tool echoes, notices —
-    // extraction skips them), 2 = adjudication (rolls/rulings — the docs rule
-    // "rulings win" keeps those in extraction windows).
-    ['messages-sys-flag', () => {
-        addCol('messages', 'sys', 'INTEGER DEFAULT 0');
-        db.exec('UPDATE messages SET sys=1 WHERE cards_id_fk IS NULL');
-        db.exec("UPDATE messages SET sys=2 WHERE cards_id_fk IS NULL AND (text LIKE 'Ruling:%' OR text LIKE '% rolls %')");
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // messages-sys-flag, messages-image, apiprofile-vision, user-tldr, user-tldr-tokens. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-baseline', () => {
+        const squashed = [
+            // messages-sys-flag
+            () => {
+                    addCol('messages', 'sys', 'INTEGER DEFAULT 0');
+                    db.exec('UPDATE messages SET sys=1 WHERE cards_id_fk IS NULL');
+                    db.exec("UPDATE messages SET sys=2 WHERE cards_id_fk IS NULL AND (text LIKE 'Ruling:%' OR text LIKE '% rolls %')");
+                },
+            // messages-image
+            () => {
+                    addCol('messages', 'image', 'TEXT');
+                    addCol('messages', 'image_desc', 'TEXT');
+                },
+            // apiprofile-vision
+            () => addCol('api_profiles', 'is_vision', 'INTEGER DEFAULT 0'),
+            // user-tldr
+            () => db.exec(`CREATE TABLE IF NOT EXISTS user_tldr (
+                    users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+                    rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
+                    api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+                    len TEXT DEFAULT 'short',
+                    max_tokens INTEGER DEFAULT 0,
+                    min_msgs INTEGER DEFAULT 6,
+                    last_tldr_messages_id_fk INTEGER DEFAULT 0,
+                    PRIMARY KEY (users_id_fk, rooms_id_fk))`),
+            // user-tldr-tokens
+            () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')
+        ];
+        for (const run of squashed) run();
     }],
-    // Chat images: the file path on the message + a cached one-off caption
-    // from the uploader's vision profile. api_profiles.is_vision marks a
-    // profile whose model accepts image_url content parts directly.
-    ['messages-image', () => {
-        addCol('messages', 'image', 'TEXT');
-        addCol('messages', 'image_desc', 'TEXT');
-    }],
-    ['apiprofile-vision', () => addCol('api_profiles', 'is_vision', 'INTEGER DEFAULT 0')],
-    ['user-tldr', () => db.exec(`CREATE TABLE IF NOT EXISTS user_tldr (
-        users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
-        rooms_id_fk INTEGER NOT NULL REFERENCES rooms(rooms_id_pk) ON DELETE CASCADE,
-        api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
-        len TEXT DEFAULT 'short',
-        max_tokens INTEGER DEFAULT 0,
-        min_msgs INTEGER DEFAULT 6,
-        last_tldr_messages_id_fk INTEGER DEFAULT 0,
-        PRIMARY KEY (users_id_fk, rooms_id_fk))`)],
-    // Recap token budget per subscription — 0 sends no cap at all.
-    ['user-tldr-tokens', () => addCol('user_tldr', 'max_tokens', 'INTEGER DEFAULT 0')],
-    // Minimum missed lines before a recap fires — small gaps aren't
-    // worth a system line; you can just read those.
-    ['tldr-min-msgs', () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6')],
-    // #150 — audit trail: edits stamp `updated`; provenance via the creating
-    // user, backfilled to the linked room's (then card's) owner.
-    ['memories-audit', () => {
-        addCol('memories', 'updated', 'TEXT');
-        addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
-        db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
-        db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
-            (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
-            (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
-            WHERE owner_users_id_fk IS NULL`);
-    }],
-    // #96 — the last uncovered prompts: dedupe sweep, thread close-out
-    // summary, and thread member-selection all take profile overrides.
-    ['memprofile-prompt-dials', () => {
-        addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
-        addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
-        addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
-    }],
-    // Tools/vision bindings moved off api_profiles onto the tools:
-    // api_profiles.tools (names the conn may call) inverts to
-    // settings.tool_conns {name:[profileIds]}; is_vision inverts to
-    // settings.img_worker (the most-active flagged profile — captions
-    // are the only path, so the flag maps onto the caption worker).
-    // The api_profiles columns stay, dormant — nothing reads them now.
-    ['tool-conns', () => {
-        const byUser = new Map();
-        for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
-            const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
-            let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
-            if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
-            if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
-            byUser.set(p.users_id_fk, e);
-        }
-        for (const [uid, e] of byUser) {
-            const s = userSettings(uid);
-            if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
-            if (e.worker && !s.img_worker) s.img_worker = e.worker;
-            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
-        }
-    }],
-    // Prompt overrides gain an append mode — mem_prompt_append is a JSON
-    // list of the mem_*_prompt fields whose stored text rides after the
-    // built-in default instead of replacing it.
-    ['mem-prompt-append', () => {
-        addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
-    }],
-    // User-targeted sys lines — a message visible only to one user
-    // (catch-up recaps first). NULL = broadcast to the whole room.
-    ['msg-for-user', () => {
-        addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+            // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-baseline-2, msg-for-user. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-baseline-3', () => {
+        const squashed = [
+            // v0.11.0-baseline-2
+            () => {
+                    const squashed = [
+                        // tldr-min-msgs
+                        () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6'),
+                        // memories-audit
+                        () => {
+                                addCol('memories', 'updated', 'TEXT');
+                                addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+                                db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
+                                db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
+                                    (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
+                                    (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
+                                    WHERE owner_users_id_fk IS NULL`);
+                            },
+                        // memprofile-prompt-dials
+                        () => {
+                                addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
+                                addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
+                                addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
+                            },
+                        // tool-conns
+                        () => {
+                                const byUser = new Map();
+                                for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
+                                    const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
+                                    let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
+                                    if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
+                                    if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
+                                    byUser.set(p.users_id_fk, e);
+                                }
+                                for (const [uid, e] of byUser) {
+                                    const s = userSettings(uid);
+                                    if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
+                                    if (e.worker && !s.img_worker) s.img_worker = e.worker;
+                                    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+                                }
+                            },
+                        // mem-prompt-append
+                        () => {
+                                addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+                            }
+                    ];
+                    for (const run of squashed) run();
+                },
+            // msg-for-user
+            () => {
+                    addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+                }
+        ];
+        for (const run of squashed) run();
     }],
     // #349 — per-room image retention: 0 keeps every chat image forever;
     // N trims the oldest image'd rows past N on each new attachment.
@@ -814,6 +919,252 @@ export const MIGRATIONS = [
                 ELSE 'sys' END
             END WHERE stype IS NULL`);
     }],
+
+    // message_swipes (#531): the messages.swipes JSON array and the
+    // messages.mem_ctx reply-context pin normalize into a child table —
+    // one row per variant (t/text, s/sys_fold, m/mem_ids, a/arc_ids).
+    // A bare-string variant 0 gets the message's mem_ctx merged the way
+    // v0Fold did at first regen; mem_ctx-only replies become a variant-0
+    // row carrying the pins. messages.text + swipe_idx stay — the cache
+    // and the pointer.
+    ['msg-swipes-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS message_swipes (
+            messages_id_fk INTEGER NOT NULL REFERENCES messages(messages_id_pk) ON DELETE CASCADE,
+            swipe_idx INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            sys_fold TEXT NOT NULL DEFAULT '[]',
+            mem_ids TEXT NOT NULL DEFAULT '[]',
+            arc_ids TEXT NOT NULL DEFAULT '[]',
+            PRIMARY KEY (messages_id_fk, swipe_idx)
+        )`);
+        const cols = colsOf('messages');
+        if (!cols.includes('swipes') && !cols.includes('mem_ctx')) return;
+        const ins = db.prepare(`INSERT OR REPLACE INTO message_swipes
+            (messages_id_fk,swipe_idx,text,sys_fold,mem_ids,arc_ids) VALUES (?,?,?,?,?,?)`);
+        const wh = [cols.includes('swipes') && "swipes IS NOT NULL AND swipes!='[]'",
+            cols.includes('mem_ctx') && "mem_ctx IS NOT NULL AND mem_ctx!=''"].filter(Boolean).join(' OR ');
+        const src = db.prepare(`SELECT messages_id_pk AS id, text,
+                ${cols.includes('swipes') ? 'swipes' : 'NULL swipes'},
+                ${cols.includes('mem_ctx') ? 'mem_ctx' : 'NULL mem_ctx'}
+            FROM messages WHERE ${wh}`).all();
+        for (const m of src) {
+            let sw = null, ctx = null;
+            try { sw = m.swipes ? JSON.parse(m.swipes) : null; } catch { /* fall through */ }
+            try { ctx = m.mem_ctx ? JSON.parse(m.mem_ctx) : null; } catch { /* fall through */ }
+            if (sw?.length) {
+                sw.forEach((v, i) => {
+                    // string variant 0: mem_ctx folds in (v0Fold order);
+                    // object variant 0 keeps its own pins, ctx backfills gaps.
+                    const o = typeof v === 'string' ? { t: v, ...(i === 0 ? ctx : null) }
+                        : { ...(i === 0 ? ctx : null), ...v };
+                    ins.run(m.id, i, String(o.t ?? ''), JSON.stringify(o.s || []),
+                        JSON.stringify(o.m || []), JSON.stringify(o.a || []));
+                });
+            } else if (ctx) {
+                ins.run(m.id, 0, m.text, '[]', JSON.stringify(ctx.m || []), JSON.stringify(ctx.a || []));
+            }
+        }
+        if (cols.includes('swipes')) db.exec('ALTER TABLE messages DROP COLUMN swipes');
+        if (cols.includes('mem_ctx')) db.exec('ALTER TABLE messages DROP COLUMN mem_ctx');
+    }],
+
+    // arc_beats (#531): the '\n'-packed dated-summary list on
+    // room_arcs.beats normalizes into a child table — one row per beat,
+    // day/text split at the "YYYY-MM-DD: " prefix.
+    ['arc-beats-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS arc_beats (
+            arc_beats_id_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_arcs_id_fk INTEGER NOT NULL REFERENCES room_arcs(room_arcs_id_pk) ON DELETE CASCADE,
+            day TEXT NOT NULL DEFAULT '',
+            text TEXT NOT NULL
+        )`);
+        if (!colsOf('room_arcs').includes('beats')) return;
+        const ins = db.prepare('INSERT INTO arc_beats (room_arcs_id_fk,day,text) VALUES (?,?,?)');
+        for (const a of db.prepare("SELECT room_arcs_id_pk AS id, beats FROM room_arcs WHERE beats IS NOT NULL AND beats!=''").all())
+            for (const line of a.beats.split('\n').filter(Boolean)) {
+                const m = line.match(/^(\d{4}-\d{2}-\d{2}): (.*)$/s);
+                ins.run(a.id, m?.[1] || '', m?.[2] ?? line);
+            }
+        db.exec('ALTER TABLE room_arcs DROP COLUMN beats');
+    }],
+
+    // tool_conns (#531): settings.tool_conns {name:[profileIds]} was a
+    // JSON relation — no FK, dangling ids possible. Rows now, cascading
+    // with their user and profile. Stale ids (profile gone) drop here.
+    ['tool-conns-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS tool_conns (
+            users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+            tool_name TEXT NOT NULL,
+            api_profiles_id_fk INTEGER NOT NULL REFERENCES api_profiles(api_profiles_id_pk) ON DELETE CASCADE,
+            PRIMARY KEY (users_id_fk, tool_name, api_profiles_id_fk)
+        )`);
+        const rows = db.prepare(`SELECT users_id_pk AS uid, json_extract(settings,'$.tool_conns') AS m
+            FROM users WHERE json_type(settings,'$.tool_conns')='object'`).all();
+        if (!rows.length) return;
+        const ins = db.prepare(`INSERT OR IGNORE INTO tool_conns (users_id_fk,tool_name,api_profiles_id_fk)
+            SELECT ?,?,api_profiles_id_pk FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?`);
+        for (const r of rows) {
+            let m = {};
+            try { m = JSON.parse(r.m || '{}'); } catch { /* malformed map — nothing to carry */ }
+            for (const [name, ids] of Object.entries(m))
+                if (Array.isArray(ids)) for (const id of ids) ins.run(r.uid, name, id, r.uid);
+        }
+        db.exec(`UPDATE users SET settings=json_remove(settings,'$.tool_conns') WHERE json_type(settings,'$.tool_conns')='object'`);
+    }],
+
+    // Dead columns + legacy creds (#531): supersedes_messages_id_fk never
+    // held a value (pre-swipe remnant — only cascade NULL-writes ever
+    // touched it); api_profiles.tools/is_vision went dormant when the
+    // 'tool-conns' step inverted them into settings; mem_activity_detail
+    // was superseded by the mem_act_* levels. The settings apiUrl/model/
+    // key triple is the pre-profiles connection — activeProfile still
+    // falls back to it, so a user whose only connection IS the triple
+    // gets it imported as an active 'Default' profile before the strip.
+    ['drop-dead-cols', () => {
+        const drop = (t, c) => { if (colsOf(t).includes(c)) db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`); };
+        drop('messages', 'supersedes_messages_id_fk');
+        drop('api_profiles', 'tools');
+        drop('api_profiles', 'is_vision');
+        drop('mem_profiles', 'mem_activity_detail');
+        for (const u of db.prepare(`SELECT users_id_pk AS uid, settings FROM users
+            WHERE json_type(settings,'$.apiUrl') IS NOT NULL`).all()) {
+            const s = JSON.parse(u.settings || '{}');
+            if (!s.apiUrl) continue;
+            const hasActive = db.prepare('SELECT 1 FROM api_profiles WHERE users_id_fk=? AND active=1').get(u.uid);
+            if (!hasActive)
+                db.prepare('INSERT INTO api_profiles (users_id_fk,name,api_url,model,key,active) VALUES (?,?,?,?,?,1)')
+                    .run(u.uid, 'Default', s.apiUrl, s.model || '', s.key || '');
+            db.prepare(`UPDATE users SET settings=json_remove(settings,'$.apiUrl','$.model','$.key') WHERE users_id_pk=?`).run(u.uid);
+        }
+    }],
+
+    // Profile-scoped config onto api_profiles (#531 3NF): conn_sampling
+    // and conn_chat were {profileId:{…}} maps — attributes OF the
+    // profile, so they're columns on it; tool_direct [pids] and
+    // img_worker pid were lists/pointers, now flags on the row —
+    // a deleted connection takes its config with it instead of
+    // dangling in settings.
+    ['conn-attrs', () => {
+        addCol('api_profiles', 'sampling', "TEXT NOT NULL DEFAULT '{}'");
+        addCol('api_profiles', 'chat', "TEXT NOT NULL DEFAULT '{}'");
+        addCol('api_profiles', 'tool_direct', 'INTEGER NOT NULL DEFAULT 0');
+        addCol('api_profiles', 'img_worker', 'INTEGER NOT NULL DEFAULT 0');
+        const setCol = (col, val, pid, uid) =>
+            db.prepare(`UPDATE api_profiles SET ${col}=? WHERE api_profiles_id_pk=? AND users_id_fk=?`).run(val, pid, uid);
+        for (const u of db.prepare('SELECT users_id_pk AS uid, settings FROM users').all()) {
+            const s = JSON.parse(u.settings || '{}');
+            for (const [key, col] of [['conn_sampling', 'sampling'], ['conn_chat', 'chat']]) {
+                if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) continue;
+                for (const [pid, v] of Object.entries(s[key]))
+                    if (v && typeof v === 'object' && Object.keys(v).length)
+                        setCol(col, JSON.stringify(v), Number(pid), u.uid);
+            }
+            if (Array.isArray(s.tool_direct))
+                for (const pid of s.tool_direct) setCol('tool_direct', 1, Number(pid), u.uid);
+            if (s.img_worker) setCol('img_worker', 1, Number(s.img_worker), u.uid);
+        }
+        db.exec(`UPDATE users SET settings=json_remove(settings,
+            '$.conn_sampling','$.conn_chat','$.tool_direct','$.img_worker')`);
+    }],
+
+    // search_backends (#531 3NF): the ordered [{name,url,key,spec}] list
+    // in settings is a real entity table — order kept in `ord`.
+    ['search-backends-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS search_backends (
+            users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+            ord INTEGER NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            key TEXT NOT NULL DEFAULT '',
+            spec TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (users_id_fk, ord)
+        )`);
+        const ins = db.prepare('INSERT OR REPLACE INTO search_backends (users_id_fk,ord,name,url,key,spec) VALUES (?,?,?,?,?,?)');
+        for (const u of db.prepare(`SELECT users_id_pk AS uid, json_extract(settings,'$.search_backends') AS l
+            FROM users WHERE json_type(settings,'$.search_backends')='array'`).all()) {
+            let list = [];
+            try { list = JSON.parse(u.l || '[]'); } catch { /* malformed — nothing to carry */ }
+            list.forEach((b, i) => ins.run(u.uid, i, String(b?.name || ''), String(b?.url || ''),
+                String(b?.key || ''), b?.spec ? JSON.stringify(b.spec) : ''));
+        }
+        db.exec(`UPDATE users SET settings=json_remove(settings,'$.search_backends')`);
+    }],
+
+    // tool_cfg (#531 3NF): {tool:{proc_profile_id,proc_prompt,proc_append}}
+    // is a (user,tool)→config relation. proc_profile FK's SET NULL so a
+    // deleted processor profile degrades the tool to raw output instead
+    // of dangling.
+    ['tool-cfg-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS tool_cfg (
+            users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+            tool_name TEXT NOT NULL,
+            proc_api_profiles_id_fk INTEGER REFERENCES api_profiles(api_profiles_id_pk) ON DELETE SET NULL,
+            proc_prompt TEXT NOT NULL DEFAULT '',
+            proc_append INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (users_id_fk, tool_name)
+        )`);
+        const owns = db.prepare('SELECT 1 FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?');
+        const ins = db.prepare('INSERT OR REPLACE INTO tool_cfg (users_id_fk,tool_name,proc_api_profiles_id_fk,proc_prompt,proc_append) VALUES (?,?,?,?,?)');
+        for (const u of db.prepare(`SELECT users_id_pk AS uid, json_extract(settings,'$.tool_cfg') AS m
+            FROM users WHERE json_type(settings,'$.tool_cfg')='object'`).all()) {
+            let map = {};
+            try { map = JSON.parse(u.m || '{}'); } catch { /* malformed — nothing to carry */ }
+            for (const [name, c] of Object.entries(map))
+                if (c && typeof c === 'object')
+                    ins.run(u.uid, name,
+                        c.proc_profile_id && owns.get(c.proc_profile_id, u.uid) ? c.proc_profile_id : null,
+                        String(c.proc_prompt || ''), c.proc_append ? 1 : 0);
+        }
+        db.exec(`UPDATE users SET settings=json_remove(settings,'$.tool_cfg')`);
+    }],
+
+    // tool_params (#531 3NF): {tool:[{name,type,required,description}]}
+    // is (user,tool,param)→override rows. `ord` keeps the saved order.
+    ['tool-params-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS tool_params (
+            users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk) ON DELETE CASCADE,
+            tool_name TEXT NOT NULL,
+            param_name TEXT NOT NULL,
+            ord INTEGER NOT NULL DEFAULT 0,
+            type TEXT NOT NULL DEFAULT 'string',
+            required INTEGER NOT NULL DEFAULT 0,
+            description TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (users_id_fk, tool_name, param_name)
+        )`);
+        const ins = db.prepare('INSERT OR REPLACE INTO tool_params (users_id_fk,tool_name,param_name,ord,type,required,description) VALUES (?,?,?,?,?,?,?)');
+        for (const u of db.prepare(`SELECT users_id_pk AS uid, json_extract(settings,'$.tool_params') AS m
+            FROM users WHERE json_type(settings,'$.tool_params')='object'`).all()) {
+            let map = {};
+            try { map = JSON.parse(u.m || '{}'); } catch { /* malformed — nothing to carry */ }
+            for (const [tool, params] of Object.entries(map))
+                if (Array.isArray(params))
+                    params.forEach((p, i) => p?.name && ins.run(u.uid, tool, String(p.name), i,
+                        String(p.type || 'string'), p.required ? 1 : 0, String(p.description || '')));
+        }
+        db.exec(`UPDATE users SET settings=json_remove(settings,'$.tool_params')`);
+    }],
+
+    // card_acp (#531 3NF): acp_command/acp_cwd/acp_perms are attributes of
+    // the ACP-agent subtype — a card with a command dispatches to acpReply
+    // and never reads its conn pin, so the three sparse columns become a
+    // child table whose row presence is the discriminator. The pin left on
+    // an agent card was already dead — clearing it makes the either/or
+    // honest.
+    ['card-acp-table', () => {
+        db.exec(`CREATE TABLE IF NOT EXISTS card_acp (
+            cards_id_fk INTEGER PRIMARY KEY REFERENCES cards(cards_id_pk) ON DELETE CASCADE,
+            command TEXT NOT NULL,
+            cwd TEXT NOT NULL DEFAULT '',
+            perms TEXT NOT NULL DEFAULT 'ask'
+        )`);
+        db.exec(`INSERT INTO card_acp (cards_id_fk,command,cwd,perms)
+            SELECT cards_id_pk, acp_command, IFNULL(acp_cwd,''), IFNULL(acp_perms,'ask')
+            FROM cards WHERE IFNULL(acp_command,'') != ''`);
+        db.exec(`UPDATE cards SET api_profiles_id_fk=NULL
+            WHERE cards_id_pk IN (SELECT cards_id_fk FROM card_acp)`);
+        for (const c of ['acp_command', 'acp_cwd', 'acp_perms'])
+            if (colsOf('cards').includes(c)) db.exec(`ALTER TABLE cards DROP COLUMN ${c}`);
+    }],
 ];
 
 export function migrateSchema() {
@@ -825,6 +1176,17 @@ export function migrateSchema() {
         try { run(); mark.run(name); db.exec('COMMIT'); }
         catch (e) { db.exec('ROLLBACK'); throw e; }
         console.log(`[db] migrated: ${name}`);
+    }
+    // Prune ledger rows for steps no longer in the chain (squashed or from a
+    // diverged branch) — what ran stays applied; the ledger just reflects the
+    // current chain so `SELECT name FROM schema_migrations` reads true.
+    const stale = db.prepare(`SELECT name FROM schema_migrations
+        WHERE name NOT IN (${MIGRATIONS.map(() => '?').join(',')})`)
+        .all(...MIGRATIONS.map(([n]) => n));
+    if (stale.length) {
+        const del = db.prepare('DELETE FROM schema_migrations WHERE name=?');
+        for (const r of stale) del.run(r.name);
+        console.log(`[db] pruned ${stale.length} stale migration row(s)`);
     }
 }
 

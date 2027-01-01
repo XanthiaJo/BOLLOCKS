@@ -246,7 +246,7 @@ export default {
     },
     // Call style — {conn, style:'catalog'|'direct'} flags/unflags a
     // connection for real function defs in the request
-    // (users.settings.tool_direct); the Tools page's per-connection rows.
+    // (api_profiles.tool_direct); the Tools page's per-connection rows.
     'POST /api/tools/style': async (req, res, u) => {
         const b = await readBody(req);
         const pid = Number(b.conn);
@@ -290,7 +290,7 @@ export default {
         db.prepare('DELETE FROM custom_tools WHERE tool_id_pk=? AND users_id_fk=?').run(b.id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
-    // web_search backends — users.settings.search_backends [{name,url,key}].
+    // web_search backends — the search_backends table [{name,url,key,spec?}].
     'POST /api/tools/backend': async (req, res, u) => {
         const b = await readBody(req);
         const v = backendSpec(b);

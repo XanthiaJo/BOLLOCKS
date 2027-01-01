@@ -2,7 +2,7 @@
 // memory profile, background image, and the room view itself.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, VISIBLE_MSGS, personaCard, MSG_SQL } from '../db.js';
+import { db, VISIBLE_MSGS, personaCard, MSG_SQL, ACP_JOIN } from '../db.js';
 
 // Messages come back one page at a time — enough to fill a tall chat
 // window without shipping a room's whole history on every load.
@@ -27,8 +27,9 @@ const firstProfile = () => db.prepare('SELECT mem_profiles_id_pk AS id FROM mem_
 const rebindMemForRoom = rid => {
     const r = db.prepare('SELECT mem_profiles_id_fk AS pid FROM rooms WHERE rooms_id_pk=?').get(rid);
     if (!r) return;
-    const m = db.prepare(`SELECT COUNT(*) AS n, SUM(IFNULL(c.acp_command,'')='') AS nonAcp
+    const m = db.prepare(`SELECT COUNT(*) AS n, SUM(ca.cards_id_fk IS NULL) AS nonAcp
         FROM room_members rm JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+        ${ACP_JOIN}
         WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0`).get(rid);
     const def = firstProfile();
     if (m.n > 0 && m.nonAcp === 0) {
@@ -51,7 +52,7 @@ export default {
             return send(res, 200, { ok: true });
         }
         // Members may seat a card they own; the room owner may seat any card.
-        const card = db.prepare('SELECT owner_users_id_fk,is_persona,acp_command,name FROM cards WHERE cards_id_pk=?').get(b.cardId);
+        const card = db.prepare(`SELECT c.owner_users_id_fk,c.is_persona,c.name,ca.command acp_command FROM cards c ${ACP_JOIN} WHERE c.cards_id_pk=?`).get(b.cardId);
         if (!card) return send(res, 404, { error: 'card not found' });
         if (!roomOwnerOnly(rid, u)) {
             if (!roomMember(rid, u)) return send(res, 403, { error: 'not a room member' });
@@ -61,8 +62,9 @@ export default {
         // member are mutually exclusive — agents build no prompt, so a
         // character would see a guest it can't address and vice versa.
         if (card.is_persona !== 1) {
-            const others = db.prepare(`SELECT IFNULL(c.acp_command,'') AS acp FROM room_members rm
+            const others = db.prepare(`SELECT IFNULL(ca.command,'') AS acp FROM room_members rm
                 JOIN cards c ON c.cards_id_pk=rm.cards_id_fk
+                ${ACP_JOIN}
                 WHERE rm.rooms_id_fk=? AND IFNULL(c.is_persona,0)=0 AND c.cards_id_pk!=?`).all(rid, b.cardId);
             const roomHasAgent = others.some(o => o.acp.trim());
             if ((card.acp_command || '').trim() ? others.length : roomHasAgent)
@@ -168,11 +170,12 @@ export default {
             : false;
         const members = db.prepare(`SELECT rm.*, c.name card_name, c.avatar card_avatar, u.handle, pc.name persona_name, pc.avatar persona_avatar, pc.cards_id_pk persona_id,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN 'human' ELSE 'ai' END kind,
-            IFNULL(c.acp_command,'')!='' AS acp,
+            (ca.cards_id_fk IS NOT NULL) AS acp,
             CASE WHEN IFNULL(c.is_persona,0)=1 THEN c.owner_users_id_fk END users_id_fk,
             (c.owner_users_id_fk=?) AS mine
             FROM room_members rm
             LEFT JOIN cards c ON c.cards_id_pk=rm.cards_id_fk LEFT JOIN users u ON u.users_id_pk=c.owner_users_id_fk
+            ${ACP_JOIN}
             LEFT JOIN cards pc ON pc.owner_users_id_fk=u.users_id_pk AND pc.is_persona=1 WHERE rm.rooms_id_fk=?`).all(u.users_id_pk, roomId);
         const lastMem = db.prepare("SELECT m.content text FROM memories m JOIN room_memories rm ON rm.memories_id_fk=m.memories_id_pk WHERE rm.rooms_id_fk=? AND m.origin='smart' ORDER BY m.memories_id_pk DESC LIMIT 1").get(roomId);
         send(res, 200, { messages: msgs, members, lastMem, hasMore });
