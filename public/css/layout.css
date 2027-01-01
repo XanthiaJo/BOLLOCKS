@@ -679,6 +679,8 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 
 /* square avatar image (rounded corner, not the round .av) — sized by .w* */
 .aimg{aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--surface2)}
+/* avatar field — buttons anchor to the image's bottom edge, not its middle */
+.avrow{align-items:flex-end}
 
 /* guided-mode widgets — slider headers, dashed example boxes, the
    custom-axis input pair (the shells .gmode/.glist/.grow-line are above) */
