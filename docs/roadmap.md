@@ -279,7 +279,6 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 ## Android — the APK shell
 
 <!-- roadmap:android -->
-- [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490))
 <!-- /roadmap:android -->
 
 <details>
@@ -322,6 +321,15 @@ roadmap`); a PR check fails on drift — don't hand-edit inside
 <!-- /roadmap-done:misc -->
 
 </details>
+
+## Ideas — maybe, maybe not
+
+Options we're holding, not commitments — each row names the trigger that
+would promote it (retag `roadmap:ideas` → its real section label).
+
+<!-- roadmap:ideas -->
+- [ ] **FCM push for real-time Android 'message landed' alerts** ([#490](https://github.com/XanthiaJo/BOLLOCKS/issues/490)) — instant push alerts — the held option if ~15-min polling starts to annoy.
+<!-- /roadmap:ideas -->
 
 ## Internals
 
