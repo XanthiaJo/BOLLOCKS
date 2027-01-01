@@ -65,6 +65,7 @@ function setTheme(name) {
     // once /api/me answers. [label, href, blurb, admin-only]
     const SETTINGS = [
         ['Connections', '/connection.html', 'API connection profiles — endpoints, models, keys, groups'],
+        ['Budgets', '/budgets.html', 'Token budgets — connection ceilings, chat reply caps, memory injection + extraction spend'],
         ['Tools', '/tools.html', 'Function tools + the connections that may call them, web_search backends, chat-image vision bindings'],
         ['Info', '/info.html', 'Server status — version, storage, data sizes, project links', 1],
         ['Admin', '/admin.html', 'User management — create, rename, reset passwords, promote, delete', 1],
@@ -279,6 +280,7 @@ function setTheme(name) {
         { l: 'Memories', pg: 'Memories', p: '/memories.html', k: 'recall facts events' },
         { l: 'Settings · Connections', pg: 'Settings', p: '/connection.html', k: 'settings index sections' },
         { l: 'Connections', pg: 'Settings', p: '/connection.html', k: 'api profiles endpoint llm' },
+        { l: 'Budgets', pg: 'Settings', p: '/budgets.html', k: 'token budgets caps ceilings spend injection extraction' },
         { l: 'Chat settings', pg: 'Chat', p: '/chat.html', k: 'reply budgets token ceilings sampling' },
         { l: 'Memory profiles', pg: 'Library', p: '/memsettings.html', k: 'extraction injection memory profile' },
         { l: 'Idle chat', pg: 'Chat', p: '/chatsettings.html', k: 'banter profile behaviour' },
