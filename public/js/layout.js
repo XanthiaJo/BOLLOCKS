@@ -133,7 +133,7 @@ function setTheme(name) {
             `<div class="navdrop" data-grp="${label}">${links.map(leafHtml).join('')}</div></span>`;
     };
     const nav = document.createElement('nav');
-    nav.innerHTML = '<span class="brand"><span class="brow"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span><a class="ver" id="mpver" href="#"></a></span></span>' +
+    nav.innerHTML = '<span class="brand"><span class="brow"><a class="bhome" href="/"><img class="bico" src="/icons/icon-192.png" alt=""><span class="bname">B.O.L.L.O.C.K.S.</span></a><a class="ver" id="mpver" href="#"></a></span></span>' +
         '<div class="navlinks">' +
         NAV.map(itemHtml).join('') +
         '</div>' +
@@ -593,6 +593,24 @@ function fillSel(el, items, selId, ph) {
      newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
      actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
      barHtml: raw html                            controls (row 4) */
+// mpCrumbHtml — the 'Home▾ › Group▾ › Page' row shared by initHead and
+// pages with custom headers (chat). The Home and Group segments drop
+// down their page lists; the current segment is a sibling switcher
+// unless curSwitch:false (chat's room-name line). curId ids the
+// current-segment label so callers can rewrite it ($('chatname')).
+function mpCrumbHtml(cr, { cur = '', curId = '', curSwitch = true } = {}) {
+    if (!cr && !cur) return '';
+    const home = window.mpHomeGroups?.() || [];
+    const sibLinks = () => cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('');
+    return '<div class="crumbs">'
+        + (home.length ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">Home<span class="garrow">▾</span></a><div class="navdrop">${home.map(g => `<a href="${g.h}">${g.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
+        + (cr?.grp ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">${cr.grp.l}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp.l}">${sibLinks()}</div></span><span class="csep">›</span>` : '')
+        + (curSwitch && cr?.sibs?.length
+            ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp?.l || ''}">${sibLinks()}</div></span>`
+            : `<span class="cur-txt"${curId ? ` id="${curId}"` : ''}>${cur}</span>`)
+        + '</div>';
+}
+
 function initHead(root, { title = '', crumbs, tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
     const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''}${b['data-kind'] ? ` data-kind="${b['data-kind']}"` : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
@@ -603,14 +621,7 @@ function initHead(root, { title = '', crumbs, tabs = [], select = null, actions 
     // title when it's more descriptive than the nav label (and isn't the
     // group name itself, e.g. settings.html's title 'Settings').
     const cur = (cr?.grp && title && title !== cr.grp.l) ? title : (cr?.page || title);
-    const home = window.mpHomeGroups?.();
-    const crumbRow = (cr || cur) ? '<div class="crumbs">'
-        + (home?.length ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">Home<span class="garrow">▾</span></a><div class="navdrop">${home.map(g => `<a href="${g.h}">${g.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
-        + (cr?.grp ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">${cr.grp.l}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp.l}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
-        + (cr?.sibs?.length
-            ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp?.l || ''}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span>`
-            : `<span class="cur-txt">${cur}</span>`)
-        + '</div>' : '';
+    const crumbRow = mpCrumbHtml(cr, { cur });
     root.innerHTML = '<div class="cvhead">'
         + `<div class="hd-top">${crumbRow}${newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : ''}</div>`
         + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')
