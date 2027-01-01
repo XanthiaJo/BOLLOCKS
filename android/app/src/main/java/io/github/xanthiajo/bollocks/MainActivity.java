@@ -421,7 +421,11 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         prefs().edit().putBoolean(KEY_FG, true).apply();
-        getSystemService(NotificationManager.class).cancel(NOTIF_ALERT); // seen them now
+        // Opening the app acknowledges everything outstanding — wipe both
+        // notifications. The unread carrier re-syncs from the page's own
+        // setBadge poll within a minute; the alert stays gone until the
+        // count grows again.
+        getSystemService(NotificationManager.class).cancelAll();
     }
 
     @Override
