@@ -56,16 +56,12 @@ function renderHead(){
   const mine=!!b&&(!b.owner||b.owner===me);
   const tabs=[{id:'tabBooks',label:'Books',on:!inPlaces,onclick:'showBooks()'},{id:'tabPlaces',label:'Places',on:inPlaces,onclick:'showPlaces()'}];
   if(inPlaces){
-    // Same template as the Books tab — the select picks the scope book and
-    // the bar carries its actions (Delete / Rename book / + New <child>).
-    const fb=books.find(x=>x.id===selPlaceBook);
-    const fmine=!!fb&&(!fb.owner||fb.owner===me);
+    // The select filters by book; + New place is the bar's child-create
+    // action (like + New entry). Book-level Rename/Delete stay on the
+    // Books tab; each place's Edit/Delete live inside its accordion.
     initHead($('pagehead'),{tabs,title:'Lorebooks',
       select:{id:'placesel',onchange:'pickPlaceBook(Number(this.value))'},
-      actions:[
-        {id:'viewdel',label:'Delete',cls:'del',hidden:!fmine,onclick:'delBook(selPlaceBook)'},
-        {id:'btnRename',label:'Rename book',cls:'sec',hidden:!selPlaceBook,onclick:'renameBook(selPlaceBook)'},
-        {id:'btnNewPlace',label:'+ New place',cls:'act',hidden:!books.some(b=>!b.owner||b.owner===me),onclick:'newPlace()'}]});
+      actions:[{id:'btnNewPlace',label:'+ New place',cls:'act',hidden:!books.some(b=>!b.owner||b.owner===me),onclick:'newPlace()'}]});
     fillSel('placesel',books,selPlaceBook,'— all books —');
     return;
   }
