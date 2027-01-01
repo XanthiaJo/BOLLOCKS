@@ -2,7 +2,7 @@
 // memory profile, background image, and the room view itself.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, VISIBLE_MSGS, personaCard, MSG_SQL, ACP_JOIN } from '../db.js';
+import { db, VISIBLE_MSGS, personaCard, MSG_SQL, ACP_JOIN, userSettings, setUserSetting } from '../db.js';
 
 // Messages come back one page at a time — enough to fill a tall chat
 // window without shipping a room's whole history on every load.
@@ -107,25 +107,37 @@ export default {
         send(res, 200, { rooms });
     },
     // Per-room unread counts behind the home-screen app badge and the sidebar
-    // dots. Read state is per-device (the client posts its last-seen message
-    // id per room in `seen`); messages authored by the caller's own cards
-    // never count as unread.
+    // dots. Read state is per-user, shared across devices: the posted `seen`
+    // map (last-seen message id per room) merges into users.settings.seen —
+    // per-room max wins so a stale device can't roll another's progress
+    // back — and the merged map rides the response so every poller
+    // converges. Messages authored by the caller's own cards never count
+    // as unread.
     'POST /api/rooms/unread': async (req, res, u) => {
         const b = await readBody(req);
-        const seen = b.seen && typeof b.seen === 'object' && !Array.isArray(b.seen) ? b.seen : {};
+        const posted = b.seen && typeof b.seen === 'object' && !Array.isArray(b.seen) ? b.seen : {};
         const myRooms = db.prepare(`SELECT DISTINCT rm.rooms_id_fk AS id FROM room_members rm
             JOIN cards c ON c.cards_id_pk=rm.cards_id_fk WHERE c.owner_users_id_fk=?`).all(u.users_id_pk).map(r => r.id);
         const myCards = db.prepare('SELECT cards_id_pk AS id FROM cards WHERE owner_users_id_fk=?').all(u.users_id_pk).map(c => c.id);
         const notMine = myCards.length ? ` AND (m.cards_id_fk IS NULL OR m.cards_id_fk NOT IN (${myCards.map(() => '?').join(',')}))` : '';
         const count = db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.rooms_id_fk=? AND m.messages_id_pk > ? AND ${VISIBLE_MSGS('m.')}${notMine}`);
+        const stored = userSettings(u.users_id_pk).seen || {};
+        const seen = {};
+        let dirty = Object.keys(stored).some(k => !myRooms.includes(Number(k)));
+        for (const id of myRooms) {
+            const m = Math.max(Number(stored[id]) || 0, Number(posted[id]) || 0);
+            if (m) seen[id] = m;
+            if (m !== (Number(stored[id]) || 0)) dirty = true;
+        }
+        if (dirty) setUserSetting(u.users_id_pk, 'seen', seen);
         const rooms = {};
         let total = 0;
         for (const id of myRooms) {
-            const n = count.get(id, Number(seen[id]) || 0, u.users_id_pk, ...myCards).n;
+            const n = count.get(id, seen[id] || 0, u.users_id_pk, ...myCards).n;
             if (n) rooms[id] = n;
             total += n;
         }
-        send(res, 200, { rooms, total });
+        send(res, 200, { rooms, total, seen });
     },
     'POST /api/rooms': async (req, res, u) => {
         const b = await readBody(req);

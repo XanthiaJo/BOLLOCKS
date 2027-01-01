@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
     static final String KEY_URL = "server_url";
     private static final String KEY_URLS = "server_urls"; // newline-joined recents, most-recent-first
     static final String KEY_TOKEN = "badge_token"; // badge.js mirrors its session for the job
-    static final String KEY_SEEN = "badge_seen";   // and the per-device mp_seen read-map
+    static final String KEY_SEEN = "badge_seen";   // and the per-user mp_seen read-map mirror
     static final String KEY_LAST = "badge_last";   // last poll's unread map — the job diffs against it
     static final String KEY_ACK = "badge_ack";     // per-room "acknowledged at count" — app-open and swipes write it
     static final String KEY_FG = "app_fg";         // job skips its alert while the app is on screen
