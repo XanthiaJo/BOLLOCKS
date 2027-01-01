@@ -334,6 +334,11 @@ small{color:var(--dim)}
 .cvhead h2{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* flex:1 keeps a leading toggle hugging the title, .cvbtns pinned right; long names ellipsize */
 .cvhead .cvbtns{display:flex;gap:6px;align-items:center}
 /* initHead's fixed rows: title (+ New), tabs, then the dropdown/bar */
+.cvhead>.crumbs{flex:1 0 100%;display:flex;align-items:center;gap:6px;font-size:.85em;margin:0 0 4px}
+.crumbs .clink{color:var(--dim);text-decoration:none}
+.crumbs .clink:hover{color:var(--text)}
+.crumbs .csep{color:var(--faint)}
+.crumbs .crumb-cur .navgrp-tgl{color:var(--text);padding:0}
 .cvhead>.hd-top{flex:1 0 100%;display:flex;align-items:center;gap:8px}
 .cvhead>.hd-top:empty{display:none}
 .cvhead>.hd-tabs{flex:1 0 100%;margin:8px 0 0}

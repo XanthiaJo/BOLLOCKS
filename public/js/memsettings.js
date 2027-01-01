@@ -37,7 +37,7 @@ const PROMPT_FIELDS = ['mem_extraction_prompt', 'mem_state_prompt', 'mem_sweep_p
 
 initEditorPage({
     key: 'memprof', pk: 'mem_profiles_id_pk',
-    title: 'Memory profiles', nav: mpMemTabs(),
+    title: 'Memory profiles', crumbs:mpCrumbs(),
     placeholder: '— pick a profile —', newLabel: '+ New profile',
     name: { label: 'Profile name' },
     groups: [
