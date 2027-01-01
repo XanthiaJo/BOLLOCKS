@@ -115,6 +115,13 @@ function setTheme(name) {
         return null;
     };
 
+    // The leading 'Home' crumb segment drops down to every nav group —
+    // each entry links the group's first page (admin-flagged children
+    // skipped, same as the top nav).
+    window.mpHomeGroups = () => NAV.map(([g, kids]) => typeof kids === 'string'
+        ? { l: g, h: kids }
+        : { l: g, h: kids.find(k => !k[3])?.[1] }).filter(g => g.h);
+
     // The version badge sits right of the brand name in the nav on every
     // page — tapping it opens the update-check popover.
     const leafHtml = ([label, h]) => `<a href="${h}"${h === here ? ' class="on"' : ''}>${label}</a>`;
@@ -596,7 +603,9 @@ function initHead(root, { title = '', crumbs, tabs = [], select = null, actions 
     // title when it's more descriptive than the nav label (and isn't the
     // group name itself, e.g. settings.html's title 'Settings').
     const cur = (cr?.grp && title && title !== cr.grp.l) ? title : (cr?.page || title);
+    const home = window.mpHomeGroups?.();
     const crumbRow = (cr || cur) ? '<div class="crumbs">'
+        + (home?.length ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">Home<span class="garrow">▾</span></a><div class="navdrop">${home.map(g => `<a href="${g.h}">${g.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
         + (cr?.grp ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">${cr.grp.l}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp.l}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
         + (cr?.sibs?.length
             ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp?.l || ''}">${cr.sibs.map(s => `<a href="${s.h}"${s.on ? ' class="on"' : ''}>${s.l}</a>`).join('')}</div></span>`
