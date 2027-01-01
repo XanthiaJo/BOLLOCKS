@@ -922,6 +922,8 @@ button.gen{background:var(--ok);border-color:color-mix(in srgb,var(--ok),black 3
 .pg-info .dbar i{display:block;height:100%;background:var(--accent);border-radius:4px}
 
 /* ===== admin.html ===== */
-/* The single-section panel keeps the lighter accordion-body tone — rows
-   read as cards on --panel otherwise. */
+/* Rows follow .card rules (accent-bg + 2px --line) — the bare .rprof is
+   transparent and read as a dark card on --panel. Panel keeps the
+   accordion-body tone the section had. */
 #userpanel{background:var(--surface3)}
+#list .rprof{background:var(--accent-bg);border-width:2px}
