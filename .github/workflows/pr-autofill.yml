@@ -13,6 +13,8 @@ name: PR Autofill
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    # same — release/beta sync PRs are gone before the run resolves files
+    branches-ignore: [master, beta]
 
 permissions:
   contents: read

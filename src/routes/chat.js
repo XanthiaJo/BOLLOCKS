@@ -183,10 +183,10 @@ export default {
     'POST /api/say': async (req, res, u) => {
         const b = await readBody(req);
         const roomId = b.room || 1;
-        // Admins may narrate (/sys) into rooms they aren't seated in —
+        // The shell may narrate (/sys) into rooms it isn't seated in —
         // the monitor's voice. Every other say path needs a seated card.
-        const adminSys = isAdmin(u) && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
-        if (!roomMember(roomId, u) && !adminSys) return send(res, 403, { error: 'not a room member' });
+        const shellSys = u.shell && /^\/sys(?:\s|$)/.test(String(b.text ?? ''));
+        if (!roomMember(roomId, u) && !shellSys) return send(res, 403, { error: 'not a room member' });
         const cardId = b.cardId ?? personaCard(u.users_id_pk)?.cards_id_pk ?? null;
         // Slash commands: resolved server-side and posted as system messages
         // (cards_id_fk NULL) — impartial, deterministic, and readable by
@@ -300,11 +300,11 @@ export default {
                 // them instead of letting the model apologize and move on.
                 const lastReal = db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=? AND cards_id_fk=? AND sys=0')
                     .get(roomId, cont.id)?.m || 0;
-                const midTool = db.prepare('SELECT text FROM messages WHERE rooms_id_fk=? AND sys=1 AND messages_id_pk>? ORDER BY messages_id_pk DESC LIMIT 30')
+                const midTool = db.prepare("SELECT text FROM messages WHERE rooms_id_fk=? AND stype='tool' AND messages_id_pk>? ORDER BY messages_id_pk DESC LIMIT 30")
                     .all(roomId, lastReal)
                     .some(m => m.text.startsWith(`${cont.name} → `) && /^.+ → \S+ → /.test(m.text));
-                const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-                    .run(roomId, `${who} → continue ${cont.name}`);
+                const mark = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,?)')
+                    .run(roomId, `${who} → continue ${cont.name}`, 'tool');
                 pushMsg(roomId, mark.lastInsertRowid);
                 genBusy.add(roomId);
                 aiTyping(roomId, cont.name);
@@ -333,8 +333,9 @@ export default {
                 if (!stopAgent(roomId)) return send(res, 400, { error: 'no agent is working in this room' });
                 text = `${who} → stop`;
             } else return send(res, 400, { error: `unknown command /${cmd[1]}` });
-            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,?)')
-                .run(roomId, text, cmd[1] === 'roll' || cmd[1] === 'ruling' ? 2 : 1);
+            const dice = cmd[1] === 'roll' || cmd[1] === 'ruling';
+            const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,?,?)')
+                .run(roomId, text, dice ? 2 : 1, dice ? 'dice' : cmd[1] === 'sys' ? 'sys' : 'tool');
             msg = msgById(r.lastInsertRowid);
             b.text = msg.text; // named-trigger matching should see the result
         } else {

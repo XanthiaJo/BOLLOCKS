@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MSG_SQL } from '../db.js';
-import { push, pushMsg, msgById } from './sse.js';
+import { pushMsg, msgById, sysSay } from './sse.js';
 import { VERSION } from './version.js';
 
 const sessions = new Map(); // `${roomId}:${cardId}` -> session state
@@ -35,13 +35,7 @@ const TURN_TIMEOUT_MS = Number(process.env.BOLLOCKS_ACP_TURN_TIMEOUT_MS) || 15 *
 // ignores the cancel gets the subprocess killed.
 const CANCEL_GRACE_MS = Number(process.env.BOLLOCKS_ACP_CANCEL_GRACE_MS) || 15 * 1000;
 
-const postSys = (roomId, text) => {
-    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
-        .run(roomId, text);
-    const m = msgById(r.lastInsertRowid);
-    push(roomId, { type: 'message', message: m });
-    return m;
-};
+const postSys = (roomId, text) => msgById(sysSay(roomId, text, null, 'tool'));
 const updateSys = (roomId, id, text) => {
     db.prepare('UPDATE messages SET text=? WHERE messages_id_pk=?').run(text, id);
     pushMsg(roomId, id, 'update');
@@ -192,6 +186,7 @@ const handleUpdate = (s, p) => {
 const onLine = (s, line) => {
     if (process.env.BOLLOCKS_ACP_DEBUG) console.error('[acp]', line.slice(0, 500));
     let msg; try { msg = JSON.parse(line); } catch { return; }
+    s.lastActivity = Date.now();
     if (msg.id !== undefined && msg.method) {
         // Agent → client request.
         if (msg.method === 'session/request_permission') return handlePermission(s, msg.id, msg.params);
@@ -216,7 +211,7 @@ async function spawnSession(roomId, card) {
         nextId: 1, pending: new Map(), buf: '',
         replyBuf: '', thoughtBuf: '', lastMsgId: 0, greeted: false,
         permReqs: new Map(), tools: new Map(), terms: new Map(), termSeq: 0,
-        queue: Promise.resolve(), dead: false, exitReason: null, turnActive: false,
+        queue: Promise.resolve(), dead: false, exitReason: null, turnActive: false, lastActivity: 0,
     };
     // The spawn dir only needs to exist HERE — for a remote command
     // (nc/ssh to an agent host) acp_cwd names the AGENT's dir, which may
@@ -407,6 +402,36 @@ export function stopAgent(roomId) {
         hit = true;
     }
     return hit;
+}
+
+// Agents page — a serializable snapshot of every live session for a card
+// (or all of them): which room, whether a turn is in flight, how many
+// permission prompts wait, and when anything last came over the wire.
+export function acpSessions(cardId) {
+    const out = [];
+    for (const [key, s] of sessions) {
+        if (cardId && !key.endsWith(`:${cardId}`)) continue;
+        out.push({
+            roomId: s.roomId, cardId: s.card.cards_id_pk ?? s.card.id,
+            sessionId: s.sessionId, agent: s.agentInfo || null, cwd: s.cwd,
+            dead: !!s.dead, turnActive: !!s.turnActive,
+            permsPending: s.permReqs.size, terms: s.terms.size,
+            lastActivity: s.lastActivity || null, exitReason: s.exitReason || null,
+        });
+    }
+    return out;
+}
+
+// Agents page Wake — spawn + initialize the session without a prompt, so
+// the page shows the agent live before anyone speaks to it.
+export function wakeAgent(roomId, card) { return ensure(roomId, card); }
+
+// Agents page Stop — drop one card's session in one room.
+export function killSession(roomId, cardId) {
+    const key = `${roomId}:${cardId}`;
+    const s = sessions.get(key);
+    if (s && !s.dead) s.proc.kill('SIGTERM');
+    sessions.delete(key);
 }
 
 // Card deleted — its subprocesses go with it.

@@ -8,11 +8,12 @@ function connPanel(title, inner, badge){
   return `<div class="acc"><div class="acc-h"><div class="acc-t">${title}${badge?` <span class="badge">${badge}</span>`:''}</div>`+
     `<span class="arrow">▸</span></div><div class="acc-b">${inner}</div></div>`;
 }
-// Editor sections are .pgroup boxes — the light-blue middle layer in the
-// panel → pgroup → dark-row stack shared with the other settings pages.
-// The caption text is the header, the fields the always-open body.
-const secPanel=(title,inner,hint='')=>
-  `<div class="pgroup"><div class="pgt">${title}</div>${hint?`<span class="hint">${hint}</span>`:''}${inner}</div>`;
+// Editor sections go through pgroupHtml — the shared .pgroup builder in
+// layout.js (the light-blue middle layer in the panel→pgroup→row stack).
+const secPanel=(title,inner,hint)=>pgroupHtml({title,inner,hint});
+// Each top-level group panel is itself a light-blue banner accordion —
+// same convention initEditorPage applies via collapsePanel.
+const collapseToolPanels=()=>collapseGroups($('tedit'),'mp_tool_acc_');
 
 // web_search backend chain — each backend is its own expandable panel.
 function backendsHtml(){
@@ -60,19 +61,19 @@ function sbPreset(){
 }
 
 async function delSearchConn(i){
-  if(!confirm('Remove this search backend?'))return;
+  if(!await mpConfirm('Remove this search backend?',{danger:true,ok:'Remove'}))return;
   await api('tools/backend/delete',{index:i});load();
 }
 function toggleBackendForm(){
   const f=$('sb_form');if(f)f.hidden=!f.hidden;
 }
 async function addSearchBackend(){
-  const url=$('sb_url').value.trim();if(!url)return alert('API URL required');
+  const url=$('sb_url').value.trim();if(!url)return mpAlert('API URL required');
   let spec;
   const specText=$('sb_spec').value.trim();
-  if(specText){try{spec=JSON.parse(specText)}catch{return alert('Spec must be JSON')}}
+  if(specText){try{spec=JSON.parse(specText)}catch{return mpAlert('Spec must be JSON')}}
   const r=await api('tools/backend',{name:$('sb_name').value.trim(),apiUrl:url,key:$('sb_key').value.trim(),...(spec?{spec}:{})});
-  if(r?.error)return alert(r.error);
+  if(r?.error)return mpAlert(r.error);
   $('sb_name').value=$('sb_url').value=$('sb_key').value=$('sb_spec').value='';
   mpFlashSaved();load();
 }
@@ -132,7 +133,7 @@ function collectParams(root){
 }
 async function resetParams(name){
   const r=await api('tools/params',{tool:name,reset:true});
-  if(r?.error)return alert(r.error);
+  if(r?.error)return mpAlert(r.error);
   mpFlashSaved();load();
 }
 
@@ -154,96 +155,67 @@ function procBlock(t){
   const p=t.builtin?(t.proc||{})
     :{profile_id:t.config?.proc_profile_id,prompt:t.config?.proc_prompt,append:t.config?.proc_append};
   return secPanel('Result processing',
-    `<div class="fcol mt4">`+
-    `<select id="pc_prof" class="wfull">${profOpts(p.profile_id,'none — raw response goes to the model')}</select>`+
-    `<textarea id="pc_prompt" placeholder="${esc(procDefault||'instruction — blank uses the default')}" title="${esc(procDefault)}" class="ta-s wfull">${esc(p.prompt||'')}</textarea>`+
-    `<label class="cb"><input type="checkbox" id="pc_append"${p.append?' checked':''}> Append to the default instruction instead of replacing it</label></div>`,'a cheap model distills the raw response');
+    epField({id:'pc_prof',type:'select',label:'Distill connection',
+      options:profOpts(p.profile_id,'none — raw response goes to the model')})+
+    epField({id:'pc_prompt',type:'textarea',label:'Distill instruction',cls:'ta-s wfull',
+      attrs:`title="${esc(procDefault)}"`,ph:procDefault||'instruction — blank uses the default',val:p.prompt||''})+
+    `<label class="cb mt4"><input type="checkbox" id="pc_append"${p.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'a cheap model distills the raw response');
 }
 
 // --- the editor ---
 // One tool at a time: picker in the header, fields here, the shared
 // edhead Save fans out to the endpoints that own each part.
 
+// Two tabs share this page: 'tools' = the tool list (built-ins + custom),
+// 'settings' = the global knobs (call style, system prompt, reply loop,
+// chat_images). The tab swaps the picker for one stacked settings form.
+let curTab=localStorage.mp_tooltab||'tools';
 let allTools=[],selKey=null;
 const paramKey=t=>t.builtin?'b:'+t.name:'c:'+t.id;
 const selTool=()=>allTools.find(t=>paramKey(t)===selKey);
 const toolName=()=>$('tp_name')?.value.trim();
+function toolsTab(t){curTab=t;localStorage.mp_tooltab=t;load()}
 
 function pickTool(key){
+  if(key==='__new')return newTool();
   selKey=key||null;
   localStorage.mp_toolsel=selKey||'';
   renderEditor();
 }
 function newTool(){
   selKey='new';
+  $('toolsel').value='__new';
   renderEditor();
 }
 
 function renderEditor(){
   clearDirty();
+  if(curTab==='settings'){renderSettingsEd();return}
   const t=selTool(),isNew=selKey==='new';
+  $('toolpanel').dataset.draft=isNew?'1':'0';
   $('tool_del').hidden=!(t&&!t.builtin);
-  if(!t&&!isNew&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&selKey!=='style'){$('toolpanel').hidden=true;return}
+  if(!t&&!isNew){$('toolpanel').hidden=true;return}
   $('toolpanel').hidden=false;
-  if(selKey==='style'){
-    $('tedtitle').textContent='Edit call style';
-    $('tedit').innerHTML=
-      `<div class="m mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
-      secPanel('Call style per connection',
-        connProfiles.map(p=>`<div class="row"><span class="lbl w240">${esc(p.name)}</span><select data-pid="${p.id}" class="ts-style"><option value="catalog"${directConns.includes(p.id)?'':' selected'}>Catalog — use_tool envelope</option><option value="direct"${directConns.includes(p.id)?' selected':''}>Direct — real function defs</option></select></div>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>',
-        'per connection — direct suits small models that fumble the envelope');
-    edSetEditing($('toolpanel'), false);
-    return;
-  }
-  if(selKey==='prompt'){
-    $('tedtitle').textContent='Edit tool system prompt';
-    $('tedit').innerHTML=
-      `<div class="m mb8">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
-      secPanel('Tool system prompt',`<textarea id="tool_prompt" class="ta-xl wfull mono" maxlength="12000" placeholder="${esc(toolPromptDefault||'tool-use instruction — blank uses the default')}" title="${esc(toolPromptDefault)}">${esc(toolPrompt)}</textarea>`,
-        'Up to 12,000 characters. Applies to all your connections and characters.');
-    edSetEditing($('toolpanel'), false);
-    return;
-  }
-  if(selKey==='hops'){
-    $('tedtitle').textContent='Edit reply loop';
-    $('tedit').innerHTML=
-      `<div class="m mb8">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
-      secPanel('Tool-call rounds',`<input id="tool_hops" type="number" min="1" max="20" step="1" class="w90" value="${maxHops}">`,
-        'user-wide — applies to every connection (default 5)');
-    edSetEditing($('toolpanel'), isNew);
-    return;
-  }
-  if(selKey==='img'){
-    $('tedtitle').textContent='Edit chat_images';
-    $('tedit').innerHTML=
-      `<div class="m mb8">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
-      `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
-      secPanel('Caption worker',`<select id="img_worker" class="w240">${profOpts(imgPrefs.worker,'none — required, uploads are blocked')}</select>`,'the connection that answers describe calls')+
-      secPanel('Caption prompt',`<textarea id="img_prompt" class="ta-m" placeholder="${esc(imgDefault||'describe prompt — blank uses the default')}" title="${esc(imgDefault)}">${esc(imgPrefs.prompt||'')}</textarea>`+
-        `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
-    edSetEditing($('toolpanel'), isNew);
-    return;
-  }
   if(isNew||!t.builtin){
     const c=t?.config||{};
     $('tedtitle').textContent=isNew?'New tool':`Edit ${t.name}`;
+    $('tp_name').value=t?.name||'';
+    $('tp_name').placeholder='get_weather';
+    $('tp_name').title='What the model calls — letters, digits, _ or - (e.g. get_weather). Must not match a built-in.';
     $('tedit').innerHTML=
-      `<div class="row"><span class="lbl">Name</span><span class="hint">What the model calls — letters, digits, _ or - (e.g. <code>get_weather</code>). Must not match a built-in.</span><input id="tp_name" class="w220" placeholder="get_weather" value="${esc(t?.name||'')}"></div>`+
-      `<div class="row"><span class="lbl">Description</span><span class="hint">What the tool does — the model reads this to decide when to call it.</span><input id="tp_desc" class="wfull" placeholder="Get the current weather for a city" value="${esc(t?.description||'')}"></div>`+
+      epField({id:'desc',type:'text',label:'Description',hintHtml:'<span class="hint">What the tool does — the model reads this to decide when to call it.</span>',ph:'Get the current weather for a city',val:t?.description||''},'tp_')+
       connsBlock(t||{conns:[]})+
       paramsBlock(t||{parameters:{}})+
-      secPanel('Endpoint',
-      `<div class="row"><span class="lbl">Method</span><select id="tp_method" class="w110">${['GET','POST','PUT','PATCH','DELETE'].map(m=>`<option${m===(c.method||'GET').toUpperCase()?' selected':''}>${m}</option>`).join('')}</select></div>`+
-      `<div class="row"><span class="lbl">URL</span><span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span><input id="tp_url" class="wfull" placeholder="https://api.example.com/endpoint?x={{param}}" value="${esc(c.url||'')}"></div>`+
-      `<div><div class="lbl">Headers <small>(optional, JSON object)</small></div><textarea id="tp_headers" placeholder='{"Authorization":"Bearer …"}' class="ta-xs mono">${esc(c.headers?JSON.stringify(c.headers,null,1):'')}</textarea></div>`+
-      `<div><div class="lbl">Body template <small>(optional)</small></div>`+
-      `<span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>`+
-      `<textarea id="tp_body" placeholder='{"city":"{{city}}"}' class="ta-s mono">${esc(c.body||'')}</textarea></div>`)+
+      pgroupHtml({title:'Endpoint', pfx:'tp_', fields:[
+        {id:'method',type:'select',label:'Method',options:['GET','POST','PUT','PATCH','DELETE'].map(m=>({v:m,label:m})),val:(c.method||'GET').toUpperCase()},
+        {id:'url',type:'text',label:'URL',hintHtml:'<span class="hint"><code>{{param}}</code> placeholders are URL-encoded.</span>',ph:'https://api.example.com/endpoint?x={{param}}',val:c.url||''},
+        {id:'headers',type:'textarea',label:'Headers',note:'(optional, JSON object)',cls:'ta-xs mono',ph:'{"Authorization":"Bearer …"}',val:c.headers?JSON.stringify(c.headers,null,1):''},
+        {id:'body',type:'textarea',label:'Body template',note:'(optional)',cls:'ta-s mono',ph:'{"city":"{{city}}"}',hintHtml:'<span class="hint">Raw text sent as the request body — <code>{{param}}</code> placeholders substitute unencoded. Leave blank on POST/PUT/PATCH to send the args as a JSON body automatically.</span>',val:c.body||''}]})+
       procBlock(t||{});
   } else {
     $('tedtitle').textContent=`Edit ${t.name}`;
     $('tedit').innerHTML=
-      `<div class="m mb8">${esc(t.description)}</div>`+
+      `<div class="hint mb8">${esc(t.description)}</div>`+
       `<div class="hint">The model calls this as a function; the server runs it and feeds the result back into the reply.</div>`+
       connsBlock(t)+paramsBlock(t)+procBlock(t)+
       (t.name==='web_search'?backendsHtml():'');
@@ -251,34 +223,65 @@ function renderEditor(){
   document.querySelectorAll('#tedit .acc-h').forEach(h=>h.onclick=()=>{
     h.classList.toggle('open');h.nextElementSibling?.classList.toggle('open');
   });
+  collapseToolPanels();
   syncAppBoxes();
   edSetEditing($('toolpanel'), isNew);
+}
+// The Settings tab — the global tool knobs stacked in one editor with a
+// single Save. (Each was formerly a pseudo-entry in the tool picker.)
+function renderSettingsEd(){
+  $('tool_del').hidden=true;
+  $('toolpanel').dataset.draft='0';
+  $('toolpanel').hidden=false;
+  $('tedtitle').textContent='Tool settings';
+  $('tedit').innerHTML=
+    `<div class="hint mb8">How a connection's tools are offered to the model. <b>Catalog</b> sends one <i>use_tool</i> envelope — the model asks for a schema, then calls through it (extra hops, less prompt text). <b>Direct</b> puts the real function defs in the request — the model calls by name in one hop; better for models trained on native tool calls.</div>`+
+    secPanel('Call style per connection',
+      connProfiles.map(p=>`<div class="row"><span class="lbl w240">${esc(p.name)}</span><select data-pid="${p.id}" class="ts-style"><option value="catalog"${directConns.includes(p.id)?'':' selected'}>Catalog — use_tool envelope</option><option value="direct"${directConns.includes(p.id)?' selected':''}>Direct — real function defs</option></select></div>`).join('')||'<div class="hint">No connections yet — make one on the Connection tab.</div>',
+      'per connection — direct suits small models that fumble the envelope')+
+    `<div class="hint mb8 mt12">A reply can chain tool calls — each round feeds the results back and asks again. This budget caps that loop; when it runs out, the model gets one forced no-tools pass to write up what it already found.</div>`+
+    secPanel('Tool-call rounds',epField({id:'tool_hops',type:'number',label:'Max chained calls',attrs:'min="1" max="20" step="1"',cls:'w90',val:maxHops}),
+      'user-wide — applies to every connection (default 5)')+
+    `<div class="hint mb8 mt12">This instruction is injected when the selected connection has tools available. It replaces the built-in tool-use instruction for your account; leave it blank to restore the default.</div>`+
+    secPanel('Tool system prompt',epField({id:'tool_prompt',type:'textarea',label:'Override instruction',cls:'ta-xl wfull mono',
+      attrs:`maxlength="12000" title="${esc(toolPromptDefault)}"`,ph:toolPromptDefault||'tool-use instruction — blank uses the default',val:toolPrompt}),
+      'Up to 12,000 characters. Applies to all your connections and characters.')+
+    `<div class="hint mb8 mt12">Uploaded images get one caption from the worker below — every model sees it as text, posted as a grey line in chat.</div>`+
+    `<div class="hint">A vision-capable connection (VL model) — each uploaded image costs it one describe call. The uploader's binding pays; required — users can't upload images until one is picked.</div>`+
+    secPanel('Caption worker',epField({id:'img_worker',type:'select',label:'Worker connection',
+      options:profOpts(imgPrefs.worker,'none — required, uploads are blocked')}),'the connection that answers describe calls')+
+    secPanel('Caption prompt',epField({id:'img_prompt',type:'textarea',label:'Caption instruction',cls:'ta-m',
+      attrs:`title="${esc(imgDefault)}"`,ph:imgDefault||'describe prompt — blank uses the default',val:imgPrefs.prompt||''})+
+      `<label class="cb mt4"><input type="checkbox" id="img_append"${imgPrefs.append?' checked':''}> Append to the default instruction instead of replacing it</label>`,'instruction sent with the describe call — blank uses the default');
+  collapseToolPanels();
+  syncAppBoxes();
+  edSetEditing($('toolpanel'), false);
 }
 const syncAppBoxes=()=>syncAppendBoxes([['pc_prompt','pc_append'],['img_prompt','img_append']]);
 document.addEventListener('input',e=>{if(e.target.id==='pc_prompt'||e.target.id==='img_prompt')syncAppBoxes();});
 
+// The name input lives in the edhead — view shows the h3, edit swaps it.
+$('toolpanel').querySelector('.edhead').addEventListener('editing',e=>{
+  const t=selTool(),custom=selKey==='new'||(t&&!t.builtin);
+  $('tp_name').hidden=!(e.detail.on&&custom);
+  $('tedtitle').hidden=!!(e.detail.on&&custom);
+});
+
 async function saveToolEd(){
   const t=selTool(),isNew=selKey==='new';
-  if(selKey==='style'){
+  if(curTab==='settings'){
     for(const sel of document.querySelectorAll('.ts-style')){
       const r=await api('tools/style',{conn:Number(sel.dataset.pid),style:sel.value});
-      if(r?.error)return alert(r.error);
+      if(r?.error)return mpAlert(r.error);
     }
-    mpFlashSaved();load();return;
-  }
-  if(selKey==='prompt'){
-    const r=await api('tools/prompt',{prompt:$('tool_prompt').value});
-    if(r?.error)return alert(r.error);
-    toolPrompt=$('tool_prompt').value;mpFlashSaved();load();return;
-  }
-  if(selKey==='hops'){
-    const r=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
-    if(r?.error)return alert(r.error);
-    maxHops=r.maxHops;mpFlashSaved();load();return;
-  }
-  if(selKey==='img'){
-    const r=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
-    if(r?.error)return alert(r.error);
+    const rp=await api('tools/prompt',{prompt:$('tool_prompt').value});
+    if(rp?.error)return mpAlert(rp.error);
+    const rh=await api('tools/hops',{maxHops:Number($('tool_hops').value)});
+    if(rh?.error)return mpAlert(rh.error);
+    maxHops=rh.maxHops;
+    toolPrompt=$('tool_prompt').value;
+    const ri=await api('tools/image',{worker:Number($('img_worker').value)||null,prompt:$('img_prompt').value,append:$('img_append').checked});
+    if(ri?.error)return mpAlert(ri.error);
     mpFlashSaved();load();return;
   }
   if(!t&&!isNew)return;
@@ -286,7 +289,7 @@ async function saveToolEd(){
   if(isNew||!t.builtin){
     let headers={};
     const hs=$('tp_headers').value.trim();
-    if(hs){try{headers=JSON.parse(hs)}catch{return alert('Headers must be a JSON object, e.g. {"Authorization":"Bearer …"}')}}
+    if(hs){try{headers=JSON.parse(hs)}catch{return mpAlert('Headers must be a JSON object, e.g. {"Authorization":"Bearer …"}')}}
     const body={
       name:$('tp_name').value.trim(),description:$('tp_desc').value.trim(),
       params:collectParams($('tp_params')),method:$('tp_method').value,url:$('tp_url').value.trim(),
@@ -294,39 +297,41 @@ async function saveToolEd(){
       procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,procAppend:$('pc_append').checked,
     };
     const r=!isNew?await api('tools/update',{id:t.id,...body}):await api('tools',body);
-    if(r?.error)return alert(r.error);
+    if(r?.error)return mpAlert(r.error);
     const name=body.name;
     const rc=await api('tools/conns',{name,conns});
-    if(rc?.error)return alert(rc.error);
+    if(rc?.error)return mpAlert(rc.error);
     selKey='c:'+(r.id??t.id);
   } else {
     if($('tp_params')?.querySelector('.tprow')){
       const r=await api('tools/params',{tool:t.name,params:collectParams($('tp_params'))});
-      if(r?.error)return alert(r.error);
+      if(r?.error)return mpAlert(r.error);
     }
     const rp=await api('tools/config',{tool:t.name,procProfileId:$('pc_prof').value||null,procPrompt:$('pc_prompt').value,procAppend:$('pc_append').checked});
-    if(rp?.error)return alert(rp.error);
+    if(rp?.error)return mpAlert(rp.error);
     const rc=await api('tools/conns',{name:t.name,conns});
-    if(rc?.error)return alert(rc.error);
+    if(rc?.error)return mpAlert(rc.error);
   }
   mpFlashSaved();load();
 }
 function cancelToolEd(){
-  if(selKey==='new'){selKey=null;$('toolpanel').hidden=true;return}
+  if(selKey==='new'){selKey=null;$('toolsel').value='0';$('toolpanel').hidden=true;return}
   renderEditor();
 }
 async function delTool(){
   const t=selTool();if(!t||t.builtin)return;
-  if(!confirm(`Delete ${t.name}? Connections offering it will stop getting it on the next reply.`))return;
+  if(!await mpConfirm(`Delete ${t.name}? Connections offering it will stop getting it on the next reply.`,{danger:true,ok:'Delete'}))return;
   await api('tools/delete',{id:t.id});
   selKey=null;$('toolpanel').hidden=true;
   load();
 }
 
-// Chat images rides the picker as a pseudo-entry ('img') — its editor is
-// the caption worker + describe prompt (users.settings.img_worker/
-// img_prompt), saved by the same edhead Save via tools/image.
 async function load(){
+  $('t_tools').classList.toggle('on',curTab==='tools');
+  $('t_set').classList.toggle('on',curTab==='settings');
+  // The picker belongs to the Tools tab — the Settings tab is one
+  // stacked form with nothing to pick.
+  $('toolsel').hidden=curTab!=='tools';
   const [r,pr]=await Promise.all([get('tools'),get('profiles')]);
   if(!r)return;
   const {tools:tl=[],customTools:ct=[],backends:b={},img:im={}}=r;
@@ -338,13 +343,14 @@ async function load(){
     ...tools.map(t=>({...t,builtin:true})),
     ...customTools.map(t=>({...t,builtin:false})),
   ];
-  if(selKey&&selKey!=='new'&&selKey!=='img'&&selKey!=='hops'&&selKey!=='prompt'&&selKey!=='style'&&!selTool())selKey=null;
+  if(selKey&&selKey!=='new'&&!selTool())selKey=null;
   if(!selKey){
     const saved=localStorage.mp_toolsel;
-    selKey=(saved==='img'||saved==='hops'||saved==='prompt'||saved==='style'||allTools.some(t=>paramKey(t)===saved))?saved:paramKey(allTools[0]);
+    selKey=allTools.some(t=>paramKey(t)===saved)?saved:'new';
   }
-  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')}))
-    .concat([{id:'img',name:'chat_images (built-in)'},{id:'hops',name:'reply loop (settings)'},{id:'prompt',name:'tool system prompt (settings)'},{id:'style',name:'call style (settings)'}]),selKey,'— pick a tool —');
+  fillSel('toolsel',allTools.map(t=>({id:paramKey(t),name:t.name+(t.builtin?' (built-in)':'')})),selKey);
+  $('toolsel').insertAdjacentHTML('afterbegin','<option value="__new">+ New tool</option>');
+  if(selKey==='new')$('toolsel').value='__new';
   renderEditor();
 }
 load();

@@ -82,7 +82,7 @@ const failNoted = new Set();
 const failNote = (roomId, mid, why) => {
     if (failNoted.has(mid)) return;
     failNoted.add(mid);
-    const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+    const ins = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,'image')")
         .run(roomId, `image → describe failed: ${why}`);
     pushMsg(roomId, ins.lastInsertRowid);
 };
@@ -121,7 +121,7 @@ export function describeImage(msg, roomId) {
             if (!desc) failNote(roomId, mid, 'the describe call returned nothing');
             if (desc) {
                 db.prepare('UPDATE messages SET image_desc=? WHERE messages_id_pk=?').run(desc, mid);
-                const ins = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)')
+                const ins = db.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,?,1,'image')")
                     .run(roomId, `image → ${desc}`);
                 pushMsg(roomId, ins.lastInsertRowid);
             }

@@ -17,8 +17,11 @@ tab is a thin API client though — pick a room, watch messages live
 over SSE, and post `/sys` narration lines. There's no login: a spawned
 child is trusted via a per-launch `BOLLOCKS_SHELL_KEY` (loopback header →
 admin), and remote/attached servers unlock with an admin handle+password
-(`POST /api/shell/login`). Admins read every room (`roomViewer`) and can
-`/sys` into them unseated.
+(`POST /api/shell/login`). That shell auth — the key or a
+`shell/login`-minted token — carries `sessions.shell`, which is what
+`roomViewer` checks: every room readable, `/sys` postable unseated. A
+plain web login as the same admin is not a monitor and sees only its
+own rooms.
 
 ## Layout
 

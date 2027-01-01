@@ -31,10 +31,12 @@ function renderList(){
   initEdHeads($('list'));if(draft&&editId)fillFields(draft);
 }
 function arcForm(a){
-  return `<div class="card editing">
+  return `<div class="card editing settings">
     <div class="edhead" data-save="saveArc" data-cancel="cancelArc"><h3>Edit thread #${a.id}</h3></div>
-    <input id="ea_title_${a.id}" value="${esc(a.title)}" placeholder="Thread title" class="wfull">
-    <textarea id="ea_summary_${a.id}" placeholder="Current beat" class="ta-m wfull mt4">${esc(a.summary||'')}</textarea>
+    <span class="lbl mt0">Title</span>
+    <input id="ea_title_${a.id}" value="${esc(a.title)}" placeholder="e.g. The missing map" class="wfull">
+    <span class="lbl">Current beat</span>
+    <textarea id="ea_summary_${a.id}" placeholder="What is underway" class="ta-m wfull mt4">${esc(a.summary||'')}</textarea>
   </div>`;
 }
 function arcToggle(id){extId=extId===id?0:id;renderList()}
@@ -44,7 +46,7 @@ async function saveArc(){const id=editId;if(!allArcs.find(x=>x.id===id))return;
   await api('arcs/update',{id,title:$('ea_title_'+id).value,summary:$('ea_summary_'+id).value});editId=0;mpFlashSaved();load()}
 async function resolveArc(id){await api('arcs/resolve',{id});load()}
 async function reopenArc(id){await api('arcs/update',{id,status:'open'});load()}
-async function delArc(id){if(confirm('Delete this thread?')){await api('arcs/delete',{id});load()}}
+async function delArc(id){if(await mpConfirm('Delete this thread?',{danger:true,ok:'Delete'})){await api('arcs/delete',{id});load()}}
 function newArc(){$('newarcbox').hidden=false;$('newarctitle').focus({preventScroll:true})}
 function cancelNewArc(){$('newarctitle').value='';$('newarcsummary').value='';$('newarcbox').hidden=true}
 async function saveNewArc(){const t=$('newarctitle').value.trim();if(!t)return;

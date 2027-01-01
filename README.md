@@ -6,7 +6,7 @@
 
 - Group chat that allows a mixture of AI and humans while maintaining control over your own AI character's API key and personality
 
-**Using or running it?** The [wiki](https://github.com/XanthiaJo/BOLLOCKS/wiki) is the guide — install (including the no-prerequisites easy modes), first chat, every page explained, and the [dev options](https://github.com/XanthiaJo/BOLLOCKS/wiki/Developing). This README is the what-it-does tour; `docs/` is the internals.
+**Using or running it?** The [user guide](docs/user/README.md) is the guide — install (including the no-prerequisites easy modes), first chat, every page explained, and the [dev options](docs/user/Developing.md). This README is the what-it-does tour; the rest of `docs/` is the internals.
 
 ## Why over SillyTavern?
 
@@ -43,7 +43,7 @@
 
 # Running it
 
-The fastest way is the standalone exe — [grab a release](https://github.com/XanthiaJo/BOLLOCKS/releases), double-click, play. Docker, plain `npm install && npm start`, an Android host app, and a desktop app all work too. **Setup lives in the wiki** — [Installing](https://github.com/XanthiaJo/BOLLOCKS/wiki/Installing) walks every option easiest-first, then [Getting Started](https://github.com/XanthiaJo/BOLLOCKS/wiki/Getting-Started) takes you to your first AI reply.
+The fastest way is the standalone exe — [grab a release](https://github.com/XanthiaJo/BOLLOCKS/releases), double-click, play. Docker, plain `npm install && npm start`, an Android host app, and a desktop app all work too. **Setup lives in the [user guide](docs/user/README.md)** — [Installing](docs/user/Installing.md) walks every option easiest-first, then [Getting Started](docs/user/Getting-Started.md) takes you to your first AI reply.
 
 # The tour
 
@@ -55,7 +55,7 @@ Everything behind the login page is gated — no session, no app.
 
 ## Chat
 
-The room you're in, who's in it, and who's listening. The right sidebar holds the AI trigger mode, chat settings (linked world book, memory profile, context cap, background), the last memory the AI saved, prompt-token use and the prompt log. `NPC ▸` asks an AI member to reply; AI replies can be swiped for alternates and any message edited in place. Attach a picture and it lands as a captioned `image → …` line; open a subscribed chat after time away and a catch-up recap tells you what you missed.
+The room you're in, who's in it, and who's listening. The left sidebar's tabs hold the member list and AI trigger mode, chat settings (linked world book, memory profile, context cap, background), per-device interface and system-line toggles, and the log — the last memory the AI saved, prompt-token use and the prompt log. `NPC ▸` asks an AI member to reply; AI replies can be swiped for alternates and any message edited in place. Attach a picture and it lands as a captioned `image → …` line; open a subscribed chat after time away and a catch-up recap tells you what you missed.
 
 ![Chat](docs/screenshots/chat.png)
 
@@ -83,11 +83,11 @@ Room-scoped story threads, Manual/Smart tabs again — opened by you or by extra
 
 ![Stories](docs/screenshots/stories.png)
 
-## Settings
+## Agents
 
-Everything server-side lives under one nav entry; **Overview** is the index, and the same tabs ride the top of every settings page.
+Live agents as room members — a card with an **Agent command** gets spawned over [Agent Client Protocol](https://agentclientprotocol.com/) (`devin acp`, `gemini --acp`, `codex acp`, anything over `ssh`), speaks and listens in the room like any member, and self-heals when its transport dies. See [docs/acp.md](docs/acp.md).
 
-![Settings](docs/screenshots/settings.png)
+![Agents](docs/screenshots/agents.png)
 
 ## Connections
 
@@ -111,7 +111,7 @@ Chat-behavior presets a room can follow — today that's **spontaneous speech**:
 
 ## Tools
 
-Every tool a model can call: built-ins (`web_search`, `get_time`) and your own HTTP tools. Each tool lists the **connections allowed to call it** — binding is per-connection, so your cheap model never sees tools meant for the smart one. Params are tunable per user, raw results can be distilled through a cheap model before they reach the reply, and `web_search`'s backends (SearXNG / Tavily) chain per user. The **Chat images** panel at the bottom picks the vision connection that pays for captions and its describe prompt.
+Every tool a model can call: built-ins (`web_search`, `get_time`) and your own HTTP tools. Each tool lists the **connections allowed to call it** — binding is per-connection, so your cheap model never sees tools meant for the smart one. Params are tunable per user, raw results can be distilled through a cheap model before they reach the reply, and `web_search`'s backends (SearXNG / Tavily) chain per user. The page's **Settings** tab holds the cross-tool knobs — call style, chained-call budget, tool prompt — and the chat-images wiring: the vision connection that pays for captions and its describe prompt.
 
 ![Tools](docs/screenshots/tools.png)
 
@@ -138,6 +138,7 @@ Admins only — the link appears in the nav when you're one. List users, create 
 
 # Docs (development)
 
+- [docs/user/](docs/user/README.md) — the user guide (install, getting started, every page explained)
 - [docs/roadmap.md](docs/roadmap.md) — where it's headed
 - [docs/memories.md](docs/memories.md) — the memory system, end to end
 - [docs/prompts.md](docs/prompts.md) — every default prompt, verbatim, and where it's used

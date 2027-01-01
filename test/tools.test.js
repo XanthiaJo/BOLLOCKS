@@ -349,13 +349,55 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('rooms/delete', { id: room });
     });
 
+    test('/tool history count pages from the range anchor', async () => {
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const room = (await s.post('rooms', { name: 'Hist anchor room' })).json.id;
+        for (const t of ['pg1', 'pg2', 'pg3', 'pg4']) await s.post('say', { room, text: t });
+        const msgs = (await s.get(`room?id=${room}`)).json.messages;
+        const id = t => msgs.find(m => m.text === t).id;
+        // days=N is a start bound — count takes the window's OLDEST N,
+        // not the newest tail (#513).
+        const win = await s.post('say', { room, text: '/tool history days=1 count=2' });
+        assert.match(win.json.text, /: pg1/);
+        assert.match(win.json.text, /: pg2/);
+        assert.doesNotMatch(win.json.text, /: pg3|: pg4/);
+        // after=<id> is a start bound too — the two right after it
+        // (previously newest-N skipped the span in between).
+        const fwd = await s.post('say', { room, text: `/tool history after=${id('pg2')} count=2` });
+        assert.match(fwd.json.text, /: pg3/);
+        assert.match(fwd.json.text, /: pg4/);
+        // before=<id> stays end-anchored — newest N older than it.
+        const back = await s.post('say', { room, text: `/tool history before=${id('pg4')} count=2` });
+        assert.match(back.json.text, /: pg2/);
+        assert.match(back.json.text, /: pg3/);
+        assert.doesNotMatch(back.json.text, /: pg1|: pg4/);
+        // until-only is an end bound — newest N of the window. Backdate
+        // the chat to yesterday so today's tool lines fall outside it.
+        const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("UPDATE messages SET send_date=? WHERE rooms_id_fk=? AND text LIKE 'pg%'").run(`${y} 10:00:00`, room);
+        ldb.close();
+        const end = await s.post('say', { room, text: `/tool history until=${y} count=2` });
+        assert.match(end.json.text, /: pg3/);
+        assert.match(end.json.text, /: pg4/);
+        assert.doesNotMatch(end.json.text, /: pg1|: pg2/);
+        await s.post('rooms/delete', { id: room });
+    });
+
     test('/tool history search matches chat + image captions, not other sys', async () => {
         const profId = (await s.get('profiles')).json.profiles[0].id;
         await s.post('tools/conns', { name: 'history', conns: [profId] });
         const room = (await s.post('rooms', { name: 'Hist sys room' })).json.id;
         await s.post('say', { room, text: 'needleword from a person' });
         await s.post('say', { room, text: '/sys Tester → web_search → needleword in a tool echo' });
-        await s.post('say', { room, text: '/sys image → needleword caption on the door' });
+        // Image-caption rows come only from the vision pass — producers
+        // write stype='image' now (#491), so seed the row the same way.
+        const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
+        ldb.exec('PRAGMA busy_timeout=5000');
+        ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,'image → needleword caption on the door',1,'image')").run(room);
+        ldb.close();
         const found = await s.post('say', { room, text: '/tool history search=needleword' });
         assert.match(found.json.text, /: needleword from a person/);
         assert.match(found.json.text, /sys: image → needleword caption/);
@@ -410,6 +452,42 @@ describe('reply tool loop (mock LLM + mock searx)', () => {
         await s.post('tools/conns', { name: 'history', conns: [] });
         assert.match(JSON.stringify((await hop1Of()).messages), /→ web_search →/);
         await s.post('rooms/delete', { id: room });
+    });
+
+    test('history binding keeps followed chat lines in prompt history', async () => {
+        // Regression (2027-01-01 live): the canRecall clause's `m.stype
+        // IN ('tool','thinking')` is NULL for say/ai rows — NOT (NULL
+        // AND EXISTS follower) filtered them, so a bound connection's
+        // history held only the last line and a regen prompt held no
+        // chat at all (replies replayed a stale scene).
+        const profId = (await s.get('profiles')).json.profiles[0].id;
+        await s.post('tools/conns', { name: 'history', conns: [profId] });
+        const card = (await s.post('cards', { name: 'Kira', profileId: profId })).json.id;
+        const room = (await s.post('rooms', { name: 'Hist keep room' })).json.id;
+        await s.post('members', { room, cardId: card });
+        await s.post('say', { room, text: 'first lantern line' });
+        await s.post('generate', { room, card }); // the reply arms the EXISTS follower
+        await s.post('say', { room, text: 'second lantern line' });
+
+        const at = llm.requests.length;
+        await s.post('generate', { room, card });
+        const req = llm.requests.slice(at).filter(r => r.url.endsWith('/chat/completions'))
+            .map(r => JSON.parse(r.body)).at(-1);
+        assert.match(JSON.stringify(req.messages), /first lantern line/);
+
+        // The swipe regen is the case that went fully chat-free on live:
+        // every chat row before beforeId has a follower.
+        const ai = (await s.get(`room?id=${room}`)).json.messages.filter(m => m.kind === 'ai').at(-1);
+        const at2 = llm.requests.length;
+        assert.equal((await s.post('messages/swipe', { id: ai.id, dir: 1 })).status, 200);
+        const req2 = llm.requests.slice(at2).filter(r => r.url.endsWith('/chat/completions'))
+            .map(r => JSON.parse(r.body)).at(-1);
+        const tr2 = JSON.stringify(req2.messages);
+        assert.match(tr2, /first lantern line/);
+        assert.match(tr2, /second lantern line/);
+
+        await s.post('rooms/delete', { id: room });
+        await s.post('cards/delete', { id: card });
     });
 
     test('tools/connTools rewrites one connection\'s whole tool set — the transposed gate', async () => {
@@ -1187,6 +1265,23 @@ describe('memory_search', () => {
         assert.doesNotMatch(win, /gift from Karima/);
         // Malformed dates refuse instead of silently widening.
         assert.match(await call({ query: 'alarm', since: 'december' }), /YYYY-MM-DD/);
+    });
+
+    test('bare-window count pages from the window bound (#513)', async () => {
+        // days=1 is a start bound — count takes the window's OLDEST N,
+        // the same read history makes. The two oldest visible rows were
+        // seeded first and still carry today's created.
+        const win = await call({ days: 1, count: 2 });
+        assert.match(win, /last 1d — 2 of \d+ memories:/);
+        assert.match(win, /gift from Karima/);
+        assert.match(win, /Rem secretly winds/);
+        // until-only is an end bound — newest N. A second backdated row
+        // gives the window a head and a tail to pick between.
+        const later = mem('The later old alarm story', {});
+        db.prepare("UPDATE memories SET created='2026-12-05 10:00:00' WHERE memories_id_pk=?").run(later);
+        const end = await call({ until: '2026-12-10', count: 1 });
+        assert.match(end, /later old alarm story/);
+        assert.doesNotMatch(end, /weeks ago/);
     });
 
     test('FTS recall: AND semantics drop one-word noise, OR rescues sloppy queries', async () => {

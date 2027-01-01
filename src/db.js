@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     sessions_token_pk TEXT PRIMARY KEY,
     users_id_fk INTEGER NOT NULL REFERENCES users(users_id_pk),
-    created TEXT DEFAULT (datetime('now'))
+    created TEXT DEFAULT (datetime('now')),
+    shell INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS rooms (
     rooms_id_pk INTEGER PRIMARY KEY,
@@ -74,7 +75,8 @@ CREATE TABLE IF NOT EXISTS messages (
     sys INTEGER DEFAULT 0,
     image TEXT,
     image_desc TEXT,
-    for_users_id_fk INTEGER REFERENCES users(users_id_pk)
+    for_users_id_fk INTEGER REFERENCES users(users_id_pk),
+    stype TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(rooms_id_fk, messages_id_pk);
 -- FTS5 shadow of messages.text for history's search — term matching +
@@ -325,29 +327,13 @@ export const MSG_SQL = `SELECT m.*, m.messages_id_pk AS id,
     CASE WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN 'sys'
          WHEN c.is_persona=1 THEN 'say'
          ELSE 'ai' END kind,
-    -- sys subtype for per-type display toggles on the chat page: dice
-    -- rolls carry sys=2; sys=1 lines are classified by their text prefix
-    -- ('Catch-up for', 'image →', 'memory →', '<card> → thinking → …',
-    -- '<card> → <tool> → …'), anything else is 'sys'. The named prefixes
-    -- precede the tool glob — each also matches '% → %'. memNote lines
-    -- sub-classify by their leading word (extraction / scene state /
-    -- state audit / sweep / arc — one stype per pass);
-    -- unqualified 'memory →' lines stay 'mem'.
-    CASE WHEN m.sys=2 THEN 'dice'
-         WHEN m.sys>0 OR m.cards_id_fk IS NULL THEN CASE
-            WHEN m.text LIKE 'Catch-up for%' THEN 'tldr'
-            WHEN m.text LIKE 'image →%' THEN 'image'
-            WHEN m.text LIKE 'memory →%' THEN CASE
-               WHEN m.text LIKE 'memory → extraction%' THEN 'mem_extract'
-               WHEN m.text LIKE 'memory → scene state%' THEN 'mem_state'
-               WHEN m.text LIKE 'memory → state audit%' THEN 'mem_audit'
-               WHEN m.text LIKE 'memory → sweep%' THEN 'mem_sweep'
-               WHEN m.text LIKE 'memory → arc%' THEN 'mem_arc'
-               ELSE 'mem' END
-            WHEN m.text LIKE '% → thinking →%' THEN 'thinking'
-            WHEN m.text LIKE '% → %' THEN 'tool'
-            ELSE 'sys' END
-    END stype
+    -- sys subtype for the chat page's per-type display toggles — stored
+    -- at write time (#491): dice rolls sys=2, sys lines carry
+    -- tldr/image/mem_*/thinking/tool/'sys' (plain). The 'Name → x → y'
+    -- text shape is still the display convention but is no longer the
+    -- type itself — a producer that forgets stype lands NULL, which the
+    -- frontend reads like 'sys'.
+    m.stype
 FROM messages m
 LEFT JOIN cards c ON c.cards_id_pk=m.cards_id_fk`;
 
@@ -387,7 +373,7 @@ export const profileConn = (pid, uid) => {
 };
 
 export const userForToken = t =>
-    t && db.prepare('SELECT u.*, u.users_id_pk AS id FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
+    t && db.prepare('SELECT u.*, u.users_id_pk AS id, s.shell FROM sessions s JOIN users u ON u.users_id_pk=s.users_id_fk WHERE s.sessions_token_pk=?').get(t);
 
 /** The caller's active connection profile (falls back to legacy settings JSON). */
 export function activeProfile(userId) {
@@ -499,67 +485,85 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-                    // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // v0.11.0-beta.1-baseline-2, card-nicknames. The baseline re-runs them so
+                        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-beta.1-baseline-3, world-place. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
-    ['v0.11.0-beta.1-baseline-3', () => {
+    ['v0.11.0-beta.3-baseline', () => {
         const squashed = [
-            // v0.11.0-beta.1-baseline-2
+            // v0.11.0-beta.1-baseline-3
             () => {
                     const squashed = [
-                        // v0.11.0-beta.1-baseline-3
+                        // v0.11.0-beta.1-baseline-2
                         () => {
                                 const squashed = [
-                                    // v0.11.0-beta.1-baseline-2
+                                    // v0.11.0-beta.1-baseline-3
                                     () => {
                                             const squashed = [
-                                                // apiprofile-extra-body
-                                                () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
-                                                // apiprofile-tools
-                                                () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                                // v0.11.0-beta.1-baseline-2
+                                                () => {
+                                                        const squashed = [
+                                                            // apiprofile-extra-body
+                                                            () => addCol('api_profiles', 'extra_body', "TEXT DEFAULT ''"),
+                                                            // apiprofile-tools
+                                                            () => addCol('api_profiles', 'tools', "TEXT DEFAULT ''")
+                                                        ];
+                                                        for (const run of squashed) run();
+                                                    },
+                                                // search-backends-port
+                                                () => {
+                                                        if (!colsOf('api_profiles').includes('kind')) return;
+                                                        const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
+                                                        for (const r of searchRows) {
+                                                            const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
+                                                            let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
+                                                            const list = Array.isArray(s.search_backends) ? s.search_backends : [];
+                                                            list.push({ name: r.name, url: r.api_url, key: r.key });
+                                                            s.search_backends = list;
+                                                            db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
+                                                        }
+                                                        if (searchRows.length) {
+                                                            const ids = searchRows.map(r => r.api_profiles_id_pk);
+                                                            const q = ids.map(() => '?').join(',');
+                                                            db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
+                                                            db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
+                                                        }
+                                                        db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
+                                                    }
                                             ];
                                             for (const run of squashed) run();
                                         },
-                                    // search-backends-port
-                                    () => {
-                                            if (!colsOf('api_profiles').includes('kind')) return;
-                                            const searchRows = db.prepare("SELECT * FROM api_profiles WHERE kind='search'").all();
-                                            for (const r of searchRows) {
-                                                const row = db.prepare('SELECT settings FROM users WHERE users_id_pk=?').get(r.users_id_fk);
-                                                let s = {}; try { s = JSON.parse(row?.settings || '{}'); } catch { /* fall through */ }
-                                                const list = Array.isArray(s.search_backends) ? s.search_backends : [];
-                                                list.push({ name: r.name, url: r.api_url, key: r.key });
-                                                s.search_backends = list;
-                                                db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), r.users_id_fk);
-                                            }
-                                            if (searchRows.length) {
-                                                const ids = searchRows.map(r => r.api_profiles_id_pk);
-                                                const q = ids.map(() => '?').join(',');
-                                                db.prepare(`UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk IN (${q})`).run(...ids);
-                                                db.prepare(`UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk IN (${q})`).run(...ids);
-                                                db.prepare(`UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk IN (${q})`).run(...ids);
-                                                db.prepare(`UPDATE mem_profiles SET sweep_api_profiles_id_fk=NULL WHERE sweep_api_profiles_id_fk IN (${q})`).run(...ids);
-                                                db.prepare(`DELETE FROM api_profiles WHERE api_profiles_id_pk IN (${q})`).run(...ids);
-                                            }
-                                            db.exec('ALTER TABLE api_profiles DROP COLUMN kind');
-                                        }
+                                    // apiprofile-grp
+                                    () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
                                 ];
                                 for (const run of squashed) run();
                             },
-                        // apiprofile-grp
-                        () => addCol('api_profiles', 'grp', "TEXT DEFAULT ''")
+                        // card-nicknames
+                        () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")
                     ];
                     for (const run of squashed) run();
                 },
-            // card-nicknames
-            () => addCol('cards', 'nicknames', "TEXT DEFAULT '[]'")
+            // world-place
+            () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')
         ];
         for (const run of squashed) run();
     }],
-    ['world-place', () => addCol('world_entries', 'place', 'INTEGER DEFAULT 0')],
-    ['room-chatprofile', () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)')],
-    ['room-tool-msgs', () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')],
+        // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // room-chatprofile, room-tool-msgs. The baseline re-runs them so
+    // DBs that missed any still apply them; idempotence makes the re-run
+    // a no-op on DBs already past them.
+    ['v0.11.0-beta.4-baseline', () => {
+        const squashed = [
+            // room-chatprofile
+            () => addCol('rooms', 'chat_profiles_id_fk', 'INTEGER REFERENCES chat_profiles(chat_profiles_id_pk)'),
+            // room-tool-msgs
+            () => addCol('rooms', 'tool_msgs', 'INTEGER DEFAULT 0')
+        ];
+        for (const run of squashed) run();
+    }],
     // System lines get an explicit kind flag instead of being inferred from
     // the missing card: 0 = speech, 1 = mechanical (tool echoes, notices —
     // extraction skips them), 2 = adjudication (rolls/rulings — the docs rule
@@ -782,6 +786,34 @@ export const MIGRATIONS = [
         addCol('cards', 'acp_cwd', "TEXT DEFAULT ''");
         addCol('cards', 'acp_perms', "TEXT DEFAULT 'ask'");
     }],
+
+    // Monitor scope lives on the session, not the user: /api/shell/login
+    // flags its token so the desktop shell watches every room while a
+    // plain web login as the same admin sees only their own (issue #498).
+    ['shell-sessions', () => addCol('sessions', 'shell', 'INTEGER DEFAULT 0')],
+
+    // messages.stype (#491): the sys subtype stops being a text LIKE-parse
+    // in MSG_SQL and becomes a stored column producers write. Backfill
+    // runs the exact CASE it replaces — zero classification drift by
+    // construction (same precedent as the dice sys=2 backfill above).
+    ['messages-stype', () => {
+        addCol('messages', 'stype', 'TEXT');
+        db.exec(`UPDATE messages SET stype = CASE WHEN sys=2 THEN 'dice'
+            WHEN sys>0 OR cards_id_fk IS NULL THEN CASE
+                WHEN text LIKE 'Catch-up for%' THEN 'tldr'
+                WHEN text LIKE 'image →%' THEN 'image'
+                WHEN text LIKE 'memory →%' THEN CASE
+                    WHEN text LIKE 'memory → extraction%' THEN 'mem_extract'
+                    WHEN text LIKE 'memory → scene state%' THEN 'mem_state'
+                    WHEN text LIKE 'memory → state audit%' THEN 'mem_audit'
+                    WHEN text LIKE 'memory → sweep%' THEN 'mem_sweep'
+                    WHEN text LIKE 'memory → arc%' THEN 'mem_arc'
+                    ELSE 'mem' END
+                WHEN text LIKE '% → thinking →%' THEN 'thinking'
+                WHEN text LIKE '% → %' THEN 'tool'
+                ELSE 'sys' END
+            END WHERE stype IS NULL`);
+    }],
 ];
 
 export function migrateSchema() {
@@ -954,9 +986,9 @@ function seedExamples(room) {
     insTrig.run(folded, 'tin');
     db.prepare('INSERT INTO room_memories (rooms_id_fk,memories_id_fk) VALUES (?,?)').run(room, folded);
 
-    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,?,?,?)');
-    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1);
-    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0);
+    const imsg = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,?,?,?,?)');
+    imsg.run(room, null, 'Welcome to BOLLOCKS — this is a seeded example chat. Set up an API connection on the Connections settings tab, then say something and Wren will answer.', 1, 'sys');
+    imsg.run(room, wren, "The kettle had just boiled when you walked in. Wren set down a second cup without being asked. \"You look like you've had a day. Sit — the armchair by the window's the good one.\"", 0, null);
 
     flag.run('examples_seeded', '1');
     console.log('[db] seeded example content (Wren, lorebook, memories)');

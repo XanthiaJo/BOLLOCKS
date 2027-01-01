@@ -71,6 +71,9 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // one it drops out, re-fetchable via `history` (#345). The predicate
     // mirrors MSG_SQL's stype='tool' CASE: sys>0, ' → ' text, minus the
     // image/memory/catch-up prefixes, and not sys=2 (dice/rulings stay).
+    // IFNULL is load-bearing: NULL stype (every say/ai row) makes the IN
+    // NULL, and NOT (NULL AND …) drops the row when a follower exists —
+    // unguarded it ate the whole transcript (2027-01-01 live incident).
     const canRecall = toolDefsFor(conn).some(d => d.name === 'history');
     // A regen must also not see the reply's OWN tool echoes — the
     // 'Card → tool → result' sys lines its original generation emitted
@@ -89,11 +92,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
                     WHERE p.rooms_id_fk=m.rooms_id_fk AND p.messages_id_pk<?
                     AND IFNULL(p.sys,0)=0 AND p.cards_id_fk IS NOT NULL), 0))` : ''}
         ${canRecall ? `AND NOT (
-            (m.sys>0 OR m.cards_id_fk IS NULL) AND m.sys!=2
-            AND m.text LIKE '% → %'
-            AND m.text NOT LIKE 'Catch-up for%'
-            AND m.text NOT LIKE 'image →%'
-            AND m.text NOT LIKE 'memory →%'
+            IFNULL(m.stype,'') IN ('tool','thinking')
             AND EXISTS (SELECT 1 FROM messages n WHERE n.rooms_id_fk=m.rooms_id_fk
                 AND n.messages_id_pk>m.messages_id_pk
                 AND ${PUBLIC_MSGS('n.')}
@@ -517,7 +516,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // on then silence reads as a hang. The ' → ' in the line lands it in
     // the 'tool' stype bucket, same toggle family as the tool echoes.
     const failLine = (reason) => { try {
-        sysSay(roomId, `${card.name} → couldn't reply — ${reason}`, gen);
+        sysSay(roomId, `${card.name} → couldn't reply — ${reason}`, gen, 'tool');
     } catch { /* never mask the real failure */ } };
     for (let hop = 0; ; hop++) {
         // Every failure shape lands a warn row — an AI that "tried to
@@ -581,7 +580,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
             // real tool name is inside its arguments.
             let tname = c.function?.name;
             if (tname === 'use_tool') { try { tname = JSON.parse(c.function?.arguments || '{}').name || tname; } catch { /* keep */ } }
-            sysSay(roomId, `${card.name} → ${tname} → ${out}`, gen);
+            sysSay(roomId, `${card.name} → ${tname} → ${out}`, gen, 'tool');
         }
         logPrompt(roomId, card.id, 'reply-tool', reqBody, toolLog.at(-1), data?.usage);
     }
@@ -622,7 +621,7 @@ export async function generateReply(roomId, card, beforeId, nudge, followLastSay
     // 'thinking' — the chat page's sys toggles hide it per-device).
     const thoughts = [thinking, ...leaks].filter(Boolean).join('\n\n').slice(0, 2000);
     if (thoughts) {
-        sysSay(roomId, `${card.name} → thinking → ${thoughts}`, gen);
+        sysSay(roomId, `${card.name} → thinking → ${thoughts}`, gen, 'thinking');
     }
     // Always drop a leading "Name:" / "**Name:**" / "[Name]" speaker tag —
     // the UI already labels messages; the tag only exists for steering.

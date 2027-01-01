@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { boot, tmp, asUser, mockLLM, until, openStream } from './helpers.js';
+
+const FAKE_ACP = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-acp-agent.js');
 
 let s;
 let llm;
@@ -653,23 +656,24 @@ describe('generation (mock LLM)', () => {
     });
 
     test('mem sys lines sub-classify by their leading word', async () => {
+        // The classifier lives at write time now (#491) — memStype maps
+        // the line's leading word; MSG_SQL just surfaces the column.
+        const { memStype } = await import('../src/lib/mempass.js');
+        for (const [line, stype] of [
+            ['extraction ran (interval) — 2 new', 'mem_extract'],
+            ['scene state refreshed (3 entries)', 'mem_state'],
+            ['state audit: 1 corrected, 0 retracted', 'mem_audit'],
+            ['sweep merged 2 group(s)', 'mem_sweep'],
+            ['arc 4 "the kettle": folded 2', 'mem_arc'],
+            ['something else entirely', 'mem'],
+        ]) assert.equal(memStype(line), stype, line);
         const mroom = (await s.post('rooms', { name: 'MemStype room' })).json.id;
         const ldb = new DatabaseSync(path.join(dataDir, 'app.db'));
         ldb.exec('PRAGMA busy_timeout=5000');
-        const ins = ldb.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys) VALUES (?,NULL,?,1)');
-        const lines = [
-            ['memory → extraction ran (interval) — 2 new', 'mem_extract'],
-            ['memory → scene state refreshed (3 entries)', 'mem_state'],
-            ['memory → state audit: 1 corrected, 0 retracted', 'mem_audit'],
-            ['memory → sweep merged 2 group(s)', 'mem_sweep'],
-            ['memory → arc 4 "the kettle": folded 2', 'mem_arc'],
-            ['memory → something else entirely', 'mem'],
-        ];
-        for (const [text] of lines) ins.run(mroom, text);
+        ldb.prepare("INSERT INTO messages (rooms_id_fk,cards_id_fk,text,sys,stype) VALUES (?,NULL,'memory → sweep merged 2 group(s)',1,'mem_sweep')").run(mroom);
         ldb.close();
         const msgs = (await s.get(`room?id=${mroom}`)).json.messages;
-        for (const [text, stype] of lines)
-            assert.equal(msgs.find(m => m.text === text)?.stype, stype, text);
+        assert.equal(msgs.find(m => /sweep merged/.test(m.text))?.stype, 'mem_sweep');
     });
 
     test('promptAppend rides a custom prompt after the built-in instead of replacing it', async () => {
@@ -2414,6 +2418,19 @@ describe('spontaneous chat sweep (#231)', () => {
         assert.match(final, /may be away/);
         assert.doesNotMatch(final, /latest line/);
         assert.match(final, /Kira:$/);
+    });
+
+    test('an all-agent room never sweeps an unprompted prompt at the agent (#500)', async () => {
+        const prof = (await srv.post('chatprofiles', { name: 'Chatty2', after: 1, jitter: 0, maxChain: 2 })).json.id;
+        const room = (await srv.post('rooms', { name: 'Agent sweep room' })).json.id;
+        const agent = (await srv.post('cards', { name: 'Agent', acp_command: `${process.execPath} ${FAKE_ACP}` })).json.id;
+        await srv.post('members', { room, cardId: agent });
+        await srv.post('members/talkativeness', { room, cardId: agent, value: 100 });
+        await srv.post('room/chatsettings', { room, chatProfile: prof });
+        await srv.post('say', { room, text: 'quiet start' });
+        await new Promise(r => setTimeout(r, 1500));
+        const msgs = (await srv.get(`messages?room=${room}`)).json.messages;
+        assert.ok(!msgs.some(m => m.kind === 'ai'), 'the agent was never sweep candidacy');
     });
 
     test('rooms with no chat profile never fire', async () => {

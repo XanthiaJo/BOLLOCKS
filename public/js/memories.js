@@ -1,7 +1,6 @@
 let ROOM=Number(localStorage.mp_room||0);
 initHead($('pagehead'),{
-  title:'Memories',
-  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
+  title:'Memories',  newBtn:{id:'btn_new',label:'+ New memory',onclick:'newMem()'},
   barHtml:'<select id="roomsel" onchange="pickRoom(this.value)" class="grow"></select>'
     +'<label class="cb nomargin"><input type="checkbox" id="memsw" onchange="tab(this.checked?\'smart\':\'user\')"> Smart memories</label>',
 });
@@ -77,15 +76,16 @@ function editForm(m){
   const types=[...new Set(['fact','event','relationship','preference',m.type||'fact'])]; // keep exotic types (state) selectable so editing can't clobber them
   const scopeOpts=`<option value="0"${!m.cards_id_fk?' selected':''}>${esc(roomName||'This chat')} (shared)</option>`+
     roomCards.map(c=>`<option value="${c.id}"${m.cards_id_fk===c.id?' selected':''}>${esc(c.name)}</option>`).join('');
-  return `<div class="card editing">
+  return `<div class="card editing settings">
     <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit memory #${m.id}</h3></div>
     <div class="frow fwrap mb6">
-      ${m.type==='state'?`<input id="em_key_${m.id}" placeholder="subject — what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates">`:''}
-      <select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select>
-      ${curTab==='user'?`<select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select>`:''}
+      ${m.type==='state'?`<span class="grow"><span class="lbl mt0">Subject</span><input id="em_key_${m.id}" placeholder="what this state is about" value="${esc(m.state_key||'')}" class="fsel" title="Subject key — the diff handle the scene-state pass updates"></span>`:''}
+      <span><span class="lbl mt0">Type</span><select id="em_type_${m.id}" class="wauto">${types.map(t=>`<option${t===(m.type||'fact')?' selected':''}>${t}</option>`).join('')}</select></span>
+      ${curTab==='user'?`<span><span class="lbl mt0">Scope</span><select id="em_scope_${m.id}" class="wauto">${scopeOpts}</select></span>`:''}
     </div>
     <textarea id="em_content_${m.id}" class="ta-l wfull"${m.type==='state'?' placeholder="the state — what is true right now"':''}>${esc(m.type==='state'?stateVal(m):m.content)}</textarea>
-    <input id="em_trig_${m.id}" placeholder="trigger keywords — empty = canon (always in the prompt)" value="${esc(trigList(m.triggers))}" class="wfull mt6 fs85">
+    <span class="lbl">Trigger keywords</span><span class="hint">empty = canon (always in the prompt)</span>
+    <input id="em_trig_${m.id}" placeholder="e.g. green, colour" value="${esc(trigList(m.triggers))}" class="wfull mt4 fs85">
   </div>`;
 }
 function cancelEdit(){editId=0;renderList()}
@@ -168,12 +168,12 @@ $('list').addEventListener('drop',async e=>{if(!dragMem)return;e.preventDefault(
   else if(tgt)await linkMem(d.id,tgt)});
 async function linkMem(id,target){
   const r=await api('memories/link',{id,target});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   mpFlashSaved('Linked — newest telling stays live');load();
 }
 async function unlinkMem(id,target){
   const r=await api('memories/unlink',{id,target});
-  if(r.error)return alert(r.error);
+  if(r.error)return mpAlert(r.error);
   mpFlashSaved(target?'Moved under that telling':'Restored to the live set');load();
 }
 // Touch fallback — drag events never fire on touch browsers, so a

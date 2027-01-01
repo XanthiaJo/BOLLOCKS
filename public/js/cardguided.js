@@ -180,7 +180,7 @@ function buildPersonalityUI(container, st) {
     // Chip-list questions — one item per answer, Enter or Add commits it.
     // Easier to fill than a prose field and compiles to the same text.
     const listField = (cap, key, ph) => {
-        const l = document.createElement('label'); l.className = 'cap'; l.textContent = cap;
+        const l = document.createElement('label'); l.className = 'lbl mt10'; l.textContent = cap;
         const box = document.createElement('div'); box.className = 'glist';
         const draw = () => {
             box.innerHTML = '';
@@ -210,11 +210,11 @@ function buildPersonalityUI(container, st) {
     listField('Dislikes', 'dislikes', 'pet peeves, things they avoid');
     listField('Hobbies', 'hobbies', 'how they spend free time');
     listField('Speech quirks', 'quirks', 'catchphrases, verbal habits');
-    const ql = document.createElement('label'); ql.className = 'cap'; ql.textContent = 'Favourite colour';
+    const ql = document.createElement('label'); ql.className = 'lbl mt10'; ql.textContent = 'Favourite colour';
     const qi = document.createElement('input'); qi.value = st.favColour; qi.placeholder = 'pick one';
     qi.oninput = () => { st.favColour = qi.value; };
     container.append(ql, qi);
-    const nl = document.createElement('label'); nl.className = 'cap'; nl.textContent = 'Extra personality notes — anything the boxes missed';
+    const nl = document.createElement('label'); nl.className = 'lbl mt10'; nl.textContent = 'Extra personality notes — anything the boxes missed';
     const nt = document.createElement('textarea'); nt.className = 'ta-m'; nt.value = st.notes;
     nt.oninput = () => { st.notes = nt.value; };
     container.append(nl, nt);
@@ -306,7 +306,7 @@ function buildRowsUI(container, st) {
         );
         container.append(bar);
         if (st.tail.trim()) {
-            const tl = document.createElement('label'); tl.className = 'cap';
+            const tl = document.createElement('label'); tl.className = 'lbl mt10';
             tl.textContent = 'Unparsed lines — kept as-is and appended to the example';
             const tt = document.createElement('textarea'); tt.className = 'ta-m'; tt.value = st.tail;
             tt.oninput = () => { st.tail = tt.value; };

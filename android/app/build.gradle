@@ -8,7 +8,7 @@ def pkg = new groovy.json.JsonSlurper().parseText(new File(rootDir, '../package.
 // 0.11.0-beta.* shared one versionCode and Android refused beta→beta
 // updates as downgrades. A stable's absent 4th group lands at 99, above
 // its betas (beta numbers past 98 would collide with their stable).
-def vNums = (pkg.version =~ /\d+/)[0..3].collect { it?.toInteger() }
+def vNums = (pkg.version.findAll(/\d+/) + [null, null, null])[0..3].collect { it?.toInteger() }
 
 android {
     namespace 'io.github.xanthiajo.bollocks'
