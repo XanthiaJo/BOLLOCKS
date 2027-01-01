@@ -22,9 +22,17 @@ export const sysSay = (roomId, text, gen, stype = 'sys') => {
     return r.lastInsertRowid;
 };
 // A card speaks: insert its reply, fan out, hand back the canonical msg.
+// The reply's context pin ({m:[memIds], a:[arcIds]}) rides as its
+// variant-0 row in message_swipes — the retired mem_ctx column's home.
 export const sayAs = (roomId, cardId, text, memCtx) => {
-    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text,mem_ctx) VALUES (?,?,?,?)')
-        .run(roomId, cardId, text, memCtx ?? null);
+    const r = db.prepare('INSERT INTO messages (rooms_id_fk,cards_id_fk,text) VALUES (?,?,?)')
+        .run(roomId, cardId, text);
+    if (memCtx) {
+        const ctx = JSON.parse(memCtx);
+        db.prepare(`INSERT INTO message_swipes (messages_id_fk,swipe_idx,text,sys_fold,mem_ids,arc_ids)
+            VALUES (?,0,?,'[]',?,?)`).run(r.lastInsertRowid, text,
+                JSON.stringify(ctx.m || []), JSON.stringify(ctx.a || []));
+    }
     const msg = msgById(r.lastInsertRowid);
     push(roomId, { type: 'message', message: msg });
     return msg;

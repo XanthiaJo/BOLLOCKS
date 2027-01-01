@@ -1,7 +1,7 @@
 // Character card routes: CRUD, ST import, avatar upload/serve.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, DATA_DIR, LIVE_MEMS, TRIG_SQL } from '../db.js';
+import { db, DATA_DIR, LIVE_MEMS, TRIG_SQL, ACP_JOIN, ACP_COLS } from '../db.js';
 import { send, readBody, bodyId, qparams, csvList } from '../lib/util.js';
 import { extractCardJson, normalizeCard } from '../lib/pngcard.js';
 import { CARDS_DIR } from '../lib/files.js';
@@ -26,8 +26,9 @@ export default {
     'GET /api/cards': async (req, res, u) => {
         // Own cards + cards in rooms shared with the caller — a non-owner
         // shouldn't even know other characters exist.
-        const cards = db.prepare(`SELECT c.*, c.cards_id_pk AS id, u.handle owner FROM cards c
+        const cards = db.prepare(`SELECT c.*, c.cards_id_pk AS id, u.handle owner, ${ACP_COLS} FROM cards c
             LEFT JOIN users u ON u.users_id_pk=c.owner_users_id_fk
+            ${ACP_JOIN}
             WHERE c.owner_users_id_fk = ? OR c.cards_id_pk IN (
                 SELECT r2.cards_id_fk FROM room_members r2
                 JOIN room_members re ON re.rooms_id_fk = r2.rooms_id_fk
@@ -45,13 +46,15 @@ export default {
         if (!b.name) return send(res, 400, { error: 'name required' });
         const list = v => JSON.stringify(csvList(v));
         const id = db.prepare(`INSERT INTO cards (owner_users_id_fk,name,description,personality,scenario,first_message,
-            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk,
-            acp_command,acp_cwd,acp_perms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            mes_example,system_prompt,post_history_instructions,tags,nicknames,creator,api_profiles_id_fk)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
             .run(u.users_id_pk, b.name, b.description || '', b.personality || '', b.scenario || '', b.first_message || '',
                 b.mes_example || '', b.system_prompt || '', b.post_history_instructions || '',
                 list(b.tags), list(b.nicknames),
-                b.creator || '', b.profileId || null,
-                b.acp_command || '', b.acp_cwd || '', b.acp_perms || 'ask').lastInsertRowid;
+                b.creator || '', b.acp_command ? null : b.profileId || null).lastInsertRowid;
+        if (b.acp_command)
+            db.prepare('INSERT INTO card_acp (cards_id_fk,command,cwd,perms) VALUES (?,?,?,?)')
+                .run(id, b.acp_command, b.acp_cwd || '', ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : 'ask');
         send(res, 200, { id });
     },
     // Import a SillyTavern card: {png_b64} for PNG cards, {card} for JSON.
@@ -172,21 +175,37 @@ export default {
         const id = bodyId(b);
         const pin = b.profileId !== undefined ? b.profileId
             : db.prepare('SELECT api_profiles_id_fk AS p FROM cards WHERE cards_id_pk=?').get(id)?.p ?? null;
+        // ACP tri-state: non-empty command upserts the subtype row (and the
+        // card is an agent — a conn pin is dead, so it's cleared), '' removes
+        // the row, undefined leaves it (cwd/perms still patch a live row).
+        const isAcp = b.acp_command !== undefined ? !!b.acp_command
+            : !!db.prepare('SELECT 1 FROM card_acp WHERE cards_id_fk=?').get(id);
         db.prepare(`UPDATE cards SET name=COALESCE(?,name), description=COALESCE(?,description),
             personality=COALESCE(?,personality), scenario=COALESCE(?,scenario),
             first_message=COALESCE(?,first_message), mes_example=COALESCE(?,mes_example),
             system_prompt=COALESCE(?,system_prompt), post_history_instructions=COALESCE(?,post_history_instructions),
-            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=?,
-            acp_command=COALESCE(?,acp_command), acp_cwd=COALESCE(?,acp_cwd), acp_perms=COALESCE(?,acp_perms)
+            tags=COALESCE(?,tags), nicknames=COALESCE(?,nicknames), creator=COALESCE(?,creator), api_profiles_id_fk=?
             WHERE cards_id_pk=? AND owner_users_id_fk=?`)
             .run(b.name ?? null, b.description ?? null, b.personality ?? null, b.scenario ?? null, b.first_message ?? null, b.mes_example ?? null,
                 b.system_prompt ?? null, b.post_history_instructions ?? null,
                 b.tags !== undefined ? JSON.stringify(csvList(b.tags)) : null,
                 b.nicknames !== undefined ? JSON.stringify(csvList(b.nicknames)) : null,
-                b.creator ?? null, pin,
-                b.acp_command ?? null, b.acp_cwd ?? null,
-                b.acp_perms && ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : null,
+                b.creator ?? null, isAcp ? null : pin,
                 id, u.users_id_pk);
+        if (b.acp_command) {
+            const perms = b.acp_perms && ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : null;
+            db.prepare(`INSERT INTO card_acp (cards_id_fk,command,cwd,perms) VALUES (?,?,?,?)
+                ON CONFLICT(cards_id_fk) DO UPDATE SET command=excluded.command,
+                cwd=COALESCE(?,cwd), perms=COALESCE(?,perms)`)
+                .run(id, b.acp_command, b.acp_cwd || '', perms || 'ask', b.acp_cwd ?? null, perms);
+        } else if (b.acp_command === '') {
+            db.prepare('DELETE FROM card_acp WHERE cards_id_fk=?').run(id);
+        } else if (b.acp_cwd !== undefined || b.acp_perms !== undefined) {
+            db.prepare(`UPDATE card_acp SET cwd=COALESCE(?,cwd), perms=COALESCE(?,perms)
+                WHERE cards_id_fk=?`)
+                .run(b.acp_cwd ?? null,
+                    b.acp_perms && ['ask','auto'].includes(b.acp_perms) ? b.acp_perms : null, id);
+        }
         send(res, 200, { ok: true });
     },
     'POST /api/cards/delete': async (req, res, u) => {

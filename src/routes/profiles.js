@@ -2,8 +2,8 @@
 import { db, userSettings, setUserSetting } from '../db.js';
 import { send, readBody, bodyId } from '../lib/util.js';
 import { llmFetch } from '../lib/llm.js';
-import { validateSampling, storedSampling, saveProfileSampling, deleteProfileSampling } from '../lib/sampling.js';
-import { chatBudget, saveChatBudget, deleteChatBudget } from '../lib/chatbudget.js';
+import { validateSampling, storedSampling, saveProfileSampling } from '../lib/sampling.js';
+import { chatBudget, saveChatBudget } from '../lib/chatbudget.js';
 import { MEM_EXTRACT_PROMPT, MEM_STATE_PROMPT, MEM_SWEEP_PROMPT, MEM_CLOSE_PROMPT, MEM_ARC_MEMBERS_PROMPT, MEM_PROFILE_FIELDS, MEM_PROMPT_FIELDS, PROMPT_BLOCKS } from '../lib/memprompts.js';
 import { MEM_ACT_LEVELS, MEM_ACT_DEFAULT } from '../lib/mempass.js';
 
@@ -232,8 +232,6 @@ export default {
         db.prepare('UPDATE cards SET api_profiles_id_fk=NULL WHERE api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET extraction_api_profiles_id_fk=NULL WHERE extraction_api_profiles_id_fk=?').run(id);
         db.prepare('UPDATE mem_profiles SET arc_api_profiles_id_fk=NULL WHERE arc_api_profiles_id_fk=?').run(id);
-        deleteProfileSampling(u.users_id_pk, id);
-        deleteChatBudget(u.users_id_pk, id);
         db.prepare('DELETE FROM api_profiles WHERE api_profiles_id_pk=? AND users_id_fk=?').run(id, u.users_id_pk);
         send(res, 200, { ok: true });
     },
