@@ -1,5 +1,6 @@
 package io.github.xanthiajo.bollocks;
 
+import android.app.NotificationManager;
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
@@ -17,9 +18,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.List;
 
 /**
  * Background badge refresh — the site's badge.js only polls while the
@@ -31,11 +30,15 @@ import java.util.List;
  * idle rooms chatter since I last looked", not real-time — and the
  * notification updates even while the app is dead.
  *
- * Two notification paths: the silent carrier always mirrors the count
- * (that's what launchers badge from), and when a room's count has grown
- * since the previous poll a real alert fires on the "chat" channel —
- * skipped while the app is foreground (you're watching them land) and
- * on the very first poll (baseline, not news).
+ * Two notification shapes: the silent carrier mirrors the total count
+ * (that's what launchers badge from — it doubles as the group summary),
+ * and one child per room with unread mail rides under it on the "chat"
+ * channel. Children update silently while their count holds, re-ping
+ * when it grows, and each can be swiped away or tapped open on its room.
+ * A swipe (DismissReceiver) or app-open (onResume) acknowledges a room
+ * at its current count — children return only when it grows past that.
+ * Children don't post while the app is foreground (you're watching them
+ * land) and the first poll is baseline state, not news.
  */
 public class BadgeJobService extends JobService {
 
@@ -83,40 +86,41 @@ public class BadgeJobService extends JobService {
         int total = unread.optInt("total", 0);
         MainActivity.postBadge(this, total);
 
-        // Diff against the previous poll — growth means messages landed
-        // while the app was closed. Store first so a later failure still
-        // re-baselines rather than re-alerting the same batch forever.
+        // Per-room children — the unread map IS the tray. Store last poll
+        // first so a later failure still re-baselines rather than
+        // re-alerting the same batch forever.
         JSONObject rooms = unread.optJSONObject("rooms");
         String lastJson = p.getString(MainActivity.KEY_LAST, null);
         p.edit().putString(MainActivity.KEY_LAST, rooms != null ? rooms.toString() : "{}").apply();
-        if (rooms == null || lastJson == null || p.getBoolean(MainActivity.KEY_FG, false)) return;
 
-        JSONObject last = new JSONObject(lastJson);
-        List<String> grew = new ArrayList<>();
-        int fresh = 0;
-        for (Iterator<String> it = rooms.keys(); it.hasNext();) {
+        // A room read anywhere drops to 0 — cancel its child and clear
+        // the acknowledgment so it notifies fresh next time.
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        JSONObject ack = new JSONObject(p.getString(MainActivity.KEY_ACK, "{}"));
+        for (Iterator<String> it = ack.keys(); it.hasNext();) {
             String id = it.next();
-            int delta = rooms.optInt(id) - last.optInt(id);
-            if (delta > 0) { fresh += delta; grew.add(id); }
+            if (rooms == null || rooms.optInt(id) <= 0) {
+                nm.cancel(MainActivity.NOTIF_ROOM_BASE + Integer.parseInt(id));
+                it.remove();
+            }
         }
-        if (fresh == 0) return; // counts only shrank — user read elsewhere
 
-        MainActivity.postAlert(this, alertText(url, token, fresh, grew));
-    }
-
-    // "3 new messages in Tavern" / "7 new messages in Tavern, Dungeon".
-    // Room names cost one extra GET — fall back to bare counts if it fails.
-    private String alertText(String url, String token, int fresh, List<String> grew) {
-        String text = fresh + " new message" + (fresh == 1 ? "" : "s");
-        JSONObject names = roomNames(url, token);
-        if (names != null) {
-            List<String> where = new ArrayList<>();
-            for (String id : grew) where.add(names.optString(id, "a room"));
-            text += " in " + String.join(", ", where);
-        } else if (grew.size() > 1) {
-            text += " in " + grew.size() + " rooms";
+        if (rooms != null && !p.getBoolean(MainActivity.KEY_FG, false)) {
+            JSONObject last = lastJson != null ? new JSONObject(lastJson) : new JSONObject();
+            JSONObject names = roomNames(url, token); // one GET shared by all children
+            for (Iterator<String> it = rooms.keys(); it.hasNext();) {
+                String id = it.next();
+                int count = rooms.optInt(id);
+                int notif = MainActivity.NOTIF_ROOM_BASE + Integer.parseInt(id);
+                if (count <= 0) { nm.cancel(notif); ack.remove(id); continue; }
+                if (count <= ack.optInt(id)) continue; // acknowledged — stays gone until growth
+                // First poll is baseline state, not news — silent update.
+                boolean grew = lastJson != null && count > last.optInt(id);
+                MainActivity.postRoom(this, Integer.parseInt(id), count,
+                        names != null ? names.optString(id, null) : null, grew);
+            }
         }
-        return text;
+        p.edit().putString(MainActivity.KEY_ACK, ack.toString()).apply();
     }
 
     private JSONObject roomNames(String url, String token) {

@@ -1,6 +1,11 @@
 let token = localStorage.mp_token || '';
 let me = '';
-let room = Number(localStorage.mp_room || 0);
+// ?room=N deep-links (Android notification taps, shareable links) —
+// consume the param so a later reload doesn't pin the room.
+const roomParam = new URLSearchParams(location.search).get('room');
+if (roomParam) history.replaceState(null, '', location.pathname);
+let room = Number(roomParam || localStorage.mp_room || 0);
+if (roomParam && room) localStorage.mp_room = room;
 let es = null;
 // SSE liveness: the server sends a real hb event every 20s; esLastSeen is
 // the last time ANY stream event arrived. A suspended app can keep a dead

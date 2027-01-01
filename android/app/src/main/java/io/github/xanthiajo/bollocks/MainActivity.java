@@ -34,7 +34,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -52,15 +55,17 @@ public class MainActivity extends Activity {
     static final String KEY_TOKEN = "badge_token"; // badge.js mirrors its session for the job
     static final String KEY_SEEN = "badge_seen";   // and the per-device mp_seen read-map
     static final String KEY_LAST = "badge_last";   // last poll's unread map — the job diffs against it
+    static final String KEY_ACK = "badge_ack";     // per-room "acknowledged at count" — app-open and swipes write it
     static final String KEY_FG = "app_fg";         // job skips its alert while the app is on screen
     private static final int MAX_RECENTS = 5;
     private static final int REQ_FILE = 1;
     private static final int REQ_PERMS = 2;
     private static final int REQ_NOTIFY = 3;
     private static final String CHAN_UNREAD = "unread";
-    private static final String CHAN_ALERT = "chat";
+    static final String CHAN_ALERT = "chat";
+    static final String GROUP_ROOMS = "rooms";
     private static final int NOTIF_UNREAD = 1;
-    private static final int NOTIF_ALERT = 2;
+    static final int NOTIF_ROOM_BASE = 100; // per-room children: id = 100 + roomId
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -259,7 +264,24 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
-        web.loadUrl(url);
+        web.loadUrl(roomDeepLink(url));
+    }
+
+    // A notification's tap intent carries ?room=N — land in that room.
+    private String roomDeepLink(String url) {
+        Intent i = getIntent();
+        Uri data = i != null ? i.getData() : null;
+        return (data != null && data.getQueryParameter("room") != null)
+                ? url + "/?room=" + data.getQueryParameter("room") : url;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        Uri data = intent.getData();
+        if (web != null && data != null && data.getQueryParameter("room") != null)
+            web.loadUrl(prefs().getString(KEY_URL, "") + "/?room=" + data.getQueryParameter("room"));
     }
 
     // n>0 posts/updates the carrier notification (badge count on supporting
@@ -295,6 +317,8 @@ public class MainActivity extends Activity {
                     .setNumber(n)
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
+                    .setGroup(GROUP_ROOMS)
+                    .setGroupSummary(true)
                     .setContentIntent(PendingIntent.getActivity(ctx, 0,
                             new Intent(ctx, MainActivity.class),
                             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
@@ -303,11 +327,12 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { /* badge is cosmetic — never crash the shell */ }
     }
 
-    // A real heads-up (channel default: sound) fired by BadgeJobService
-    // when the unread count grows between polls — "messages landed".
-    // No setNumber: some launchers sum numbers across notifications and
-    // the silent carrier already owns the count.
-    static void postAlert(Context ctx, String text) {
+    // One child per room with unread mail, grouped under the summary
+    // carrier — the tray expands it like a messaging app and each room
+    // swipes away on its own (DismissReceiver records the acknowledgment,
+    // the job only reposts when the count grows past it). `alert` is a
+    // growth re-ping; steady-state updates stay silent.
+    static void postRoom(Context ctx, int roomId, int n, String name, boolean alert) {
         if (Build.VERSION.SDK_INT >= 33 &&
                 ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             return; // a JobService can't ask — the next foreground setBadge will
@@ -315,13 +340,21 @@ public class MainActivity extends Activity {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(
                     CHAN_ALERT, "New messages", NotificationManager.IMPORTANCE_DEFAULT));
-            nm.notify(NOTIF_ALERT, new Notification.Builder(ctx, CHAN_ALERT)
+            String url = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_URL, "");
+            nm.notify(NOTIF_ROOM_BASE + roomId, new Notification.Builder(ctx, CHAN_ALERT)
                     .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle("BOLLOCKS")
-                    .setContentText(text)
+                    .setContentTitle(name != null ? name : "BOLLOCKS")
+                    .setContentText(n + " unread message" + (n == 1 ? "" : "s"))
+                    .setGroup(GROUP_ROOMS)
                     .setAutoCancel(true)
-                    .setContentIntent(PendingIntent.getActivity(ctx, 1,
-                            new Intent(ctx, MainActivity.class),
+                    .setOnlyAlertOnce(!alert)
+                    .setContentIntent(PendingIntent.getActivity(ctx, NOTIF_ROOM_BASE + roomId,
+                            new Intent(ctx, MainActivity.class)
+                                    .setData(Uri.parse(url + "/?room=" + roomId))
+                                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                    .setDeleteIntent(PendingIntent.getBroadcast(ctx, NOTIF_ROOM_BASE + roomId,
+                            new Intent(ctx, DismissReceiver.class).putExtra(DismissReceiver.EXTRA_ROOM, roomId),
                             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
                     .build());
         } catch (Exception ignored) { /* badge is cosmetic — never crash the shell */ }
@@ -420,11 +453,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        prefs().edit().putBoolean(KEY_FG, true).apply();
-        // Opening the app acknowledges everything outstanding — wipe both
-        // notifications. The unread carrier re-syncs from the page's own
-        // setBadge poll within a minute; the alert stays gone until the
-        // count grows again.
+        SharedPreferences p = prefs();
+        p.edit().putBoolean(KEY_FG, true).apply();
+        // Opening the app acknowledges every room at its current count —
+        // wipe the tray AND record it, so the next poll doesn't repost
+        // what you just saw. A room only notifies again when it grows.
+        try {
+            JSONObject ack = new JSONObject(p.getString(KEY_ACK, "{}"));
+            JSONObject last = new JSONObject(p.getString(KEY_LAST, "{}"));
+            for (Iterator<String> it = last.keys(); it.hasNext();) {
+                String id = it.next();
+                ack.put(id, last.optInt(id));
+            }
+            p.edit().putString(KEY_ACK, ack.toString()).apply();
+        } catch (Exception ignored) { /* corrupt pref — next poll rewrites */ }
         getSystemService(NotificationManager.class).cancelAll();
     }
 
