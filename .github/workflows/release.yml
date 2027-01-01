@@ -199,7 +199,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.plan.outputs.release_tag }}
-        run: gh release upload "$TAG" dist/*.zip dist/*.apk dist/*.exe --clobber
+        run: |
+          # nullglob — a skipped artifact (e.g. an APK that didn't build)
+          # must not take the whole upload down with an unexpanded glob.
+          shopt -s nullglob
+          files=(dist/*.zip dist/*.apk dist/*.exe)
+          ((${#files[@]})) || { echo 'no artifacts built' >&2; exit 1; }
+          gh release upload "$TAG" "${files[@]}" --clobber
 
   # After the release exists, prepend a plain-English TL;DR to its notes.
   # Uses OpenRouter (OPENROUTER_API_KEY secret, OPENROUTER_MODEL var optional).
@@ -269,6 +275,7 @@ jobs:
       - name: Delete stable releases beyond the newest 5
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }} # no checkout in this job; gh needs it to resolve the repo
           KEEP: 5
         run: |
           set -o pipefail
