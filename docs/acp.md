@@ -71,7 +71,7 @@ speaks when spoken to.
   /deny`, updated in place with the answer. Concurrent prompts queue —
   `/allow`/`/deny` answer the oldest waiting one first.
 
-`/stop` sends `session/cancel` to the room's agents.
+`/stop` sends `session/cancel` to the room's agents — the typing indicator carries a **Stop** button while an agent's turn is live, and an agent's typing entry doesn't auto-expire (the button is the escape for a hung turn).
 
 ## How it works
 
