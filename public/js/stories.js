@@ -9,7 +9,7 @@ initHead($('pagehead'),{
   actions:[{id:'btn_new',label:'+ New thread',cls:'act',onclick:'newArc()'}],
 });
 setupAcc($('smartbar'),'mp_story_acc_prof',['Memory profile for this chat']);
-let allArcs=[],memProfiles=[],editId=0,extId=0,roomName='';
+let allArcs=[],memProfiles=[],editId=0,extId=0,beatId=0,roomName='';
 function tab(t){curTab=t;editId=0;localStorage.mp_storytab=t;
   for(const k of['user','smart'])$(`storytab_${k}`).classList.toggle('on',k===t);
   renderList()}
@@ -19,11 +19,13 @@ function renderList(){
   if(curTab!=='user')$('newarcbox').hidden=true;
   const arcs=allArcs.filter(a=>(a.origin||'user')===curTab);
   const draft=editId?draftFields(['ea_title_'+editId,'ea_summary_'+editId]):null;
-  const card=a=>editId===a.id?arcForm(a):`
-  <div><div class="card">
-    <div><div class="comment">${esc(a.title)}</div>${a.summary?`<div class="keys">${esc(a.summary)}</div>`:''}${a.beats?`<div class="keys dimmed">${a.beats.split('\n').filter(Boolean).map(b=>esc(b)).join('<br>')}</div>`:''}<div class="meta">#${a.id} · ${esc(a.status)} · ${a.updated||a.created||''}</div></div>
-    <div class="btns">${a.mems?.length?`<button onclick="arcToggle(${a.id})">${extId===a.id?'extractions ▾':'extractions ▸'} (${a.mems.length})</button>`:''}<button onclick="editArc(${a.id})">Edit</button>${a.status==='open'?`<button onclick="resolveArc(${a.id})">Resolve</button>`:`<button onclick="reopenArc(${a.id})">Reopen</button>`}<button class="del" onclick="delArc(${a.id})">Delete</button></div>
-  </div>${extId===a.id?(a.mems||[]).map(m=>`<div class="card dimmed"><div><div class="comment"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span> ${esc(m.content)}</div><div class="meta">#${m.id} · ${m.created||''} · folded extraction${m.sup?' · superseded':''}${m.triggers?` · ${esc(trigList(m.triggers))}`:''}</div></div></div>`).join(''):''}</div>`;
+  const card=a=>{if(editId===a.id)return arcForm(a);
+    const beats=(a.beats||'').split('\n').filter(Boolean);
+    return `
+  <div><div class="card" id="arc-${a.id}">
+    <div><div class="comment">${esc(a.title)}</div>${a.summary?`<div class="desc">${esc(a.summary)}</div>`:''}<div class="meta">#${a.id} · ${esc(a.status)} · ${a.updated||a.created||''}</div></div>
+    <div class="btns">${beats.length?`<button onclick="beatToggle(${a.id})">${beatId===a.id?'beats ▾':'beats ▸'} (${beats.length})</button>`:''}${a.mems?.length?`<button onclick="arcToggle(${a.id})">${extId===a.id?'extractions ▾':'extractions ▸'} (${a.mems.length})</button>`:''}<button onclick="editArc(${a.id})">Edit</button>${a.status==='open'?`<button onclick="resolveArc(${a.id})">Resolve</button>`:`<button onclick="reopenArc(${a.id})">Reopen</button>`}<button class="del" onclick="delArc(${a.id})">Delete</button></div>
+  </div>${beatId===a.id?beats.map(b=>{const i=b.indexOf(': ');return `<div class="card dimmed"><div>${i>0?`<div class="keys"><span class="day">${esc(b.slice(0,i))}</span></div><div class="desc">${esc(b.slice(i+2))}</div>`:`<div class="desc">${esc(b)}</div>`}</div></div>`}).join(''):''}${extId===a.id?(a.mems||[]).map(m=>`<div class="card dimmed"><div><div class="keys"><span class="mtag m${esc(m.type||'fact')}">${esc(m.type||'fact')}</span></div><div class="desc">${esc(m.content)}</div><div class="meta">#${m.id} · ${m.created||''} · folded extraction${m.sup?' · superseded':''}${m.triggers?` · ${esc(trigList(m.triggers))}`:''}</div></div></div>`).join(''):''}</div>`};
   const open=arcs.filter(a=>a.status==='open'),closed=arcs.filter(a=>a.status!=='open');
   $('list').innerHTML=
     `<span class="hint db mb8">${curTab==='smart'
@@ -44,7 +46,8 @@ function arcForm(a){
     <textarea id="ea_summary_${a.id}" placeholder="What is underway" class="ta-m wfull mt4">${esc(a.summary||'')}</textarea>
   </div>`;
 }
-function arcToggle(id){extId=extId===id?0:id;renderList()}
+function arcToggle(id){extId=extId===id?0:id;if(extId)beatId=0;renderList();if(extId)document.getElementById('arc-'+id)?.scrollIntoView({block:'nearest'})}
+function beatToggle(id){beatId=beatId===id?0:id;if(beatId)extId=0;renderList();if(beatId)document.getElementById('arc-'+id)?.scrollIntoView({block:'nearest'})}
 function editArc(id){editId=editId===id?0:id;renderList()}
 function cancelArc(){editId=0;renderList()}
 async function saveArc(){const id=editId;if(!allArcs.find(x=>x.id===id))return;
