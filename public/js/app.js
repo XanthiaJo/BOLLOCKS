@@ -279,6 +279,13 @@ async function renderRooms(rooms) {
     fillSel('roomsel', items, room, '— pick a chat —');
     const meta = (rooms || []).find(r => r.id === room);
     const acts = $('roomacts'); if (acts) acts.hidden = !meta?.is_owner;
+    // The room name is the crumb's current segment — its dropdown lists
+    // every chat (plus + New chat), same entries the picker offers.
+    $('pgcrumb').innerHTML = mpCrumbHtml(mpCrumbs(), {
+        cur: meta?.name || (room ? `room ${room}` : 'Chat'), curId: 'chatname',
+        tabs: items.map(i => ({ label: i.name, onclick: `pick(${i.id})`, on: i.id === room }))
+            .concat([{ label: '+ New chat', onclick: 'newRoom()' }]),
+    });
     mpPaintUnread();
 }
 function roomSel(s) {
@@ -360,8 +367,8 @@ function renderLastMem(m) {
 }
 async function start() {
     // The chat header uses the shared crumb row on the page backdrop —
-    // the room name fills the current segment (chatname), plain text
-    // rather than a page switcher.
+    // renderRooms rebuilds it once the room list lands: the room name is
+    // the current segment (chatname) and drops the chat switcher.
     $('pgcrumb').innerHTML = mpCrumbHtml(mpCrumbs(), { cur: 'Chat', curId: 'chatname', curSwitch: false });
     $('entersend').checked = localStorage.mp_entersend === undefined
         ? !matchMedia('(pointer:coarse)').matches
