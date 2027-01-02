@@ -31,6 +31,10 @@
     <div class="lbl">Confirm new password</div>
     <input id="pw_new2" type="password" autocomplete="new-password">
     <button onclick="savePw()" class="mt12">Change password</button>
+    <h4>Interface</h4>
+    <div class="lbl">Theme</div>
+    <select id="themesel" class="wfull" onchange="setTheme(this.value)"></select>
+    <div class="hint">Per-device — follows this browser, not your account.</div>
   </div>
 </main>
 </div>
@@ -42,6 +46,8 @@
 initHead($('pagehead'),{title:'Profile'});
 
 async function load(){
+  $('themesel').innerHTML=Object.entries(THEMES).map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+  $('themesel').value=localStorage.mp_theme||'';
   const m=await get('me');
   $('p_handle').value=m.handle||'';
   $('p_email').value=m.email||'';
