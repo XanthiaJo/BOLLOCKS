@@ -479,9 +479,9 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 
 /* accordion — setupAcc() wraps <h4> sections; usable on any page */
 .acc{background:var(--panel);border:1px solid var(--accent);border-radius:8px;margin:10px 0;overflow:hidden;box-shadow:0 2px 6px var(--shadow)}
-.acc-h{background:var(--accent);padding:7px 10px;cursor:pointer;font-size:.9em;font-weight:700;color:var(--text);display:flex;justify-content:space-between;align-items:flex-start;user-select:none;gap:10px}
+.acc-h{background:var(--accent);padding:7px 10px;cursor:pointer;font-size:.9em;font-weight:700;color:var(--text);display:flex;justify-content:space-between;align-items:center;user-select:none;gap:10px}
 /* buttons + arrow anchor to the title line, not the block's vertical middle */
-.acc-h .accedit,.acc-h .arrow{align-self:flex-start;margin-top:2px}
+.acc-h .accedit,.acc-h .arrow{flex:none}
 .acc-h:hover{filter:brightness(1.25)}
 .acc-h .arrow{transition:transform .15s;font-size:.9em}
 .acc-t{min-width:0}
