@@ -483,6 +483,8 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 /* buttons + arrow anchor to the title line, not the block's vertical middle */
 .acc-h .accedit,.acc-h .arrow{flex:none}
 .acc-h .arrow{align-self:center}
+/* chip-adjacent arrows center on the chip's 20px, not the title block */
+.acc-h .accedit+.arrow{height:20px;align-self:flex-start;display:inline-flex;align-items:center}
 .acc-h:hover{filter:brightness(1.25)}
 .acc-h .arrow{transition:transform .15s;font-size:.9em}
 .acc-t{min-width:0}
