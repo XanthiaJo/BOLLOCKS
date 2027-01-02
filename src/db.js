@@ -503,7 +503,11 @@ export function setUserSetting(userId, key, value) {
  *   - APPEND-ONLY: new steps go at the end; never reorder, rename or
  *     edit an existing step (a DB that logged the old name would drift).
  *   - Steps must be idempotent (guarded ALTERs / existence checks) — a
- *     crash mid-step re-runs it cleanly on the next boot.
+ *     crash mid-step re-runs it cleanly on the next boot. That includes
+ *     reads: a step reading a column a LATER step drops must colsOf-guard
+ *     the read — a squashed baseline replays it on DBs where the column
+ *     is already gone (the fold only proves the step name is unrecorded,
+ *     not that the DB predates every later step).
  *   - CAP: keep the list ≤ MIGRATION_CAP entries. Squashing is
  *     AUTOMATIC — don't run it by hand: the Migration Squash workflow
  *     runs scripts/squash-migrations.mjs on any push touching this file
@@ -724,6 +728,10 @@ export const MIGRATIONS = [
                                         },
                                     // tool-conns
                                     () => {
+                                            // Reads columns 'drop-dead-cols' removes — on a DB that
+                                            // already applied both, their absence means the
+                                            // inversion already ran.
+                                            if (!colsOf('api_profiles').includes('tools')) return;
                                             const byUser = new Map();
                                             for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
                                                 const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
@@ -834,9 +842,12 @@ export const MIGRATIONS = [
         addCol('mem_profiles', 'mem_act_sweep', "TEXT DEFAULT 'summary'");
         addCol('mem_profiles', 'mem_act_audit', "TEXT DEFAULT 'summary'");
         addCol('mem_profiles', 'mem_act_arc', "TEXT DEFAULT 'off'");
-        db.exec(`UPDATE mem_profiles SET mem_act_extract='detail', mem_act_state='detail',
-            mem_act_sweep='detail', mem_act_audit='detail', mem_act_arc='detail'
-            WHERE mem_activity_detail=1`);
+        // 'drop-dead-cols' removes mem_activity_detail — a replayed baseline
+        // on a DB that already applied both has nothing left to convert.
+        if (colsOf('mem_profiles').includes('mem_activity_detail'))
+            db.exec(`UPDATE mem_profiles SET mem_act_extract='detail', mem_act_state='detail',
+                mem_act_sweep='detail', mem_act_audit='detail', mem_act_arc='detail'
+                WHERE mem_activity_detail=1`);
     }],
     // Extraction-run provenance for swipe/edit canon rewrites: each pass
     // records the exact message window it read plus a hash of those texts,
@@ -1161,9 +1172,12 @@ export const MIGRATIONS = [
             cwd TEXT NOT NULL DEFAULT '',
             perms TEXT NOT NULL DEFAULT 'ask'
         )`);
-        db.exec(`INSERT INTO card_acp (cards_id_fk,command,cwd,perms)
-            SELECT cards_id_pk, acp_command, IFNULL(acp_cwd,''), IFNULL(acp_perms,'ask')
-            FROM cards WHERE IFNULL(acp_command,'') != ''`);
+        // The acp_* read survives a folded replay only while the columns
+        // exist — this same step drops them at the end.
+        if (colsOf('cards').includes('acp_command'))
+            db.exec(`INSERT INTO card_acp (cards_id_fk,command,cwd,perms)
+                SELECT cards_id_pk, acp_command, IFNULL(acp_cwd,''), IFNULL(acp_perms,'ask')
+                FROM cards WHERE IFNULL(acp_command,'') != ''`);
         db.exec(`UPDATE cards SET api_profiles_id_fk=NULL
             WHERE cards_id_pk IN (SELECT cards_id_fk FROM card_acp)`);
         for (const c of ['acp_command', 'acp_cwd', 'acp_perms'])
