@@ -15,9 +15,77 @@ import { MSGIMG_DIR, msgimgPath } from '../lib/files.js';
 import { IMG_MIME, describeImage, imgSettings, purgeMsgImgs, visionProfile } from '../lib/vision.js';
 
 // Rooms with a reply chain currently generating — a say arriving mid-chain
-// doesn't start a second one; it's already in history, so the running
-// chain's next pick sees it like any other context.
+// doesn't start a second one; for an LLM multi-pick chain it's already in
+// history, so the next pick sees it like any other context. That logic
+// fails a single long-running turn though (an ACP agent can work for
+// minutes — its prompt was fetched at turn start and never re-reads), so a
+// say landing while busy is remembered in `retrigger` and re-evaluated
+// when the chain drains instead of going unheard.
 export const genBusy = new Set(); // rooms mid-generation — say() chains and the chatsweep both respect it
+const retrigger = new Map(); // rooms_id_fk → say texts posted while the room was busy
+
+// Fire the room's AI trigger policy for a say (or a re-eval after a busy
+// chain drains — `trigText` is what 'named' matches against). A call while
+// the room is genBusy doesn't evaluate anything: it folds `trigText` into
+// the pending retrigger so the drain re-run sees the whole gap.
+function fireRoomTrigger(roomId, trigText) {
+    if (genBusy.has(roomId)) {
+        retrigger.set(roomId, `${retrigger.get(roomId) || ''}\n${trigText || ''}`);
+        return;
+    }
+    const roomRow = db.prepare('SELECT ai_trigger FROM rooms WHERE rooms_id_pk=?').get(roomId);
+    if (!roomRow?.ai_trigger || roomRow.ai_trigger === 'manual') return;
+    const ais = aiMembers(roomId, `c.*, c.cards_id_pk AS id, rm.talkativeness, ${ACP_COLS}`, 'ORDER BY rm.cards_id_fk');
+    // Talkativeness: per-member 0–100% chance to reply (named always fires).
+    const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
+    let picks = [];
+    if (roomRow.ai_trigger === 'all') {
+        picks = ais.filter(roll);
+        // 'all' guarantees a reply — when every roll fails, the
+        // chattiest member speaks anyway.
+        if (!picks.length && ais.length)
+            picks = [ais.reduce((a, c) => (c.talkativeness ?? 50) > (a.talkativeness ?? 50) ? c : a)];
+    }
+    else if (roomRow.ai_trigger === 'named')
+        picks = ais.filter(c => {
+            let nicks = [];
+            try { nicks = JSON.parse(c.nicknames || '[]'); } catch { /* malformed nickname list */ }
+            return [c.name, ...nicks].filter(Boolean)
+                .some(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(trigText || ''));
+        });
+    else if (roomRow.ai_trigger === 'roundrobin') picks = ais.length ? [ais[Math.floor(Math.random() * ais.length)]] : [];
+    if (!picks.length) return;
+    for (let i = picks.length - 1; i > 0; i--) { // roll for who speaks first
+        const j = Math.floor(Math.random() * (i + 1));
+        [picks[i], picks[j]] = [picks[j], picks[i]];
+    }
+    genBusy.add(roomId);
+    (async () => {
+        try {
+            for (const card of picks) {
+                aiTyping(roomId, card.name);
+                try {
+                    const rg = {};
+                    const text = await generateReply(roomId, card, undefined, undefined, true, rg);
+                    if (!text?.trim()) continue;
+                    sayAs(roomId, card.id, text, memCtx(rg));
+                } catch (e) { console.error('[gen]', e.message); }
+                finally { aiTyping(roomId, card.name, true); }
+            }
+        } finally {
+            genBusy.delete(roomId);
+            kickSummarize(roomId);
+            // Says that arrived mid-chain re-evaluate now — the pending
+            // text is consumed first so a say landing during THIS re-run
+            // queues the same way instead of recursing forever.
+            const pending = retrigger.get(roomId);
+            if (pending !== undefined) {
+                retrigger.delete(roomId);
+                fireRoomTrigger(roomId, pending);
+            }
+        }
+    })();
+}
 
 // Swipe variants own their generation's sys lines. A regen pass still
 // posts tool echoes/thinking live as rows (so the room watches it work),
@@ -368,57 +436,11 @@ export default {
         }
         push(roomId, { type: 'message', message: msg });
         send(res, 200, msg);
-        // AI trigger policy for this room. Picks reply one at a time in a
-        // rolled (shuffled) order: each reply is inserted before the next AI
-        // prompts, so later speakers see it in history and the group reads
-        // as a conversation, not parallel monologues. Extraction waits for
-        // the chain to finish so it sees all the replies.
+        // AI trigger policy for this room — mid-generation says don't get
+        // dropped: fireRoomTrigger folds them into the pending retrigger.
         const roomRow = db.prepare('SELECT ai_trigger FROM rooms WHERE rooms_id_pk=?').get(msg.rooms_id_fk);
-        if (roomRow?.ai_trigger && roomRow.ai_trigger !== 'manual' && !genBusy.has(msg.rooms_id_fk)) {
-            const ais = aiMembers(msg.rooms_id_fk, `c.*, c.cards_id_pk AS id, rm.talkativeness, ${ACP_COLS}`, 'ORDER BY rm.cards_id_fk');
-            // Talkativeness: per-member 0–100% chance to reply (named always fires).
-            const roll = c => Math.random() * 100 < (c.talkativeness ?? 50);
-            let picks = [];
-            if (roomRow.ai_trigger === 'all') {
-                picks = ais.filter(roll);
-                // 'all' guarantees a reply — when every roll fails, the
-                // chattiest member speaks anyway.
-                if (!picks.length && ais.length)
-                    picks = [ais.reduce((a, c) => (c.talkativeness ?? 50) > (a.talkativeness ?? 50) ? c : a)];
-            }
-            else if (roomRow.ai_trigger === 'named')
-                picks = ais.filter(c => {
-                    let nicks = [];
-                    try { nicks = JSON.parse(c.nicknames || '[]'); } catch { /* malformed nickname list */ }
-                    return [c.name, ...nicks].filter(Boolean)
-                        .some(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(b.text || ''));
-                });
-            else if (roomRow.ai_trigger === 'roundrobin') picks = ais.length ? [ais[Math.floor(Math.random() * ais.length)]] : [];
-            for (let i = picks.length - 1; i > 0; i--) { // roll for who speaks first
-                const j = Math.floor(Math.random() * (i + 1));
-                [picks[i], picks[j]] = [picks[j], picks[i]];
-            }
-            genBusy.add(msg.rooms_id_fk);
-            (async () => {
-                try {
-                    for (const card of picks) {
-                        aiTyping(msg.rooms_id_fk, card.name);
-                        try {
-                            const rg = {};
-                            const text = await generateReply(msg.rooms_id_fk, card, undefined, undefined, true, rg);
-                            if (!text?.trim()) continue;
-                            sayAs(msg.rooms_id_fk, card.id, text, memCtx(rg));
-                        } catch (e) { console.error('[gen]', e.message); }
-                        finally { aiTyping(msg.rooms_id_fk, card.name, true); }
-                    }
-                } finally {
-                    genBusy.delete(msg.rooms_id_fk);
-                    kickSummarize(msg.rooms_id_fk);
-                }
-            })();
-        } else {
-            kickSummarize(msg.rooms_id_fk);
-        }
+        if (roomRow?.ai_trigger && roomRow.ai_trigger !== 'manual') fireRoomTrigger(msg.rooms_id_fk, b.text);
+        else kickSummarize(msg.rooms_id_fk);
     },
     'POST /api/typing': async (req, res, u) => {
         // Typing presence ping — clients throttle their sends; the event is

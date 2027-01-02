@@ -6,11 +6,21 @@
 // cleared) and human pings (auto-expire) coexist. AI entries get a long
 // safety timeout in case the server dies mid-generation.
 const typing = new Map();
+const agentTyping = n => roomMembers.some(m => m.acp && m.card_name === n);
 function renderTyping() {
     const names = [...typing.keys()];
-    $('typing').textContent = !names.length ? ''
+    const el = $('typing');
+    el.textContent = !names.length ? ''
         : names.length === 1 ? `${names[0]} is typing…`
         : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are typing…`;
+    if (names.some(agentTyping)) {
+        const b = document.createElement('button');
+        b.className = 'stopbtn';
+        b.textContent = 'Stop';
+        b.title = 'Cancel the agent’s current turn (/stop)';
+        b.onclick = () => api('say', { room, text: '/stop' });
+        el.append(' ', b);
+    }
 }
 function noteTyping(d) {
     if (d.user && d.user === meId) return; // own ping echoes back
@@ -18,7 +28,11 @@ function noteTyping(d) {
     if (!d.name || d.off) typing.delete(d.name);
     else {
         clearTimeout(typing.get(d.name)?.timer);
-        typing.set(d.name, { timer: setTimeout(() => { typing.delete(d.name); renderTyping(); }, d.ai ? 90000 : 4000) });
+        // An agent's turn runs minutes — no expiry: the SSE drop on a dead
+        // server already clears via loadRoom, and a hung turn's stop button
+        // is the escape.
+        const ttl = !d.ai ? 4000 : agentTyping(d.name) ? 0 : 90000;
+        typing.set(d.name, { timer: ttl ? setTimeout(() => { typing.delete(d.name); renderTyping(); }, ttl) : 0 });
     }
     renderTyping();
 }

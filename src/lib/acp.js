@@ -291,6 +291,15 @@ async function spawnSession(roomId, card) {
     const made = await request(s, 'session/new', { cwd: s.cwd, mcpServers: [] });
     s.sessionId = made.sessionId;
     s.agentInfo = init?.agentInfo;
+    // The remote agent already holds this room's history on its own side —
+    // deliver only what hasn't been sent, starting with the line that
+    // triggered this spawn. Seeding just before the newest sys=0 line keeps
+    // the `> lastMsgId` fetch honest without replaying scrollback the far
+    // side already has (the old lastMsgId=0 replayed the room's OLDEST 30
+    // lines — the agent answered ancient history and never saw the trigger).
+    const tail = db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=? AND IFNULL(sys,0)=0')
+        .get(roomId).m || 0;
+    s.lastMsgId = Math.max(0, tail - 1);
     sessions.set(key, s);
     return s;
 }
@@ -349,15 +358,21 @@ export async function acpReply(roomId, card, beforeId) {
         // turn waited (watchdog kill, remote exit), ensure() spawns a fresh
         // one rather than bouncing every queued say off a corpse.
         const s = await ensure(roomId, card);
-        let text;
+        let text, newLast;
         if (beforeId) {
             // Swipe/regen: the room can't rewind the agent's own session —
             // ask for another take on its last answer instead.
             text = `(${card.name}, your previous answer was rejected — answer the last message again, differently.)`;
         } else {
+            // Newest-30 undelivered, chronological — a gap over 30 keeps the
+            // tail (and the trigger line) rather than replaying from the far
+            // end of the backlog.
             const rows = db.prepare(MSG_SQL + ` WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND IFNULL(m.sys,0)=0
-                ORDER BY m.messages_id_pk LIMIT 30`).all(roomId, s.lastMsgId);
-            if (rows.length) s.lastMsgId = rows.at(-1).id;
+                ORDER BY m.messages_id_pk DESC LIMIT 30`).all(roomId, s.lastMsgId).reverse();
+            // Not committed to lastMsgId yet — advancing before the prompt
+            // resolves means a timed-out/cancelled turn eats lines it never
+            // delivered; the next turn replays them.
+            newLast = rows.length ? rows.at(-1).id : s.lastMsgId;
             const lines = rows.map(m => `${m.name}: ${m.text}${m.image ? ' [image]' : ''}`);
             // Every turn gets a frame, not just the first — after idle or a
             // run of task work, a bare "Name: text" line reads as noise in the
@@ -373,6 +388,10 @@ export async function acpReply(roomId, card, beforeId) {
                 ? `[New room messages — reply as ${card.name}, a member of this chat.${gapNote}]\n\n`
                 : `[This is the BOLLOCKS group chat "${db.prepare('SELECT name FROM rooms WHERE rooms_id_pk=?').get(roomId)?.name || roomId}" — you are ${card.name}. ` +
                   `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
+                  // A remote agent (nc/ssh command) can resume with its own
+                  // context — the bollocks side sees a fresh session, the
+                  // far side may still hold yesterday's task.
+                  `If you already have work in progress, park it — the lines below are the room's current turn unless they clearly continue it. ` +
                   `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
             s.greeted = true;
             // The card's prompt overrides wrap the lines on every turn —
@@ -414,6 +433,7 @@ export async function acpReply(roomId, card, beforeId) {
                 sessionId: s.sessionId, prompt: [{ type: 'text', text }],
             });
         } finally { s.turnActive = false; clearTimeout(watchdog); clearTimeout(killTimer); }
+        s.lastMsgId = newLast ?? s.lastMsgId; // prompt resolved — the lines are delivered
         const reply = s.replyBuf.trim();
         if (s.thoughtBuf.trim()) {
             postSys(roomId, `${card.name} → thought → ${s.thoughtBuf.trim().slice(0, 800)}`);

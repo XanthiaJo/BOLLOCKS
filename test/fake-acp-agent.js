@@ -73,6 +73,9 @@ function onMsg(m) {
             pending.set('fs-req', { sid, id: m.id });
             return send({ jsonrpc: '2.0', id: 'fs-req', method: 'fs/read_text_file', params: { sessionId: sid, path: 'hello.txt' } });
         }
+        // 'echo' answers with the whole prompt text so tests can assert
+        // exactly which room lines were (and weren't) delivered.
+        if (/echo/i.test(lastLine)) return finish(sid, m.id, `Echo:${text}`);
         return finish(sid, m.id, 'Fake agent reply.');
     }
     // Client responses to the requests we made.
