@@ -479,9 +479,10 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 
 /* accordion — setupAcc() wraps <h4> sections; usable on any page */
 .acc{background:var(--panel);border:1px solid var(--accent);border-radius:8px;margin:10px 0;overflow:hidden;box-shadow:0 2px 6px var(--shadow)}
-.acc-h{background:var(--accent);padding:7px 10px;cursor:pointer;font-size:.9em;font-weight:700;color:var(--text);display:flex;justify-content:space-between;align-items:center;user-select:none;gap:10px}
+.acc-h{background:var(--accent);padding:7px 10px;cursor:pointer;font-size:.9em;font-weight:700;color:var(--text);display:flex;justify-content:space-between;align-items:flex-start;user-select:none;gap:10px}
 /* buttons + arrow anchor to the title line, not the block's vertical middle */
 .acc-h .accedit,.acc-h .arrow{flex:none}
+.acc-h .arrow{align-self:center}
 .acc-h:hover{filter:brightness(1.25)}
 .acc-h .arrow{transition:transform .15s;font-size:.9em}
 .acc-t{min-width:0}
@@ -491,7 +492,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 .acc-h .accedit{display:flex;gap:6px;align-items:center;margin-left:auto}
 /* uniform chips — neutral text tint on the --accent banner; colored
    pairs (green/red) clashed at this scale */
-.acc-h .accedit button{display:inline-flex;align-items:center;justify-content:center;height:20px;line-height:1;padding:0 10px;font-size:.82em;font-weight:400;background:color-mix(in srgb,var(--text),transparent 82%);border-color:color-mix(in srgb,var(--text),transparent 60%);color:var(--text)}
+.acc-h .accedit button{display:inline-flex;align-items:center;justify-content:center;height:20px;line-height:1;margin:0;padding:0 10px;font-size:.82em;font-weight:400;background:color-mix(in srgb,var(--text),transparent 82%);border-color:color-mix(in srgb,var(--text),transparent 60%);color:var(--text)}
 .acc-h .accedit button:hover{background:color-mix(in srgb,var(--text),transparent 68%)}
 /* the ✕ glyph is a fallback-font symbol — a fixed square keeps it centered */
 .acc-h .accedit button.del{width:22px;padding:0}
