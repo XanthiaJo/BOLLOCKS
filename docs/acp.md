@@ -27,6 +27,9 @@ or wedged transport is killed and respawned on the next trigger.
   posts each `session/request_permission` as a sys line answered with
   `/allow` or `/deny`; unanswered for 5 minutes = denied. Both are
   selectable on the Agents page.
+- **System prompt / Post-history note** — steering that wraps *every*
+  room turn, not just session start: the system prompt goes ahead of
+  the new lines, the post-history note after them. Both optional.
 
 Seat the card in a room like any other member — but an agent room is
 **strictly 1:1** (#500). There is no "ACP room" flag to set: a room
@@ -52,12 +55,18 @@ speaks when spoken to.
 
 ## What lands in the room
 
-- The reply → a normal AI message under the card's name.
+- The reply → a normal AI message under the card's name. Text the agent
+  emits *between* tool calls posts in order as it arrives — a turn that
+  talks, works, then talks again lands as separate in-order messages,
+  not one lump at the end.
 - Tool calls → `Name → <verb> → <title>` sys lines (verb from the call's
-  kind: run/read/edit/…), updated in place with the outcome. They're
-  stype `tool`, so the per-device sys toggles cover them.
-- Plans → a `Name → plan → …` line; thinking → one `Name → thought → …`
-  line per turn.
+  kind: run/read/edit/…; the title carries the actual command line or
+  file paths — `ls src/`, `— /work/app.js, /work/util.js`), updated in
+  place with the outcome. They're stype `tool`, so the per-device sys
+  toggles cover them.
+- Plans → a `Name → plan → …` line; thinking → `Name → thought → …`
+  lines, one per segment — flushed whenever a tool call interrupts, so
+  thoughts land in the order they were written.
 - Permission prompts → `Name → permission → <title> — reply /allow or
   /deny`, updated in place with the answer. Concurrent prompts queue —
   `/allow`/`/deny` answer the oldest waiting one first.
@@ -68,9 +77,14 @@ speaks when spoken to.
 
 One ACP session per (room, card), kept alive in `src/lib/acp.js` — the
 agent holds its own context; BOLLOCKS sends only the messages the session
-hasn't seen yet, as the room's `Name: text` transcript format, with a
-one-time orientation preamble on the first turn. Turns are serialized per
-session — a say mid-task queues as the next prompt.
+hasn't seen yet, as the room's `Name: text` transcript format. Every turn
+is framed, not just the first: the debut carries the full orientation
+preamble (room name, who the agent is, the line format), later turns open
+with `[New room messages — reply as <name>, a member of this chat.]` so a
+bare transcript line after task work still reads as conversation. The
+card's `system_prompt` wraps ahead of the lines and its
+`post_history_instructions` after them, on every turn. Turns are
+serialized per session — a say mid-task queues as the next prompt.
 
 The server is the ACP *client*. For a **local** card (`acp_cwd` exists
 here) it answers the agent's `fs/read_text_file`/`fs/write_text_file`
@@ -110,5 +124,7 @@ probe-killed by a queued say.
   prompt (`session/load` isn't used). A respawned session re-sees the
   recent room lines but loses whatever context the agent held
   internally.
-- **No streaming text yet** — reply chunks accumulate into the final
-  message; live progress shows through the tool-call and plan sys lines.
+- **Streaming is segment-granular, not token-granular** — reply text
+  still accumulates, but each run of text between tool calls posts as
+  soon as the next tool call (or the turn end) arrives. Live progress
+  between those beats shows through the tool-call and plan sys lines.

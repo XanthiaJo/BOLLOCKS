@@ -40,8 +40,7 @@ function renderMemAct(p) { memActP = p || null; syncMemAct(); }
 function syncMemAct() {
     const on = !!(roomIsOwner && memActP);
     document.querySelectorAll('#sysvis .emit').forEach(e => { e.hidden = !on; });
-    if (!on || !$('memact_on')) return;
-    $('memact_on').checked = !!memActP.mem_activity;
+    if (!on) return;
     for (const pass of ['extract', 'state', 'sweep', 'audit', 'arc'])
         $(`ma_${pass}`).value = memActP[`mem_act_${pass}`] || (pass === 'arc' ? 'off' : 'summary');
 }

@@ -254,7 +254,6 @@ CREATE TABLE IF NOT EXISTS mem_profiles (
     mem_triggers INTEGER DEFAULT 1,
     mem_autotune INTEGER DEFAULT 0,
     mem_refresh INTEGER DEFAULT 1,
-    mem_activity INTEGER DEFAULT 0,
     mem_activity_detail INTEGER DEFAULT 0,
     mem_act_extract TEXT DEFAULT 'summary',
     mem_act_state TEXT DEFAULT 'summary',
@@ -693,67 +692,72 @@ export const MIGRATIONS = [
         ];
         for (const run of squashed) run();
     }],
-            // Squashed by scripts/squash-migrations.mjs — these steps ran as
-    // v0.11.0-baseline-2, msg-for-user. The baseline re-runs them so
+                // Squashed by scripts/squash-migrations.mjs — these steps ran as
+    // v0.11.0-baseline-3, room-img-keep. The baseline re-runs them so
     // DBs that missed any still apply them; idempotence makes the re-run
     // a no-op on DBs already past them.
-    ['v0.11.0-baseline-3', () => {
+    ['v0.11.0-baseline-2', () => {
         const squashed = [
-            // v0.11.0-baseline-2
+            // v0.11.0-baseline-3
             () => {
                     const squashed = [
-                        // tldr-min-msgs
-                        () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6'),
-                        // memories-audit
+                        // v0.11.0-baseline-2
                         () => {
-                                addCol('memories', 'updated', 'TEXT');
-                                addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
-                                db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
-                                db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
-                                    (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
-                                    (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
-                                    WHERE owner_users_id_fk IS NULL`);
+                                const squashed = [
+                                    // tldr-min-msgs
+                                    () => addCol('user_tldr', 'min_msgs', 'INTEGER DEFAULT 6'),
+                                    // memories-audit
+                                    () => {
+                                            addCol('memories', 'updated', 'TEXT');
+                                            addCol('memories', 'owner_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
+                                            db.exec('UPDATE memories SET updated=created WHERE updated IS NULL');
+                                            db.exec(`UPDATE memories SET owner_users_id_fk=COALESCE(
+                                                (SELECT r.owner_users_id_fk FROM room_memories rm JOIN rooms r ON r.rooms_id_pk=rm.rooms_id_fk WHERE rm.memories_id_fk=memories.memories_id_pk LIMIT 1),
+                                                (SELECT c.owner_users_id_fk FROM memory_cards mc JOIN cards c ON c.cards_id_pk=mc.cards_id_fk WHERE mc.memories_id_fk=memories.memories_id_pk LIMIT 1))
+                                                WHERE owner_users_id_fk IS NULL`);
+                                        },
+                                    // memprofile-prompt-dials
+                                    () => {
+                                            addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
+                                            addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
+                                            addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
+                                        },
+                                    // tool-conns
+                                    () => {
+                                            const byUser = new Map();
+                                            for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
+                                                const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
+                                                let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
+                                                if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
+                                                if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
+                                                byUser.set(p.users_id_fk, e);
+                                            }
+                                            for (const [uid, e] of byUser) {
+                                                const s = userSettings(uid);
+                                                if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
+                                                if (e.worker && !s.img_worker) s.img_worker = e.worker;
+                                                db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
+                                            }
+                                        },
+                                    // mem-prompt-append
+                                    () => {
+                                            addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+                                        }
+                                ];
+                                for (const run of squashed) run();
                             },
-                        // memprofile-prompt-dials
+                        // msg-for-user
                         () => {
-                                addCol('mem_profiles', 'mem_sweep_prompt', "TEXT DEFAULT ''");
-                                addCol('mem_profiles', 'mem_close_prompt', "TEXT DEFAULT ''");
-                                addCol('mem_profiles', 'mem_arc_members_prompt', "TEXT DEFAULT ''");
-                            },
-                        // tool-conns
-                        () => {
-                                const byUser = new Map();
-                                for (const p of db.prepare('SELECT users_id_fk, api_profiles_id_pk AS id, tools, is_vision, active FROM api_profiles').all()) {
-                                    const e = byUser.get(p.users_id_fk) || { conns: {}, worker: 0, rank: -1 };
-                                    let names = []; try { names = JSON.parse(p.tools || '[]'); } catch { /* fall through */ }
-                                    if (Array.isArray(names)) for (const n of names) (e.conns[n] ||= []).push(p.id);
-                                    if (p.is_vision && p.active > e.rank) { e.worker = p.id; e.rank = p.active; }
-                                    byUser.set(p.users_id_fk, e);
-                                }
-                                for (const [uid, e] of byUser) {
-                                    const s = userSettings(uid);
-                                    if (Object.keys(e.conns).length && !s.tool_conns) s.tool_conns = e.conns;
-                                    if (e.worker && !s.img_worker) s.img_worker = e.worker;
-                                    db.prepare('UPDATE users SET settings=? WHERE users_id_pk=?').run(JSON.stringify(s), uid);
-                                }
-                            },
-                        // mem-prompt-append
-                        () => {
-                                addCol('mem_profiles', 'mem_prompt_append', "TEXT DEFAULT '[]'");
+                                addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
                             }
                     ];
                     for (const run of squashed) run();
                 },
-            // msg-for-user
-            () => {
-                    addCol('messages', 'for_users_id_fk', 'INTEGER REFERENCES users(users_id_pk)');
-                }
+            // room-img-keep
+            () => addCol('rooms', 'img_keep', 'INTEGER DEFAULT 0')
         ];
         for (const run of squashed) run();
     }],
-    // #349 — per-room image retention: 0 keeps every chat image forever;
-    // N trims the oldest image'd rows past N on each new attachment.
-    ['room-img-keep', () => addCol('rooms', 'img_keep', 'INTEGER DEFAULT 0')],
     // Chat images move under msgimg/<roomId>/ — messages.image stores the
     // relative path '<roomId>/<file>'; leftover top-level files nothing
     // references drop into msgimg/_/ rather than being silently unlinked.
@@ -1164,6 +1168,13 @@ export const MIGRATIONS = [
             WHERE cards_id_pk IN (SELECT cards_id_fk FROM card_acp)`);
         for (const c of ['acp_command', 'acp_cwd', 'acp_perms'])
             if (colsOf('cards').includes(c)) db.exec(`ALTER TABLE cards DROP COLUMN ${c}`);
+    }],
+    // The emit-side master toggle is gone — a single checkbox muting every
+    // room sharing a profile turned out to be a footgun (#479). Per-pass
+    // 'off' is the mute; per-device sys toggles cover "don't show me".
+    ['drop-mem-activity', () => {
+        if (colsOf('mem_profiles').includes('mem_activity'))
+            db.exec('ALTER TABLE mem_profiles DROP COLUMN mem_activity');
     }],
 ];
 

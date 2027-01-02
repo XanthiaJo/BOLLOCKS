@@ -1,20 +1,16 @@
-let me={},users=[],editId=0;
-initHead($('pagehead'),{
-  title:'User management',
-  newBtn:{id:'btn_new',label:'+ New user',onclick:'newUser()'},
-});
-setupAcc($('userpanel'),'mp_admin_acc',['Users'],{ph:false});
+let me={},users=[],editId=0,newOpen=false;
+initHead($('pagehead'),{title:'User management'});
 
 function row(u){
-    if(editId===u.id) return `<div class="rprof db">
+    if(editId===u.id) return `<div class="card editing">
         <div class="edhead" data-save="saveEdit" data-cancel="cancelEdit"><h3>Edit ${esc(u.handle)}</h3></div>
         ${epField({id:'edhandle',type:'text',label:'Handle',val:u.handle})}
         ${epField({id:'edemail',type:'text',input:'email',label:'Email',val:u.email})}
         ${epField({id:'edpass',type:'text',input:'password',label:'New password',note:'(blank = unchanged)',ph:'leave blank to keep'})}
     </div>`;
     const soleAdmin=u.admin&&users.filter(x=>x.admin).length===1;
-    return `<div class="rprof"><div class="txt"><div class="n">${esc(u.handle)}${u.admin?' <small class="txa">admin</small>':''}</div>
-        <div class="m">${u.email?esc(u.email)+' · ':''}${u.persona_name?'persona '+esc(u.persona_name):'no persona'}</div></div>
+    return `<div class="card"><div><div class="name">${esc(u.handle)}${u.admin?' <small class="txa">admin</small>':''}</div>
+        <div class="meta">${u.email?esc(u.email)+' · ':''}${u.persona_name?'persona '+esc(u.persona_name):'no persona'}</div></div>
         <div class="btns">
             <label class="cb nomargin" title="${soleAdmin?'the last admin cannot be demoted':'site admin'}">
               <input type="checkbox"${u.admin?' checked':''}${soleAdmin?' disabled':''} onchange="setAdmin(${u.id},this.checked)"> admin</label>
@@ -24,11 +20,21 @@ function row(u){
 }
 async function load(){
     users=(await get('admin/users')).users||[];
-    $('list').innerHTML=users.map(row).join('')||'<div class="hint">no users</div>';
+    // No picker on this page — the create action trails the list inside
+    // the section (the initSidebar buttons shape); clicked, it swaps for
+    // the new-user form card in place (the editUser card shape).
+    $('list').innerHTML=(users.map(row).join('')||'<div class="hint">no users</div>')
+        +(newOpen
+            ?`<div class="card editing"><div class="edhead" data-save="saveNew" data-cancel="cancelNew"><h3>New user</h3></div>
+                ${epField({id:'newhandle',type:'text',label:'Handle',ph:'handle'})}
+                ${epField({id:'newemail',type:'text',input:'email',label:'Email',note:'(optional)',ph:'email'})}
+                ${epField({id:'newpass',type:'password',label:'Password',ph:'password'})}
+                <div class="hint">They can change their handle, email and password under Profile settings.</div></div>`
+            :'<button class="act wfull mt6" id="btn_new" onclick="newUser()">+ New user</button>');
     initEdHeads($('list'));
 }
-function newUser(){$('newbox').hidden=!$('newbox').hidden}
-function cancelNew(){$('newbox').hidden=true;for(const i of['newhandle','newemail','newpass'])$(i).value=''}
+function newUser(){newOpen=true;load();$('newhandle').focus({preventScroll:true})}
+function cancelNew(){newOpen=false;load()}
 async function saveNew(){
     const handle=$('newhandle').value.trim(),password=$('newpass').value,email=$('newemail').value.trim();
     if(!handle||!password)return mpAlert('handle and password required');

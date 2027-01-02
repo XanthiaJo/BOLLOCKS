@@ -600,15 +600,16 @@ function fillSel(el, items, selId, ph) {
               when omitted; the crumb line replaces the bare h2 as the heading
      tabs:    [{id?,label,on?,onclick}]           pill row
      select:  {id,onchange}                       dropdown (row 4)
-     newBtn:  {id?,label,onclick}                 page-level "+ New X" (row 1)
-     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item buttons (row 4)
+     actions: [{id?,label,cls?,hidden?,onclick}]  picked-item + child-create buttons (row 4)
      barHtml: raw html                            controls (row 4) */
 // mpCrumbHtml — the 'Home▾ › Group▾ › Page' row shared by initHead and
 // pages with custom headers (chat). The Home and Group segments drop
-// down their page lists; the current segment drops the page's own tabs
-// — only when the page has any, else it's plain text (and curSwitch:false
-// forces text, e.g. chat's room-name line). curId ids the
-// current-segment label so callers can rewrite it ($('chatname')).
+// down their page lists; the current segment drops whatever tabs the
+// caller passes — page tabs on most pages, the room list on chat —
+// only when the list is non-empty, else it's plain text (and
+// curSwitch:false forces text). curId ids the current-segment label so
+// callers can rewrite it ($('chatname')); with a switcher the id lands
+// on an inner span so a rename keeps the ▾.
 function mpCrumbHtml(cr, { cur = '', curId = '', curSwitch = true, tabs = [] } = {}) {
     if (!cr && !cur) return '';
     const home = window.mpHomeGroups?.() || [];
@@ -620,12 +621,12 @@ function mpCrumbHtml(cr, { cur = '', curId = '', curSwitch = true, tabs = [] } =
         + (home.length ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">Home<span class="garrow">▾</span></a><div class="navdrop">${home.map(g => `<a href="${g.h}">${g.l}</a>`).join('')}</div></span><span class="csep">›</span>` : '')
         + (cr?.grp ? `<span class="navgrp crumb-par"><a class="navgrp-tgl">${cr.grp.l}<span class="garrow">▾</span></a><div class="navdrop crumbdrop" data-grp="${cr.grp.l}">${sibLinks()}</div></span><span class="csep">›</span>` : '')
         + (curSwitch && tabs.length
-            ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop">${tabLinks()}</div></span>`
+            ? `<span class="navgrp crumb-cur"><a class="navgrp-tgl">${curId ? `<span id="${curId}">${cur}</span>` : cur}<span class="garrow">▾</span></a><div class="navdrop crumbdrop">${tabLinks()}</div></span>`
             : `<span class="cur-txt"${curId ? ` id="${curId}"` : ''}>${cur}</span>`)
         + '</div>';
 }
 
-function initHead(root, { title = '', crumbs, tabs = [], select = null, actions = [], newBtn = null, barHtml = '' } = {}) {
+function initHead(root, { title = '', crumbs, tabs = [], select = null, actions = [], barHtml = '' } = {}) {
     const btn = b => `<button class="${b.cls || ''}"${b.id ? ` id="${b.id}"` : ''}${b.hidden ? ' hidden' : ''}${b['data-kind'] ? ` data-kind="${b['data-kind']}"` : ''} onclick="${b.onclick}">${b.label}</button>`;
     const tab = t => t.href
         ? `<a class="tab${t.on ? ' on' : ''}" href="${t.href}">${t.label}</a>`
@@ -638,8 +639,7 @@ function initHead(root, { title = '', crumbs, tabs = [], select = null, actions 
     const crumbRow = mpCrumbHtml(cr, { cur, tabs });
     // The crumb row lives on the page backdrop (#pgcrumb, above the
     // cards) — the cvhead keeps only the controls rows.
-    $('pgcrumb').innerHTML = crumbRow
-        + (newBtn ? `<span class="cvbtns"><button class="act"${newBtn.id ? ` id="${newBtn.id}"` : ''} onclick="${newBtn.onclick}">${newBtn.label}</button></span>` : '');
+    $('pgcrumb').innerHTML = crumbRow;
     const bar = `${select ? `<select id="${select.id}" class="hd-select" onchange="${select.onchange}"></select>` : ''}${actions.map(btn).join('')}${barHtml}`;
     root.innerHTML = '<div class="cvhead">'
         + (tabs.length ? '<div class="tabs hd-tabs">' + tabs.map(tab).join('') + '</div>' : '')

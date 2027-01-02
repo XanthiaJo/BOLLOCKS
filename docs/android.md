@@ -84,15 +84,19 @@ other artifacts.
 
 - **Badge granularity is ~15 minutes** — the background poll rides a
   JobScheduler job (the platform's minimum period; doze can stretch it).
-  Two notification paths come out of each poll: a silent "unread" carrier
-  that just mirrors the count (that is what launchers badge from), and a
-  "New messages" alert on the `chat` channel that fires when a room's
-  count grew since the previous poll — skipped while the app is on
-  screen (you're watching them land) and on the first poll after a
-  baseline. The job replays the token + seen map `badge.js` mirrors
-  into prefs via `BOLLOCKS.syncSession`; a cleared/expired token no-ops
-  it. Channels are user-tunable — kill the alert's sound or the carrier
-  entirely in the app's notification settings.
+  The tray is a notification group: a silent "unread" summary mirrors the
+  total (that is what launchers badge from — and it names the room when
+  only one room is fresh), with one child per unread room under it on the
+  `chat` channel — each swipes away on its own and taps through to its
+  room via `?room=N`. Children re-ping only when a room's count grows
+  past its acknowledged count (`badge_ack` — written on swipe or
+  app-open), stay silent at baseline, and don't post while the app is on
+  screen (you're watching them land). The job replays the token + seen
+  map `badge.js` mirrors into prefs via `BOLLOCKS.syncSession`; read
+  state itself is per-user server-side (`users.settings.seen`), so a
+  room read on any device stops counting everywhere. A cleared/expired
+  token no-ops it. Channels are user-tunable — kill the children's sound
+  or the carrier entirely in the app's notification settings.
 - **No Web Speech API in Android WebView** — the TTS button
   (`speechSynthesis`) will be silent inside the APK. Dictation
   (`MediaRecorder` → `/api/stt`) *does* work once the mic permission grants.

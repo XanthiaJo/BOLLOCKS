@@ -1,6 +1,11 @@
 let token = localStorage.mp_token || '';
 let me = '';
-let room = Number(localStorage.mp_room || 0);
+// ?room=N deep-links (Android notification taps, shareable links) —
+// consume the param so a later reload doesn't pin the room.
+const roomParam = new URLSearchParams(location.search).get('room');
+if (roomParam) history.replaceState(null, '', location.pathname);
+let room = Number(roomParam || localStorage.mp_room || 0);
+if (roomParam && room) localStorage.mp_room = room;
 let es = null;
 // SSE liveness: the server sends a real hb event every 20s; esLastSeen is
 // the last time ANY stream event arrived. A suspended app can keep a dead
@@ -88,8 +93,7 @@ $('optbox').innerHTML = `
 // Interface tab — everything below is per-device (localStorage-backed), same
 // room settings unaffected.
 $('devbox').innerHTML =
-    epField({ id: 'themesel', label: 'Theme', note: 'per-device', type: 'select', options: Object.entries(THEMES).map(([v, label]) => ({ v, label })), val: localStorage.mp_theme || '', onchange: 'setTheme(this.value)' })
-    + `<h4>Composer</h4>`
+    `<h4>Composer</h4>`
     + epField({ id: 'entersend', label: 'Enter key sends', type: 'check', onchange: "localStorage.mp_entersend=this.checked?'1':'0'" })
     + epField({ id: 'tool_emoji', label: 'Emoji picker', type: 'check', title: 'Desktop only — touch keyboards have their own emoji', onchange: "setTool('emoji',this.checked)" })
     + epField({ id: 'tool_tts', label: 'Read-aloud button', type: 'check', onchange: "setTool('tts',this.checked)" })
@@ -102,7 +106,7 @@ $('devbox').innerHTML =
 // selects) and the mem master row the activity post switch. Rendered
 // hidden; syncMemAct (roomopt.js) shows + fills them for the room owner.
 const MEM_EMIT = {
-    mem: `<label class="lvl" title="Room-wide — post memory → lines when passes run, and flash the indicator">post <input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)"></label>`,
+    mem: ``,
     mem_extract: `<select id="ma_extract" class="emitsel" title="Room-wide — extraction pass: what it stored or refused" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select>`,
     mem_state: `<select id="ma_state" class="emitsel" title="Room-wide — scene-state refresh; 'changes' lists added/changed/dropped keys" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select>`,
     mem_audit: `<select id="ma_audit" class="emitsel" title="Room-wide — state audit corrections and retractions" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
@@ -181,7 +185,10 @@ async function loadRoom() {
     $('msgs').innerHTML = '';
     (r.messages || []).forEach(addMsg);
     hasMore = !!r.hasMore; updateMoreBtn();
-    mpMarkSeen(room, r.messages?.at(-1)?.id);
+    // A refire while hidden (SSE error retry, zombie watchdog) mustn't
+    // read the room on the user's behalf — seen only counts when the
+    // room is actually on screen.
+    if (!document.hidden) mpMarkSeen(room, r.messages?.at(-1)?.id);
     // Members split into AI / People groups — headers only when both exist.
     const memRow = m => `<div class="member">` +
         `<a href="/${m.acp ? 'agents' : 'characters'}.html?id=${m.cards_id_fk || m.persona_id}"><img class="av" src="/api/avatar?id=${m.cards_id_fk || m.persona_id || 0}" onerror="this.hidden=true"></a>` +
@@ -248,7 +255,7 @@ async function loadRoom() {
             });
         }
         if (d.type === 'mem') {
-            if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
+            if (sysShow.mem !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
             if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }
         }
     };
@@ -279,6 +286,13 @@ async function renderRooms(rooms) {
     fillSel('roomsel', items, room, '— pick a chat —');
     const meta = (rooms || []).find(r => r.id === room);
     const acts = $('roomacts'); if (acts) acts.hidden = !meta?.is_owner;
+    // The room name is the crumb's current segment — its dropdown lists
+    // every chat (plus + New chat), same entries the picker offers.
+    $('pgcrumb').innerHTML = mpCrumbHtml(mpCrumbs(), {
+        cur: meta?.name || (room ? `room ${room}` : 'Chat'), curId: 'chatname',
+        tabs: items.map(i => ({ label: i.name, onclick: `pick(${i.id})`, on: i.id === room }))
+            .concat([{ label: '+ New chat', onclick: 'newRoom()' }]),
+    });
     mpPaintUnread();
 }
 function roomSel(s) {
@@ -360,8 +374,8 @@ function renderLastMem(m) {
 }
 async function start() {
     // The chat header uses the shared crumb row on the page backdrop —
-    // the room name fills the current segment (chatname), plain text
-    // rather than a page switcher.
+    // renderRooms rebuilds it once the room list lands: the room name is
+    // the current segment (chatname) and drops the chat switcher.
     $('pgcrumb').innerHTML = mpCrumbHtml(mpCrumbs(), { cur: 'Chat', curId: 'chatname', curSwitch: false });
     $('entersend').checked = localStorage.mp_entersend === undefined
         ? !matchMedia('(pointer:coarse)').matches

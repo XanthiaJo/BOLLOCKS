@@ -17,21 +17,10 @@
 <main class="narrow">
   <div id="pagehead"></div>
   <div class="panel settings" id="profpanel">
-    <h4>Profile settings</h4>
-    <div class="lbl">Username</div>
-    <input id="p_handle" autocomplete="username">
-    <div class="lbl">Email</div>
-    <input id="p_email" type="email" autocomplete="email">
-    <button onclick="saveProfile()" class="mt12">Save</button>
-    <h4>Change password</h4>
-    <div class="lbl">Current password</div>
-    <input id="pw_cur" type="password" autocomplete="current-password">
-    <div class="lbl">New password</div>
-    <input id="pw_new" type="password" autocomplete="new-password">
-    <div class="lbl">Confirm new password</div>
-    <input id="pw_new2" type="password" autocomplete="new-password">
-    <button onclick="savePw()" class="mt12">Change password</button>
+    <div class="edhead" data-edlock data-save="profSave" data-cancel="profCancel"><h3>Profile</h3></div>
+    <div id="profbody"></div>
   </div>
+  <div id="iface"></div>
 </main>
 </div>
 <script src="js/layout.js"></script>
@@ -41,25 +30,42 @@
 
 initHead($('pagehead'),{title:'Profile'});
 
-async function load(){
-  const m=await get('me');
-  $('p_handle').value=m.handle||'';
-  $('p_email').value=m.email||'';
+function render(m){
+  $('profbody').innerHTML=
+    pgroupHtml({title:'Account',fields:[
+      {id:'p_handle',label:'Username',val:m.handle||'',attrs:'autocomplete="username"'},
+      {id:'p_email',label:'Email',val:m.email||'',attrs:'type="email" autocomplete="email"'}]})+
+    pgroupHtml({title:'Password',fields:[
+      {id:'pw_cur',label:'Current password',attrs:'type="password" autocomplete="current-password"'},
+      {id:'pw_new',label:'New password',attrs:'type="password" autocomplete="new-password"'},
+      {id:'pw_new2',label:'Confirm new password',attrs:'type="password" autocomplete="new-password"'}]});
+  collapseGroups($('profbody'),'mp_prof_');
+  $('iface').innerHTML=pgroupHtml({title:'Interface',fields:[
+    {id:'themesel',type:'select',label:'Theme',onchange:'setTheme(this.value)',
+     options:Object.entries(THEMES).map(([v,l])=>({v,label:l,sel:(localStorage.mp_theme||'')===v})),
+     hint:'Per-device — follows this browser, not your account.'}]});
+  collapseGroups($('iface'),'mp_prof_');
+  edSetEditing($('profpanel'),false);
 }
-async function saveProfile(){
-  const r=await api('me/update',{handle:$('p_handle').value.trim(),email:$('p_email').value.trim()});
-  if(r.error)return mpAlert(r.error);
+async function load(){render(await get('me'));}
+window.profSave=async()=>{
+  for(const acc of $('profpanel').querySelectorAll('.acc.aced')){
+    const t=acc.querySelector('.acc-h')?.dataset.acc;
+    if(t==='Account'){
+      const r=await api('me/update',{handle:$('p_handle').value.trim(),email:$('p_email').value.trim()});
+      if(r.error)return mpAlert(r.error);
+    }
+    if(t==='Password'){
+      if(!$('pw_new').value)return mpAlert('new password required');
+      if($('pw_new').value!==$('pw_new2').value)return mpAlert('passwords do not match');
+      const r=await api('me/password',{current:$('pw_cur').value,password:$('pw_new').value});
+      if(r.error)return mpAlert(r.error);
+      $('pw_cur').value=$('pw_new').value=$('pw_new2').value='';
+    }
+  }
   mpFlashSaved();
-}
-async function savePw(){
-  if(!$('pw_new').value)return mpAlert('new password required');
-  if($('pw_new').value!==$('pw_new2').value)return mpAlert('passwords do not match');
-  const r=await api('me/password',{current:$('pw_cur').value,password:$('pw_new').value});
-  if(r.error)return mpAlert(r.error);
-  $('pw_cur').value=$('pw_new').value=$('pw_new2').value='';
-  mpFlashSaved('Password changed');
-}
-setupAcc($('profpanel'),'mp_profile_acc',['Profile settings','Change password']);
+};
+window.profCancel=()=>load();
 load();
 </script>
 </body>

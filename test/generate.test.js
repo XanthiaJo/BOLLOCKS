@@ -550,11 +550,11 @@ describe('generation (mock LLM)', () => {
         } finally { await ext.close(); }
     });
 
-    test('mem_activity posts extraction/state/sweep notes as mem sys lines', async () => {
+    test('mem act levels post extraction/state/sweep notes as mem sys lines', async () => {
         const ext = await mockLLM('- [fact] Wren hums. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'Extract3', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'Ext3', auto: true, every: 1, activity: true, profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Ext3', auto: true, every: 1, profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'MemNote room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
@@ -570,7 +570,7 @@ describe('generation (mock LLM)', () => {
         const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'ExtractD', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, activity: true, actExtract: 'detail', profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtD', auto: true, every: 1, actExtract: 'detail', profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'MemDetail room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
@@ -589,7 +589,7 @@ describe('generation (mock LLM)', () => {
         const ext = await mockLLM('- [fact] Wren hums a tune. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'ExtractL', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'ExtL', auto: true, every: 1, activity: true, activityDetail: true, profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'ExtL', auto: true, every: 1, activityDetail: true, profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'MemLegacy room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             await s.post('say', { room: mroom, text: 'Wren hummed a tune.' });
@@ -606,7 +606,7 @@ describe('generation (mock LLM)', () => {
             : '- [fact] Wren hums. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'LvlOff', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'LvlOff', auto: true, every: 1, activity: true,
+            const mp = (await s.post('memprofiles', { name: 'LvlOff', auto: true, every: 1,
                 state: 1, stateEvery: 1, actExtract: 'off', actState: 'summary', profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'LvlOff room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
@@ -631,7 +631,7 @@ describe('generation (mock LLM)', () => {
             : '- [fact] Wren hums. (triggers: hum)');
         try {
             const profId = (await s.post('profiles', { name: 'LvlDiff', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
-            const mp = (await s.post('memprofiles', { name: 'LvlDiff', auto: true, every: 1, activity: true,
+            const mp = (await s.post('memprofiles', { name: 'LvlDiff', auto: true, every: 1,
                 state: 1, stateEvery: 1, actState: 'diffs', profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'LvlDiff room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
@@ -2101,7 +2101,7 @@ describe('generation (mock LLM)', () => {
             const profId = (await s.post('profiles', { name: 'Thr', apiUrl: `${ext.url}/v1`, model: 'mock-7b' })).json.id;
             // Interval 100 can never be met here — only the % of max_context
             // accumulated since the watermark can fire the pass.
-            const mp = (await s.post('memprofiles', { name: 'Thr', every: 100, contextThreshold: 1, activity: true, profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Thr', every: 100, contextThreshold: 1, profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'Threshold room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             const st = await openStream(s, mroom);
@@ -2113,7 +2113,7 @@ describe('generation (mock LLM)', () => {
             // pass, and its text still joined the extracted span.
             assert.equal(ext.requests.filter(r => r.url.endsWith('/chat/completions')).length, 1);
             assert.match(JSON.parse(ext.requests.at(-1).body).messages.at(-1).content, /short beat/);
-            // The pass signals activity over SSE: start (mem_activity) → done.
+            // The pass signals activity over SSE: start → done.
             const ev = await st.readFor('"phase":"done"', 'mem done event');
             assert.ok(ev.includes('"phase":"start"'));
             await st.cancel();
@@ -2329,7 +2329,7 @@ describe('generation (mock LLM)', () => {
         try {
             const profId = (await s.post('profiles', { name: 'Canon', apiUrl: `${llm.url}/v1`, model: 'mock-7b' })).json.id;
             await s.post('profiles/activate', { id: profId });
-            const mp = (await s.post('memprofiles', { name: 'Canon', auto: true, every: 1, activity: true, profileId: profId })).json.id;
+            const mp = (await s.post('memprofiles', { name: 'Canon', auto: true, every: 1, profileId: profId })).json.id;
             const mroom = (await s.post('rooms', { name: 'Canon room' })).json.id;
             await s.post('room/memsettings', { room: mroom, memProfile: mp });
             const kira = (await s.post('cards', { name: 'Kira', description: 'Kira.' })).json.id;

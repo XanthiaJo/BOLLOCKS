@@ -34,6 +34,12 @@ const TURN_TIMEOUT_MS = Number(process.env.BOLLOCKS_ACP_TURN_TIMEOUT_MS) || 15 *
 // lost wakeup can still abort cleanly and keep its context. Only a turn that
 // ignores the cancel gets the subprocess killed.
 const CANCEL_GRACE_MS = Number(process.env.BOLLOCKS_ACP_CANCEL_GRACE_MS) || 15 * 1000;
+// Quiet-gap threshold for the "new conversation" nudge in the turn frame —
+// matches the memory system's ~45min stale/lapse convention.
+const GAP_NOTE_MS = 45 * 60 * 1000;
+const fmtGap = ms => ms >= 36 * 36e5 ? `${Math.round(ms / 864e5)}d`
+    : ms >= 90 * 60e3 ? `${Math.round(ms / 36e5)}h`
+    : `${Math.round(ms / 60e3)}m`;
 
 const postSys = (roomId, text) => msgById(sysSay(roomId, text, null, 'tool'));
 const updateSys = (roomId, id, text) => {
@@ -239,7 +245,7 @@ async function spawnSession(roomId, card) {
         key, roomId, card, proc: null, sessionId: null,
         cwd: path.resolve(card.acp_cwd || process.cwd()),
         nextId: 1, pending: new Map(), buf: '',
-        replyBuf: '', thoughtBuf: '', lastMsgId: 0, greeted: false,
+        replyBuf: '', thoughtBuf: '', lastMsgId: 0, greeted: false, lastPromptAt: 0,
         permReqs: new Map(), tools: new Map(), terms: new Map(), termSeq: 0,
         queue: Promise.resolve(), dead: false, exitReason: null, turnActive: false, lastActivity: 0,
     };
@@ -355,9 +361,16 @@ export async function acpReply(roomId, card, beforeId) {
             const lines = rows.map(m => `${m.name}: ${m.text}${m.image ? ' [image]' : ''}`);
             // Every turn gets a frame, not just the first — after idle or a
             // run of task work, a bare "Name: text" line reads as noise in the
-            // task transcript rather than a new conversational turn.
+            // task transcript rather than a new conversational turn. A long
+            // quiet gap says so outright — the session still holds the last
+            // task's context, and a vague line ("…too") otherwise reads as a
+            // continuation of it.
+            const gapMs = Date.now() - s.lastPromptAt;
+            const gapNote = s.lastPromptAt && gapMs >= GAP_NOTE_MS
+                ? ` It's been ~${fmtGap(gapMs)} since your last reply — treat these as a new conversation unless they clearly continue what you were doing.`
+                : '';
             const intro = s.greeted
-                ? `[New room messages — reply as ${card.name}, a member of this chat.]\n\n`
+                ? `[New room messages — reply as ${card.name}, a member of this chat.${gapNote}]\n\n`
                 : `[This is the BOLLOCKS group chat "${db.prepare('SELECT name FROM rooms WHERE rooms_id_pk=?').get(roomId)?.name || roomId}" — you are ${card.name}. ` +
                   `Lines arrive as "Name: text"; what you reply posts to the room. Working directory: ${s.cwd}. ` +
                   `Make tool calls one at a time — a parallel batch can stall this channel.]\n\n`;
@@ -395,6 +408,7 @@ export async function acpReply(roomId, card, beforeId) {
         }, TURN_TIMEOUT_MS);
         let result;
         s.turnActive = true;
+        s.lastPromptAt = Date.now();
         try {
             result = await request(s, 'session/prompt', {
                 sessionId: s.sessionId, prompt: [{ type: 'text', text }],
