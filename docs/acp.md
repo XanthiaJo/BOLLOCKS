@@ -76,15 +76,20 @@ speaks when spoken to.
 ## How it works
 
 One ACP session per (room, card), kept alive in `src/lib/acp.js` — the
-agent holds its own context; BOLLOCKS sends only the messages the session
-hasn't seen yet, as the room's `Name: text` transcript format. Every turn
+agent holds its own context (a remote agent — `nc`/`ssh` — keeps the
+room's whole history, so a fresh bollocks-side session seeds to just
+before the newest line rather than replaying scrollback); each turn
+sends the newest-30 undelivered lines, chronological, as the room's
+`Name: text` transcript format. Every turn
 is framed, not just the first: the debut carries the full orientation
 preamble (room name, who the agent is, the line format), later turns open
 with `[New room messages — reply as <name>, a member of this chat.]` so a
 bare transcript line after task work still reads as conversation. The
 card's `system_prompt` wraps ahead of the lines and its
 `post_history_instructions` after them, on every turn. Turns are
-serialized per session — a say mid-task queues as the next prompt.
+serialized per session — a say mid-task queues as the next prompt
+(the room's `genBusy` doesn't swallow it: says during a generation fold
+into a retrigger that re-evaluates when the chain drains).
 
 The server is the ACP *client*. For a **local** card (`acp_cwd` exists
 here) it answers the agent's `fs/read_text_file`/`fs/write_text_file`

@@ -113,6 +113,22 @@ describe('acp agent cards', () => {
         assert.equal(m.text, 'Read: hello from the workspace');
     });
 
+    test('a respawned session gets only the trigger line, not room scrollback', async () => {
+        // The remote side holds the room's history — a fresh session's
+        // first turn must deliver just the new line, not the room's
+        // backlog (the old >0 fetch replayed the OLDEST 30 lines).
+        const room2 = (await s.post('rooms', { name: 'Backlog room' })).json.id;
+        await s.post('members', { room: room2, cardId: card });
+        await s.post('room/trigger', { room: room2, mode: 'named' });
+        await s.post('say', { room: room2, text: 'ancient setup chatter' });
+        await s.post('say', { room: room2, text: 'more old talk' });
+        await s.post('say', { room: room2, text: 'Devin, echo this line' });
+        const m = await findMsg(x => x.kind === 'ai' && x.name === 'Devin' && x.text.startsWith('Echo:'), room2);
+        assert.match(m.text, /Devin, echo this line/);
+        assert.ok(!m.text.includes('ancient setup chatter'), 'no scrollback replay');
+        await s.post('rooms/delete', { id: room2 });
+    });
+
     test('permission requests wait for /allow', async () => {
         await s.post('say', { room, text: 'Devin, this needs approval' });
         await findMsg(x => x.stype === 'tool' && /permission → delete everything/.test(x.text));
@@ -145,14 +161,24 @@ describe('acp agent cards', () => {
         // so we wait for a NEW one, not the stale one from the first test.
         const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin' && x.text === 'Fake agent reply.').length;
         const before = await replies();
-        // The sys line posts before the turn's genBusy flag clears, so a
-        // mention right then can be skipped as busy — nudge until one lands.
-        await until(async () => {
-            if ((await replies()) > before) return true;
-            await s.post('say', { room, text: 'Devin, still there?' });
-            await new Promise(r => setTimeout(r, 300));
-            return false;
-        }, 'same-session reply');
+        await s.post('say', { room, text: 'Devin, still there?' });
+        await until(async () => (await replies()) > before, 'same-session reply');
+    });
+
+    test('a say during a running turn is delivered when the turn drains', async () => {
+        // 'hang' wedges the turn (tool updates out, no answer) — a say
+        // while it runs must not vanish: when the watchdog drains the
+        // turn, the pending retrigger fires a fresh turn whose backlog
+        // fetch picks the say up.
+        await s.post('say', { room, text: 'Devin, hang again' });
+        await findMsg(x => x.kind === 'sys' && /ponder the request/.test(x.text)); // turn is actually running
+        const replies = async () => (await msgs()).filter(x => x.kind === 'ai' && x.name === 'Devin' && x.text === 'Fake agent reply.').length;
+        const before = await replies();
+        await s.post('say', { room, text: 'Devin, hear me while you work?' });
+        // Turn 1 dies to the watchdog cancel; the retriggered turn replies
+        // on its own — nothing further is said.
+        await findMsg(x => x.kind === 'sys' && /turn timed out after 3s — cancelling/.test(x.text));
+        await until(async () => (await replies()) > before, 'reply for the mid-turn say');
     });
 
     test('a turn that ignores the cancel is killed and respawns (#481)', async () => {
