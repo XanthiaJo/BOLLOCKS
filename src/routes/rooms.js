@@ -295,12 +295,11 @@ export default {
                 return send(res, 403, { error: 'room can only follow your own profiles' });
             db.prepare('UPDATE rooms SET mem_profiles_id_fk=? WHERE rooms_id_pk=?').run(pid, rid);
         }
-        // The activity controls sit in the chat sidebar but write onto the
-        // followed profile — one place defines the pass's verbosity for
+        // The per-pass level controls sit in the chat sidebar but write onto
+        // the followed profile — one place defines the pass's verbosity for
         // every room sharing the preset.
         const lvlCols = { actExtract: 'extract', actState: 'state', actSweep: 'sweep', actAudit: 'audit', actArc: 'arc' };
         const set = [], args = [];
-        if (b.activity !== undefined) { set.push('mem_activity=?'); args.push(b.activity ? 1 : 0); }
         for (const [k, pass] of Object.entries(lvlCols))
             if (b[k] !== undefined) { set.push(`mem_act_${pass}=?`); args.push(MEM_ACT_LEVELS[pass].includes(b[k]) ? b[k] : MEM_ACT_DEFAULT[pass]); }
         if (set.length)

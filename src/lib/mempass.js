@@ -8,6 +8,8 @@ import { memGenBudget } from './memprompts.js';
 
 // Per-pass verbosity ladders for the activity lines (#439). Each pass
 // climbs off → … → detail; 'off' mutes that pass entirely (failures too).
+// (There is no emit-side master — per-pass 'off' is the mute, and the
+// per-device sys toggles cover "don't show me".)
 // Level names are validated here and on save — a stored value the pass
 // doesn't offer falls back to its default.
 export const MEM_ACT_LEVELS = {
@@ -21,7 +23,7 @@ export const MEM_ACT_DEFAULT = { extract: 'summary', state: 'summary', sweep: 's
 export const memActLevel = (mem, pass) =>
     MEM_ACT_LEVELS[pass]?.includes(mem?.[`mem_act_${pass}`]) ? mem[`mem_act_${pass}`] : MEM_ACT_DEFAULT[pass];
 
-// mem_activity notices also land as sys=1 lines in the room — mechanical
+// Memory-activity notices also land as sys=1 lines in the room — mechanical
 // meta (excluded from extraction), same shape as tool echoes. The posted
 // line's leading word is its mem_* stype (the per-device sys toggles) —
 // the same prefixes the old MSG_SQL CASE matched: extraction →
@@ -36,7 +38,6 @@ const MEM_STYPE = [['extraction', 'mem_extract'], ['scene state', 'mem_state'],
 export const memStype = line => MEM_STYPE.find(([p]) => line.startsWith(p))?.[1] || 'mem';
 
 export const memNote = (roomId, mem, pass, texts) => {
-    if (!mem?.mem_activity) return;
     const lvl = memActLevel(mem, pass);
     if (lvl === 'off') return;
     const line = typeof texts === 'string' ? texts : texts[lvl];

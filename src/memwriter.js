@@ -59,7 +59,7 @@ export async function maybeSummarize(roomId) {
         skip(roomId, mem.extraction_api_profiles_id_fk
             ? 'extraction profile missing or not owned by the room owner'
             : 'no extraction profile picked on the memory profile');
-        if (mem.mem_activity) console.log(`[mem] activity: extraction skipped for room ${roomId} (no owner-configured extraction profile)`);
+        console.log(`[mem] activity: extraction skipped for room ${roomId} (no owner-configured extraction profile)`);
         return;
     }
     const lastId = db.prepare('SELECT MAX(messages_id_pk) m FROM messages WHERE rooms_id_fk=?').get(roomId).m || 0;
@@ -104,7 +104,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
         MSG_SQL + ' WHERE m.rooms_id_fk=? AND m.messages_id_pk>? AND m.messages_id_pk<=? AND m.sys!=1 ORDER BY m.messages_id_pk LIMIT 30')
         .all(roomId, loId, hiId);
     if (!excerpt.length) return false;
-    if (mem.mem_activity) push(roomId, { type: 'mem', phase: 'start' });
+    push(roomId, { type: 'mem', phase: 'start' });
     // Grounding: the cards in the room are the authoritative current state,
     // so extraction can record NEW states instead of re-asserting stale chat.
     const roster = db.prepare(`SELECT c.name, c.description FROM room_members rm
@@ -324,10 +324,12 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
     // prompt within the last mem_prune_messages room messages tombstone
     // themselves. Canon (no triggers) is exempt — always injected by
     // design — and a memory gets the full window from creation to prove
-    // itself before it can be retired.
+    // itself before it can be retired. sys=1 lines (tool echoes, the
+    // activity notices themselves) aren't conversation — they don't count.
     const pruneMsgs = mem.mem_prune_messages || 0;
     if (pruneMsgs > 0) {
-        const wm = db.prepare('SELECT messages_id_pk AS id, send_date FROM messages WHERE rooms_id_fk=? ORDER BY messages_id_pk DESC LIMIT 1 OFFSET ?')
+        const wm = db.prepare(`SELECT messages_id_pk AS id, send_date FROM messages
+            WHERE rooms_id_fk=? AND sys!=1 ORDER BY messages_id_pk DESC LIMIT 1 OFFSET ?`)
             .get(roomId, pruneMsgs);
         if (wm) {
             const retired = db.prepare(`UPDATE memories SET superseded_by_memories_id_fk=memories_id_pk, updated=datetime('now')
@@ -365,7 +367,7 @@ async function extractRange(room, mem, conn, loId, hiId, { advance = false, note
         ops.length ? ops.join('; ') : 'nothing stored or moved');
     // Signal completion only after the outcome row lands — clients refresh
     // the prompt log on 'done' and would otherwise race the final row.
-    push(roomId, { type: 'mem', phase: 'done', count: added, notify: !!mem.mem_activity });
+    push(roomId, { type: 'mem', phase: 'done', count: added });
     // Detail level posts the ops text itself (post-pass, so caps/drops are
     // included) instead of the count line above.
     memNote(roomId, mem, 'extract', { detail: `extraction (${note}): ${ops.length ? ops.join('; ') : 'nothing stored or moved'}` });

@@ -58,7 +58,7 @@ const MEM_BODY = [
     ['extractionPrompt', 'mem_extraction_prompt'], ['contextThreshold', 'mem_context_threshold'],
     ['responseLength', 'mem_response_length'], ['genBudget', 'mem_gen_budget'],
     ['unlimited', 'mem_unlimited'], ['unified', 'mem_unified'], ['triggers', 'mem_triggers'],
-    ['autotune', 'mem_autotune'], ['refresh', 'mem_refresh'], ['activity', 'mem_activity'],
+    ['autotune', 'mem_autotune'], ['refresh', 'mem_refresh'],
     ['actExtract', 'mem_act_extract'], ['actState', 'mem_act_state'], ['actSweep', 'mem_act_sweep'],
     ['actAudit', 'mem_act_audit'], ['actArc', 'mem_act_arc'],
     ['profileId', 'extraction_api_profiles_id_fk'], ['canonBudget', 'mem_canon_budget'],

@@ -107,7 +107,7 @@ $('devbox').innerHTML =
 // selects) and the mem master row the activity post switch. Rendered
 // hidden; syncMemAct (roomopt.js) shows + fills them for the room owner.
 const MEM_EMIT = {
-    mem: `<label class="lvl" title="Room-wide — post memory → lines when passes run, and flash the indicator">post <input type="checkbox" id="memact_on" onchange="setMemAct('activity',this.checked)"></label>`,
+    mem: ``,
     mem_extract: `<select id="ma_extract" class="emitsel" title="Room-wide — extraction pass: what it stored or refused" onchange="setMemAct('actExtract',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">ops list</option></select>`,
     mem_state: `<select id="ma_state" class="emitsel" title="Room-wide — scene-state refresh; 'changes' lists added/changed/dropped keys" onchange="setMemAct('actState',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="diffs">changes</option><option value="detail">all</option></select>`,
     mem_audit: `<select id="ma_audit" class="emitsel" title="Room-wide — state audit corrections and retractions" onchange="setMemAct('actAudit',this.value)"><option value="off">off</option><option value="summary">counts</option><option value="detail">contents</option></select>`,
@@ -256,7 +256,7 @@ async function loadRoom() {
             });
         }
         if (d.type === 'mem') {
-            if (d.notify !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
+            if (sysShow.mem !== false) mpFlashSaved(d.phase === 'done' ? (d.count ? `${d.count} new memories` : 'Memories updated') : 'Extracting memories…');
             if (d.phase === 'done') { get(`lastmem?room=${room}`).then(renderLastMem); loadPlog(); }
         }
     };
