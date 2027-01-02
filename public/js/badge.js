@@ -1,11 +1,15 @@
 // Home-screen app badge + sidebar unread counts.
 //
-// Read state is a per-device map {roomId: lastSeenMessageId} in localStorage
-// (mp_seen) — app.js calls mpMarkSeen() for the room it's showing. This file
-// polls /api/rooms/unread with that map, pushes the total to the app icon via
-// navigator.setAppBadge (installed PWAs only; a no-op elsewhere), and paints
-// count chips onto any .room[data-rid] rows the page happens to render —
-// plus "(n)" suffixes on #roomsel's options (chat room picker).
+// Read state is a per-user map {roomId: lastSeenMessageId} the server
+// stores (users.settings.seen) and merges across devices — this device
+// keeps a localStorage mirror (mp_seen) so marks are instant. app.js
+// calls mpMarkSeen() for the room it's showing; this file polls
+// /api/rooms/unread with that map, adopts the merged map from the
+// response (another device's reads land here on the next poll), pushes
+// the total to the app icon via navigator.setAppBadge (installed PWAs
+// only; a no-op elsewhere), and paints count chips onto any
+// .room[data-rid] rows the page happens to render — plus "(n)" suffixes
+// on #roomsel's options (chat room picker).
 const mpSeen = (() => { try { return JSON.parse(localStorage.mp_seen || '{}'); } catch { return {}; } })();
 let mpUnread = {}, mpBadgeTimer = null;
 
@@ -43,13 +47,27 @@ async function mpBadgeRefresh() {
         });
         if (!r.ok) return; // logged out or transient — leave the badge alone
         const d = await r.json();
+        // The server returns the merged per-user map — adopt it so a room
+        // read on another device stops counting here too.
+        if (d.seen) {
+            for (const [k, v] of Object.entries(d.seen)) {
+                if ((mpSeen[k] || 0) < v) mpSeen[k] = v;
+            }
+            for (const k of Object.keys(mpSeen)) if (!(k in d.seen)) delete mpSeen[k];
+            localStorage.mp_seen = JSON.stringify(mpSeen);
+        }
         mpUnread = d.rooms || {};
         try {
             if (d.total > 0) await navigator.setAppBadge?.(d.total);
             else await navigator.clearAppBadge?.();
             // The Android shell: setAppBadge doesn't exist in a WebView — the
             // bridge posts a carrier notification for the launcher badge.
-            window.BOLLOCKS?.setBadge?.(d.total || 0);
+            // The per-room map + names ride along so the shell can apply its
+            // tray acknowledgments — a room you're ignoring mustn't keep a
+            // notification alive even though its count is still nonzero.
+            const rsel = document.getElementById('roomsel');
+            window.BOLLOCKS?.setBadge?.(d.total || 0,
+                JSON.stringify(d.rooms || {}), JSON.stringify(rsel?._names || {}));
             // …and mirrors the session + read map so the shell's background
             // job can keep refreshing the badge while the page is dead.
             window.BOLLOCKS?.syncSession?.(localStorage.mp_token || '', JSON.stringify(mpSeen));

@@ -103,7 +103,7 @@ export const MEM_STATE_LAPSE = gap => `About ${gap} passed in silence after this
 export const MEM_PROFILE_FIELDS = ['mem_every', 'mem_budget', 'mem_max', 'mem_max_fact',
     'mem_max_event', 'mem_max_relationship', 'mem_max_preference', 'mem_extraction_prompt',
     'mem_context_threshold', 'mem_response_length', 'mem_gen_budget', 'mem_unlimited',
-    'mem_unified', 'mem_triggers', 'mem_autotune', 'mem_refresh', 'mem_activity',
+    'mem_unified', 'mem_triggers', 'mem_autotune', 'mem_refresh',
     'mem_act_extract', 'mem_act_state', 'mem_act_sweep', 'mem_act_audit', 'mem_act_arc',
     'extraction_api_profiles_id_fk', 'mem_canon_budget', 'mem_max_arcs', 'mem_arc_budget',
     'arc_api_profiles_id_fk', 'mem_state', 'mem_state_every', 'mem_max_state', 'mem_prune_messages',

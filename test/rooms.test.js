@@ -150,6 +150,12 @@ describe('rooms and members', () => {
         const r4 = (await s.post('rooms/unread', { seen: { [room]: latest } })).json;
         assert.equal(r4.rooms[room], 1);
         assert.equal(r4.total, Object.values(r4.rooms).reduce((a, b) => a + b, 0));
+        // Read state lives server-side now — a device posting an empty
+        // cursor still gets the room's read position back (max-merged),
+        // so reading on one device clears the count on every other.
+        const r5 = (await s.post('rooms/unread', { seen: {} })).json;
+        assert.equal(r5.rooms[room], 1);
+        assert.equal(r5.seen[room], latest);
     });
 
     test('deleting a room cascades messages, members and memories', async () => {

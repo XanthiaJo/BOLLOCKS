@@ -18,7 +18,6 @@ const MEM_VALS = {
     mem_gen_budget: b => b.genBudget ?? 2000, mem_unlimited: b => b.unlimited ? 1 : 0,
     mem_unified: b => (b.unified ?? 1) ? 1 : 0, mem_triggers: b => (b.triggers ?? 1) ? 1 : 0,
     mem_autotune: b => b.autotune ? 1 : 0, mem_refresh: b => b.refresh ?? 1,
-    mem_activity: b => b.activity ? 1 : 0,
     mem_act_extract: b => actLvl('extract', b.actExtract, b.activityDetail),
     mem_act_state: b => actLvl('state', b.actState, b.activityDetail),
     mem_act_sweep: b => actLvl('sweep', b.actSweep, b.activityDetail),

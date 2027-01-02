@@ -224,7 +224,6 @@ initEditorPage({
             responseLength: num(v.mem_response_length, 2000), profileId: Number(v.extraction_api_profiles_id_fk) || 0,
             genBudget: unl ? 0 : (gb || 2000), unlimited: unl ? 1 : 0,
             unified: v.mem_unified ? 1 : 0, autotune: 0, refresh: num(v.mem_refresh, 1, 1),
-            activity: base?.mem_activity ? 1 : 0,
             actExtract: base?.mem_act_extract || 'summary', actState: base?.mem_act_state || 'summary',
             actSweep: base?.mem_act_sweep || 'summary', actAudit: base?.mem_act_audit || 'summary',
             actArc: base?.mem_act_arc || 'off',
