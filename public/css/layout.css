@@ -328,6 +328,7 @@ small{color:var(--dim)}
 .card .btns{display:flex;flex-direction:column;gap:6px}
 .card .btns button{width:auto}
 /* in-place editing — a card that has become its edit form */
+.card.dimmed{grid-template-columns:1fr}
 .card.editing{display:block;border-color:var(--edge)}
 .card.off{opacity:.5}
 .card .comment{font-weight:700}
@@ -499,7 +500,7 @@ main{max-width:860px;margin:24px auto;padding:0 16px;overflow-y:auto;width:100%;
 /* the ✕ glyph is a fallback-font symbol — a fixed square keeps it centered */
 .acc-h .accedit button.del{width:22px;padding:0}
 .acc-b{padding:8px 10px;display:none}
-.acc-b>:last-child,.acc-b .card:last-child{margin-bottom:0}
+.acc-b>:last-child,.acc-b>:last-child .card:last-child{margin-bottom:0}
 .acc-b.open{display:block}
 .acc-ph .acc-h{opacity:.65}
 /* Tools page — tool names are headings; connections under them are .acc panels */
